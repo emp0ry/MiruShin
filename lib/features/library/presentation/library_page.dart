@@ -33,6 +33,7 @@ import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
 import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/application/tracker_library_provider.dart';
+import '../../tracking/application/tracker_sync_coordinator.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 import '../application/canonical_library_repository.dart';
@@ -232,70 +233,109 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
   Timer? _drivePoll;
   late final AppLifecycleListener _driveLifecycle;
   bool _foreground = true;
-  final Set<String> _refreshing = {};
+  final _manualRefreshes = <String, LibraryRefreshRequest>{};
 
   @override
   void initState() {
     super.initState();
-    _mainTab = TabController(length: 2, vsync: this)
-      ..addListener(_onMainTabChanged);
+    _mainTab = TabController(length: 2, vsync: this);
     _driveLifecycle = AppLifecycleListener(
       onResume: () {
         _foreground = true;
         _pullDriveChanges();
-        unawaited(_refreshLibrary(force: false));
       },
       onPause: () => _foreground = false,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _pullDriveChanges();
-      unawaited(_refreshLibrary(force: false));
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _pullDriveChanges());
     _drivePoll = Timer.periodic(
       const Duration(seconds: 12),
       (_) => _pullDriveChanges(),
     );
   }
 
-  void _onMainTabChanged() {
-    if (mounted) setState(() {});
+  Future<void> _refreshLibrary(String kind) async {
+    if (!mounted || !_foreground) return;
+    if (ref.read(catalogModeProvider) != CatalogMode.anilist) return;
+    final refresh = ref.read(libraryRefreshControllerProvider);
+    final request = refresh.refresh(kind);
+    final firstGesture = !identical(_manualRefreshes[kind], request);
+    _manualRefreshes[kind] = request;
+
+    bool isCurrent() =>
+        mounted &&
+        identical(_manualRefreshes[kind], request) &&
+        identical(ref.read(libraryRefreshControllerProvider), refresh) &&
+        ModalRoute.of(context)?.isCurrent != false;
+
+    if (firstGesture) {
+      unawaited(
+        request.result.then((issue) {
+          if (isCurrent() && issue != null) _showLibraryRefreshMessage(issue);
+          if (identical(_manualRefreshes[kind], request)) {
+            _manualRefreshes.remove(kind);
+          }
+        }),
+      );
+    }
+    final finished = await request.waitForForeground();
+    if (mounted && firstGesture && !finished && isCurrent()) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            context.t('Library refresh is still running in the background…'),
+          ),
+        ),
+      );
+    }
   }
 
-  Future<void> _refreshLibrary({String? kind, bool force = true}) async {
-    if (!mounted || !_foreground) return;
-    final mediaKind = kind ?? (_mainTab.index == 1 ? 'manga' : 'anime');
-    final settings = ref.read(settingsProvider);
-    if (ref.read(catalogModeProvider) != CatalogMode.anilist) return;
-    if (!force &&
-        !settings.hasAniListSession &&
-        !settings.hasMalSession &&
-        !settings.hasShikimoriSession) {
+  void _showLibraryRefreshMessage(TrackerLibraryRefreshIssue issue) {
+    if (issue == TrackerLibraryRefreshIssue.unavailable &&
+        _mainTab.index == 0 &&
+        ref.read(libraryOfflineNoticeProvider) != null) {
       return;
     }
-    setState(() => _refreshing.add(mediaKind));
-    try {
-      await ref
-          .read(libraryRefreshControllerProvider)
-          .refresh(mediaKind, force: force);
-    } catch (_) {
-      if (mounted && force) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(
-            content: Text(
-              context.t(
-                'Could not refresh library. Your saved library is still available.',
+    final message = switch (issue) {
+      TrackerLibraryRefreshIssue.accountApproval =>
+        'Review the catalog account to import its library.',
+      TrackerLibraryRefreshIssue.authentication =>
+        'Reconnect the selected catalog account to refresh your library.',
+      TrackerLibraryRefreshIssue.rateLimited =>
+        'The catalog is limiting requests. Try refreshing again later.',
+      TrackerLibraryRefreshIssue.unavailable =>
+        'Could not update the library from the catalog.',
+      TrackerLibraryRefreshIssue.noSource =>
+        'Connect a catalog to refresh your library.',
+      TrackerLibraryRefreshIssue.waitingForDrive =>
+        'Library refresh is paused until Google Drive is ready.',
+    };
+    final action = switch (issue) {
+      TrackerLibraryRefreshIssue.accountApproval => (
+        title: 'Import library',
+        route: AppRoutes.libraryImport,
+      ),
+      TrackerLibraryRefreshIssue.authentication ||
+      TrackerLibraryRefreshIssue.noSource => (
+        title: 'Settings',
+        route: AppRoutes.settings,
+      ),
+      _ => null,
+    };
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(context.t(message)),
+        action: action == null
+            ? null
+            : SnackBarAction(
+                label: context.t(action.title),
+                onPressed: () => context.push(action.route),
               ),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _refreshing.remove(mediaKind));
-    }
+      ),
+    );
   }
 
   Widget _refreshable(String kind, Widget child) => _LibraryRefreshScope(
-    onRefresh: () => _refreshLibrary(kind: kind),
+    onRefresh: () => _refreshLibrary(kind),
     child: child,
   );
 
@@ -355,7 +395,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
       child: Column(
         key: const ValueKey<String>('library-page-scroll-view'),
         children: <Widget>[
-          const CatalogOfflineBanner(horizontalInset: AppSpacing.lg),
+          CatalogOfflineBanner(
+            horizontalInset: AppSpacing.lg,
+            noticeProvider: libraryOfflineNoticeProvider,
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.lg,
@@ -363,27 +406,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
               AppSpacing.lg,
               AppSpacing.sm,
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TabBar(
-                    controller: _mainTab,
-                    tabs: <Widget>[
-                      Tab(text: context.t('Anime')),
-                      Tab(text: context.t('Manga')),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: context.t('Refresh library'),
-                  onPressed:
-                      _refreshing.contains(
-                        _mainTab.index == 1 ? 'manga' : 'anime',
-                      )
-                      ? null
-                      : () => _refreshLibrary(),
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
+            child: TabBar(
+              controller: _mainTab,
+              tabs: <Widget>[
+                Tab(text: context.t('Anime')),
+                Tab(text: context.t('Manga')),
               ],
             ),
           ),

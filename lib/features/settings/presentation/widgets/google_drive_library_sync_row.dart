@@ -16,9 +16,9 @@ class GoogleDriveLibrarySyncRow extends ConsumerWidget {
       ),
     );
     return SettingsRow(
-      title: context.t('Sync full library'),
+      title: context.t('Sync full library (Experimental)'),
       subtitle: context.t(
-        'Only on this device. When off, your library comes from the selected catalog. Watch positions and other Drive data still sync. Turn on to restore an older full backup.',
+        'Full library sync can be very slow. Only on this device. When off, your library comes from the selected catalog. Watch positions and other Drive data still sync. Turn on to restore an older full backup.',
       ),
       trailing: Switch(
         value: enabled,

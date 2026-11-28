@@ -480,13 +480,50 @@ class CanonicalLibraryRepository {
     });
   }
 
+  Future<void> retireLegacyDiagnosticConflicts() async {
+    await initialize();
+    await database.transaction(() async {
+      const migration = 'library.diagnostic-conflicts.v2';
+      if (await hasMigration(migration)) return;
+      // Catalog metadata has no user-editable conflict value. Keep these
+      // audit rows but close the obsolete prompts.
+      await (database.update(database.libraryConflictRecords)..where(
+            (table) =>
+                table.state.equals('open') & table.fieldName.equals('metadata'),
+          ))
+          .write(
+            LibraryConflictRecordsCompanion(
+              state: const Value('resolved'),
+              resolvedAtMs: Value(
+                DateTime.now().toUtc().millisecondsSinceEpoch,
+              ),
+            ),
+          );
+      await _retireObsoleteConflictsLocked(
+        await _readRevisionGraphLocked(),
+        playbackOnly: true,
+      );
+      await markMigrationComplete(migration);
+    });
+  }
+
   Future<void> _retireObsoleteConflictsLocked(
-    Map<String, Map<String, dynamic>> operations,
-  ) async {
-    final conflicts = await (database.select(
-      database.libraryConflictRecords,
-    )..where((table) => table.state.equals('open'))).get();
+    Map<String, Map<String, dynamic>> operations, {
+    bool playbackOnly = false,
+  }) async {
+    final conflicts =
+        await (database.select(database.libraryConflictRecords)
+              ..where(
+                (table) =>
+                    table.state.equals('open') &
+                    (playbackOnly
+                        ? table.fieldName.equals('episodeProgress')
+                        : const Constant(true)),
+              )
+              ..orderBy([(table) => OrderingTerm.asc(table.createdAtMs)]))
+            .get();
     final seen = <(String, String, String?)>{};
+    final seenPlayback = <(String, String)>{};
     for (final conflict in conflicts) {
       final row =
           await (database.select(database.canonicalLibraryRecords)
@@ -533,7 +570,9 @@ class CanonicalLibraryRepository {
           incomingAfter['episode'] is Map) {
         final checkpoint = _jsonMap(incomingAfter['episode']);
         final episodeKey = _episodeRevisionKey(checkpoint);
-        revision = _jsonMap(row.fieldRevisionsJson)[episodeKey] ?? revision;
+        // An old database may only have a title-wide checkpoint revision.
+        // Its timestamp says nothing about this particular episode.
+        revision = _jsonMap(row.fieldRevisionsJson)[episodeKey];
         final episode =
             await (database.select(database.episodeStateRecords)..where(
                   (table) => table.episodeStateId.equals(
@@ -577,7 +616,24 @@ class CanonicalLibraryRepository {
             conflict.fieldName,
             conflict.incomingOperationId,
           ));
-      if (sameValue || obsolete || staleProvider || duplicate) {
+      final playbackValue =
+          conflict.fieldName == 'episodeProgress' && currentValue != null
+          ? _episodeCheckpointValue(incomingAfter['episode'])
+          : null;
+      final incomingPlaybackRevision = legacyIncoming['__incomingRevision'];
+      final currentTime = _verifiedPlaybackEditTime(revision);
+      final incomingTime = _verifiedPlaybackEditTime(incomingPlaybackRevision);
+      final olderPlayback =
+          playbackValue != null &&
+          incomingTime > 0 &&
+          currentTime > incomingTime;
+      final retire =
+          sameValue || obsolete || staleProvider || duplicate || olderPlayback;
+      final duplicatePlayback =
+          !retire &&
+          playbackValue != null &&
+          !seenPlayback.add((conflict.localId, jsonEncode(playbackValue)));
+      if (retire || duplicatePlayback) {
         await (database.update(database.libraryConflictRecords)
               ..where((table) => table.conflictId.equals(conflict.conflictId)))
             .write(
@@ -2509,12 +2565,6 @@ class CanonicalLibraryRepository {
         const <TrackerSource, String>{},
   }) async {
     await initialize();
-    if (!completeSnapshot) {
-      return ProviderReconciliationResult(
-        states: await loadTrackingStates(),
-        journal: await loadJournal(),
-      );
-    }
     return database.transaction(() async {
       final bool followCatalog =
           catalogAuthoritative && source == authoritativeSource;
@@ -2528,6 +2578,18 @@ class CanonicalLibraryRepository {
                 (SyncCursorRecords table) => table.scope.equals(accountScope),
               ))
               .getSingleOrNull();
+      // Only an approved inbound account can apply the active-list preview.
+      // Account approval and absence checks require the full snapshot.
+      if (!completeSnapshot &&
+          (source != authoritativeSource ||
+              accountCursor?.cursor != 'approved' ||
+              remote.isEmpty)) {
+        return ProviderReconciliationResult(
+          states: states,
+          journal: liveJournal,
+          requiresAccountApproval: accountCursor?.cursor != 'approved',
+        );
+      }
       final Map<String, dynamic> accountMetadata = _jsonMap(
         accountCursor?.metadataJson,
       );
@@ -2722,6 +2784,7 @@ class CanonicalLibraryRepository {
       int pendingDeletions = 0;
       int pendingChanges = 0;
       final observedEditTimes = <String, Map<String, int>>{};
+      final staleObservations = <String>{};
       final mirrorOperationIds = authoritativeSource == null
           ? <String>{}
           : (await (database.select(
@@ -2746,6 +2809,18 @@ class CanonicalLibraryRepository {
         final UserMediaState? previousProvider = previousRow == null
             ? null
             : _providerStateFromSnapshot(previousRow);
+        final incomingDate = incoming.providerStates[source]?.updatedAt;
+        final previousDate =
+            previousProvider?.providerStates[source]?.updatedAt;
+        if (followCatalog &&
+            source == TrackerSource.anilist &&
+            incomingDate != null &&
+            incomingDate.millisecondsSinceEpoch > 0 &&
+            previousDate != null &&
+            incomingDate.isBefore(previousDate)) {
+          staleObservations.add(localId);
+          continue;
+        }
         final int currentIndex = states.indexWhere(
           (UserMediaState state) => state.identity.localId == localId,
         );
@@ -2976,6 +3051,113 @@ class CanonicalLibraryRepository {
                     ? job.updatedAt.millisecondsSinceEpoch
                     : latest,
               );
+              if (source == TrackerSource.anilist &&
+                  field == UserMediaField.progress) {
+                final revision = revisions[field.name];
+                final locallyEdited = _revisionOrigins(
+                  revision,
+                ).any((origin) => origin == 'user' || origin == 'undo');
+                final hasAccountHistory =
+                    replicaNamespace == 'anilist-$accountId' ||
+                    (!forceInitialImport && previousProvider != null);
+                final revisionTime = locallyEdited && hasAccountHistory
+                    ? _revisionEditTime(revision)
+                    : 0;
+                final localMs = localEditMs > revisionTime
+                    ? localEditMs
+                    : revisionTime;
+                if (localMs > 0) {
+                  final sameAsLastRead =
+                      previousProvider != null &&
+                      providerReturnedField(previousProvider, source, field) &&
+                      providerConfirmsPatch(
+                        _patchFromState(previousProvider, {field}),
+                        incoming,
+                        source,
+                      );
+                  if (localEditMs == 0 &&
+                      revisionTime > 0 &&
+                      incomingDate != null &&
+                      incomingDate.millisecondsSinceEpoch > localMs) {
+                    // AniList can return to the same value we saw before our
+                    // edit. A later dated response that differs from the
+                    // acknowledged write is a new observation of progress.
+                    final operationIds = _revisionLeaves(revision)
+                        .map((leaf) => _jsonMap(leaf)['operationId'])
+                        .whereType<String>()
+                        .toSet();
+                    final deliveries =
+                        await (database.select(database.outboxDeliveryRecords)
+                              ..where(
+                                (table) =>
+                                    table.operationId.isIn(operationIds) &
+                                    table.target.equals(source.name) &
+                                    table.accountId.equals(accountId) &
+                                    table.state.equals('confirmed') &
+                                    table.confirmedAtMs.isNotNull(),
+                              )
+                              ..orderBy([
+                                (table) =>
+                                    OrderingTerm.desc(table.confirmedAtMs),
+                              ])
+                              ..limit(1))
+                            .getSingleOrNull();
+                    final confirmedAt = deliveries?.confirmedAtMs;
+                    if (confirmedAt != null) {
+                      if (incomingDate.millisecondsSinceEpoch ~/ 1000 <=
+                          confirmedAt ~/ 1000) {
+                        // This snapshot predates confirmation of our write.
+                        continue;
+                      }
+                      if (sameAsLastRead && remoteMs <= localMs) {
+                        remoteMs = incomingDate.millisecondsSinceEpoch;
+                        observedEditTimes[localId]![field.name] = remoteMs;
+                      }
+                    }
+                  }
+                  if (remoteMs > 0 && remoteMs ~/ 1000 > localMs ~/ 1000) {
+                    acceptedFields.add(field);
+                    acceptedEditTimes[field] = remoteMs;
+                  } else if ((sameAsLastRead && review == null) ||
+                      (remoteMs > 0 && remoteMs ~/ 1000 < localMs ~/ 1000)) {
+                    if (revisionTime > 0) {
+                      await _queueCanonicalRepairLocked(
+                        current,
+                        field,
+                        revision,
+                        source,
+                        accountId,
+                        liveJournal,
+                        onlyIfUnsent: true,
+                      );
+                    }
+                  } else {
+                    needsReview = true;
+                    await _recordProviderReviewLocked(
+                      localId: localId,
+                      field: field.name,
+                      source: source,
+                      accountId: accountId,
+                      current: current,
+                      incoming: incoming,
+                      incomingEditAt: DateTime.fromMillisecondsSinceEpoch(
+                        remoteMs,
+                        isUtc: true,
+                      ),
+                      reason:
+                          'Could not determine which progress change was later.',
+                    );
+                    continue;
+                  }
+                  await _resolveProviderReviewsLocked(
+                    localId,
+                    field.name,
+                    source,
+                    accountId,
+                  );
+                  continue;
+                }
+              }
               if (pending.isEmpty || (remoteMs > 0 && remoteMs > localEditMs)) {
                 acceptedFields.add(field);
                 acceptedEditTimes[field] = remoteMs;
@@ -3127,7 +3309,7 @@ class CanonicalLibraryRepository {
         }
       }
 
-      final ambiguousIds = followCatalog
+      final ambiguousIds = completeSnapshot && followCatalog
           ? (await (database.select(database.libraryConflictRecords)..where(
                       (row) =>
                           row.fieldName.equals('identity') &
@@ -3138,8 +3320,8 @@ class CanonicalLibraryRepository {
                 .toSet()
           : const <String>{};
       final deletionCandidates = <String>{
-        ...previousRows.map((row) => row.localId),
-        if (followCatalog)
+        if (completeSnapshot) ...previousRows.map((row) => row.localId),
+        if (completeSnapshot && followCatalog)
           ...states
               .where(
                 (state) =>
@@ -3223,7 +3405,7 @@ class CanonicalLibraryRepository {
         continue;
       }
 
-      if (followCatalog) {
+      if (completeSnapshot && followCatalog) {
         final activeIds = states.map((state) => state.identity.localId).toSet();
         for (final previous in previousRows) {
           if (!incomingByLocal.containsKey(previous.localId) &&
@@ -3241,6 +3423,10 @@ class CanonicalLibraryRepository {
                 ))
                 .get();
         for (final conflict in conflicts) {
+          if (source == TrackerSource.anilist &&
+              conflict.fieldName == 'progress') {
+            continue;
+          }
           final scope = _jsonMap(conflict.incomingValueJson);
           final supported =
               conflict.fieldName == 'membership' ||
@@ -3259,23 +3445,26 @@ class CanonicalLibraryRepository {
       }
 
       // Old count-only warnings are superseded by the per-entry review above.
-      final legacyWarnings =
-          await (database.select(database.libraryConflictRecords)..where(
-                (table) =>
-                    table.fieldName.equals('massProviderChange') &
-                    table.state.equals('open'),
-              ))
-              .get();
-      for (final warning in legacyWarnings) {
-        final scope = _jsonMap(warning.localValueJson);
-        if (scope['provider'] == source.name &&
-            scope['accountId'] == accountId) {
-          await _markConflictResolvedLocked(warning.conflictId);
+      if (completeSnapshot) {
+        final legacyWarnings =
+            await (database.select(database.libraryConflictRecords)..where(
+                  (table) =>
+                      table.fieldName.equals('massProviderChange') &
+                      table.state.equals('open'),
+                ))
+                .get();
+        for (final warning in legacyWarnings) {
+          final scope = _jsonMap(warning.localValueJson);
+          if (scope['provider'] == source.name &&
+              scope['accountId'] == accountId) {
+            await _markConflictResolvedLocked(warning.conflictId);
+          }
         }
       }
 
       for (final MapEntry<String, UserMediaState> incoming
           in incomingByLocal.entries) {
+        if (staleObservations.contains(incoming.key)) continue;
         await _writeFullProviderSnapshotLocked(
           localId: incoming.key,
           source: source,
@@ -3471,31 +3660,39 @@ class CanonicalLibraryRepository {
           );
           importedChanges += 1;
         }
-        await _saveTrackingStatesLocked(states, tombstoneMissing: true);
-        await _writeBucketLocked(
-          'tracking.journal',
-          nextJournal.map((SyncJournalEntry value) => value.toJson()).toList(),
-        );
+        if (completeSnapshot) {
+          await _saveTrackingStatesLocked(states, tombstoneMissing: true);
+        }
+        if (completeSnapshot || safeProposals.isNotEmpty) {
+          await _writeBucketLocked(
+            'tracking.journal',
+            nextJournal
+                .map((SyncJournalEntry value) => value.toJson())
+                .toList(),
+          );
+        }
       }
 
-      accountMetadata['initialImport'] = false;
-      accountMetadata['importedMediaKinds'] = ({
-        ...importedKinds,
-        mediaKind,
-      }.toList()..sort());
-      accountMetadata['lastEntryCount'] = incomingByLocal.length;
-      accountMetadata['lastSyncAt'] = now.toIso8601String();
-      accountMetadata['quarantined'] = false;
-      await database
-          .into(database.syncCursorRecords)
-          .insertOnConflictUpdate(
-            SyncCursorRecordsCompanion.insert(
-              scope: accountScope,
-              cursor: 'approved',
-              metadataJson: Value<String>(jsonEncode(accountMetadata)),
-              updatedAtMs: nowMs,
-            ),
-          );
+      if (completeSnapshot) {
+        accountMetadata['initialImport'] = false;
+        accountMetadata['importedMediaKinds'] = ({
+          ...importedKinds,
+          mediaKind,
+        }.toList()..sort());
+        accountMetadata['lastEntryCount'] = incomingByLocal.length;
+        accountMetadata['lastSyncAt'] = now.toIso8601String();
+        accountMetadata['quarantined'] = false;
+        await database
+            .into(database.syncCursorRecords)
+            .insertOnConflictUpdate(
+              SyncCursorRecordsCompanion.insert(
+                scope: accountScope,
+                cursor: 'approved',
+                metadataJson: Value<String>(jsonEncode(accountMetadata)),
+                updatedAtMs: nowMs,
+              ),
+            );
+      }
       return ProviderReconciliationResult(
         states: states,
         journal: nextJournal,
@@ -3983,8 +4180,9 @@ class CanonicalLibraryRepository {
     Object? revision,
     TrackerSource source,
     String accountId,
-    List<SyncJournalEntry> journal,
-  ) async {
+    List<SyncJournalEntry> journal, {
+    bool onlyIfUnsent = false,
+  }) async {
     if (journal.any(
       (job) =>
           job.identity.matches(current.identity) &&
@@ -4005,6 +4203,20 @@ class CanonicalLibraryRepository {
                 ..where((table) => table.operationId.equals(operationId)))
               .getSingleOrNull();
     if (operation == null) return;
+    if (onlyIfUnsent) {
+      final confirmed =
+          await (database.select(database.outboxDeliveryRecords)
+                ..where(
+                  (table) =>
+                      table.operationId.equals(operation.operationId) &
+                      table.target.equals(source.name) &
+                      table.accountId.equals(accountId) &
+                      table.state.equals('confirmed'),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (confirmed != null) return;
+    }
     final at = DateTime.fromMillisecondsSinceEpoch(
       _revisionEditTime(revision),
       isUtc: true,
@@ -6006,7 +6218,7 @@ class CanonicalLibraryRepository {
         streamPreferences: snapshot.streamPreferences,
         replicaNamespace: snapshot.replicaNamespace,
       );
-      await _importDriveEpisodeRows(rows, translatedIds, snapshot.createdAt);
+      await _importDriveEpisodeRows(rows, translatedIds);
       await _importDriveStreamRows(rows, translatedIds, snapshot.createdAt);
       await _importSnapshotOperations(
         snapshot.operations.where(
@@ -6501,6 +6713,7 @@ class CanonicalLibraryRepository {
             // action timestamp and must not turn it into a winning edit.
             continue;
           } else {
+            if (field == 'metadata') continue;
             final existingConflict =
                 await (database.select(database.libraryConflictRecords)..where(
                       (table) =>
@@ -6869,7 +7082,6 @@ class CanonicalLibraryRepository {
       await _importDriveEpisodeRows(
         segment,
         translatedIds,
-        importedAt,
         handledEpisodes: handledEpisodes,
       );
       await _importDriveStreamRows(segment, translatedIds, importedAt);
@@ -6898,8 +7110,7 @@ class CanonicalLibraryRepository {
 
   Future<void> _importDriveEpisodeRows(
     DriveReplicaSegment segment,
-    Map<String, String> translatedIds,
-    DateTime importedAt, {
+    Map<String, String> translatedIds, {
     Set<String> handledEpisodes = const {},
   }) async {
     for (final Map<String, dynamic> row in segment.episodeStates) {
@@ -6913,9 +7124,7 @@ class CanonicalLibraryRepository {
       )) {
         continue;
       }
-      final int incomingUpdated =
-          (row['updatedAtMs'] as num?)?.toInt() ??
-          importedAt.millisecondsSinceEpoch;
+      final int incomingUpdated = (row['updatedAtMs'] as num?)?.toInt() ?? 0;
       final String id = '$localId:$watchCycle:$season:$episode';
       final EpisodeStateRecord? existing =
           await (database.select(database.episodeStateRecords)..where(
@@ -7271,6 +7480,77 @@ class CanonicalLibraryRepository {
         );
   }
 
+  Stream<({bool pending, bool blocked, CanonicalLibraryConflict? conflict})>
+  watchAniListProgressSync(String mediaId) async* {
+    await initialize();
+    yield* database
+        .customSelect(
+          '''
+      WITH media(local_id) AS (
+        SELECT COALESCE((SELECT local_id FROM media_alias_records WHERE alias = ?), ?)
+      )
+      SELECT media.local_id, COALESCE((
+        SELECT d.state FROM library_operation_records AS op
+        JOIN outbox_delivery_records AS d ON d.operation_id = op.operation_id
+        WHERE op.local_id = media.local_id AND d.target = 'anilist'
+          AND d.state IN ('pending', 'sending', 'retry', 'delivered', 'blocked')
+          AND EXISTS (SELECT 1 FROM json_each(op.fields_json) WHERE value = 'progress')
+        ORDER BY op.occurred_at_ms DESC, op.operation_id DESC LIMIT 1
+      ), '') AS delivery_state FROM media
+      ''',
+          variables: [Variable<String>(mediaId), Variable<String>(mediaId)],
+          readsFrom: {
+            database.mediaAliasRecords,
+            database.libraryOperationRecords,
+            database.outboxDeliveryRecords,
+            database.libraryConflictRecords,
+          },
+        )
+        .watchSingle()
+        .asyncMap((result) async {
+          final localId = result.read<String>('local_id');
+          final deliveryState = result.read<String>('delivery_state');
+          final rows =
+              await (database.select(database.libraryConflictRecords)
+                    ..where(
+                      (table) =>
+                          table.localId.equals(localId) &
+                          table.state.equals('open') &
+                          table.fieldName.equals('progress'),
+                    )
+                    ..orderBy([
+                      (table) => OrderingTerm.desc(table.createdAtMs),
+                    ]))
+                  .get();
+          final conflict = rows
+              .where(
+                (row) =>
+                    _jsonMap(row.incomingValueJson)['provider'] == 'anilist',
+              )
+              .firstOrNull;
+          return (
+            pending: deliveryState.isNotEmpty,
+            blocked: deliveryState == 'blocked',
+            conflict: conflict == null
+                ? null
+                : CanonicalLibraryConflict(
+                    conflictId: conflict.conflictId,
+                    localId: localId,
+                    fieldName: conflict.fieldName,
+                    localValue: _decodeJsonValue(conflict.localValueJson),
+                    incomingValue: _publicConflictValue(
+                      conflict.incomingValueJson,
+                    ),
+                    createdAt: DateTime.fromMillisecondsSinceEpoch(
+                      conflict.createdAtMs,
+                      isUtc: true,
+                    ),
+                    state: conflict.state,
+                  ),
+          );
+        });
+  }
+
   Stream<List<CanonicalLibraryConflict>> watchConflicts() {
     final query = database.select(database.libraryConflictRecords)
       ..where((LibraryConflictRecords table) => table.state.equals('open'))
@@ -7316,6 +7596,8 @@ class CanonicalLibraryRepository {
         await (database.select(database.libraryConflictRecords)..where(
               (LibraryConflictRecords table) =>
                   table.state.equals('open') &
+                  table.fieldName.isNotValue('episodeProgress') &
+                  table.fieldName.isNotValue('metadata') &
                   table.localOperationId.isNotNull(),
             ))
             .get();
@@ -7330,9 +7612,14 @@ class CanonicalLibraryRepository {
     Map<TrackerSource, String> accounts,
   ) async {
     await initialize();
-    final rows = await (database.select(
-      database.libraryConflictRecords,
-    )..where((table) => table.state.equals('open'))).get();
+    final rows =
+        await (database.select(database.libraryConflictRecords)..where(
+              (table) =>
+                  table.state.equals('open') &
+                  table.fieldName.isNotValue('episodeProgress') &
+                  table.fieldName.isNotValue('metadata'),
+            ))
+            .get();
     final result = <(String, TrackerSource)>{};
     for (final row in rows) {
       final value = _jsonMap(row.incomingValueJson);
@@ -7455,6 +7742,7 @@ class CanonicalLibraryRepository {
                   (LibraryConflictRecords table) =>
                       table.localOperationId.equals(staleOperationId) &
                       table.state.equals('open') &
+                      table.fieldName.isNotValue('episodeProgress') &
                       table.conflictId.isNotValue(conflictId),
                 ))
                 .get();
@@ -8847,6 +9135,17 @@ int _revisionEditTime(Object? revision) =>
           ? 0
           : (data['occurredAtMs'] as num?)?.toInt() ?? 0;
       return value > latest ? value : latest;
+    });
+
+int _verifiedPlaybackEditTime(Object? revision) =>
+    _revisionLeaves(revision).fold<int>(0, (latest, leaf) {
+      final data = _jsonMap(leaf);
+      final at =
+          data['editTimeVerified'] == true &&
+              const {'player', 'user', 'undo'}.contains(data['origin'])
+          ? (data['occurredAtMs'] as num?)?.toInt() ?? 0
+          : 0;
+      return at > latest ? at : latest;
     });
 
 SyncJournalEntry? _pendingForProvider(

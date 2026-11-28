@@ -55,6 +55,10 @@ abstract interface class SnapshotTrackerProviderAdapter {
   Future<TrackerProviderSnapshot> fetchSnapshot(String mediaKind);
 }
 
+abstract interface class ActiveTrackerListAdapter {
+  Future<List<UserMediaState>> fetchActiveList(String mediaKind);
+}
+
 class TrackerRateLimitException implements Exception {
   const TrackerRateLimitException(this.retryAt);
   final DateTime retryAt;
@@ -102,12 +106,14 @@ class LocalFirstLibraryResult {
     this.remoteSource,
     required this.fromCache,
     this.requiresAccountApproval = false,
+    this.readError,
   });
 
   final List<UserMediaState> states;
   final TrackerSource? remoteSource;
   final bool fromCache;
   final bool requiresAccountApproval;
+  final Object? readError;
 }
 
 /// Provider-neutral orchestration. Providers only communicate with this engine;
@@ -436,17 +442,18 @@ class LocalFirstSyncEngine {
     };
   }
 
-  Future<void> flush() {
+  Future<void> flush({String? mediaKind}) {
+    if (mediaKind != null) return _serial(() => _flushLocked(mediaKind));
     final Future<void>? active = _activeFlush;
     if (active != null) return active;
-    final Future<void> next = _serial<void>(_flushLocked);
+    final Future<void> next = _serial<void>(() => _flushLocked(null));
     _activeFlush = next;
     return next.whenComplete(() {
       if (identical(_activeFlush, next)) _activeFlush = null;
     });
   }
 
-  Future<void> _flushLocked() async {
+  Future<void> _flushLocked(String? mediaKind) async {
     _readbacks.clear();
     if (_stopping) return;
     if (await _isInMigrationSafeMode()) return;
@@ -485,6 +492,7 @@ class LocalFirstSyncEngine {
     for (int index = 0; index < journal.length; index += 1) {
       if (_stopping) break;
       SyncJournalEntry entry = journal[index];
+      if (mediaKind != null && entry.identity.mediaKind != mediaKind) continue;
       if (entry.operationId != null &&
           blockedOperationIds.contains(entry.operationId)) {
         for (final TrackerSource target in <TrackerSource>{
@@ -925,6 +933,9 @@ class LocalFirstSyncEngine {
     required List<TrackerSource> providerOrder,
     String mediaKind = 'anime',
     bool deliverAfterRefresh = true,
+    bool prioritizeActiveEntries = false,
+    void Function()? onPriorityReady,
+    bool recordReadFailure = true,
   }) async {
     final LocalFirstLibraryResult result = await _serial(() async {
       List<UserMediaState> local = await _store.loadStates();
@@ -935,17 +946,42 @@ class LocalFirstSyncEngine {
 
       TrackerSource? firstSuccessfulSource;
       bool requiresApproval = false;
+      Object? readError;
       final Set<TrackerSource> visited = <TrackerSource>{};
       for (final TrackerSource source in providerOrder) {
         if (_stopping) break;
         if (!visited.add(source)) continue;
         final TrackerProviderAdapter? adapter = _adapters[source];
         if (adapter == null) continue;
+        bool readingCatalog = false;
         try {
+          final store = _store;
+          if (prioritizeActiveEntries &&
+              adapter is ActiveTrackerListAdapter &&
+              store is ReconciliationTrackingSyncStore) {
+            readingCatalog = true;
+            final active = await (adapter as ActiveTrackerListAdapter)
+                .fetchActiveList(mediaKind);
+            readingCatalog = false;
+            if (_stopping) break;
+            final partial = await _reconcileSnapshot(
+              store as ReconciliationTrackingSyncStore,
+              adapter,
+              mediaKind,
+              active,
+              journal,
+              complete: false,
+            );
+            local = partial.states;
+            journal = await _loadJournal();
+            if (!partial.requiresAccountApproval) onPriorityReady?.call();
+          }
+          readingCatalog = true;
           final List<UserMediaState> remote = await _fetchSnapshot(
             adapter,
             mediaKind,
           );
+          readingCatalog = false;
           if (_stopping) break;
           final List<SyncJournalEntry> pendingBeforeConfirmation = journal;
           final List<SyncJournalEntry> beforeConfirmation = journal;
@@ -955,30 +991,15 @@ class LocalFirstSyncEngine {
             journal,
             source,
           );
-          final TrackingSyncStore store = _store;
           if (store is ReconciliationTrackingSyncStore) {
-            final ProviderReconciliationResult
-            reconciliation = await (store as ReconciliationTrackingSyncStore)
-                .reconcileProviderSnapshot(
-                  source: source,
-                  accountId: adapter.accountId,
-                  mediaKind: mediaKind,
-                  remote: remote,
-                  journal: pendingBeforeConfirmation,
-                  propagationTargets: <TrackerSource>{
-                    ..._adapters.keys,
-                    ...targetAccountIds.keys,
-                  }..remove(source),
-                  propagationAccountIds: <TrackerSource, String>{
-                    ...targetAccountIds,
-                    for (final MapEntry<TrackerSource, TrackerProviderAdapter>
-                        target
-                        in _adapters.entries)
-                      if (target.key != source)
-                        target.key: target.value.accountId,
-                  },
-                  completeSnapshot: true,
-                );
+            final reconciliation = await _reconcileSnapshot(
+              store as ReconciliationTrackingSyncStore,
+              adapter,
+              mediaKind,
+              remote,
+              pendingBeforeConfirmation,
+              complete: true,
+            );
             local = reconciliation.states;
             requiresApproval =
                 requiresApproval || reconciliation.requiresAccountApproval;
@@ -1013,7 +1034,10 @@ class LocalFirstSyncEngine {
           await _recordFailureLocked(source, error, authentication: true);
         } catch (error) {
           if (_stopping) break;
-          await _recordFailureLocked(source, error);
+          if (readingCatalog) readError = error;
+          if (recordReadFailure || error is TrackerRateLimitException) {
+            await _recordFailureLocked(source, error);
+          }
         }
       }
       return LocalFirstLibraryResult(
@@ -1021,6 +1045,7 @@ class LocalFirstSyncEngine {
         remoteSource: firstSuccessfulSource,
         fromCache: firstSuccessfulSource == null,
         requiresAccountApproval: requiresApproval,
+        readError: readError,
       );
     });
     // Reconciliation can create outbound mutations for the other connected
@@ -1034,6 +1059,31 @@ class LocalFirstSyncEngine {
     }
     return result;
   }
+
+  Future<ProviderReconciliationResult> _reconcileSnapshot(
+    ReconciliationTrackingSyncStore store,
+    TrackerProviderAdapter adapter,
+    String mediaKind,
+    List<UserMediaState> remote,
+    List<SyncJournalEntry> journal, {
+    required bool complete,
+  }) => store.reconcileProviderSnapshot(
+    source: adapter.source,
+    accountId: adapter.accountId,
+    mediaKind: mediaKind,
+    remote: remote,
+    journal: journal,
+    propagationTargets: <TrackerSource>{
+      ..._adapters.keys,
+      ...targetAccountIds.keys,
+    }..remove(adapter.source),
+    propagationAccountIds: <TrackerSource, String>{
+      ...targetAccountIds,
+      for (final target in _adapters.entries)
+        if (target.key != adapter.source) target.key: target.value.accountId,
+    },
+    completeSnapshot: complete,
+  );
 
   Future<List<UserMediaState>> ingestRemoteStates(
     List<UserMediaState> remote, {

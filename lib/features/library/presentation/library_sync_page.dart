@@ -19,7 +19,9 @@ import '../application/canonical_library_repository.dart';
 import '../domain/canonical_library_models.dart';
 
 class LibrarySyncPage extends ConsumerStatefulWidget {
-  const LibrarySyncPage({super.key});
+  const LibrarySyncPage({this.accountReview = false, super.key});
+
+  final bool accountReview;
 
   @override
   ConsumerState<LibrarySyncPage> createState() => _LibrarySyncPageState();
@@ -33,11 +35,36 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.accountReview) {
+      final previews = ref.watch(pendingProviderAccountPreviewsProvider);
+      return AdaptivePage(
+        child: ListView(
+          children: [
+            Row(
+              children: [
+                PageBackButton(
+                  onPressed: () => goBackOrGo(context, AppRoutes.settings),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: SectionHeader(title: context.t('Import library')),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            ...previews.when(
+              data: (values) => values.isEmpty
+                  ? [Text(context.t('No pending tracker imports'))]
+                  : values.map(_accountPreviewCard).toList(),
+              loading: () => [const LinearProgressIndicator()],
+              error: (_, _) => [_errorCard()],
+            ),
+          ],
+        ),
+      );
+    }
     _librarySyncEnabled = ref.watch(
       settingsProvider.select((s) => s.googleDriveLibrarySyncEnabled),
-    );
-    final AsyncValue<List<ProviderAccountPreview>> previews = ref.watch(
-      pendingProviderAccountPreviewsProvider,
     );
     final AsyncValue<List<LibraryActivityEvent>> activity = ref.watch(
       libraryActivityProvider,
@@ -73,29 +100,38 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               label: Text(context.t('Retry sync')),
             ),
           ),
-          ...previews.when(
-            data: (List<ProviderAccountPreview> values) =>
-                values.map(_accountPreviewCard).toList(growable: false),
-            loading: () => const <Widget>[
-              LinearProgressIndicator(),
-              SizedBox(height: AppSpacing.md),
-            ],
-            error: (Object error, StackTrace stack) => <Widget>[
-              _errorCard(),
-              const SizedBox(height: AppSpacing.md),
-            ],
-          ),
           ...conflicts.when(
             data: (List<CanonicalLibraryConflict> values) {
-              if (values.isEmpty) return const <Widget>[];
+              final actionable = values.where(
+                (conflict) =>
+                    conflict.fieldName != 'episodeProgress' &&
+                    conflict.fieldName != 'metadata',
+              );
+              final playback = libraryPlaybackConflictGroups(values);
               return <Widget>[
-                Text(
-                  context.t('Needs your attention'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                ...values.map(_conflictCard),
-                const SizedBox(height: AppSpacing.lg),
+                if (actionable.isNotEmpty) ...[
+                  Text(
+                    context.t('Needs your attention'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  ...actionable.map(_conflictCard),
+                  const SizedBox(height: AppSpacing.lg),
+                ],
+                if (playback.isNotEmpty)
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.history_rounded),
+                    title: Text(
+                      '${context.t('Saved playback differences')} (${playback.length})',
+                    ),
+                    subtitle: Text(
+                      context.t(
+                        'Playback positions are kept for review. Library sync continues automatically.',
+                      ),
+                    ),
+                    children: playback.map(_playbackConflictGroup).toList(),
+                  ),
               ];
             },
             loading: () => const <Widget>[],
@@ -662,8 +698,24 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
     );
   }
 
+  Widget _playbackConflictGroup(List<CanonicalLibraryConflict> group) {
+    final first = group.first;
+    final checkpoint = _conflictCheckpoint(first);
+    final title = first.title ?? context.t('Library entry');
+    return ExpansionTile(
+      key: PageStorageKey(first.conflictId),
+      title: Text(
+        checkpoint == null
+            ? title
+            : '$title · ${_episodeLabel(context.t, checkpoint)}',
+      ),
+      children: group.map(_conflictCard).toList(),
+    );
+  }
+
   Widget _conflictCard(CanonicalLibraryConflict conflict) {
     final bool choose = conflict.canChooseValue;
+    final bool playback = conflict.fieldName == 'episodeProgress';
     final bool resolving = _resolvingConflicts.contains(conflict.conflictId);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -676,8 +728,12 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               Row(
                 children: <Widget>[
                   Icon(
-                    Icons.warning_amber_rounded,
-                    color: Theme.of(context).colorScheme.error,
+                    playback
+                        ? Icons.history_rounded
+                        : Icons.warning_amber_rounded,
+                    color: playback
+                        ? null
+                        : Theme.of(context).colorScheme.error,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
@@ -692,7 +748,11 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                choose
+                playback
+                    ? context.t(
+                        'Choose a position if you want to change where playback resumes.',
+                      )
+                    : choose
                     ? context.t(
                         'This field has conflicting edits. Choose which value becomes canonical.',
                       )
@@ -1324,16 +1384,28 @@ String _eventMediaKind(LibraryActivityEvent event) {
   return 'anime';
 }
 
-String _episodeValue(BuildContext context, Map<String, dynamic> value) {
+String _episodeValue(BuildContext context, Map<String, dynamic> value) =>
+    _formatEpisodeValue(context.t, value);
+
+String _episodeLabel(String Function(String) t, Map value) {
   final List<String> parts = <String>[];
   final int season = (value['season'] as num?)?.toInt() ?? 0;
-  final int episode = (value['episode'] as num?)?.toInt() ?? 0;
-  if (season > 0) parts.add('${context.t('Season')} $season');
-  if (episode > 0) parts.add('${context.t('Episode')} $episode');
-  final int seconds = (value['positionSeconds'] as num?)?.toInt() ?? 0;
-  if (seconds > 0) parts.add(_formatDuration(seconds));
-  if (value['completed'] == true) parts.add(context.t('Completed'));
-  return parts.isEmpty ? context.t('Not set') : parts.join(' · ');
+  final episode = value['episode'] as num?;
+  if (season > 0) parts.add('${t('Season')} $season');
+  if (episode != null && episode > 0) {
+    final number = episode == episode.toInt() ? episode.toInt() : episode;
+    parts.add('${t('Episode')} $number');
+  }
+  return parts.isEmpty ? t('Episode') : parts.join(' · ');
+}
+
+String _formatEpisodeValue(String Function(String) t, Map value) {
+  final seconds = (value['positionSeconds'] as num?)?.toInt();
+  return [
+    _episodeLabel(t, value),
+    if (seconds != null) _formatDuration(seconds.clamp(0, 0x7fffffff)),
+    if (value['completed'] == true) t('Completed'),
+  ].join(' · ');
 }
 
 String _streamValue(BuildContext context, Map<String, dynamic> value) {
@@ -1398,6 +1470,37 @@ String _deliveryStateLabel(String state) => switch (state) {
 };
 
 @visibleForTesting
+List<List<CanonicalLibraryConflict>> libraryPlaybackConflictGroups(
+  List<CanonicalLibraryConflict> conflicts,
+) {
+  final groups = <Object, List<CanonicalLibraryConflict>>{};
+  for (final conflict in conflicts) {
+    if (conflict.fieldName != 'episodeProgress') continue;
+    final checkpoint = _conflictCheckpoint(conflict);
+    final episode = checkpoint?['episode'];
+    final key = episode is num
+        ? (
+            conflict.localId,
+            checkpoint?['season'] ?? 1,
+            episode.toDouble(),
+            checkpoint?['watchCycle'] ?? 0,
+          )
+        : conflict.conflictId;
+    groups.putIfAbsent(key, () => []).add(conflict);
+  }
+  return groups.values.toList(growable: false);
+}
+
+Map? _conflictCheckpoint(CanonicalLibraryConflict conflict) {
+  for (final snapshot in [conflict.incomingValue, conflict.localValue]) {
+    if (snapshot is Map && snapshot['episode'] is Map) {
+      return snapshot['episode'] as Map;
+    }
+  }
+  return null;
+}
+
+@visibleForTesting
 String libraryConflictDetails(
   CanonicalLibraryConflict conflict, {
   String Function(String)? translate,
@@ -1432,8 +1535,16 @@ String libraryConflictDetails(
             conflict.fieldName,
           )
         : snapshot;
-    lines.add('${t('Local')}: ${jsonEncode(value(conflict.localValue))}');
-    lines.add('${t('Incoming')}: ${jsonEncode(value(incoming))}');
+    String display(Object? snapshot) {
+      final fieldValue = value(snapshot);
+      if (conflict.fieldName == 'episodeProgress' && fieldValue is Map) {
+        return _formatEpisodeValue(t, fieldValue);
+      }
+      return fieldValue == null ? t('Not set') : jsonEncode(fieldValue);
+    }
+
+    lines.add('${t('Local')}: ${display(conflict.localValue)}');
+    lines.add('${t('Incoming')}: ${display(incoming)}');
   }
   return lines.join('\n');
 }

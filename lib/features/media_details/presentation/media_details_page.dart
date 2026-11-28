@@ -28,6 +28,7 @@ import '../../../shared/utils/media_status_formatter.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
 import '../../library/application/local_library_provider.dart';
+import '../../library/presentation/anilist_progress_sync_notice.dart';
 import '../../library/presentation/local_library_editor.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/data/shikimori_client.dart';
@@ -198,6 +199,8 @@ class _DetailsBody extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         _ActionPanel(item: item),
+        if (mode == CatalogMode.anilist && !_isAniListManga(item))
+          AniListProgressSyncNotice(mediaId: item.id),
         const SizedBox(height: AppSpacing.xxl),
         _OverviewPanel(item: item),
         if (hasAniListInfo) ...<Widget>[

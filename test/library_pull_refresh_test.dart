@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,9 +18,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => AppLocalizations.load(const Locale('en')));
-  for (final platform in [TargetPlatform.android, TargetPlatform.macOS]) {
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
-      'empty Library stops waiting for a stalled refresh without a header spinner ($platform)',
+      'Library refreshes each tab by gesture and only reports confirmed failures ($platform)',
       (tester) async {
         SharedPreferences.setMockInitialValues({
           'catalog.mode': 'anilist',
@@ -31,10 +32,23 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         final gate = Completer<TrackerLibrarySnapshot>();
         final calls = <String>[];
-        final controller = LibraryRefreshController((kind, force) {
+        late void Function() showPriority;
+        final controller = LibraryRefreshController((
+          kind,
+          force,
+          priority,
+        ) async {
           expect(force, isTrue);
           calls.add(kind);
-          return gate.future;
+          if (kind == 'anime') {
+            showPriority = priority;
+            return gate.future;
+          }
+          return const TrackerLibrarySnapshot(
+            folders: [],
+            fromCache: true,
+            refreshIssue: TrackerLibraryRefreshIssue.authentication,
+          );
         });
         await tester.pumpWidget(
           ProviderScope(
@@ -58,6 +72,13 @@ void main() {
             child: MaterialApp(
               locale: const Locale('en'),
               theme: AppTheme.dark().copyWith(platform: platform),
+              scrollBehavior: const MaterialScrollBehavior().copyWith(
+                dragDevices: {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.trackpad,
+                },
+              ),
               supportedLocales: AppLocalizations.supportedLocales,
               localizationsDelegates: const [
                 AppLocalizations.delegate,
@@ -71,59 +92,40 @@ void main() {
         );
         await tester.pumpAndSettle();
         final scroll = find.byType(CustomScrollView).hitTestable().first;
-        await tester.drag(scroll, const Offset(0, 450));
+        final pointer = platform == TargetPlatform.windows
+            ? PointerDeviceKind.mouse
+            : PointerDeviceKind.touch;
+        await tester.drag(scroll, const Offset(0, 450), kind: pointer);
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
         expect(calls, ['anime']);
         expect(find.text('Library is empty'), findsOneWidget);
-        final refreshButton = find.byWidgetPredicate(
-          (widget) =>
-              widget is IconButton && widget.tooltip == 'Refresh library',
-        );
-        expect(
-          find.descendant(
-            of: refreshButton,
-            matching: find.byType(CircularProgressIndicator),
-          ),
-          findsNothing,
-          reason: 'The header never shows background sync as a loading spinner',
-        );
-        expect(
-          find.descendant(
-            of: refreshButton,
-            matching: find.byIcon(Icons.refresh_rounded),
-          ),
-          findsOneWidget,
-        );
-        await tester.pump(const Duration(seconds: 30));
+        expect(find.byTooltip('Refresh library'), findsNothing);
+        expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+        expect(find.text('Refreshing library…'), findsNothing);
+        showPriority();
         await tester.pumpAndSettle();
-        expect(
-          find.text(
-            'Could not refresh library. Your saved library is still available.',
-          ),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<IconButton>(
-                find.byWidgetPredicate(
-                  (widget) =>
-                      widget is IconButton &&
-                      widget.tooltip == 'Refresh library',
-                ),
-              )
-              .onPressed,
-          isNotNull,
-        );
+        expect(find.byType(RefreshProgressIndicator), findsNothing);
+        expect(find.text('Refreshing the rest of the library…'), findsNothing);
+        expect(gate.isCompleted, isFalse);
+        expect(find.byType(SnackBar), findsNothing);
         gate.complete(
-          const TrackerLibrarySnapshot(folders: [], fromCache: true),
+          const TrackerLibrarySnapshot(folders: [], fromCache: false),
         );
-        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(find.text('Library refreshed'), findsNothing);
         await tester.tap(find.text('Manga'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Refresh library'));
+        await tester.drag(scroll, const Offset(0, 450), kind: pointer);
         await tester.pumpAndSettle();
-        expect(calls.last, 'manga');
+        expect(calls, ['anime', 'manga']);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(
+          find.text(
+            'Reconnect the selected catalog account to refresh your library.',
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );

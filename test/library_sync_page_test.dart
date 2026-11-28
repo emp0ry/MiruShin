@@ -4,6 +4,41 @@ import 'package:mirushin/features/library/presentation/library_sync_page.dart';
 
 void main() {
   test(
+    'old playback differences are grouped by episode and formatted as time',
+    () {
+      CanonicalLibraryConflict conflict(String id, {int cycle = 0}) =>
+          CanonicalLibraryConflict(
+            conflictId: id,
+            localId: 'title',
+            fieldName: 'episodeProgress',
+            localValue: const {
+              'episode': {'season': 1, 'episode': 1.5, 'positionSeconds': 3},
+            },
+            incomingValue: {
+              'episode': {
+                'season': 1,
+                'episode': 1.5,
+                'positionSeconds': 69,
+                'watchCycle': cycle,
+              },
+            },
+            createdAt: DateTime.utc(2026),
+            state: 'open',
+          );
+      final first = conflict('one');
+      final groups = libraryPlaybackConflictGroups([
+        first,
+        conflict('two'),
+        conflict('three', cycle: 1),
+      ]);
+      expect(groups.map((group) => group.length), [2, 1]);
+      expect(
+        libraryConflictDetails(first),
+        'Local: Season 1 · Episode 1.5 · 0:03\nIncoming: Season 1 · Episode 1.5 · 1:09',
+      );
+    },
+  );
+  test(
     'targeted warning identifies catalog, values, IDs and actual edit dates',
     () {
       final conflict = CanonicalLibraryConflict(

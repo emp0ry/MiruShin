@@ -2,18 +2,45 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../catalog/application/catalog_mode.dart';
+import '../../catalog/application/catalog_status.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
 
 final libraryRefreshControllerProvider = Provider<LibraryRefreshController>((
   ref,
 ) {
   final sync = ref.watch(trackerSyncCoordinatorProvider);
-  return LibraryRefreshController(
-    (kind, force) => sync.refreshSelectedLibrary(mediaKind: kind, force: force),
-  );
+  return LibraryRefreshController((kind, force, onPriorityReady) async {
+    final snapshot = await sync.refreshSelectedLibrary(
+      mediaKind: kind,
+      force: force,
+      onPriorityReady: onPriorityReady,
+    );
+    // A successful manga read does not settle an outage for the anime list.
+    if (ref.mounted && kind == 'anime') {
+      final notice = ref.read(libraryOfflineNoticeProvider.notifier);
+      if (snapshot.catalogOutage != null) {
+        markCatalogOffline(
+          ref,
+          noticeProvider: libraryOfflineNoticeProvider,
+          mode: CatalogMode.anilist,
+          sourceName: 'AniList',
+          operation: 'library',
+          usingCache: snapshot.folders.isNotEmpty,
+          error: snapshot.catalogOutage,
+        );
+      } else if (!snapshot.fromCache ||
+          snapshot.refreshIssue == TrackerLibraryRefreshIssue.accountApproval ||
+          snapshot.refreshIssue == TrackerLibraryRefreshIssue.authentication ||
+          snapshot.refreshIssue == TrackerLibraryRefreshIssue.noSource) {
+        notice.clearIfMode(CatalogMode.anilist);
+      }
+    }
+    return snapshot;
+  });
 });
 
-/// Shared by gestures, the desktop button and lifecycle refreshes. The provider
+/// Shared by gestures and lifecycle refreshes. The provider
 /// is scoped to the coordinator's account, selected source and sync mode.
 class LibraryRefreshController {
   LibraryRefreshController(
@@ -21,50 +48,83 @@ class LibraryRefreshController {
     DateTime Function()? now,
     this.waitTimeout = const Duration(seconds: 30),
   }) : _now = now ?? DateTime.now;
-  final Future<TrackerLibrarySnapshot> Function(String, bool) _fetch;
+  final Future<TrackerLibrarySnapshot> Function(String, bool, void Function())
+  _fetch;
   final DateTime Function() _now;
   final Duration waitTimeout;
-  final Map<String, Future<void>> _inFlight = {};
-  final Map<String, Future<void>> _pending = {};
+  final _inFlight = <String, LibraryRefreshRequest>{};
   final Map<String, DateTime> _completed = {};
 
-  Future<void> refresh(String kind, {bool force = true}) {
-    final pending = _pending[kind];
-    if (pending != null) return pending;
+  LibraryRefreshRequest refresh(String kind) =>
+      _getOrStart(kind, force: true, manual: true)!;
+
+  Future<void> refreshInBackground(String kind, {required bool force}) async {
+    await _getOrStart(kind, force: force)?.result;
+  }
+
+  LibraryRefreshRequest? _getOrStart(
+    String kind, {
+    required bool force,
+    bool manual = false,
+  }) {
+    final running = _inFlight[kind];
+    // A pull after the active lists have loaded needs a new catalog read.
+    // Coalesce gestures before that point, including while the new read queues.
+    if (running != null &&
+        (!manual || (running._force && !running._priority.isCompleted))) {
+      return running;
+    }
     final completed = _completed[kind];
     if (!force &&
         completed != null &&
         _now().difference(completed) < const Duration(minutes: 1)) {
-      return Future.value();
+      return null;
     }
-    // A catalog refresh can queue behind a long outbox replay or server
-    // cooldown. Bound the UI wait without cancelling ordered sync writes.
-    // Keep sharing the actual read after a timeout, so Retry/resume cannot
-    // enqueue another full-list read every time the UI stops waiting.
-    final operation = _inFlight[kind] ?? _startFetch(kind, force);
-    late final Future<void> task;
-    task = operation.timeout(waitTimeout).whenComplete(() {
-      if (identical(_pending[kind], task)) _pending.remove(kind);
-    });
-    _pending[kind] = task;
-    return task;
-  }
 
-  Future<void> _startFetch(String kind, bool force) {
-    late final Future<void> operation;
-    operation =
-        Future<void>.sync(() async {
-          final result = await _fetch(kind, force);
-          if (result.fromCache) throw const LibraryRefreshUnavailable();
-          _completed[kind] = _now();
-        }).whenComplete(() {
-          if (identical(_inFlight[kind], operation)) _inFlight.remove(kind);
+    final priority = Completer<bool>();
+    late final LibraryRefreshRequest operation;
+    final result = Future<TrackerLibraryRefreshIssue?>.microtask(() async {
+      try {
+        if (running != null) await running.result;
+        final result = await _fetch(kind, force, () {
+          if (!priority.isCompleted) priority.complete(true);
         });
+        if (!result.fromCache) {
+          _completed[kind] = _now();
+        }
+        return result.fromCache
+            ? result.refreshIssue ?? TrackerLibraryRefreshIssue.unavailable
+            : null;
+      } on Object {
+        return TrackerLibraryRefreshIssue.unavailable;
+      } finally {
+        if (!priority.isCompleted) priority.complete(false);
+        if (identical(_inFlight[kind], operation)) _inFlight.remove(kind);
+      }
+    });
+    operation = LibraryRefreshRequest._(priority, result, waitTimeout, force);
     _inFlight[kind] = operation;
     return operation;
   }
 }
 
-class LibraryRefreshUnavailable implements Exception {
-  const LibraryRefreshUnavailable();
+class LibraryRefreshRequest {
+  const LibraryRefreshRequest._(
+    this._priority,
+    this.result,
+    this._waitTimeout,
+    this._force,
+  );
+
+  final Completer<bool> _priority;
+  Future<bool> get priorityReady => _priority.future;
+  final Future<TrackerLibraryRefreshIssue?> result;
+  final Duration _waitTimeout;
+  final bool _force;
+
+  /// Releases the pull indicator when the active lists are ready. The complete
+  /// catalog read can finish in the background.
+  Future<bool> waitForForeground() => priorityReady
+      .then((_) => true)
+      .timeout(_waitTimeout, onTimeout: () => false);
 }

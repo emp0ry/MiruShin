@@ -154,6 +154,14 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
               _appPage(context, state, const LibrarySyncPage()),
         ),
         GoRoute(
+          path: AppRoutes.libraryImport,
+          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
+            context,
+            state,
+            const LibrarySyncPage(accountReview: true),
+          ),
+        ),
+        GoRoute(
           path: AppRoutes.profile,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
             context,

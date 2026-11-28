@@ -317,8 +317,8 @@ class UserMediaState {
         ? patch.status ?? status
         : status;
     final int nextProgress = patch.touches(UserMediaField.progress)
-        ? canonicalEpisodeProgress(patch.progress ?? 0, mediaItem.episodeCount)
-        : canonicalEpisodeProgress(progress, mediaItem.episodeCount);
+        ? canonicalEpisodeProgress(patch.progress ?? 0, null)
+        : progress;
     final bool hasStarted =
         nextProgress > 0 ||
         nextStatus == AniListListStatus.current ||
@@ -1396,10 +1396,7 @@ List<AniListAnimeListFolder> foldersFromUserMediaStates(
         state.providerStates[state.source];
     final ProviderUserMediaState? aniListState =
         state.providerStates[TrackerSource.anilist];
-    final int displayProgress = canonicalEpisodeProgress(
-      state.progress,
-      state.mediaItem.episodeCount,
-    );
+    final int displayProgress = canonicalEpisodeProgress(state.progress, null);
     final AniListListStatus displayStatus = state.status;
     grouped
         .putIfAbsent(displayStatus, () => <AniListAnimeListEntry>[])

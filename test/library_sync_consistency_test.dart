@@ -1335,10 +1335,31 @@ void main() {
         trackerTargets: const {},
       );
       expect(await conflicts(b), 1);
+      final playback = (await b.watchConflicts().first).single;
+      await b.database
+          .into(b.database.libraryConflictRecords)
+          .insert(
+            LibraryConflictRecordsCompanion.insert(
+              conflictId: 'legacy-metadata-prompt',
+              localId: playback.localId,
+              fieldName: 'metadata',
+              localValueJson: '{}',
+              incomingValueJson: '{}',
+              createdAtMs: 1,
+            ),
+          );
       await b.database.customStatement(
         'UPDATE episode_state_records SET position_seconds = 90',
       );
-      await b.repairSyncConsistency();
+      await b.retireLegacyDiagnosticConflicts();
+      expect(await conflicts(b), 0);
+      final metadata = await b.database
+          .customSelect(
+            "SELECT state FROM library_conflict_records WHERE conflict_id = 'legacy-metadata-prompt'",
+          )
+          .getSingle();
+      expect(metadata.read<String>('state'), 'resolved');
+      await b.retireLegacyDiagnosticConflicts();
       expect(await conflicts(b), 0);
     },
   );

@@ -103,6 +103,7 @@ class LocalLibraryController extends Notifier<List<LibraryItem>> {
     bool completed = false,
     MediaItem? mediaItem,
     bool persistCanonical = true,
+    DateTime? copiedFrom,
   }) async {
     // Capture the workspace repository before the first async gap. Reading
     // through `ref` after playback/navigation has disposed this notifier is
@@ -127,6 +128,9 @@ class LocalLibraryController extends Notifier<List<LibraryItem>> {
           durationSeconds: durationSeconds,
           completed: completed,
           mediaItem: canonicalMedia,
+          occurredAt: copiedFrom,
+          onlyIfMissing: copiedFrom != null,
+          recordActivity: copiedFrom == null,
         );
       } on Object {
         // Persist the legacy checkpoint below. A later app launch retries the
@@ -138,7 +142,7 @@ class LocalLibraryController extends Notifier<List<LibraryItem>> {
     final checkpoint = EpisodeProgress(
       positionSeconds: positionSeconds,
       durationSeconds: durationSeconds,
-      updatedAt: DateTime.now(),
+      updatedAt: copiedFrom ?? DateTime.now(),
       completed: completed,
     );
     _episodeProgress[key] = checkpoint;

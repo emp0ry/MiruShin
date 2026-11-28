@@ -245,6 +245,48 @@ void main() {
     },
   );
 
+  test(
+    'AniList can return to the value it had before a confirmed local edit',
+    () async {
+      final repo = await sourceLibrary();
+      await ingest(repo, TrackerSource.anilist, [
+        sample(progress: 12, hour: 1),
+      ], followCatalog: true);
+      await edit(
+        repo,
+        UserMediaPatch(progress: 11),
+        2,
+        targets: {TrackerSource.anilist},
+      );
+      await ingest(repo, TrackerSource.anilist, [
+        sample(progress: 12, hour: 1),
+      ], followCatalog: true);
+      expect((await repo.loadTrackingStates()).single.progress, 11);
+
+      final job = (await repo.loadJournal()).single;
+      await repo.database.customStatement(
+        "UPDATE outbox_delivery_records SET state = 'confirmed', confirmed_at_ms = ? "
+        "WHERE operation_id = ? AND target = 'anilist'",
+        [
+          epoch.add(const Duration(hours: 3)).millisecondsSinceEpoch,
+          job.operationId!,
+        ],
+      );
+      await repo.saveJournal([]);
+      await ingest(repo, TrackerSource.anilist, [
+        sample(progress: 12, hour: 3),
+      ], followCatalog: true);
+      expect((await repo.loadTrackingStates()).single.progress, 11);
+
+      await ingest(repo, TrackerSource.anilist, [
+        sample(progress: 12, hour: 4),
+      ], followCatalog: true);
+      expect((await repo.loadTrackingStates()).single.progress, 12);
+      expect(await repo.loadJournal(), isEmpty);
+      expect(await repo.watchConflicts().first, isEmpty);
+    },
+  );
+
   test('catalog mode accepts an external edit without a timestamp', () async {
     final repo = await sourceLibrary();
     final zero = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
@@ -307,7 +349,11 @@ void main() {
           (await repo.loadTrackingStates()).single.progress,
           remoteHour > 3 ? 4 : 7,
         );
-        expect(await repo.watchConflicts().first, isEmpty);
+        final conflicts = await repo.watchConflicts().first;
+        expect(
+          conflicts.map((conflict) => conflict.fieldName),
+          remoteHour == 3 ? ['progress'] : isEmpty,
+        );
         if (remoteHour <= 3) {
           expect(
             (await repo.loadJournal()).any(

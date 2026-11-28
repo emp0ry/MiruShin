@@ -11,17 +11,22 @@ import '../application/catalog_status.dart';
 final Uri _aniListDiscordUri = Uri.parse('https://discord.com/invite/anilist');
 
 class CatalogOfflineBanner extends ConsumerWidget {
-  const CatalogOfflineBanner({this.horizontalInset = 0, super.key});
+  const CatalogOfflineBanner({
+    this.horizontalInset = 0,
+    this.noticeProvider,
+    super.key,
+  });
 
   /// Board and Discovery already inherit page padding from [AdaptivePage].
   /// Standalone placements such as Library can opt into the same side inset.
   final double horizontalInset;
+  final NotifierProvider<CatalogOfflineNoticeController, CatalogOfflineNotice?>?
+  noticeProvider;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogOfflineNotice? notice = ref.watch(
-      catalogOfflineNoticeProvider,
-    );
+    final provider = noticeProvider ?? catalogOfflineNoticeProvider;
+    final CatalogOfflineNotice? notice = ref.watch(provider);
     final CatalogMode mode = ref.watch(catalogModeProvider);
     if (notice == null || notice.mode != mode) {
       return const SizedBox.shrink();
@@ -49,9 +54,7 @@ class CatalogOfflineBanner extends ConsumerWidget {
             children: <Widget>[
               IconButton(
                 key: const ValueKey<String>('catalog-offline-banner-dismiss'),
-                onPressed: () => ref
-                    .read(catalogOfflineNoticeProvider.notifier)
-                    .dismiss(notice),
+                onPressed: () => ref.read(provider.notifier).dismiss(notice),
                 icon: const Icon(Icons.close_rounded, size: 18),
                 tooltip: 'Dismiss',
                 color: colorScheme.onErrorContainer,

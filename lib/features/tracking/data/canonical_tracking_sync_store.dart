@@ -49,6 +49,7 @@ class CanonicalTrackingSyncStore
       try {
         await _repository.recoverLegacyOperationDeliveries();
         await _repository.repairSyncConsistency();
+        await _repository.retireLegacyDiagnosticConflicts();
         await _repository.recoverIndependentSyncBacklog();
       } on Object {
         // Recovery is best-effort. Existing journal entries are untouched by

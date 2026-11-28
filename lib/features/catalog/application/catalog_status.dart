@@ -57,6 +57,11 @@ final catalogOfflineNoticeProvider =
       CatalogOfflineNoticeController.new,
     );
 
+final libraryOfflineNoticeProvider =
+    NotifierProvider<CatalogOfflineNoticeController, CatalogOfflineNotice?>(
+      CatalogOfflineNoticeController.new,
+    );
+
 class CatalogOfflineNoticeController extends Notifier<CatalogOfflineNotice?> {
   final Set<CatalogMode> _dismissedUntilOnline = <CatalogMode>{};
 
@@ -95,9 +100,11 @@ void markCatalogOffline(
   Object? error,
   String? fallbackSourceName,
   bool localProcessingFailure = false,
+  NotifierProvider<CatalogOfflineNoticeController, CatalogOfflineNotice?>?
+  noticeProvider,
 }) {
   ref
-      .read(catalogOfflineNoticeProvider.notifier)
+      .read((noticeProvider ?? catalogOfflineNoticeProvider).notifier)
       .show(
         CatalogOfflineNotice(
           mode: mode,

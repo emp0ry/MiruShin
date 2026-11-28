@@ -1057,6 +1057,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         durationSeconds: best.durationSeconds,
         completed: best.completed,
         mediaItem: _trackingMediaItem(item),
+        copiedFrom: best.updatedAt,
       );
     }
     return best;

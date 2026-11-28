@@ -127,6 +127,8 @@ class SettingsPage extends ConsumerWidget {
           const SizedBox(height: AppSpacing.lg),
           const _BackupSection(),
           const SizedBox(height: AppSpacing.lg),
+          const _LibraryDiagnosticsSection(),
+          const SizedBox(height: AppSpacing.lg),
           _CacheSection(settings: settings, controller: controller),
           const SizedBox(height: AppSpacing.lg),
           const _AboutSection(),
@@ -496,18 +498,43 @@ class _AniListSettingsShortcutSection extends StatelessWidget {
   }
 }
 
-class _LibrarySyncSection extends StatelessWidget {
+class _LibrarySyncSection extends ConsumerWidget {
   const _LibrarySyncSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasPendingImports =
+        ref.watch(pendingProviderAccountPreviewsProvider).value?.isNotEmpty ==
+        true;
+    return SettingsSection(
+      title: context.t('Library sync'),
+      icon: Icons.sync,
+      children: <Widget>[
+        const LibrarySyncSourceRow(),
+        if (hasPendingImports)
+          SettingsRow(
+            title: context.t('New tracker account needs review'),
+            trailing: FilledButton(
+              onPressed: () => context.go(AppRoutes.libraryImport),
+              child: Text(context.t('Import library')),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _LibraryDiagnosticsSection extends StatelessWidget {
+  const _LibraryDiagnosticsSection();
 
   @override
   Widget build(BuildContext context) {
     return SettingsSection(
-      title: context.t('Library Log'),
+      title: context.t('Diagnostics'),
       icon: Icons.history_rounded,
       children: <Widget>[
-        const LibrarySyncSourceRow(),
         SettingsRow(
-          title: context.t('Library history'),
+          title: context.t('Library Log'),
           subtitle: context.t(
             'See library changes, fix sync issues, and undo changes.',
           ),

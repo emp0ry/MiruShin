@@ -63,7 +63,7 @@ void main() {
           overrides: [
             libraryRefreshControllerProvider.overrideWithValue(
               LibraryRefreshController(
-                (_, _) async =>
+                (_, _, _) async =>
                     const TrackerLibrarySnapshot(folders: [], fromCache: false),
               ),
             ),
@@ -147,7 +147,7 @@ void main() {
         overrides: [
           libraryRefreshControllerProvider.overrideWithValue(
             LibraryRefreshController(
-              (_, _) async =>
+              (_, _, _) async =>
                   const TrackerLibrarySnapshot(folders: [], fromCache: false),
             ),
           ),
@@ -266,7 +266,7 @@ void main() {
         overrides: [
           libraryRefreshControllerProvider.overrideWithValue(
             LibraryRefreshController(
-              (_, _) async =>
+              (_, _, _) async =>
                   const TrackerLibrarySnapshot(folders: [], fromCache: false),
             ),
           ),
@@ -323,7 +323,7 @@ void main() {
         overrides: [
           libraryRefreshControllerProvider.overrideWithValue(
             LibraryRefreshController(
-              (_, _) async =>
+              (_, _, _) async =>
                   const TrackerLibrarySnapshot(folders: [], fromCache: false),
             ),
           ),
@@ -379,7 +379,7 @@ void main() {
           overrides: [
             libraryRefreshControllerProvider.overrideWithValue(
               LibraryRefreshController(
-                (_, _) async =>
+                (_, _, _) async =>
                     const TrackerLibrarySnapshot(folders: [], fromCache: false),
               ),
             ),
@@ -477,7 +477,7 @@ void main() {
           overrides: [
             libraryRefreshControllerProvider.overrideWithValue(
               LibraryRefreshController(
-                (_, _) async =>
+                (_, _, _) async =>
                     const TrackerLibrarySnapshot(folders: [], fromCache: false),
               ),
             ),
@@ -588,7 +588,7 @@ void main() {
           overrides: [
             libraryRefreshControllerProvider.overrideWithValue(
               LibraryRefreshController(
-                (_, _) async =>
+                (_, _, _) async =>
                     const TrackerLibrarySnapshot(folders: [], fromCache: false),
               ),
             ),
@@ -699,7 +699,7 @@ void main() {
           overrides: [
             libraryRefreshControllerProvider.overrideWithValue(
               LibraryRefreshController(
-                (_, _) async =>
+                (_, _, _) async =>
                     const TrackerLibrarySnapshot(folders: [], fromCache: false),
               ),
             ),
@@ -840,7 +840,7 @@ void main() {
           overrides: [
             libraryRefreshControllerProvider.overrideWithValue(
               LibraryRefreshController(
-                (_, _) async =>
+                (_, _, _) async =>
                     const TrackerLibrarySnapshot(folders: [], fromCache: false),
               ),
             ),
@@ -993,7 +993,7 @@ void main() {
         overrides: [
           libraryRefreshControllerProvider.overrideWithValue(
             LibraryRefreshController(
-              (_, _) async =>
+              (_, _, _) async =>
                   const TrackerLibrarySnapshot(folders: [], fromCache: false),
             ),
           ),
@@ -1059,7 +1059,7 @@ void main() {
         overrides: [
           libraryRefreshControllerProvider.overrideWithValue(
             LibraryRefreshController(
-              (_, _) async =>
+              (_, _, _) async =>
                   const TrackerLibrarySnapshot(folders: [], fromCache: false),
             ),
           ),
@@ -1125,7 +1125,7 @@ void main() {
         overrides: [
           libraryRefreshControllerProvider.overrideWithValue(
             LibraryRefreshController(
-              (_, _) async =>
+              (_, _, _) async =>
                   const TrackerLibrarySnapshot(folders: [], fromCache: false),
             ),
           ),
@@ -1172,7 +1172,7 @@ void main() {
         overrides: [
           libraryRefreshControllerProvider.overrideWithValue(
             LibraryRefreshController(
-              (_, _) async =>
+              (_, _, _) async =>
                   const TrackerLibrarySnapshot(folders: [], fromCache: false),
             ),
           ),
@@ -1243,7 +1243,7 @@ void main() {
           overrides: [
             libraryRefreshControllerProvider.overrideWithValue(
               LibraryRefreshController(
-                (_, _) async =>
+                (_, _, _) async =>
                     const TrackerLibrarySnapshot(folders: [], fromCache: false),
               ),
             ),

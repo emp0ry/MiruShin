@@ -15,6 +15,7 @@ import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../profile/domain/anilist_profile_models.dart';
+import '../../settings/application/settings_state.dart';
 import '../application/anilist_library_provider.dart';
 import '../application/local_first_sync_engine.dart';
 import '../application/tracker_library_provider.dart';
@@ -315,10 +316,9 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
             .toList(growable: false)
       : const <String>[];
 
-  int clampProgress(int value) {
-    final int max = total == null || total <= 0 ? 100000 : total;
-    return value.clamp(0, max).toInt();
-  }
+  // A catalog may publish a new episode before cached metadata reflects it.
+  // Preserve the user's explicit count and let the tracker confirm the edit.
+  int clampProgress(int value) => value.clamp(0, 100000);
 
   return showModalBottomSheet<AniListEntryEditDraft>(
     context: context,
@@ -960,6 +960,10 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                           !isManga &&
                                               chosenStatus ==
                                                   AniListListStatus.completed &&
+                                              (entry.id <= 0 ||
+                                                  entry.status !=
+                                                      AniListListStatus
+                                                          .completed) &&
                                               total != null &&
                                               total > 0
                                           ? total
@@ -1084,6 +1088,7 @@ Future<AniListEntrySaveResult> saveAniListEntryEdit({
   final int effectiveProgress =
       !isManga &&
           effectiveStatus == AniListListStatus.completed &&
+          (isNewEntry || entry.status != AniListListStatus.completed) &&
           knownEpisodeTotal != null &&
           knownEpisodeTotal > 0
       ? knownEpisodeTotal
@@ -1285,9 +1290,17 @@ Future<AniListEntrySaveResult> saveAniListEntryEdit({
   container.invalidate(trackerLocalAnimeLibraryProvider);
   final bool queued = result.pendingTargets.isNotEmpty;
   if (showSuccessSnack && context.mounted) {
+    final needsAniListSignIn =
+        result.pendingTargets.contains(TrackerSource.anilist) &&
+        !container.read(settingsProvider).hasAniListSession;
+    final message = needsAniListSignIn
+        ? 'Saved on this device. Reconnect AniList to sync this change.'
+        : queued
+        ? 'Saved on this device. Sync is pending.'
+        : 'Saved to Library';
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(context.t('Saved to Library'))));
+    ).showSnackBar(SnackBar(content: Text(context.t(message))));
   }
   return queued ? AniListEntrySaveResult.queued : AniListEntrySaveResult.saved;
 }

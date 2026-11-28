@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/google_drive_sync_controller.dart';
+import '../../library/application/library_refresh_controller.dart';
 import '../../settings/application/settings_state.dart';
 import 'tracker_library_provider.dart';
 import 'tracker_sync_coordinator.dart';
@@ -61,12 +62,20 @@ final trackerReconciliationLifecycleProvider = Provider<Future<void> Function()>
         final TrackerSyncCoordinator coordinator = ref.read(
           trackerSyncCoordinatorProvider,
         );
-        // Queue both kinds on each provider's lane immediately. A stalled
-        // catalog must not hold up another catalog's manga reconciliation.
+        final refresh = ref.read(libraryRefreshControllerProvider);
+        final otherSources = {settings.primaryTrackerSource};
+        // The selected catalog shares its requests with pull-to-refresh.
+        // Outgoing catalogs retain their independent reconciliation lanes.
         await Future.wait([
-          coordinator.refreshAllConnectedLibraries(force: force),
+          refresh.refreshInBackground('anime', force: force),
+          refresh.refreshInBackground('manga', force: force),
+          coordinator.refreshAllConnectedLibraries(
+            excluded: otherSources,
+            force: force,
+          ),
           coordinator.refreshAllConnectedLibraries(
             mediaKind: 'manga',
+            excluded: otherSources,
             force: force,
           ),
         ]);
@@ -104,9 +113,7 @@ final trackerReconciliationLifecycleProvider = Provider<Future<void> Function()>
     unawaited(() async {
       await ref.read(settingsProvider.notifier).ready;
       if (disposed) return;
-      // Reconciliation stays automatic, but does not compete with the first UI
-      // frame, cached Board and local-library open on slower mobile devices.
-      schedule(force: true, delay: const Duration(seconds: 3));
+      schedule(force: true, delay: Duration.zero);
     }());
 
     ref.listen(

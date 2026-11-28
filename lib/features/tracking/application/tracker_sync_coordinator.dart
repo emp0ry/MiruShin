@@ -84,6 +84,7 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((
     settingsProvider.select(
       (SettingsState settings) => (
         anilistViewerId: settings.anilistViewerId,
+        selectedLibraryAniListId: settings.selectedLibraryAniListId,
         anilistAccessToken: settings.anilistAccessToken,
         malViewerId: settings.malViewerId,
         hasMalSession: settings.hasMalSession,
@@ -126,16 +127,29 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((
   return coordinator;
 });
 
+enum TrackerLibraryRefreshIssue {
+  noSource,
+  waitingForDrive,
+  accountApproval,
+  authentication,
+  rateLimited,
+  unavailable,
+}
+
 class TrackerLibrarySnapshot {
   const TrackerLibrarySnapshot({
     required this.folders,
     this.remoteSource,
     required this.fromCache,
+    this.refreshIssue,
+    this.catalogOutage,
   });
 
   final List<AniListAnimeListFolder> folders;
   final TrackerSource? remoteSource;
   final bool fromCache;
+  final TrackerLibraryRefreshIssue? refreshIssue;
+  final Object? catalogOutage;
 }
 
 class TrackerEpisodeProgress {
@@ -229,7 +243,6 @@ class TrackerSyncCoordinator {
   Future<void> _mutationTail = Future<void>.value();
   final Map<TrackerSource, Future<void>> _providerTails = {};
   final Set<Future<void>> _networkWork = {};
-  final Set<TrackerSource> _initializedProviders = {};
   final Map<(TrackerSource, String), DateTime> _snapshotCompletedAt = {};
   final Map<TrackerSource, Timer> _retryTimers = {};
   final Map<TrackerSource, String> _authBlockedCredentials = {};
@@ -352,7 +365,7 @@ class TrackerSyncCoordinator {
       mediaId: mediaId,
     );
     final Set<TrackerSource> resolvedTargets =
-        targets ?? _connectedTargets(identity);
+        targets ?? _mutationAccountIds.keys.toSet();
     int? canonicalTotal = mediaItem?.episodeCount;
     if (canonicalTotal == null && status == AniListListStatus.completed) {
       for (final UserMediaState state in await _store.loadStates()) {
@@ -363,7 +376,9 @@ class TrackerSyncCoordinator {
       }
     }
     final bool completesAnime =
-        status == AniListListStatus.completed && identity.mediaKind == 'anime';
+        status == AniListListStatus.completed &&
+        identity.mediaKind == 'anime' &&
+        (fields == null || fields.contains(UserMediaField.status));
     if (completesAnime && (canonicalTotal == null || canonicalTotal <= 0)) {
       throw StateError(
         'Enter the final episode count before marking Completed.',
@@ -374,7 +389,7 @@ class TrackerSyncCoordinator {
         ? canonicalTotal
         : progress == null
         ? null
-        : canonicalEpisodeProgress(progress, canonicalTotal);
+        : canonicalEpisodeProgress(progress, null);
     final DateTime? safeCompletedAt = status == AniListListStatus.completed
         ? completedAt ?? DateTime.now().toUtc()
         : completedAt;
@@ -461,7 +476,7 @@ class TrackerSyncCoordinator {
     final SyncDispatchResult result = await engine.recordMutation(
       identity: identity,
       patch: UserMediaPatch(delete: true),
-      targets: targets ?? _connectedTargets(identity),
+      targets: targets ?? _mutationAccountIds.keys.toSet(),
       mediaTitle: mediaTitle,
       providerEntryIds: providerEntryIds,
       backgroundDelivery: true,
@@ -478,6 +493,12 @@ class TrackerSyncCoordinator {
         _accountIds.keys.map(
           (source) =>
               _serialProvider(source, () async {
+                final jobs = await _store.loadJournal();
+                final pendingKinds = {
+                  for (final job in jobs)
+                    if (job.tracks(source)) job.identity.mediaKind,
+                };
+                if (pendingKinds.isEmpty) return;
                 if (!await _canContactTrackers()) {
                   _retryTimers[source]?.cancel();
                   _retryTimers[source] = Timer(
@@ -491,23 +512,24 @@ class TrackerSyncCoordinator {
                   return;
                 }
                 final engine = await _engine(source: source);
-                if (!_initializedProviders.contains(source)) {
-                  final anime = await _pullSnapshot(engine, source, 'anime');
-                  if (anime.fromCache || anime.requiresAccountApproval) {
-                    await _scheduleRetry(source);
-                    return;
+                for (final kind in ['anime', 'manga']) {
+                  if (!pendingKinds.contains(kind)) continue;
+                  if (!_snapshotCompletedAt.containsKey((source, kind))) {
+                    final result = await _pullSnapshot(
+                      engine,
+                      source,
+                      kind,
+                      prioritizeActiveEntries:
+                          source == _settings.primaryTrackerSource &&
+                          kind == 'anime',
+                    );
+                    if (result.fromCache || result.requiresAccountApproval) {
+                      if (await _providerDeferred(source)) break;
+                      continue;
+                    }
                   }
-                  final manga = await _pullSnapshot(engine, source, 'manga');
-                  if (anime.fromCache ||
-                      manga.fromCache ||
-                      anime.requiresAccountApproval ||
-                      manga.requiresAccountApproval) {
-                    await _scheduleRetry(source);
-                    return;
-                  }
-                  _initializedProviders.add(source);
+                  await engine.flush(mediaKind: kind);
                 }
-                await engine.flush();
                 await _scheduleRetry(source);
                 _invalidateHealth();
               }).catchError((Object error) {
@@ -520,26 +542,34 @@ class TrackerSyncCoordinator {
     }
   }
 
-  /// Manual Library refresh reads only the chosen source/kind. Delivery and
-  /// initialization of other kinds continue independently in the background.
+  /// Refreshes the selected catalog and publishes active entries before a full
+  /// forced read. Tracker delivery can continue after that complete snapshot.
   Future<TrackerLibrarySnapshot> refreshSelectedLibrary({
     required String mediaKind,
     bool force = false,
+    void Function()? onPriorityReady,
   }) async {
     final source = _settings.primaryTrackerSource;
-    if (!_accountIds.containsKey(source) || !await _canContactTrackers()) {
-      return _cachedSnapshot(mediaKind);
+    if (!_accountIds.containsKey(source)) {
+      return _cachedSnapshot(
+        mediaKind,
+        issue: _mutationAccountIds.containsKey(source)
+            ? TrackerLibraryRefreshIssue.authentication
+            : TrackerLibraryRefreshIssue.noSource,
+      );
+    }
+    if (!await _canContactTrackers()) {
+      return _cachedSnapshot(
+        mediaKind,
+        issue: TrackerLibraryRefreshIssue.waitingForDrive,
+      );
     }
     final result = await _refreshSource(
       source,
       mediaKind,
       force: force,
-      initializeOtherKind: false,
-      deliverAfterRefresh: false,
+      onPriorityReady: force ? onPriorityReady : null,
     );
-    if (!result.fromCache && !result.requiresAccountApproval) {
-      unawaited(flushPending());
-    }
     return TrackerLibrarySnapshot(
       folders: foldersFromUserMediaStates(
         result.states
@@ -548,7 +578,44 @@ class TrackerSyncCoordinator {
       ),
       remoteSource: result.remoteSource,
       fromCache: result.fromCache || result.requiresAccountApproval,
+      refreshIssue: result.requiresAccountApproval
+          ? TrackerLibraryRefreshIssue.accountApproval
+          : result.fromCache
+          ? await _libraryRefreshIssue(source)
+          : null,
+      catalogOutage:
+          source == TrackerSource.anilist &&
+              result.fromCache &&
+              _isAniListOutage(result.readError)
+          ? result.readError
+          : null,
     );
+  }
+
+  bool _isAniListOutage(Object? error) {
+    if (error is! DioException) return false;
+    final status = error.response?.statusCode;
+    if (status != null) return status >= 500 && status < 600;
+    return switch (error.type) {
+      DioExceptionType.connectionError ||
+      DioExceptionType.connectionTimeout ||
+      DioExceptionType.sendTimeout ||
+      DioExceptionType.receiveTimeout => true,
+      _ => false,
+    };
+  }
+
+  Future<TrackerLibraryRefreshIssue> _libraryRefreshIssue(
+    TrackerSource source,
+  ) async {
+    final health = (await _store.loadHealth())[source];
+    if (health?.availability == TrackerProviderAvailability.authRequired) {
+      return TrackerLibraryRefreshIssue.authentication;
+    }
+    if (health?.lastError?.startsWith('Rate limited;') == true) {
+      return TrackerLibraryRefreshIssue.rateLimited;
+    }
+    return TrackerLibraryRefreshIssue.unavailable;
   }
 
   Future<TrackerLibrarySnapshot> refreshAnimeLibrary({
@@ -590,15 +657,25 @@ class TrackerSyncCoordinator {
   Future<LocalFirstLibraryResult> _pullSnapshot(
     LocalFirstSyncEngine engine,
     TrackerSource source,
-    String kind,
-  ) async {
+    String kind, {
+    bool prioritizeActiveEntries = false,
+    void Function()? onPriorityReady,
+  }) async {
     final result = await engine.refreshAllProviderSnapshots(
       providerOrder: [source],
       mediaKind: kind,
       deliverAfterRefresh: false,
+      prioritizeActiveEntries: prioritizeActiveEntries,
+      onPriorityReady: onPriorityReady,
+      // A failed manga list read doesn't make the anime list unavailable.
+      // Authentication and rate limits still apply to the whole account.
+      recordReadFailure: kind != 'manga',
     );
     if (!result.fromCache && !result.requiresAccountApproval) {
       _snapshotCompletedAt[(source, kind)] = DateTime.now().toUtc();
+    }
+    if (result.requiresAccountApproval && _ref.mounted) {
+      _ref.invalidate(pendingProviderAccountPreviewsProvider);
     }
     return result;
   }
@@ -607,8 +684,7 @@ class TrackerSyncCoordinator {
     TrackerSource source,
     String kind, {
     bool force = false,
-    bool initializeOtherKind = true,
-    bool deliverAfterRefresh = true,
+    void Function()? onPriorityReady,
   }) {
     final requestedAt = DateTime.now().toUtc();
     return _serialProvider(source, () async {
@@ -630,22 +706,15 @@ class TrackerSyncCoordinator {
         );
       }
       final engine = await _engine(source: source);
-      final result = await _pullSnapshot(engine, source, kind);
+      final result = await _pullSnapshot(
+        engine,
+        source,
+        kind,
+        prioritizeActiveEntries: onPriorityReady != null,
+        onPriorityReady: onPriorityReady,
+      );
       if (!result.fromCache && !result.requiresAccountApproval) {
-        // Reconcile the other kind before the first replay of this account.
-        if (initializeOtherKind && !_initializedProviders.contains(source)) {
-          final other = await _pullSnapshot(
-            engine,
-            source,
-            kind == 'anime' ? 'manga' : 'anime',
-          );
-          if (!other.fromCache && !other.requiresAccountApproval) {
-            _initializedProviders.add(source);
-          }
-        }
-        if (deliverAfterRefresh && _initializedProviders.contains(source)) {
-          await engine.flush();
-        }
+        await engine.flush(mediaKind: kind);
       }
       await _scheduleRetry(source);
       _invalidateHealth();
@@ -797,13 +866,17 @@ class TrackerSyncCoordinator {
     return !_shuttingDown && allowed;
   }
 
-  Future<TrackerLibrarySnapshot> _cachedSnapshot(String mediaKind) async {
+  Future<TrackerLibrarySnapshot> _cachedSnapshot(
+    String mediaKind, {
+    TrackerLibraryRefreshIssue? issue,
+  }) async {
     final List<UserMediaState> states = await _store.loadStates();
     return TrackerLibrarySnapshot(
       folders: foldersFromUserMediaStates(
         states.where((state) => state.identity.mediaKind == mediaKind).toList(),
       ),
       fromCache: true,
+      refreshIssue: issue,
     );
   }
 
@@ -841,15 +914,6 @@ class TrackerSyncCoordinator {
         _invalidateHealth();
       });
 
-  Set<TrackerSource> _connectedTargets(MediaIdentity identity) {
-    final SettingsState settings = _settings;
-    return <TrackerSource>{
-      if (settings.anilistAccessToken.trim().isNotEmpty) TrackerSource.anilist,
-      if (settings.hasMalSession) TrackerSource.mal,
-      if (settings.hasShikimoriSession) TrackerSource.shikimori,
-    };
-  }
-
   Future<LocalFirstSyncEngine> _engine({TrackerSource? source}) async {
     return LocalFirstSyncEngine(
       store: _store,
@@ -867,14 +931,7 @@ class TrackerSyncCoordinator {
   LocalFirstSyncEngine _localEngine() => LocalFirstSyncEngine(
     store: _store,
     adapters: const <TrackerSource, TrackerProviderAdapter>{},
-    targetAccountIds: <TrackerSource, String>{
-      if (_settings.hasAniListSession && _settings.anilistViewerId != null)
-        TrackerSource.anilist: '${_settings.anilistViewerId}',
-      if (_settings.hasMalSession && _settings.malViewerId != null)
-        TrackerSource.mal: '${_settings.malViewerId}',
-      if (_settings.hasShikimoriSession && _settings.shikimoriViewerId != null)
-        TrackerSource.shikimori: '${_settings.shikimoriViewerId}',
-    },
+    targetAccountIds: _mutationAccountIds,
     primary: _settings.effectivePrimaryTrackerSource,
   );
 
@@ -1022,6 +1079,18 @@ class TrackerSyncCoordinator {
       TrackerSource.shikimori: '${_settings.shikimoriViewerId}',
   };
 
+  // A retained AniList library belongs to the same account even while signed
+  // out. Queue against that account now and only deliver after it reconnects.
+  Map<TrackerSource, String> get _mutationAccountIds {
+    final accountIds = _accountIds;
+    final aniListId =
+        _settings.anilistViewerId ?? _settings.selectedLibraryAniListId;
+    if (aniListId != null) {
+      accountIds[TrackerSource.anilist] = '$aniListId';
+    }
+    return accountIds;
+  }
+
   void _scheduleDelivery() {
     if (_shuttingDown) return;
     _deliveryDebounce?.cancel();
@@ -1052,7 +1121,7 @@ class TrackerSyncCoordinator {
     if (blocked != null && blocked == _credentials(source)) return true;
     if (blocked != null) {
       _authBlockedCredentials.remove(source);
-      _initializedProviders.remove(source);
+      _snapshotCompletedAt.removeWhere((key, _) => key.$1 == source);
     }
     final health = (await _store.loadHealth())[source];
     if (health?.nextRetryAt?.isAfter(DateTime.now().toUtc()) != true) {
@@ -1072,9 +1141,6 @@ class TrackerSyncCoordinator {
     if (health?.consecutiveFailures != 0 &&
         health?.consecutiveFailures != null) {
       _snapshotCompletedAt.removeWhere((key, _) => key.$1 == source);
-      _initializedProviders.remove(
-        source,
-      ); // Pull before replay after recovery.
     }
     final journal = await _store.loadJournal();
     if (!journal.any((job) => job.tracks(source))) return;
@@ -1198,7 +1264,7 @@ abstract class _AcknowledgingAdapter
 }
 
 class _AniListAdapter extends _AcknowledgingAdapter
-    implements TrackerFavoriteReadbackAdapter {
+    implements TrackerFavoriteReadbackAdapter, ActiveTrackerListAdapter {
   _AniListAdapter({
     required this.client,
     required this.viewerId,
@@ -1236,21 +1302,28 @@ class _AniListAdapter extends _AcknowledgingAdapter
   }
 
   @override
-  Future<List<UserMediaState>> fetchAnimeList() async {
-    try {
-      final List<AniListAnimeListFolder> folders = await client
-          .fetchMediaListCollection(userId: viewerId, type: 'ANIME');
-      return userMediaStatesFromFolders(folders, source: source);
-    } on DioException catch (error) {
-      _throwAuthentication(source, error);
-    }
-  }
+  Future<List<UserMediaState>> fetchAnimeList() => _fetchList('ANIME');
 
   @override
-  Future<List<UserMediaState>> fetchMangaList() async {
+  Future<List<UserMediaState>> fetchMangaList() => _fetchList('MANGA');
+
+  @override
+  Future<List<UserMediaState>> fetchActiveList(String mediaKind) => _fetchList(
+    mediaKind == 'manga' ? 'MANGA' : 'ANIME',
+    statuses: const ['CURRENT', 'REPEATING'],
+  );
+
+  Future<List<UserMediaState>> _fetchList(
+    String type, {
+    List<String>? statuses,
+  }) async {
     try {
       final List<AniListAnimeListFolder> folders = await client
-          .fetchMediaListCollection(userId: viewerId, type: 'MANGA');
+          .fetchMediaListCollection(
+            userId: viewerId,
+            type: type,
+            statusIn: statuses,
+          );
       return userMediaStatesFromFolders(folders, source: source);
     } on DioException catch (error) {
       _throwAuthentication(source, error);
@@ -1363,6 +1436,15 @@ class _AniListAdapter extends _AcknowledgingAdapter
             ? _fuzzyDateInput(mutation.patch.completedAt)
             : null,
       );
+      final reportedProgress = mutationResponse?['progress'];
+      if (mutation.patch.touches(UserMediaField.progress) &&
+          reportedProgress is num &&
+          reportedProgress.toInt() != (mutation.patch.progress ?? 0)) {
+        throw TrackerMutationRejectedException(
+          'AniList returned episode progress ${reportedProgress.toInt()} '
+          'for the requested value ${mutation.patch.progress ?? 0}.',
+        );
+      }
     } on DioException catch (error) {
       _throwAuthentication(source, error);
     }

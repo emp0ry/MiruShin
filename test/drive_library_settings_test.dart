@@ -50,7 +50,16 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Синхронизировать полную библиотеку'), findsOneWidget);
+        expect(
+          find.text('Полная синхронизация библиотеки (экспериментально)'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'Полная синхронизация библиотеки может идти очень медленно.',
+          ),
+          findsOneWidget,
+        );
         expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
         await tester.tap(find.byType(Switch));
         await tester.pumpAndSettle();
