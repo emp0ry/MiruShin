@@ -2647,7 +2647,7 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
         SettingsRow(
           title: context.t('Full MiruShin backup'),
           subtitle: context.t(
-            'Includes every app setting and saved page state, player settings and stream choices, Watch with Friends relay and trust settings, AniList settings, AniList/MAL/Shikimori sessions and avatars, local library progress, addons, and source cookies. Downloaded videos and temporary caches are not included.',
+            'Saves app settings, player preferences, library progress, and addons. Account sessions, source cookies, and downloaded videos stay on this device.',
           ),
           fullWidthTrailing: true,
           trailing: _busy
@@ -2683,7 +2683,7 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
         await _confirmBackupAction(
           title: 'Export full backup?',
           message:
-              'This readable JSON file contains account access tokens, profile details, avatar URLs, source cookies, and private app settings. Anyone with the file may be able to access your connected accounts. Store it securely.',
+              'This backup contains app settings, library data, and addons. Sign in separately on the device where you restore it.',
           action: 'Export',
         ) ??
         false;
@@ -2730,7 +2730,7 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
           await _confirmBackupAction(
             title: 'Import full backup?',
             message:
-                'Importing replaces this device\'s saved MiruShin configuration, local library state, addons, and connected account sessions. Downloaded videos and temporary caches are not included.',
+                'Importing replaces this device\'s saved MiruShin settings, local library state, and addons. Older backups can also restore saved account sessions.',
             action: 'Import',
           ) ??
           false;

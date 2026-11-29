@@ -561,12 +561,21 @@ final class MiruShinAVPlayerViewController: AVPlayerViewController {
   var rateObserver: NSKeyValueObservation?
   var timeObserverToken: Any?
   var endObserver: NSObjectProtocol?
+  var failureObserver: NSObjectProtocol?
+  var playbackWatchdog: Timer?
+  var sessionId = 0
 
   deinit {
     cleanupForRelease()
   }
 
   func cleanupForRelease() {
+    playbackWatchdog?.invalidate()
+    playbackWatchdog = nil
+    if let observer = failureObserver {
+      NotificationCenter.default.removeObserver(observer)
+      failureObserver = nil
+    }
     if let token = timeObserverToken {
       player?.removeTimeObserver(token)
       timeObserverToken = nil
@@ -597,6 +606,7 @@ final class MiruShinAVPlayerViewController: AVPlayerViewController {
     let durMs = CMTimeGetSeconds(player.currentItem?.duration ?? .zero) * 1000.0
     didSendTerminalEvent = true
     channel?.invokeMethod("dismissed", arguments: [
+      "sessionId": sessionId,
       "positionMs": posMs.isFinite ? posMs : 0.0,
       "durationMs": durMs.isFinite ? durMs : 0.0,
       "wasPlaying": player.rate > 0,
@@ -685,6 +695,7 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
     player.isMuted = volume <= 0
 
     let vc        = MiruShinAVPlayerViewController()
+    vc.sessionId  = (args["sessionId"] as? Int) ?? 0
     vc.player     = player
     vc.title      = title
     vc.channel    = channel
@@ -748,6 +759,57 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
       vc.timeObserverToken = token
     }
 
+    var lastPositionMs = posMs
+    var lastAdvance = ProcessInfo.processInfo.systemUptime
+    var playbackStarted = !wasPlaying && posMs <= 0
+    let failPlayback: () -> Void = { [weak self, weak vc, weak player] in
+      guard let self = self, let vc = vc, let player = player,
+            self.currentVC === vc, !vc.didSendTerminalEvent else { return }
+      let resume = playbackStarted
+        ? player.timeControlStatus != .paused
+        : wasPlaying
+      let duration = CMTimeGetSeconds(player.currentItem?.duration ?? .zero) * 1000
+      vc.didReachEnd = true
+      vc.didSendTerminalEvent = true
+      vc.playbackWatchdog?.invalidate()
+      player.pause()
+      self.channel.invokeMethod("failed", arguments: [
+        "sessionId": vc.sessionId,
+        "positionMs": lastPositionMs,
+        "durationMs": duration.isFinite ? duration : 0,
+        "wasPlaying": resume,
+      ])
+      if vc.pipActive {
+        vc.allowsPictureInPicturePlayback = false
+      } else {
+        self.currentVC = nil
+        vc.dismiss(animated: true)
+        vc.cleanupForRelease()
+      }
+    }
+    vc.failureObserver = NotificationCenter.default.addObserver(
+      forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
+    ) { _ in failPlayback() }
+    vc.playbackWatchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak vc, weak player] timer in
+      guard let vc = vc, let player = player, !vc.didSendTerminalEvent else {
+        timer.invalidate(); return
+      }
+      let now = ProcessInfo.processInfo.systemUptime
+      let status = player.currentItem?.status
+      let position = CMTimeGetSeconds(player.currentTime()) * 1000
+      if status == .failed { failPlayback(); return }
+      if position.isFinite && abs(position - lastPositionMs) >= 250 &&
+          (playbackStarted || abs(position - posMs) < 2000) {
+        lastPositionMs = position
+        lastAdvance = now
+        playbackStarted = true
+      }
+      if status == .readyToPlay && !vc.programmaticSeekInFlight &&
+          player.timeControlStatus == .paused && (playbackStarted || !wasPlaying) {
+        lastAdvance = now
+      }
+      if now - lastAdvance >= 15 { failPlayback() }
+    }
     // End-of-episode notification (2 s tolerance to avoid false triggers).
     let endObs = NotificationCenter.default.addObserver(
       forName: .AVPlayerItemDidPlayToEndTime,
@@ -758,10 +820,15 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
       let posMs2 = CMTimeGetSeconds(player.currentTime()) * 1000.0
       let durMs2 = CMTimeGetSeconds(player.currentItem?.duration ?? .zero) * 1000.0
       // Ignore spurious end signals that fire well before the real end.
-      if durMs2.isFinite && durMs2 > 0 && posMs2 < durMs2 - 2000.0 { return }
+      if durMs2.isFinite && durMs2 > 0 && posMs2 < durMs2 - 2000.0 {
+        failPlayback()
+        return
+      }
+      guard !vc.didSendTerminalEvent else { return }
       vc.didReachEnd = true
       vc.didSendTerminalEvent = true
       self.channel.invokeMethod("completed", arguments: [
+        "sessionId": vc.sessionId,
         "positionMs": posMs2.isFinite ? posMs2 : 0.0,
         "durationMs": durMs2.isFinite ? durMs2 : 0.0,
       ])
@@ -788,16 +855,18 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
       guard let vc = vc else { return }
 
       let startPlayback = { [weak vc] in
-        guard let vc = vc else { return }
+        guard let vc = vc, !vc.didSendTerminalEvent else { return }
         if posMs > 0 {
           vc.programmaticSeekInFlight = true
           player.seek(
             to: CMTime(seconds: posMs / 1000.0, preferredTimescale: 600),
             toleranceBefore: .zero,
             toleranceAfter: .zero
-          ) { _ in
+          ) { finished in
             vc.programmaticSeekInFlight = false
-            if wasPlaying { player.playImmediately(atRate: playbackRate) }
+            if finished && !vc.didSendTerminalEvent && wasPlaying {
+              player.playImmediately(atRate: playbackRate)
+            }
           }
         } else {
           if wasPlaying { player.playImmediately(atRate: playbackRate) }
@@ -916,6 +985,7 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
       let posMs = CMTimeGetSeconds(vc.player?.currentTime() ?? .zero) * 1000.0
       let durMs = CMTimeGetSeconds(vc.player?.currentItem?.duration ?? .zero) * 1000.0
       self.channel.invokeMethod("pipRestored", arguments: [
+        "sessionId": vc.sessionId,
         "positionMs": posMs.isFinite ? posMs : 0.0,
         "durationMs": durMs.isFinite ? durMs : 0.0,
       ])
@@ -936,6 +1006,7 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
     let durMs = CMTimeGetSeconds(vc.player?.currentItem?.duration ?? .zero) * 1000.0
     vc.didSendTerminalEvent = true
     channel.invokeMethod("dismissed", arguments: [
+      "sessionId": vc.sessionId,
       "positionMs": posMs.isFinite ? posMs : 0.0,
       "durationMs": durMs.isFinite ? durMs : 0.0,
       "wasPlaying": wasPlaying,

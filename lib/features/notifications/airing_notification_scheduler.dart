@@ -9,6 +9,7 @@ import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../app/app_routes.dart';
+import '../../core/utils/serial_async_executor.dart';
 import '../../shared/models/anilist_models.dart';
 import 'airing_notification_scope.dart';
 
@@ -17,6 +18,9 @@ class AiringNotificationScheduler {
 
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
+
+  static final _updates = SerialAsyncExecutor();
+  static final _scheduled = <int, (DateTime, String, String)>{};
 
   static bool _initialized = false;
   static bool _channelsCreated = false;
@@ -34,40 +38,67 @@ class AiringNotificationScheduler {
     required bool enabled,
     AiringNotificationScope scope = AiringNotificationScope.all,
     String titleLanguage = 'ENGLISH',
-  }) async {
-    if (!isSupported) return;
-    if (!enabled) {
-      await cancelAll();
-      return;
-    }
+  }) => _updates
+      .run(() async {
+        if (!isSupported) return;
+        if (!enabled) {
+          await _cancelAll();
+          return;
+        }
+        if (!await _ensureReady()) return;
 
-    if (!await _ensureReady()) return;
-    if (!await _cancelAll()) return;
+        final now = DateTime.now();
+        final pending = {
+          for (final request in await _plugin.pendingNotificationRequests())
+            request.id: request,
+        };
+        final desired = <int>{};
+        var failed = false;
+        final entries =
+            folders
+                .expand((folder) => folder.entries)
+                .where((entry) => _shouldSchedule(entry, now, scope: scope))
+                .toList()
+              ..sort((a, b) => a.airingAt!.compareTo(b.airingAt!));
+        // iOS retains a limited number of pending requests. Keep the soonest ones.
+        final upcoming = Platform.isIOS ? entries.take(60) : entries;
+        for (final entry in upcoming) {
+          final media = MediaItemSnapshot.fromEntry(entry);
+          final id = _notificationId(media.anilistId, entry.nextEpisode!);
+          if (!desired.add(id)) continue;
+          final signature = (entry.airingAt!, media.title, titleLanguage);
+          if (_scheduled[id] == signature && pending.containsKey(id)) continue;
+          try {
+            await _scheduleEntry(entry, titleLanguage: titleLanguage);
+            _scheduled[id] = signature;
+          } on Object catch (error) {
+            failed = true;
+            debugPrint('Unable to schedule airing notification: $error');
+          }
+        }
+        if (failed) return;
+        for (final request in pending.values) {
+          if (desired.contains(request.id) ||
+              request.payload?.startsWith('/media/') != true) {
+            continue;
+          }
+          await _plugin.cancel(id: request.id);
+          _scheduled.remove(request.id);
+        }
+      })
+      .catchError((Object error) {
+        debugPrint('Could not reconcile airing notifications: $error');
+      });
 
-    final DateTime now = DateTime.now();
-    for (final AniListAnimeListFolder folder in folders) {
-      for (final AniListAnimeListEntry entry in folder.entries) {
-        if (!_shouldSchedule(entry, now, scope: scope)) continue;
-        await _scheduleEntry(entry, titleLanguage: titleLanguage);
-      }
-    }
-  }
+  static Future<void> cancelAll() => _updates.run(_cancelAll);
 
-  static Future<void> cancelAll() async {
-    await _cancelAll();
-  }
-
-  static Future<bool> _cancelAll() async {
-    if (!isSupported) return true;
-    if (!await _ensureInitialized()) return false;
+  static Future<void> _cancelAll() async {
+    if (!isSupported || !await _ensureInitialized()) return;
     try {
       await _plugin.cancelAll();
-      return true;
-    } catch (error) {
-      if (kDebugMode) {
-        debugPrint('Unable to clear airing notifications: $error');
-      }
-      return false;
+      _scheduled.clear();
+    } on Object catch (error) {
+      debugPrint('Unable to clear airing notifications: $error');
     }
   }
 
@@ -90,7 +121,9 @@ class AiringNotificationScheduler {
     final DateTime airingAt = entry.airingAt!;
     final int episode = entry.nextEpisode!;
     final MediaItemSnapshot media = MediaItemSnapshot.fromEntry(entry);
-    final String? imagePath = await _downloadPoster(media);
+    final String? imagePath = await _downloadPoster(
+      media,
+    ).timeout(const Duration(milliseconds: 500), onTimeout: () => null);
     final tz.TZDateTime scheduledDate = tz.TZDateTime.from(airingAt, tz.local);
     final String body = titleLanguage == 'RUSSIAN'
         ? 'Эпизод $episode уже доступен'
@@ -243,7 +276,17 @@ class AiringNotificationScheduler {
       final String filePath = p.join(directory.path, fileName);
       final File file = File(filePath);
       if (await file.exists()) return filePath;
-      await Dio().downloadUri(uri, filePath);
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 2),
+          receiveTimeout: const Duration(seconds: 2),
+        ),
+      );
+      try {
+        await dio.downloadUri(uri, filePath);
+      } finally {
+        dio.close();
+      }
       return filePath;
     } catch (_) {
       return null;

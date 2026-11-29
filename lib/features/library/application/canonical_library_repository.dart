@@ -1178,6 +1178,16 @@ class CanonicalLibraryRepository {
       nextIds.add(localId);
     }
 
+    await _saveTrackingMembershipLocked(
+      nextIds,
+      tombstoneMissing: tombstoneMissing,
+    );
+  }
+
+  Future<void> _saveTrackingMembershipLocked(
+    Set<String> nextIds, {
+    required bool tombstoneMissing,
+  }) async {
     if (tombstoneMissing) {
       final Set<String> previousIds = (await _readBucketLocked(
         'tracking.stateIds',
@@ -1776,6 +1786,11 @@ class CanonicalLibraryRepository {
         byLocal == null ||
         verifiedAtMs == null ||
         verifiedAtMs >= byLocal.verifiedAtMs;
+    final effectiveEvidence =
+        byLocal?.evidence == 'authenticated_provider_snapshot' &&
+            evidence == 'verified_external_id'
+        ? byLocal!.evidence
+        : evidence;
     await database
         .into(database.providerBindingRecords)
         .insertOnConflictUpdate(
@@ -1793,7 +1808,7 @@ class CanonicalLibraryRepository {
                   : byLocal.providerEntryId,
             ),
             evidence: Value<String>(
-              acceptsIncomingMetadata ? evidence : byLocal.evidence,
+              acceptsIncomingMetadata ? effectiveEvidence : byLocal.evidence,
             ),
             verifiedAtMs: Value<int>(
               acceptsIncomingMetadata
@@ -2776,6 +2791,9 @@ class CanonicalLibraryRepository {
       final importedKinds = _dynamicStringSet(
         accountMetadata['importedMediaKinds'],
       );
+      final statesById = {
+        for (final state in states) state.identity.localId: state,
+      };
       final bool forceInitialImport =
           accountMetadata['initialImport'] == true ||
           !importedKinds.contains(mediaKind);
@@ -2821,12 +2839,7 @@ class CanonicalLibraryRepository {
           staleObservations.add(localId);
           continue;
         }
-        final int currentIndex = states.indexWhere(
-          (UserMediaState state) => state.identity.localId == localId,
-        );
-        final UserMediaState? current = currentIndex < 0
-            ? null
-            : states[currentIndex];
+        final UserMediaState? current = statesById[localId];
         UserMediaPatch changed = _providerPatchBetween(
           forceInitialImport || (followCatalog && current == null)
               ? null
@@ -3335,11 +3348,8 @@ class CanonicalLibraryRepository {
             ambiguousIds.contains(localId)) {
           continue;
         }
-        final int stateIndex = states.indexWhere(
-          (UserMediaState state) => state.identity.localId == localId,
-        );
-        if (stateIndex < 0) continue;
-        final UserMediaState current = states[stateIndex];
+        final current = statesById[localId];
+        if (current == null) continue;
         final SyncJournalEntry? pending = _pendingForProvider(
           liveJournal,
           current.identity,
@@ -3347,7 +3357,7 @@ class CanonicalLibraryRepository {
         );
         if (pending != null && !pending.patch.delete) continue;
         if (followCatalog) {
-          states.removeAt(stateIndex);
+          statesById.remove(localId);
           final operationId = const Uuid().v7();
           await _appendOperationLocked(
             LibraryOperationDraft(
@@ -3406,7 +3416,7 @@ class CanonicalLibraryRepository {
       }
 
       if (completeSnapshot && followCatalog) {
-        final activeIds = states.map((state) => state.identity.localId).toSet();
+        final activeIds = statesById.keys.toSet();
         for (final previous in previousRows) {
           if (!incomingByLocal.containsKey(previous.localId) &&
               !activeIds.contains(previous.localId)) {
@@ -3480,9 +3490,7 @@ class CanonicalLibraryRepository {
       int importedChanges = 0;
       {
         for (final _ReconciliationProposal proposal in safeProposals) {
-          final UserMediaState? before = states
-              .where((state) => state.identity.localId == proposal.localId)
-              .firstOrNull;
+          final before = statesById[proposal.localId];
           UserMediaState? after;
           final int? knownTotal =
               proposal.incoming?.mediaItem.episodeCount ??
@@ -3518,7 +3526,6 @@ class CanonicalLibraryRepository {
                 providerSource: source,
               );
             }
-            states.add(after!);
           } else {
             final ProviderUserMediaState? providerSnapshot =
                 proposal.incoming?.providerStates[source];
@@ -3550,12 +3557,9 @@ class CanonicalLibraryRepository {
                 ),
               );
             }
-            final int index = states.indexWhere(
-              (UserMediaState state) =>
-                  state.identity.localId == proposal.localId,
-            );
-            states[index] = after;
           }
+          if (after == null) continue;
+          statesById[proposal.localId] = after;
           final UserMediaPatch outboundPatch = acceptedPatch;
           final String operationId = const Uuid().v7();
           // Retire only older fields actually superseded by this catalog edit.
@@ -3661,7 +3665,10 @@ class CanonicalLibraryRepository {
           importedChanges += 1;
         }
         if (completeSnapshot) {
-          await _saveTrackingStatesLocked(states, tombstoneMissing: true);
+          await _saveTrackingMembershipLocked(
+            statesById.keys.toSet(),
+            tombstoneMissing: true,
+          );
         }
         if (completeSnapshot || safeProposals.isNotEmpty) {
           await _writeBucketLocked(
@@ -3694,7 +3701,7 @@ class CanonicalLibraryRepository {
             );
       }
       return ProviderReconciliationResult(
-        states: states,
+        states: statesById.values.toList(growable: false),
         journal: nextJournal,
         quarantined: false,
         importedChanges: importedChanges,

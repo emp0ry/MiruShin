@@ -56,6 +56,7 @@ class SelfHostedRelayTransport implements WatchPartyTransport {
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _channelSub;
   Completer<void>? _welcome;
+  Future<void>? _connectionAttempt;
   bool _connected = false;
   bool _closing = false;
   bool _fatal = false;
@@ -111,8 +112,19 @@ class SelfHostedRelayTransport implements WatchPartyTransport {
   @override
   bool get isConnected => _connected;
 
-  Future<void> _connect({required bool initial}) async {
-    if (_closing || _fatal) return;
+  Future<void> _connect({required bool initial}) {
+    if (_closing || _fatal) return Future.value();
+    final active = _connectionAttempt;
+    if (active != null) return active;
+    late final Future<void> operation;
+    operation = _openChannel(initial: initial).whenComplete(() {
+      if (identical(_connectionAttempt, operation)) _connectionAttempt = null;
+    });
+    _connectionAttempt = operation;
+    return operation;
+  }
+
+  Future<void> _openChannel({required bool initial}) async {
     _reconnectTimer?.cancel();
     _updates.add(
       WatchPartyTransportUpdate(
@@ -128,18 +140,40 @@ class SelfHostedRelayTransport implements WatchPartyTransport {
       ),
     );
     _channel = channel;
-    _welcome = Completer<void>();
+    final welcome = Completer<void>();
+    _welcome = welcome;
+    StreamSubscription<dynamic>? subscription;
+
+    void disconnected() {
+      if (!identical(_channel, channel) || _closing || _fatal) return;
+      if (!welcome.isCompleted) {
+        welcome.completeError(
+          const WatchPartyRelayException(
+            'The relay closed before authentication.',
+          ),
+        );
+      } else {
+        _handleDisconnect();
+      }
+    }
+
     try {
       await channel.ready.timeout(const Duration(seconds: 10));
-      _channelSub = channel.stream.listen(
-        _handleMessage,
+      if (_closing || _fatal) return;
+      subscription = channel.stream.listen(
+        (message) {
+          if (identical(_channel, channel) && !_closing && !_fatal) {
+            _handleMessage(message);
+          }
+        },
         onError: (Object error, StackTrace stackTrace) {
           debugPrint('[WatchPartyRelay] socket error: $error');
-          _handleDisconnect();
+          disconnected();
         },
-        onDone: _handleDisconnect,
+        onDone: disconnected,
         cancelOnError: false,
       );
+      _channelSub = subscription;
       channel.sink.add(
         jsonEncode(<String, Object>{
           'v': WatchPartyRelayProtocol.version,
@@ -151,11 +185,18 @@ class SelfHostedRelayTransport implements WatchPartyTransport {
           },
         }),
       );
-      await _welcome!.future.timeout(const Duration(seconds: 10));
+      await welcome.future.timeout(const Duration(seconds: 10));
     } on Object catch (error) {
-      await _channelSub?.cancel();
-      _channelSub = null;
-      await channel.sink.close();
+      await subscription?.cancel();
+      if (identical(_channel, channel)) {
+        _channel = null;
+        _channelSub = null;
+        _welcome = null;
+      }
+      unawaited(
+        channel.sink.close().then<void>((_) {}, onError: (Object _) {}),
+      );
+      if (_closing) return;
       if (initial) {
         throw error is WatchPartyRelayException
             ? error
@@ -288,7 +329,14 @@ class SelfHostedRelayTransport implements WatchPartyTransport {
 
   void _handleDisconnect() {
     if (_closing || _fatal) return;
+    if (!_connected) return;
     _connected = false;
+    final subscription = _channelSub;
+    final channel = _channel;
+    _channelSub = null;
+    _channel = null;
+    unawaited(subscription?.cancel());
+    unawaited(channel?.sink.close().then<void>((_) {}, onError: (Object _) {}));
     _updates.add(
       const WatchPartyTransportUpdate(WatchPartyConnectionStatus.reconnecting),
     );
@@ -362,6 +410,12 @@ class SelfHostedRelayTransport implements WatchPartyTransport {
     _closing = true;
     _connected = false;
     _reconnectTimer?.cancel();
+    if (_welcome case final welcome?
+        when _channelSub != null && !welcome.isCompleted) {
+      welcome.completeError(
+        const WatchPartyRelayException('The relay connection was closed.'),
+      );
+    }
     await _channelSub?.cancel();
     await _channel?.sink.close(1000, 'client leaving');
     await _messages.close();

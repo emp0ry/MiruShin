@@ -54,7 +54,7 @@ void main() {
   );
 
   test(
-    'full backup restores preferences, accounts, avatars, and addons',
+    'backup restores settings and addons while keeping current credentials',
     () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'settings.themeMode': 'oled',
@@ -166,7 +166,8 @@ void main() {
 
       expect(document['format'], MiruShinBackupService.formatName);
       expect(document['version'], MiruShinBackupService.formatVersion);
-      expect(document['containsSecrets'], isTrue);
+      expect(document['containsSecrets'], isFalse);
+      expect(document['secureStorage'], isNull);
       expect(document['includedData'], MiruShinBackupService.includedData);
       final Map<String, dynamic> exportedPreferences =
           Map<String, dynamic>.from(document['preferences'] as Map);
@@ -177,7 +178,7 @@ void main() {
         exportedPreferences['settings.anilistUserSettingsCache'],
         isNotNull,
       );
-      expect(exportedPreferences['settings.anilistSavedAccounts'], isNotNull);
+      expect(exportedPreferences['settings.anilistSavedAccounts'], isNull);
       expect(
         exportedPreferences['library.anilist.ANIME.current.genres'],
         <String, dynamic>{
@@ -220,10 +221,7 @@ void main() {
         (document['files'] as Map)['soraAddons'] as Map,
       );
       expect(exportedFiles['demo/module.js'], 'export const demo = true;');
-      expect(
-        exportedFiles['cloudflare_cookies.json'],
-        contains('cf_clearance'),
-      );
+      expect(exportedFiles['cloudflare_cookies.json'], isNull);
 
       await preferences.clear();
       await preferences.setString('should.be.removed', 'old');
@@ -282,18 +280,10 @@ void main() {
       expect(restoredAniListSettings['animeCustomLists'], <String>[
         'Favorites',
       ]);
-      final Map<String, dynamic> restoredSavedAniListAccount =
-          jsonDecode(
-                preferences
-                    .getStringList('settings.anilistSavedAccounts')!
-                    .single,
-              )
-              as Map<String, dynamic>;
       expect(
-        restoredSavedAniListAccount['avatarUrl'],
-        'https://img.test/anilist-saved.jpg',
+        preferences.getStringList('settings.anilistSavedAccounts'),
+        isNull,
       );
-      expect(restoredSavedAniListAccount['accessToken'], 'saved-anilist-token');
       final Map<String, dynamic> restoredPlayer =
           jsonDecode(preferences.getString('mirushin.player.settings')!)
               as Map<String, dynamic>;
@@ -314,16 +304,9 @@ void main() {
         contains('relay.example.com'),
       );
       expect(preferences.containsKey('should.be.removed'), isFalse);
-      expect(
-        secure.values[AppSecureStorage.anilistAccessTokenKey],
-        'anilist-token',
-      );
-      expect(secure.values[AppSecureStorage.malRefreshTokenKey], 'mal-refresh');
-      expect(
-        secure.values[AppSecureStorage.shikimoriCustomClientSecretKey],
-        'shikimori-secret',
-      );
-      expect(secure.values[AppSecureStorage.fanartTvApiKeyKey], 'fanart-key');
+      expect(secure.values, {
+        AppSecureStorage.anilistAccessTokenKey: 'different-token',
+      });
       expect(
         await File(
           '${support.path}${Platform.pathSeparator}sora_addons'
@@ -519,7 +502,12 @@ void main() {
       preferences: preferences,
       secureStorage: secure,
     );
-    final String backup = await service.createBackupJson();
+    final document = jsonDecode(await service.createBackupJson()) as Map;
+    final backup = jsonEncode({
+      ...document,
+      'version': 1,
+      'secureStorage': {AppSecureStorage.anilistAccessTokenKey: 'old-token'},
+    });
 
     await preferences.setString('settings.themeMode', 'oled');
     secure.values = <String, String>{

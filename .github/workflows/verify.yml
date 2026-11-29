@@ -1,0 +1,46 @@
+name: Verify MiruShin
+
+on:
+  workflow_call:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          channel: stable
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - name: Generate test settings
+        shell: bash
+        run: |
+          printf '%s\n' 'TMDB_READ_ACCESS_TOKEN=test' 'MODULE_LIBRARY_URL=https://example.invalid/modules' > .env
+          dart run build_runner build
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub --reporter expanded
+
+  workers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        package: [mirushin-auth, watch-party-relay]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.package }}/package-lock.json
+      - run: npm ci
+      - run: ./node_modules/.bin/tsc --noEmit
+      - run: ./node_modules/.bin/vitest run

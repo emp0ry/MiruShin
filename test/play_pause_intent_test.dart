@@ -183,6 +183,77 @@ void main() {
     },
   );
 
+  for (final stallOnPlay in [true, false]) {
+    test(
+      'startup retains fallback routes (stalled play: $stallOnPlay)',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'mirushin.player.settings': '{"seekPreviewsEnabled":false}',
+        });
+        final database = CanonicalLibraryDatabase(NativeDatabase.memory());
+        final blocked = Completer<void>();
+        final ready = _LifecyclePlayerEngine(
+          initialState: const PlayerEngineState(
+            isInitialized: true,
+            hasVideoSurface: true,
+          ),
+        );
+        final failures = _FailedLinkEngine();
+        var engines = 0;
+        var refreshes = 0;
+        final container = ProviderContainer(
+          overrides: [
+            canonicalLibraryDatabaseProvider.overrideWithValue(database),
+            playerEngineBuilderProvider.overrideWithValue(({
+              double? initialAspectRatio,
+              required PlayerBackend backend,
+              required bool youtubeEmbed,
+              required String trailerBackLabel,
+            }) {
+              if (++engines != 1) return ready;
+              if (!stallOnPlay) return failures;
+              return _FakePlayerEngine(
+                const PlayerEngineState(isInitialized: true),
+                onPlay: () => blocked.future,
+              );
+            }),
+          ],
+        );
+        final controller = container.read(playbackControllerProvider.notifier);
+        addTearDown(() async {
+          await controller.stop();
+          container.dispose();
+          await database.close();
+          failures.disposeNotifier();
+          ready.disposeNotifier();
+        });
+        final item = _testPlaybackItem('startup-fallback')
+            .withIgnoreProgress(true)
+            .withStreams(
+              _refreshFixtureBundle(
+                'initial',
+                refresh: (_) async {
+                  refreshes++;
+                  throw StateError('Fixture refresh service is unavailable.');
+                },
+              ),
+            );
+        await controller.load(item).timeout(const Duration(seconds: 8));
+        await Future.doWhile(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          return !identical(
+            container.read(playbackControllerProvider).engine,
+            ready,
+          );
+        }).timeout(const Duration(seconds: 3));
+
+        expect(engines, 2);
+        expect(refreshes, stallOnPlay ? 0 : 1);
+        expect(container.read(playbackControllerProvider).error, isNull);
+      },
+    );
+  }
+
   ProviderContainer container() {
     final CanonicalLibraryDatabase database = CanonicalLibraryDatabase(
       NativeDatabase.memory(),

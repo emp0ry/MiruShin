@@ -55,10 +55,6 @@ abstract interface class SnapshotTrackerProviderAdapter {
   Future<TrackerProviderSnapshot> fetchSnapshot(String mediaKind);
 }
 
-abstract interface class ActiveTrackerListAdapter {
-  Future<List<UserMediaState>> fetchActiveList(String mediaKind);
-}
-
 class TrackerRateLimitException implements Exception {
   const TrackerRateLimitException(this.retryAt);
   final DateTime retryAt;
@@ -933,8 +929,6 @@ class LocalFirstSyncEngine {
     required List<TrackerSource> providerOrder,
     String mediaKind = 'anime',
     bool deliverAfterRefresh = true,
-    bool prioritizeActiveEntries = false,
-    void Function()? onPriorityReady,
     bool recordReadFailure = true,
   }) async {
     final LocalFirstLibraryResult result = await _serial(() async {
@@ -956,26 +950,6 @@ class LocalFirstSyncEngine {
         bool readingCatalog = false;
         try {
           final store = _store;
-          if (prioritizeActiveEntries &&
-              adapter is ActiveTrackerListAdapter &&
-              store is ReconciliationTrackingSyncStore) {
-            readingCatalog = true;
-            final active = await (adapter as ActiveTrackerListAdapter)
-                .fetchActiveList(mediaKind);
-            readingCatalog = false;
-            if (_stopping) break;
-            final partial = await _reconcileSnapshot(
-              store as ReconciliationTrackingSyncStore,
-              adapter,
-              mediaKind,
-              active,
-              journal,
-              complete: false,
-            );
-            local = partial.states;
-            journal = await _loadJournal();
-            if (!partial.requiresAccountApproval) onPriorityReady?.call();
-          }
           readingCatalog = true;
           final List<UserMediaState> remote = await _fetchSnapshot(
             adapter,

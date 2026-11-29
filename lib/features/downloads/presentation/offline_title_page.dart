@@ -865,15 +865,32 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     return '';
   }
 
-  void _play(
+  Future<void> _play(
     DownloadedEpisode ep,
     List<DownloadedEpisode> moduleEpisodes, {
     bool startInFullscreen = false,
     PlaybackStartPolicy startPolicy = PlaybackStartPolicy.resumeSaved,
-  }) {
-    final String? rootPath = ref.read(downloadsProvider.notifier).rootPath;
+  }) async {
+    final controller = ref.read(downloadsProvider.notifier);
+    final String? rootPath = controller.rootPath;
     if (rootPath == null) {
       debugPrint('OfflineNext: pushNext=false reason=download-root-missing');
+      return;
+    }
+    final intact = await controller.verifyForPlayback(ep);
+    if (!mounted) return;
+    if (!intact) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            context.t('Download is incomplete or damaged. Retry to repair it.'),
+          ),
+          action: SnackBarAction(
+            label: context.t('Retry'),
+            onPressed: () => unawaited(controller.retry(ep.id)),
+          ),
+        ),
+      );
       return;
     }
     final List<DownloadedEpisode> transitionSnapshot = offlineModuleEpisodesFor(

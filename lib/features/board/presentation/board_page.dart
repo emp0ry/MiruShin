@@ -69,12 +69,6 @@ class _BoardPageState extends ConsumerState<BoardPage> {
     final bool loadingInitialBoard =
         asyncRails.isLoading && !asyncRails.hasValue;
     final CatalogMode mode = ref.watch(catalogModeProvider);
-    if (loadingInitialBoard) {
-      const Widget emptyPage = AdaptivePage(child: SizedBox.shrink());
-      return TvPlatform.isAndroidTv
-          ? const TvDirectionalFocus(child: emptyPage)
-          : emptyPage;
-    }
     final MediaItem? hero = rails.heroForSeed(
       _heroSeed,
       preferRecentMovies: mode == CatalogMode.tmdb,
@@ -122,7 +116,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 .toList(growable: true)
               ..sort(
                 (AniListAnimeListEntry a, AniListAnimeListEntry b) =>
-                    b.progress.compareTo(a.progress),
+                    (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0),
               ))
             .take(12)
             .toList(growable: false);
@@ -154,6 +148,12 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               .map((LibraryItem item) => item.mediaItem)
               .toList(growable: false)
         : const <MediaItem>[];
+    if (loadingInitialBoard && continueWatching.isEmpty) {
+      const Widget emptyPage = AdaptivePage(child: SizedBox.shrink());
+      return TvPlatform.isAndroidTv
+          ? const TvDirectionalFocus(child: emptyPage)
+          : emptyPage;
+    }
     final Widget page = AdaptivePage(
       child: SingleChildScrollView(
         key: const ValueKey<String>('board-page-scroll-view'),
@@ -162,7 +162,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             const CatalogOfflineBanner(),
-            if (hero == null)
+            if (!loadingInitialBoard && hero == null)
               NeutralPlaceholder(
                 title: context.t('Could not load catalog'),
                 message: context.t(
@@ -171,7 +171,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 height: 440,
                 icon: Icons.movie_filter_rounded,
               )
-            else
+            else if (hero != null)
               _HeroSection(item: hero, mode: mode),
             if (mode == CatalogMode.tmdb
                 ? rails.recentMovies.isNotEmpty

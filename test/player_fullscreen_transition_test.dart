@@ -233,6 +233,7 @@ void main() {
                 'Fullscreen zoom must not replace the normal-window preference',
           );
           var pipPresented = false;
+          int? nativeSession;
           binding.defaultBinaryMessenger.setMockMethodCallHandler(
             nativePlayerChannel,
             (call) async {
@@ -244,6 +245,7 @@ void main() {
                       'Restore the normal desktop before handing off to PiP',
                 );
                 pipPresented = true;
+                nativeSession = (call.arguments as Map)['sessionId'] as int;
               }
               return null;
             },
@@ -262,7 +264,8 @@ void main() {
           binding.defaultBinaryMessenger.handlePlatformMessage(
             nativePlayerChannel.name,
             nativePlayerChannel.codec.encodeMethodCall(
-              const MethodCall('dismissed', {
+              MethodCall('dismissed', {
+                'sessionId': nativeSession,
                 'positionMs': 1234,
                 'durationMs': 1440000,
                 'wasPlaying': true,

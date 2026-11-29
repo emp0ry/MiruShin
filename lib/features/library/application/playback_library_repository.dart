@@ -27,6 +27,17 @@ extension PlaybackLibraryRepository on CanonicalLibraryRepository {
     });
   }
 
+  Future<bool> hasCompactPlaybackHistory() async {
+    await initialize();
+    final row = await database
+        .customSelect(
+          'SELECT (SELECT count(*) FROM episode_state_records) + '
+          '(SELECT count(*) FROM stream_preference_records) AS row_count',
+        )
+        .getSingle();
+    return row.read<int>('row_count') <= 128;
+  }
+
   Future<List<String>> pendingPlaybackDeliveryIds() async {
     await initialize();
     final rows =

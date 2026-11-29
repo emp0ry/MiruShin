@@ -32,6 +32,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   final Set<MediaType> _filters = <MediaType>{};
   bool _libraryOnly = false;
   DateTime _selectedDate = DateTime.now();
+  CatalogMode? _loadedCatalog;
+  List<CalendarItem> _lastItems = const [];
 
   List<CalendarItem> _visibleItems(List<CalendarItem> source) {
     return source.where((CalendarItem item) {
@@ -48,12 +50,13 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     final AsyncValue<List<CalendarItem>> asyncItems = ref.watch(
       calendarItemsProvider,
     );
-    final List<CalendarItem> items = _visibleItems(
-      asyncItems.maybeWhen(
-        data: (List<CalendarItem> value) => value,
-        orElse: () => <CalendarItem>[],
-      ),
-    );
+    final mode = ref.watch(catalogModeProvider);
+    if (_loadedCatalog != mode) _lastItems = const [];
+    _loadedCatalog = mode;
+    if (asyncItems case AsyncData(:final value) when !asyncItems.isLoading) {
+      _lastItems = value;
+    }
+    final items = _visibleItems(_lastItems);
     return AdaptivePage(
       child: SingleChildScrollView(
         child: Column(
@@ -92,14 +95,22 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
             const SizedBox(height: AppSpacing.xl),
             if (_view != 'List') _CalendarPlaceholder(view: _view),
             if (_view != 'List') const SizedBox(height: AppSpacing.xl),
-            if (asyncItems.isLoading)
+            if (asyncItems.hasError)
+              ListTile(
+                title: Text(context.t('Could not refresh the calendar.')),
+                trailing: TextButton(
+                  onPressed: () => ref.invalidate(calendarItemsProvider),
+                  child: Text(context.t('Retry')),
+                ),
+              ),
+            if (asyncItems.isLoading && items.isEmpty)
               const GlassCard(
                 child: SizedBox(
                   height: 220,
                   child: Center(child: CircularProgressIndicator()),
                 ),
               )
-            else if (items.isEmpty)
+            else if (items.isEmpty && !asyncItems.hasError)
               NeutralPlaceholder(
                 icon: Icons.event_busy_rounded,
                 title: context.t('Calendar Preview'),
@@ -108,7 +119,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                 ),
                 height: 260,
               )
-            else
+            else if (items.isNotEmpty)
               _GroupedCalendarList(items: items),
           ],
         ),

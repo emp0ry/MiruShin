@@ -160,7 +160,7 @@ final googleDriveSyncLifecycleProvider = Provider<VoidCallback>((Ref ref) {
   void scheduleLocalPush() {
     if (disposed) return;
     if (fullSyncDebounce?.isActive ?? false) return;
-    localPushDebounce?.cancel();
+    if (localPushDebounce?.isActive == true) return;
     localPushDebounce = Timer(const Duration(seconds: 8), () {
       if (disposed) return;
       unawaited(
@@ -440,6 +440,7 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
   final AppSecureStorage _storage = const AppSecureStorage();
   Future<void>? _activeSync;
   bool _activeSyncIsFull = false;
+  DateTime? _lastCompactSyncAttempt;
   CancelToken? _activeCancelToken;
   // Two optional reads can share a sync token, so retain one reference per
   // request until both have settled.
@@ -660,6 +661,12 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
       return Future<void>.value();
     }
     if (ref.read(playbackActivityProvider)) {
+      final active = _activeSync;
+      if (background && (localChangesOnly || remoteChangesOnly)) {
+        if (active != null) return active;
+        _deferUntilPlaybackEnds();
+        return _syncCompactPlayback();
+      }
       _deferUntilPlaybackEnds();
       return Future<void>.value();
     }
@@ -752,6 +759,91 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
         );
       }
     });
+  }
+
+  Future<void> _syncCompactPlayback() {
+    final current = state.value;
+    if (current == null || !current.connected || current.lastSyncAt == null) {
+      return Future.value();
+    }
+    final repository = ref.read(canonicalLibraryRepositoryProvider);
+    final libraryEnabled = ref
+        .read(settingsProvider)
+        .googleDriveLibrarySyncEnabled;
+    if (libraryEnabled &&
+        (!_accountsRestored ||
+            !_pulledLibraryWorkspaces.contains(repository.replicaNamespace))) {
+      return Future.value();
+    }
+    final now = DateTime.now().toUtc();
+    final last = _lastCompactSyncAttempt;
+    if (last != null && now.difference(last) < const Duration(seconds: 20)) {
+      return Future.value();
+    }
+    _lastCompactSyncAttempt = now;
+    final cancelToken = CancelToken();
+    _activeCancelToken = cancelToken;
+    void requireActive() {
+      if (_disposed ||
+          _shuttingDown ||
+          ref.read(canonicalLibraryRepositoryProvider).replicaNamespace !=
+              repository.replicaNamespace) {
+        cancelToken.cancel('Playback workspace changed.');
+      }
+      if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+    }
+
+    late final Future<void> operation;
+    operation = () async {
+      final deadline = Timer(const Duration(seconds: 6), () {
+        cancelToken.cancel(
+          'Deferred remaining Google Drive work until after playback.',
+        );
+      });
+      try {
+        final token = await _validAccessToken(cancelToken: cancelToken);
+        requireActive();
+        if (token == null || token.isEmpty) return;
+        final cloud = GoogleDriveCloudReplica(
+          dio: ref.read(googleDriveDioFactoryProvider)(),
+          accessToken: token,
+          replicaNamespace: repository.replicaNamespace,
+          cancelToken: cancelToken,
+          compactPlaybackOnly: true,
+        );
+        if (libraryEnabled) {
+          final segment = await repository.buildPendingDriveSegment(limit: 12);
+          requireActive();
+          if (segment != null && segment.encode().length <= 64 * 1024) {
+            final file = await cloud.pushSegment(segment);
+            requireActive();
+            await repository.markDriveSegmentDelivered(
+              segment,
+              remoteFileId: file.id,
+            );
+          }
+        }
+        if (await repository.hasCompactPlaybackHistory()) {
+          requireActive();
+          await PlaybackDriveSyncService(
+            repository: repository,
+          ).sync(cloud: cloud, requireActive: requireActive);
+        }
+        PlayerDiagnostics.instance.record('drive.playback.completed', {});
+      } on Object catch (error) {
+        if (!_isCancelled(error)) {
+          debugPrint('Compact playback sync failed: ${error.runtimeType}');
+        }
+      } finally {
+        deadline.cancel();
+        if (identical(_activeCancelToken, cancelToken)) {
+          _activeCancelToken = null;
+        }
+        if (identical(_activeSync, operation)) _activeSync = null;
+      }
+    }();
+    _activeSync = operation;
+    return operation;
   }
 
   /// A provider import must not run against the pre-Drive state of this

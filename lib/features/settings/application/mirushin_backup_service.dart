@@ -27,16 +27,26 @@ class MiruShinBackupService {
        _supportDirectoryProvider = supportDirectoryProvider;
 
   static const String formatName = 'mirushin-full-backup';
-  static const int formatVersion = 1;
+  static const int formatVersion = 2;
   static const List<String> includedData = <String>[
     'appSettings',
     'pageAndLibraryState',
     'playerSettingsAndStreamChoices',
     'watchWithFriendsRelayAndTrustSettings',
     'anilistUserSettings',
-    'trackerAccountsSessionsAndAvatars',
+    'trackerProfileAvatars',
     'addonsAndSourceState',
   ];
+  static const Set<String> _privatePreferenceKeys = {
+    'settings.anilistSavedAccounts',
+    'settings.shikimoriCustomClientSecret',
+    'settings.anilistAccessToken',
+    'settings.malAccessToken',
+    'settings.malRefreshToken',
+    'settings.shikimoriAccessToken',
+    'settings.shikimoriRefreshToken',
+  };
+  static const String _siteCookiesFile = 'cloudflare_cookies.json';
   static const String _secureFallbackPrefix = 'secureStorageFallback.';
   static const String _webSoraFilePrefix =
       'mirushin.web_file.mirushin_web/sora_addons/';
@@ -56,15 +66,16 @@ class MiruShinBackupService {
   }
 
   Future<String> createBackupJson() async {
+    final files = await _snapshotSoraFiles()
+      ..remove(_siteCookiesFile);
     final Map<String, dynamic> document = <String, dynamic>{
       'format': formatName,
       'version': formatVersion,
       'createdAt': DateTime.now().toUtc().toIso8601String(),
-      'containsSecrets': true,
+      'containsSecrets': false,
       'includedData': includedData,
       'preferences': _snapshotPreferences(includeInternalValues: false),
-      'secureStorage': await _secureStorage.exportBackupValues(),
-      'files': <String, dynamic>{'soraAddons': await _snapshotSoraFiles()},
+      'files': <String, dynamic>{'soraAddons': files},
     };
     return const JsonEncoder.withIndent('  ').convert(document);
   }
@@ -74,18 +85,34 @@ class MiruShinBackupService {
     final Map<String, dynamic> previousPreferences = _snapshotPreferences(
       includeInternalValues: true,
     );
-    final Map<String, String> previousSecure = await _secureStorage
-        .exportBackupValues();
+    final Map<String, String>? previousSecure = backup.secureStorage == null
+        ? null
+        : await _secureStorage.exportBackupValues();
     final Map<String, String> previousSoraFiles = await _snapshotSoraFiles();
 
     try {
-      await _replacePreferences(backup.preferences);
-      await _secureStorage.replaceBackupValues(backup.secureStorage);
-      await _replaceSoraFiles(backup.soraFiles);
+      await _replacePreferences({
+        ...backup.preferences,
+        if (backup.secureStorage == null)
+          for (final entry in previousPreferences.entries)
+            if (_privatePreferenceKeys.contains(entry.key))
+              entry.key: entry.value,
+      });
+      if (backup.secureStorage case final secure?) {
+        await _secureStorage.replaceBackupValues(secure);
+      }
+      await _replaceSoraFiles({
+        ...backup.soraFiles,
+        if (backup.secureStorage == null &&
+            previousSoraFiles[_siteCookiesFile] != null)
+          _siteCookiesFile: previousSoraFiles[_siteCookiesFile]!,
+      });
     } on Object catch (error) {
       try {
         await _replacePreferences(previousPreferences);
-        await _secureStorage.replaceBackupValues(previousSecure);
+        if (previousSecure != null) {
+          await _secureStorage.replaceBackupValues(previousSecure);
+        }
         await _replaceSoraFiles(previousSoraFiles);
       } on Object catch (rollbackError) {
         throw MiruShinBackupException(
@@ -104,7 +131,8 @@ class MiruShinBackupService {
     final List<String> keys = _preferences.getKeys().toList()..sort();
     for (final String key in keys) {
       if (!includeInternalValues &&
-          (key.startsWith(_secureFallbackPrefix) ||
+          (_privatePreferenceKeys.contains(key) ||
+              key.startsWith(_secureFallbackPrefix) ||
               key.startsWith(_webSoraFilePrefix) ||
               _temporaryPreferencePrefixes.any(key.startsWith))) {
         continue;
@@ -156,7 +184,7 @@ class MiruShinBackupService {
       );
     }
     final Object? rawVersion = root['version'];
-    if (rawVersion is! int || rawVersion != formatVersion) {
+    if (rawVersion != 1 && rawVersion != formatVersion) {
       throw MiruShinBackupException(
         'Unsupported backup version: ${root['version']}.',
       );
@@ -173,13 +201,14 @@ class MiruShinBackupService {
           'Backup contains an invalid preference key: ${entry.key}.',
         );
       }
-      preferences[entry.key] = _validatePreference(entry.key, entry.value);
+      if (rawVersion == 1 || !_privatePreferenceKeys.contains(entry.key)) {
+        preferences[entry.key] = _validatePreference(entry.key, entry.value);
+      }
     }
 
-    final Map<String, dynamic> rawSecure = _stringMap(
-      root['secureStorage'],
-      'secureStorage',
-    );
+    final rawSecure = rawVersion == 1
+        ? _stringMap(root['secureStorage'], 'secureStorage')
+        : <String, dynamic>{};
     final Set<String> allowedSecure = AppSecureStorage.backupKeys.toSet();
     final Map<String, String> secure = <String, String>{};
     for (final MapEntry<String, dynamic> entry in rawSecure.entries) {
@@ -210,12 +239,14 @@ class MiruShinBackupService {
           'Addon file $relative must contain text.',
         );
       }
-      soraFiles[relative] = entry.value as String;
+      if (rawVersion == 1 || relative != _siteCookiesFile) {
+        soraFiles[relative] = entry.value as String;
+      }
     }
 
     return _ParsedBackup(
       preferences: preferences,
-      secureStorage: secure,
+      secureStorage: rawVersion == 1 ? secure : null,
       soraFiles: soraFiles,
     );
   }
@@ -476,6 +507,6 @@ class _ParsedBackup {
   });
 
   final Map<String, dynamic> preferences;
-  final Map<String, String> secureStorage;
+  final Map<String, String>? secureStorage;
   final Map<String, String> soraFiles;
 }

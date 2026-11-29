@@ -463,30 +463,42 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   }
 
   Future<void> _openFilterSheet() async {
-    if (_cachedGenres.isEmpty || _cachedTags.isEmpty) {
-      try {
-        final client = ref.read(aniListProfileClientProvider);
-        _cachedGenres = await client.fetchGenres();
-        _cachedTags = await client.fetchMediaTags();
-      } catch (_) {
-        _cachedGenres = const <String>[];
-        _cachedTags = const <AniListMediaTagInfo>[];
-      }
-    }
-    if (!mounted) return;
-
-    final _AniListDiscoveryFilter? result =
-        await showModalBottomSheet<_AniListDiscoveryFilter>(
-          context: context,
-          isScrollControlled: true,
-          showDragHandle: true,
-          builder: (BuildContext context) => _DiscoveryAdvancedFilterSheet(
-            initial: _advancedFilter,
-            genres: _cachedGenres,
-            tags: _cachedTags,
-            kind: _selectedAniListKind,
+    final client = ref.read(aniListProfileClientProvider);
+    final genres = _cachedGenres.isNotEmpty
+        ? Future.value(_cachedGenres)
+        : client
+              .fetchGenres()
+              .then((values) => _cachedGenres = values)
+              .catchError((Object _) => _cachedGenres);
+    final tags = _cachedTags.isNotEmpty
+        ? Future.value(_cachedTags)
+        : client
+              .fetchMediaTags()
+              .then((values) => _cachedTags = values)
+              .catchError((Object _) => _cachedTags);
+    final kind = _selectedAniListKind;
+    final initial = _advancedFilter;
+    final result = await showModalBottomSheet<_AniListDiscoveryFilter>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => FutureBuilder<List<String>>(
+        future: genres,
+        initialData: _cachedGenres,
+        builder: (context, genres) => FutureBuilder<List<AniListMediaTagInfo>>(
+          future: tags,
+          initialData: _cachedTags,
+          builder: (context, tags) => _DiscoveryAdvancedFilterSheet(
+            initial: initial,
+            genres: genres.data ?? const [],
+            tags: tags.data ?? const [],
+            kind: kind,
+            loadingGenres: genres.connectionState == ConnectionState.waiting,
+            loadingTags: tags.connectionState == ConnectionState.waiting,
           ),
-        );
+        ),
+      ),
+    );
 
     if (result != null && mounted) {
       setState(() => _advancedFilter = result);
@@ -1392,8 +1404,12 @@ class _DiscoveryAdvancedFilterSheet extends StatefulWidget {
     required this.genres,
     required this.tags,
     required this.kind,
+    required this.loadingGenres,
+    required this.loadingTags,
   });
 
+  final bool loadingGenres;
+  final bool loadingTags;
   final _AniListDiscoveryFilter initial;
   final List<String> genres;
   final List<AniListMediaTagInfo> tags;
@@ -1695,7 +1711,10 @@ class _DiscoveryAdvancedFilterSheetState
             ),
             const SizedBox(height: AppSpacing.lg),
 
-            // Genres
+            if (widget.loadingGenres) ...[
+              _FilterSectionHeader(context.t('Genres')),
+              const LinearProgressIndicator(),
+            ],
             if (widget.genres.isNotEmpty) ...<Widget>[
               _FilterSectionHeader(context.t('Genres')),
               _IncludeExcludeChips<String>(
@@ -1758,6 +1777,10 @@ class _DiscoveryAdvancedFilterSheetState
               ],
             ),
 
+            if (widget.loadingTags) ...[
+              _FilterSectionHeader(context.t('Tags')),
+              const LinearProgressIndicator(),
+            ],
             // Tags stay at the bottom because this can be the longest section.
             if (widget.tags.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.lg),

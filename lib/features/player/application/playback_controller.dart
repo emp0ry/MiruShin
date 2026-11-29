@@ -245,7 +245,9 @@ class PlaybackController extends Notifier<PlaybackState> {
   );
   static const Duration _offlineStallTick = Duration(milliseconds: 500);
   static const Duration _offlineStallKickDelay = Duration(milliseconds: 90);
-  static const Duration _engineOpenTimeout = Duration(seconds: 45);
+  static const Duration _engineOpenTimeout = Duration(seconds: 20);
+  static const Duration _engineCommandTimeout = Duration(seconds: 5);
+  static const Duration _playbackStartupBudget = Duration(seconds: 45);
   static const List<Duration> _startupSpeedReapplyDelays = <Duration>[
     Duration(milliseconds: 500),
     Duration(milliseconds: 1500),
@@ -271,6 +273,12 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   Timer? _progressTimer;
   Timer? _offlineStallTimer;
+  Timer? _startupFrameTimer;
+  Future<void>? _pendingEngineTeardown;
+  DateTime? _startupDeadline;
+  bool _offlineKickUsed = false;
+  bool _offlineReopenUsed = false;
+  int _subtitleIntent = 0;
   Timer? _undoTimer;
   // Pending appearance of the delayed next-episode button overlay (button mode).
   Timer? _autoNextOverlayTimer;
@@ -478,6 +486,14 @@ class PlaybackController extends Notifier<PlaybackState> {
       engine.dispose(),
     );
     _engineDisposeFutures[engine] = disposal;
+    _pendingEngineTeardown = disposal;
+    unawaited(
+      disposal.whenComplete(() {
+        if (identical(_pendingEngineTeardown, disposal)) {
+          _pendingEngineTeardown = null;
+        }
+      }),
+    );
     return disposal;
   }
 
@@ -648,6 +664,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       }
     });
     ref.onDispose(() {
+      _startupFrameTimer?.cancel();
       // Do not mutate another provider while Riverpod is tearing this one down.
       scheduleMicrotask(() => activity.setActive(false));
       _streamRecoveryEpoch++;
@@ -901,6 +918,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     _streamRecoveryEpoch++;
     _streamRecovery = null;
     _automaticStreamRefreshUsed = false;
+    _offlineKickUsed = false;
+    _offlineReopenUsed = false;
     _retryPosition = item.startPosition;
     _playbackActivityEpoch++;
     ref.read(playbackActivityProvider.notifier).setActive(true);
@@ -1163,7 +1182,12 @@ class PlaybackController extends Notifier<PlaybackState> {
     int attemptIndex = 0,
     List<String> attemptFailures = const <String>[],
     bool respectDesiredPlaying = false,
+    bool continueStartupBudget = false,
   }) async {
+    if (attemptIndex == 0 && !continueStartupBudget) {
+      _startupDeadline = DateTime.now().add(_playbackStartupBudget);
+    }
+    _startupFrameTimer?.cancel();
     _streamRecoveryEpoch++;
     _streamRecovery = null;
     _retryPosition = position;
@@ -1217,11 +1241,32 @@ class PlaybackController extends Notifier<PlaybackState> {
     // Never keep two native video outputs alive during a source/backend swap.
     // Both MediaKit and FVP own native textures whose asynchronous teardown can
     // otherwise overlap the next backend and terminate the process.
-    if (previous != null) {
-      await _disposeEngineOnce(previous);
-      if (generation != _playbackGeneration) return;
+    final Future<void>? teardown = previous == null
+        ? _pendingEngineTeardown
+        : _disposeEngineOnce(previous);
+    if (teardown != null) {
+      try {
+        await teardown.timeout(_engineCommandTimeout);
+      } on TimeoutException {
+        if (generation == _playbackGeneration) {
+          state = state.copyWith(
+            loading: false,
+            error: const PlayerError(
+              title: 'Player is closing',
+              message:
+                  'The previous player is still releasing media. Try again.',
+              canRetry: true,
+            ),
+          );
+        }
+        return;
+      }
     }
-    if (subtitle == null) unawaited(_autoSelectSubtitle(server));
+    if (generation != _playbackGeneration) return;
+    final subtitleIntent = ++_subtitleIntent;
+    if (subtitle == null) {
+      unawaited(_autoSelectSubtitle(server, generation, subtitleIntent));
+    }
 
     final String url = quality.isAuto || quality.url.isEmpty
         ? server.url
@@ -1232,9 +1277,9 @@ class PlaybackController extends Notifier<PlaybackState> {
     // loading. Reading `.value` there fell back to the defaults, so a saved
     // speed (e.g. 2x) was shown in the UI but the engine opened at 1x until the
     // user re-selected it. Awaiting guarantees the saved speed/volume/backend.
-    final PlayerSettings settings = await ref.read(
-      playerSettingsProvider.future,
-    );
+    final PlayerSettings settings = await ref
+        .read(playerSettingsProvider.future)
+        .timeout(_engineCommandTimeout, onTimeout: PlayerSettings.new);
     if (generation != _playbackGeneration) return;
     final bool youtubeEmbed = _isYoutubeTrailerServer(server);
     final List<PlaybackAttempt> attempts = youtubeEmbed
@@ -1276,9 +1321,6 @@ class PlaybackController extends Notifier<PlaybackState> {
     final PlayerBackend thumbnailBackend = seekThumbnailExtractionBackend(
       engineBackend,
     );
-    if (settings.seekPreviewsEnabled) {
-      await _seekThumbnailService.activate(thumbnailPlan, thumbnailBackend);
-    }
     if (generation != _playbackGeneration) return;
     _seekThumbnailPlan = thumbnailPlan;
     _seekThumbnailBackend = thumbnailBackend;
@@ -1314,7 +1356,9 @@ class PlaybackController extends Notifier<PlaybackState> {
         // FVP and MediaKit intentionally open native HLS/TS at 1x, then apply
         // the saved rate once their decoder has usable startup media.
         _diagnosticCommand('speed', 'startup', value: targetPlaybackSpeed);
-        await engine.setPlaybackSpeed(targetPlaybackSpeed);
+        await engine
+            .setPlaybackSpeed(targetPlaybackSpeed)
+            .timeout(_engineCommandTimeout);
         if (generation != _playbackGeneration) {
           await _disposeEngineOnce(engine);
           return;
@@ -1334,25 +1378,35 @@ class PlaybackController extends Notifier<PlaybackState> {
             startAt: position,
             autoplay: false,
           )
-          .timeout(_engineOpenTimeout);
+          .timeout(
+            _remainingStartupTime(
+              _isOfflineLocalServer(server)
+                  ? const Duration(seconds: 8)
+                  : _engineOpenTimeout,
+            ),
+          );
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);
         return;
       }
       if (!engine.managesStartupPlaybackSpeed) {
         _diagnosticCommand('speed', 'startup', value: targetPlaybackSpeed);
-        await engine.setPlaybackSpeed(targetPlaybackSpeed);
+        await engine
+            .setPlaybackSpeed(targetPlaybackSpeed)
+            .timeout(_engineCommandTimeout);
       }
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);
         return;
       }
-      await engine.setVolume(
-        effectivePlayerOutputVolume(
-          configuredVolume: settings.volume,
-          systemVolumeOnly: _usesSystemVolumeOnly,
-        ),
-      );
+      await engine
+          .setVolume(
+            effectivePlayerOutputVolume(
+              configuredVolume: settings.volume,
+              systemVolumeOnly: _usesSystemVolumeOnly,
+            ),
+          )
+          .timeout(_engineCommandTimeout);
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);
         return;
@@ -1361,7 +1415,9 @@ class PlaybackController extends Notifier<PlaybackState> {
           autoplay && (!respectDesiredPlaying || state.desiredPlaying);
       if (effectiveAutoplay) {
         _diagnosticCommand('play', 'startup.autoplay');
-        await engine.play();
+        await engine.play().timeout(
+          _remainingStartupTime(_engineCommandTimeout),
+        );
       }
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);
@@ -1391,7 +1447,15 @@ class PlaybackController extends Notifier<PlaybackState> {
         attempts,
         attemptIndex,
         attemptFailures,
+        firstFrameTimeout: effectiveAutoplay && !youtubeEmbed
+            ? _remainingStartupTime(
+                _isOfflineLocalServer(server)
+                    ? const Duration(seconds: 6)
+                    : _engineOpenTimeout,
+              )
+            : null,
       );
+      if (generation != _playbackGeneration) return;
       _startOfflineStallWatch(item, server, engine, generation);
       if (_seekPreviewsEnabled()) {
         unawaited(
@@ -1413,7 +1477,22 @@ class PlaybackController extends Notifier<PlaybackState> {
       final double? fallbackAspectRatio = _safeAspectRatio(
         engine.state.value.aspectRatio,
       );
-      await _disposeEngineOnce(engine);
+      try {
+        await _disposeEngineOnce(engine).timeout(_engineCommandTimeout);
+      } on TimeoutException {
+        if (generation == _playbackGeneration) {
+          state = state.copyWith(
+            loading: false,
+            error: const PlayerError(
+              title: 'Player is closing',
+              message:
+                  'The previous player is still releasing media. Try again.',
+              canRetry: true,
+            ),
+          );
+        }
+        return;
+      }
       if (generation != _playbackGeneration) return;
       if (youtubeEmbed) {
         debugPrint('YouTube trailer WebView open failed: $error');
@@ -1429,13 +1508,13 @@ class PlaybackController extends Notifier<PlaybackState> {
         return;
       }
       _retryPosition = fallbackPosition;
-      if (_tryRefreshFailedStream(error, fallbackPosition)) return;
       final List<String> failures = _appendPlaybackFailure(
         attemptFailures,
         attempts[attemptIndex],
         error,
       );
-      if (_tryNextPlaybackAttempt(
+      if (_recoverFailedAttempt(
+        error: error,
         attempts: attempts,
         failedAttemptIndex: attemptIndex,
         failures: failures,
@@ -1889,6 +1968,50 @@ class PlaybackController extends Notifier<PlaybackState> {
     );
   }
 
+  Duration _remainingStartupTime(Duration maximum) {
+    final deadline = _startupDeadline;
+    if (deadline == null) return maximum;
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) return Duration.zero;
+    return remaining < maximum ? remaining : maximum;
+  }
+
+  bool _recoverFailedAttempt({
+    required Object error,
+    required List<PlaybackAttempt> attempts,
+    required int failedAttemptIndex,
+    required List<String> failures,
+    required Duration position,
+    required bool autoplay,
+    double? preserveAspectRatio,
+  }) {
+    bool next() => _tryNextPlaybackAttempt(
+      attempts: attempts,
+      failedAttemptIndex: failedAttemptIndex,
+      failures: failures,
+      position: position,
+      autoplay: autoplay,
+      preserveAspectRatio: preserveAspectRatio,
+    );
+    _startupDeadline ??= DateTime.now().add(_playbackStartupBudget);
+    final budget = _remainingStartupTime(const Duration(seconds: 12));
+    if (budget == Duration.zero) return false;
+    final expired = RegExp(
+      r'\b(401|403|410)\b|expired',
+      caseSensitive: false,
+    ).hasMatch(error.toString());
+    if (!expired && next()) return true;
+    if (!_automaticStreamRefreshUsed &&
+        state.item?.refreshStreams != null &&
+        isRecoverableStreamFailure(error)) {
+      _automaticStreamRefreshUsed = true;
+      _retryPosition = position;
+      unawaited(_retry(refreshBudget: budget, onRefreshFailure: next));
+      return true;
+    }
+    return expired && next();
+  }
+
   bool _tryNextPlaybackAttempt({
     required List<PlaybackAttempt> attempts,
     required int failedAttemptIndex,
@@ -1922,6 +2045,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         attemptPlan: attempts,
         attemptIndex: nextIndex,
         attemptFailures: failures,
+        continueStartupBudget: true,
       ),
     );
     return true;
@@ -1953,66 +2077,85 @@ class PlaybackController extends Notifier<PlaybackState> {
     int generation,
     List<PlaybackAttempt> attempts,
     int attemptIndex,
-    List<String> attemptFailures,
-  ) {
+    List<String> attemptFailures, {
+    Duration? firstFrameTimeout,
+  }) {
     late void Function() listener;
-    listener = () {
-      if (generation != _playbackGeneration ||
-          !identical(state.engine, engine)) {
-        engine.removeListener(listener);
-        return;
-      }
-      if (engine.state.value.hasError && state.error == null) {
-        engine.removeListener(listener);
-        final String? errorDescription = engine.state.value.errorDescription;
-        if (attempts.isEmpty) {
-          state = state.copyWith(
-            error: PlayerError(
-              title: 'Trailer failed',
-              message: errorDescription ?? 'The trailer failed to load.',
-              canRetry: true,
-            ),
-          );
-          return;
-        }
-
-        _retryPosition = _fallbackPositionFor(engine);
-        if (_tryRefreshFailedStream(errorDescription ?? '', _retryPosition)) {
-          return;
-        }
-        final List<String> failures = _appendPlaybackFailure(
-          attemptFailures,
-          attempts[attemptIndex],
-          errorDescription ?? 'The stream failed to load.',
-        );
-        if (_tryNextPlaybackAttempt(
-          attempts: attempts,
-          failedAttemptIndex: attemptIndex,
-          failures: failures,
-          position: _fallbackPositionFor(engine),
-          autoplay: state.desiredPlaying || engine.state.value.isPlaying,
-          preserveAspectRatio: engine.state.value.aspectRatio,
-        )) {
-          return;
-        }
-
-        _playbackGeneration++;
-        if (identical(_engineForDispose, engine)) {
-          _engineForDispose = null;
-        }
+    bool isCurrent() =>
+        ref.mounted &&
+        generation == _playbackGeneration &&
+        identical(state.engine, engine);
+    void fail(String? description) {
+      _startupFrameTimer?.cancel();
+      engine.removeListener(listener);
+      if (attempts.isEmpty) {
         state = state.copyWith(
-          clearEngine: true,
-          loading: false,
           error: PlayerError(
-            title: 'Playback error',
-            message: _playbackFailureMessage(failures),
+            title: 'Trailer failed',
+            message: description ?? 'The trailer failed to load.',
             canRetry: true,
           ),
         );
-        unawaited(_disposeEngineOnce(engine));
+        return;
+      }
+      _retryPosition = _fallbackPositionFor(engine);
+      final error = description ?? 'The stream failed to load.';
+      final List<String> failures = _appendPlaybackFailure(
+        attemptFailures,
+        attempts[attemptIndex],
+        error,
+      );
+      if (_recoverFailedAttempt(
+        error: error,
+        attempts: attempts,
+        failedAttemptIndex: attemptIndex,
+        failures: failures,
+        position: _retryPosition,
+        autoplay: state.desiredPlaying || engine.state.value.isPlaying,
+        preserveAspectRatio: engine.state.value.aspectRatio,
+      )) {
+        return;
+      }
+
+      _playbackGeneration++;
+      if (identical(_engineForDispose, engine)) _engineForDispose = null;
+      state = state.copyWith(
+        clearEngine: true,
+        loading: false,
+        error: PlayerError(
+          title: 'Playback error',
+          message: _playbackFailureMessage(failures),
+          canRetry: true,
+        ),
+      );
+      unawaited(_disposeEngineOnce(engine));
+    }
+
+    bool hasFrame() =>
+        engine.state.value.isInitialized && engine.state.value.hasVideoSurface;
+    listener = () {
+      if (!isCurrent()) {
+        engine.removeListener(listener);
+        return;
+      }
+      if (hasFrame()) _startupFrameTimer?.cancel();
+      if (engine.state.value.hasError && state.error == null) {
+        // An engine can publish its first error during listener setup.
+        fail(engine.state.value.errorDescription);
       }
     };
+    if (firstFrameTimeout != null && !hasFrame()) {
+      _startupFrameTimer = Timer(firstFrameTimeout, () {
+        if (isCurrent() &&
+            state.desiredPlaying &&
+            !hasFrame() &&
+            state.error == null) {
+          fail('Timed out waiting for the first video frame.');
+        }
+      });
+    }
     engine.addListener(listener);
+    listener();
   }
 
   bool _isOfflineLocalServer(MediaServer server) {
@@ -2092,8 +2235,12 @@ class PlaybackController extends Notifier<PlaybackState> {
     );
 
     switch (decision) {
-      case OfflinePlaybackStallDecision.inactive:
       case OfflinePlaybackStallDecision.progressed:
+        _offlineKickUsed = false;
+        _offlineStallObservedPosition = value.position;
+        _offlineStallObservedAt = now;
+        return;
+      case OfflinePlaybackStallDecision.inactive:
         _offlineStallObservedPosition = value.position;
         _offlineStallObservedAt = now;
         return;
@@ -2150,6 +2297,24 @@ class PlaybackController extends Notifier<PlaybackState> {
         )) {
       return;
     }
+    if (_offlineKickUsed) {
+      if (!_offlineReopenUsed) {
+        _offlineReopenUsed = true;
+        await retry();
+      } else {
+        _stopOfflineStallWatch();
+        state = state.copyWith(
+          error: const PlayerError(
+            title: 'Offline playback stalled',
+            message:
+                'Retry playback. If it stops at the same point, repair the download.',
+            canRetry: true,
+          ),
+        );
+      }
+      return;
+    }
+    _offlineKickUsed = true;
     _offlineStallRecoveryActive = true;
     final int manualSeekEpoch = _manualSeekEpoch;
     try {
@@ -2158,7 +2323,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         'kicking the local player.',
       );
       _diagnosticCommand('pause', 'existing.offlineRecovery');
-      await engine.pause();
+      await engine.pause().timeout(_engineCommandTimeout);
       await Future<void>.delayed(_offlineStallKickDelay);
       if (!_isActiveOfflineStallRecovery(
         item,
@@ -2170,7 +2335,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         return;
       }
       _diagnosticCommand('play', 'existing.offlineRecovery');
-      await engine.play();
+      await engine.play().timeout(_engineCommandTimeout);
       if (!_isActiveOfflineStallRecovery(
         item,
         server,
@@ -2204,6 +2369,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> stop() async {
+    _startupFrameTimer?.cancel();
     _streamRecoveryEpoch++;
     _streamRecovery = null;
     final int activityEpoch = _playbackActivityEpoch;
@@ -2251,7 +2417,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         ? null
         : _disposeEngineOnce(engine);
     try {
-      await _seekThumbnailService.reset();
+      await _seekThumbnailService.reset().timeout(_engineCommandTimeout);
       _seekThumbnailPlan = null;
       _seekThumbnailBackend = PlayerBackend.auto;
     } catch (_) {
@@ -2259,7 +2425,9 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
 
     try {
-      if (engineDisposal != null) await engineDisposal;
+      if (engineDisposal != null) {
+        await engineDisposal.timeout(_engineCommandTimeout, onTimeout: () {});
+      }
     } finally {
       await finalProgressSave;
       _resumeGuardPosition = Duration.zero;
@@ -3614,6 +3782,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     SubtitleTrack? subtitle,
     List<SubtitleCue> cues,
   ) async {
+    _subtitleIntent++;
     state = state.copyWith(
       subtitle: subtitle,
       clearSubtitle: subtitle == null,
@@ -3621,7 +3790,11 @@ class PlaybackController extends Notifier<PlaybackState> {
     );
   }
 
-  Future<void> _autoSelectSubtitle(MediaServer server) async {
+  Future<void> _autoSelectSubtitle(
+    MediaServer server,
+    int generation,
+    int intent,
+  ) async {
     final PlayerSettings settings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
     if (!settings.subtitlesEnabled) return;
@@ -3643,26 +3816,21 @@ class PlaybackController extends Notifier<PlaybackState> {
     best ??= tracks.first;
 
     final List<SubtitleCue> cues = await loadSubtitleCues(best);
-    if (state.subtitle == null) {
-      state = state.copyWith(subtitle: best, subtitleCues: cues);
-    } else {
+    if (!ref.mounted ||
+        generation != _playbackGeneration ||
+        intent != _subtitleIntent ||
+        state.subtitle != null) {
       return;
     }
+    state = state.copyWith(subtitle: best, subtitleCues: cues);
   }
 
-  bool _tryRefreshFailedStream(Object error, Duration position) {
-    if (_automaticStreamRefreshUsed ||
-        state.item?.refreshStreams == null ||
-        !isRecoverableStreamFailure(error)) {
-      return false;
-    }
-    _automaticStreamRefreshUsed = true;
-    _retryPosition = position;
-    unawaited(retry());
-    return true;
-  }
+  Future<void> retry() => _retry();
 
-  Future<void> retry() {
+  Future<void> _retry({
+    Duration? refreshBudget,
+    bool Function()? onRefreshFailure,
+  }) {
     final pending = _streamRecovery;
     if (pending != null) return pending;
     final item = state.item;
@@ -3693,7 +3861,9 @@ class PlaybackController extends Notifier<PlaybackState> {
           );
           if (identical(_engineForDispose, engine)) _engineForDispose = null;
           try {
-            if (engine != null) await _disposeEngineOnce(engine);
+            if (engine != null) {
+              await _disposeEngineOnce(engine).timeout(_engineCommandTimeout);
+            }
             if (cancelled()) return;
             var nextItem = item;
             var nextServer = server;
@@ -3702,7 +3872,7 @@ class PlaybackController extends Notifier<PlaybackState> {
             VoiceOverTrack? nextVoiceover = voiceover;
             if (item.refreshStreams != null) {
               final fresh = await item.refreshStreams!(cancelled).timeout(
-                const Duration(seconds: 45),
+                refreshBudget ?? const Duration(seconds: 12),
               );
               if (cancelled()) return;
               final applied = applyStreamSelectionPreference(
@@ -3754,10 +3924,12 @@ class PlaybackController extends Notifier<PlaybackState> {
               autoplay: autoplay,
               voiceover: nextVoiceover,
               subtitle: nextSubtitle,
+              continueStartupBudget: refreshBudget != null,
             );
           } catch (error) {
             if (cancelled()) return;
             _streamRecoveryEpoch++; // Also cancels the timed-out extractor.
+            if (onRefreshFailure?.call() == true) return;
             state = state.copyWith(
               loading: false,
               clearEngine: true,
@@ -3930,6 +4102,7 @@ class PlaybackController extends Notifier<PlaybackState> {
           !playback.isBuffering &&
           !playback.hasError &&
           playback.position >= openedAt + const Duration(seconds: 1)) {
+        _startupDeadline = null;
         _provenPlaybackRoute = PlaybackRouteHint(
           backend: attempt.backend,
           direct: attempt.disableProxy,

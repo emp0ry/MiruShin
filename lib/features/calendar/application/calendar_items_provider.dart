@@ -12,12 +12,8 @@ final calendarItemsProvider = FutureProvider<List<CalendarItem>>((
     return <CalendarItem>[];
   }
   final DateTime now = DateTime.now();
-  try {
-    return await catalog.calendar(
-      from: DateTime(now.year, now.month, now.day),
-      to: DateTime(now.year, now.month + 3, now.day),
-    );
-  } catch (_) {
-    return <CalendarItem>[];
-  }
+  return catalog.calendar(
+    from: DateTime(now.year, now.month, now.day),
+    to: DateTime(now.year, now.month + 3, now.day),
+  );
 });

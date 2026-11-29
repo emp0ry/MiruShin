@@ -34,6 +34,9 @@ final skipMarkersProvider = FutureProvider.autoDispose<SkipMarkers>((
   if (item == null) return const SkipMarkers();
 
   final SkipMarkers addonMarkers = item.skipMarkers;
+  if (item.externalIds.containsKey('mirushin_offline_download_id')) {
+    return addonMarkers;
+  }
 
   final PlayerSettings settings =
       ref.watch(playerSettingsProvider).value ?? const PlayerSettings();

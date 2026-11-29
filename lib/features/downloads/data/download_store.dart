@@ -6,8 +6,10 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../core/utils/serial_async_executor.dart';
 import '../domain/download_identity.dart';
 import '../domain/download_models.dart';
+import 'download_integrity.dart';
 
 /// Persists the downloads registry and resolves on-disk paths.
 ///
@@ -22,6 +24,7 @@ import '../domain/download_models.dart';
 /// sandbox container path changing between launches.
 class DownloadStore {
   static const String _registryFile = 'registry.json';
+  final SerialAsyncExecutor _registry = SerialAsyncExecutor();
 
   Future<Directory> root() async {
     final Directory support = await getApplicationSupportDirectory();
@@ -74,38 +77,58 @@ class DownloadStore {
     return dir;
   }
 
-  Future<List<DownloadedEpisode>> load() async {
-    try {
-      final Directory dir = await root();
-      final File file = File(p.join(dir.path, _registryFile));
-      if (!file.existsSync()) return <DownloadedEpisode>[];
-      final String raw = await file.readAsString();
-      if (raw.trim().isEmpty) return <DownloadedEpisode>[];
-      final Object? decoded = jsonDecode(raw);
-      if (decoded is! List) return <DownloadedEpisode>[];
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(DownloadedEpisode.fromJson)
-          .where((DownloadedEpisode e) => e.id.isNotEmpty)
-          .toList(growable: false);
-    } catch (error) {
-      debugPrint('DownloadStore.load failed: $error');
-      return <DownloadedEpisode>[];
+  Future<List<DownloadedEpisode>> load() => _registry.run(() async {
+    final dir = await root();
+    for (final name in [_registryFile, '$_registryFile.previous']) {
+      try {
+        final file = File(p.join(dir.path, name));
+        if (!await file.exists()) continue;
+        return _decodeRegistry(await file.readAsString());
+      } on Object catch (error) {
+        debugPrint('Download registry could not be read: $error');
+      }
     }
+    return <DownloadedEpisode>[];
+  });
+
+  List<DownloadedEpisode> _decodeRegistry(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) {
+      throw const FormatException('Invalid download registry.');
+    }
+    return decoded
+        .cast<Map<String, dynamic>>()
+        .map(DownloadedEpisode.fromJson)
+        .where((episode) => episode.id.isNotEmpty)
+        .toList(growable: false);
   }
 
-  Future<void> save(List<DownloadedEpisode> episodes) async {
-    try {
-      final Directory dir = await root();
-      final File file = File(p.join(dir.path, _registryFile));
-      await file.writeAsString(
-        jsonEncode(episodes.map((DownloadedEpisode e) => e.toJson()).toList()),
-        flush: true,
-      );
-    } catch (error) {
-      debugPrint('DownloadStore.save failed: $error');
-    }
-  }
+  Future<void> save(List<DownloadedEpisode> episodes) =>
+      _registry.run(() async {
+        final dir = await root();
+        final file = File(p.join(dir.path, _registryFile));
+        if (await file.exists()) {
+          final current = await file.readAsString();
+          var valid = true;
+          try {
+            _decodeRegistry(current);
+          } on Object {
+            valid = false;
+          }
+          if (valid) {
+            await writeDownloadFileAtomically(
+              File('${file.path}.previous'),
+              utf8.encode(current),
+            );
+          }
+        }
+        await writeDownloadFileAtomically(
+          file,
+          utf8.encode(
+            jsonEncode(episodes.map((episode) => episode.toJson()).toList()),
+          ),
+        );
+      });
 
   /// Removes the on-disk files for an episode (its whole directory).
   Future<void> deleteEpisodeFiles(DownloadedEpisode episode) async {
@@ -153,7 +176,7 @@ class DownloadStore {
     }
   }
 
-  Future<void> deleteAll() async {
+  Future<void> deleteAll() => _registry.run(() async {
     try {
       final Directory dir = await root();
       if (dir.existsSync()) {
@@ -163,5 +186,5 @@ class DownloadStore {
     } catch (error) {
       debugPrint('DownloadStore.deleteAll failed: $error');
     }
-  }
+  });
 }

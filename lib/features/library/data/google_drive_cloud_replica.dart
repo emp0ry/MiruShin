@@ -71,6 +71,7 @@ class GoogleDriveCloudReplica
     required String accessToken,
     this.replicaNamespace = 'legacy',
     this.includeLegacyLibrary = false,
+    this.compactPlaybackOnly = false,
     CancelToken? cancelToken,
     Dio? dio,
   }) : _dio =
@@ -92,6 +93,7 @@ class GoogleDriveCloudReplica
   final String _accessToken;
   final String replicaNamespace;
   final bool includeLegacyLibrary;
+  final bool compactPlaybackOnly;
 
   Future<Response<T>> _send<T>(
     String path, {
@@ -150,12 +152,20 @@ class GoogleDriveCloudReplica
     // library segments or read their manifests/change feeds.
     final files = await _listFiles(nameContains: prefix);
     final result = <PlaybackReplicaSnapshot>[];
+    var remainingBytes = 384 * 1024;
     for (final file in files) {
       if (!file.name.startsWith(prefix) || !file.name.endsWith('.v1.json')) {
         continue;
       }
       if (file.checksum != null && excluding[file.name] == file.checksum) {
         continue;
+      }
+      if (compactPlaybackOnly) {
+        final size = file.sizeBytes;
+        if (result.length >= 3 || size == null || size > remainingBytes) {
+          continue;
+        }
+        remainingBytes -= size;
       }
       final body = await _download(file.id);
       if (file.checksum != null &&

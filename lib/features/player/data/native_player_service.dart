@@ -42,6 +42,7 @@ class NativePlayerService {
 
   static const MethodChannel _ch = MethodChannel('mirushin/native_player');
   static bool _active = false;
+  static int _sessionId = 0;
   static bool get isActive => _active;
 
   static final StreamController<NativePlayerEvent> _eventCtrl =
@@ -65,10 +66,12 @@ class NativePlayerService {
   static Future<dynamic> _handleCall(MethodCall call) async {
     final Map<String, dynamic> args =
         (call.arguments as Map?)?.cast<String, dynamic>() ?? {};
+    if (!_active || args['sessionId'] != _sessionId) return;
     final int posMs = ((args['positionMs'] as num?)?.toDouble() ?? 0.0).round();
     final int durMs = ((args['durationMs'] as num?)?.toDouble() ?? 0.0).round();
 
     switch (call.method) {
+      case 'failed':
       case 'dismissed':
         _active = false;
         _eventCtrl.add(
@@ -108,8 +111,10 @@ class NativePlayerService {
   }) async {
     if (_active) return;
     _active = true;
+    final session = ++_sessionId;
     try {
       await _ch.invokeMethod<void>('present', <String, Object?>{
+        'sessionId': session,
         'url': url,
         'headers': headers,
         'positionMs': positionMs.toDouble(),
@@ -124,11 +129,8 @@ class NativePlayerService {
         'autoSkipOpening': autoSkipOpening,
         'autoSkipEnding': autoSkipEnding,
       });
-    } on PlatformException {
-      _active = false;
-      rethrow;
-    } on MissingPluginException {
-      _active = false;
+    } on Object {
+      if (_sessionId == session) _active = false;
       rethrow;
     }
   }

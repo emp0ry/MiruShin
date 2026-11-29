@@ -339,13 +339,14 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
   private var pipController: AVPictureInPictureController?
   private var player: AVPlayer?
   private var endObserver: NSObjectProtocol?
+  private var failureObserver: NSObjectProtocol?
+  private var playbackWatchdog: Timer?
+  private var sessionId = 0
   private var timeObserverToken: Any?
   private var pipPossibleObservation: NSKeyValueObservation?
   private var pipActive           = false
   private var didReachEnd         = false
   private var isCleaningUp        = false  // guards against cleanup re-entry via windowWillClose
-  private var pendingSeekMs:      Double? = nil
-  private var pendingPlaybackRate: Float  = 0
 
   init(channel: FlutterMethodChannel, parentWindow: NSWindow) {
     self.channel      = channel
@@ -378,8 +379,7 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
 
     didReachEnd         = false
     pipActive           = false
-    pendingSeekMs       = nil
-    pendingPlaybackRate = 0
+    sessionId           = (args["sessionId"] as? Int) ?? 0
 
     let posMs           = (args["positionMs"]    as? Double) ?? 0.0
     // AVPlayer caps HTTP streaming playback to 2x; clamp explicitly so the
@@ -481,6 +481,49 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
       self.timeObserverToken = token
     }
 
+    var lastPositionMs = posMs
+    var lastAdvance = ProcessInfo.processInfo.systemUptime
+    var initialSeekFinished = posMs <= 0
+    var playbackStarted = !wasPlaying && initialSeekFinished
+    let failPlayback: () -> Void = { [weak self, weak player] in
+      guard let self = self, let player = player, self.player === player,
+            !self.didReachEnd else { return }
+      let position = lastPositionMs
+      let duration = CMTimeGetSeconds(player.currentItem?.duration ?? .zero) * 1000
+      let resume = playbackStarted ? player.timeControlStatus != .paused : wasPlaying
+      let session = self.sessionId
+      self.didReachEnd = true
+      self.cleanup()
+      self.channel.invokeMethod("failed", arguments: [
+        "sessionId": session,
+        "positionMs": position,
+        "durationMs": duration.isFinite ? duration : 0,
+        "wasPlaying": resume,
+      ])
+    }
+    failureObserver = NotificationCenter.default.addObserver(
+      forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
+    ) { _ in failPlayback() }
+    playbackWatchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self, weak player] timer in
+      guard let self = self, let player = player, self.player === player else {
+        timer.invalidate(); return
+      }
+      let now = ProcessInfo.processInfo.systemUptime
+      let status = player.currentItem?.status
+      let position = CMTimeGetSeconds(player.currentTime()) * 1000
+      if status == .failed { failPlayback(); return }
+      if initialSeekFinished && position.isFinite &&
+          abs(position - lastPositionMs) >= 250 {
+        lastPositionMs = position
+        lastAdvance = now
+        playbackStarted = true
+      }
+      if status == .readyToPlay && initialSeekFinished &&
+          player.timeControlStatus == .paused && (playbackStarted || !wasPlaying) {
+        lastAdvance = now
+      }
+      if now - lastAdvance >= 15 { failPlayback() }
+    }
     // End-of-episode notification (2 s tolerance)
     let endObs = NotificationCenter.default.addObserver(
       forName: .AVPlayerItemDidPlayToEndTime,
@@ -490,9 +533,14 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
       guard let self = self else { return }
       let posMs2 = CMTimeGetSeconds(player.currentTime()) * 1000.0
       let durMs2 = CMTimeGetSeconds(player.currentItem?.duration ?? .zero) * 1000.0
-      if durMs2.isFinite && durMs2 > 0 && posMs2 < durMs2 - 2000.0 { return }
+      if durMs2.isFinite && durMs2 > 0 && posMs2 < durMs2 - 2000.0 {
+        failPlayback()
+        return
+      }
+      guard self.player === player, !self.didReachEnd else { return }
       self.didReachEnd = true
       self.channel.invokeMethod("completed", arguments: [
+        "sessionId": self.sessionId,
         "positionMs": posMs2.isFinite ? posMs2 : 0.0,
         "durationMs": durMs2.isFinite ? durMs2 : 0.0,
       ])
@@ -500,15 +548,20 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     }
     self.endObserver = endObs
 
-    // Store where we want to land once PiP is active.
-    pendingSeekMs       = posMs > 0 ? posMs : nil
-    pendingPlaybackRate = wasPlaying ? playbackRate : 0
-
-    // Start playing from position 0 at the user's chosen rate so buffering
-    // begins immediately and isPictureInPicturePossible becomes true quickly.
-    // We seek to the correct position once PiP has started.
     item.preferredForwardBufferDuration = 2
-    player.playImmediately(atRate: wasPlaying ? playbackRate : 1.0)
+    if posMs > 0 {
+      let time = CMTime(seconds: posMs / 1000.0, preferredTimescale: 600)
+      player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak player] finished in
+        DispatchQueue.main.async {
+          guard let self = self, let player = player, self.player === player else { return }
+          if !finished { failPlayback(); return }
+          initialSeekFinished = true
+          if wasPlaying { player.playImmediately(atRate: playbackRate) }
+        }
+      }
+    } else if wasPlaying {
+      player.playImmediately(atRate: playbackRate)
+    }
 
     // Auto-start PiP once the player layer has rendered enough content.
     // Falls back to leaving the source window open if PiP is unavailable.
@@ -547,17 +600,6 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
   func pictureInPictureControllerDidStartPictureInPicture(
     _ controller: AVPictureInPictureController
   ) {
-    // Seek to the user's actual position now that PiP is running.
-    if let seekTarget = pendingSeekMs {
-      pendingSeekMs = nil
-      let t = CMTime(seconds: seekTarget / 1000.0, preferredTimescale: 600)
-      player?.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-        guard let self = self, let player = self.player else { return }
-        if self.pendingPlaybackRate > 0 { player.playImmediately(atRate: self.pendingPlaybackRate) }
-        else { player.pause() }
-        self.pendingPlaybackRate = 0
-      }
-    }
     // Hide the source window while its player layer remains active for PiP.
     sourceWindow?.orderOut(nil)
   }
@@ -568,7 +610,11 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
   ) {
     // Show the source window as a standard player when PiP cannot start.
     pipActive = false
-    sourceWindow?.makeKeyAndOrderFront(nil)
+    if let window = sourceWindow {
+      window.setContentSize(NSSize(width: 640, height: 360))
+      window.center()
+      window.makeKeyAndOrderFront(nil)
+    }
   }
 
   func pictureInPictureControllerWillStopPictureInPicture(
@@ -580,6 +626,7 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
   func pictureInPictureControllerDidStopPictureInPicture(
     _ controller: AVPictureInPictureController
   ) {
+    guard pipController === controller else { return }
     if !didReachEnd { sendDismissedAndCleanup() }
     else            { cleanup() }
   }
@@ -613,6 +660,7 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     let posMs = CMTimeGetSeconds(player?.currentTime() ?? .zero) * 1000.0
     let durMs = CMTimeGetSeconds(player?.currentItem?.duration ?? .zero) * 1000.0
     channel.invokeMethod("dismissed", arguments: [
+      "sessionId": sessionId,
       "positionMs": posMs.isFinite ? posMs : 0.0,
       "durationMs": durMs.isFinite ? durMs : 0.0,
       "wasPlaying": wasPlaying,
@@ -626,6 +674,12 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     defer { isCleaningUp = false }
 
     pipPossibleObservation = nil
+    playbackWatchdog?.invalidate()
+    playbackWatchdog = nil
+    if let observer = failureObserver {
+      NotificationCenter.default.removeObserver(observer)
+      failureObserver = nil
+    }
     if let token = timeObserverToken {
       player?.removeTimeObserver(token)
       timeObserverToken = nil
@@ -649,7 +703,5 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
 
     pipActive           = false
     didReachEnd         = false
-    pendingSeekMs       = nil
-    pendingPlaybackRate = 0
   }
 }

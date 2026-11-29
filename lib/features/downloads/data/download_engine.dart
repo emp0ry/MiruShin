@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 
 import '../../player/engine/local_hls_proxy.dart';
 import '../domain/download_models.dart';
+import 'download_integrity.dart';
 
 /// Thrown when a download is stopped by the user (pause/cancel) rather than by a
 /// real error, so the controller can distinguish the two.
@@ -75,7 +76,10 @@ class DownloadEngine {
       final bool generatedFile =
           entity is File &&
           (name == 'video.mp4' ||
-              name == 'video.mp4.part' ||
+              name.startsWith('video.mp4.') ||
+              name == '.hls-layout' ||
+              name.startsWith('key_') ||
+              name.startsWith('init_') ||
               name == 'index.m3u8' ||
               name == 'key.bin' ||
               name.startsWith('seg_') ||
@@ -110,12 +114,6 @@ class DownloadEngine {
           ..idleTimeout = const Duration(seconds: 20)
           ..maxConnectionsPerHost = 12
           ..autoUncompress = true;
-        // This client is isolated to user-requested media downloads. Stream
-        // hosts frequently serve incomplete certificate chains even while the
-        // same media works in native players, so downloads accept the upstream
-        // certificate without weakening API/authentication clients elsewhere.
-        client.badCertificateCallback = (X509Certificate _, String _, int _) =>
-            true;
         return client;
       },
     );
@@ -270,82 +268,138 @@ class DownloadEngine {
   }) async {
     final File partFile = File(p.join(dirPath, '$fileName.part'));
     final File finalFile = File(p.join(dirPath, fileName));
-    if (finalFile.existsSync()) return;
+    final File validatorFile = File('${partFile.path}.validator');
+    if (await isOfflineMediaIntact(finalFile.path)) return;
+    if (await finalFile.exists()) await finalFile.delete();
 
-    int existing = partFile.existsSync() ? await partFile.length() : 0;
-    final Map<String, String> reqHeaders = <String, String>{...headers};
+    int existing = await partFile.exists() ? await partFile.length() : 0;
+    final validator = await validatorFile.exists()
+        ? (await validatorFile.readAsString()).trim()
+        : '';
+    if (validator.isEmpty) existing = 0;
+    final reqHeaders = <String, String>{...headers}
+      ..removeWhere(
+        (key, _) => const {
+          'range',
+          'if-range',
+          'accept-encoding',
+        }.contains(key.toLowerCase()),
+      )
+      ..[HttpHeaders.acceptEncodingHeader] = 'identity';
     if (existing > 0) {
-      reqHeaders['Range'] = 'bytes=$existing-';
+      reqHeaders[HttpHeaders.rangeHeader] = 'bytes=$existing-';
+      reqHeaders[HttpHeaders.ifRangeHeader] = validator;
     }
 
-    Response<ResponseBody> response;
     try {
-      response = await _dio.get<ResponseBody>(
-        url,
-        options: Options(
-          responseType: ResponseType.stream,
-          headers: reqHeaders,
-          // Accept 206 (partial) and 200 (full) without throwing.
-          validateStatus: (int? s) => s != null && s >= 200 && s < 400,
-        ),
+      final response = await _getWithRedirects<ResponseBody>(
+        uri: Uri.parse(url),
+        headers: reqHeaders,
+        responseType: ResponseType.stream,
         cancelToken: cancelToken,
       );
-    } on DioException catch (e) {
-      if (CancelToken.isCancel(e)) throw const DownloadCancelledException();
+      final body = response.data!;
+      final receivedValidator = _resumeValidator(response);
+      int total = body.contentLength;
+      int? expectedResponseBytes;
+      if (response.statusCode == 206) {
+        final range = _contentRange(response.headers);
+        if (existing == 0 ||
+            range == null ||
+            range.$1 != existing ||
+            range.$2 >= range.$3 ||
+            (receivedValidator != null && receivedValidator != validator)) {
+          await body.stream.listen(null).cancel();
+          if (await validatorFile.exists()) await validatorFile.delete();
+          throw const DownloadUnsupportedException(
+            'The server returned an invalid resume range. Retry to download from the start.',
+          );
+        }
+        total = range.$3;
+        expectedResponseBytes = range.$2 - range.$1 + 1;
+      } else if (response.statusCode == 200) {
+        existing = 0;
+        // Invalidate the previous validator before touching its partial file.
+        if (await validatorFile.exists()) await validatorFile.delete();
+        if (await partFile.exists()) await partFile.delete();
+        if (receivedValidator != null) {
+          await writeDownloadFileAtomically(
+            validatorFile,
+            utf8.encode(receivedValidator),
+          );
+        }
+      } else {
+        await body.stream.listen(null).cancel();
+        throw const DownloadUnsupportedException(
+          'The server returned no downloadable media.',
+        );
+      }
+
+      var received = existing;
+      onProgress?.call(received, total);
+      final sink = partFile.openWrite(
+        mode: existing > 0 ? FileMode.append : FileMode.write,
+      );
+      try {
+        await for (final chunk in body.stream) {
+          if (cancelToken.isCancelled) throw const DownloadCancelledException();
+          sink.add(chunk);
+          received += chunk.length;
+          onProgress?.call(received, total);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+
+      if (cancelToken.isCancelled) throw const DownloadCancelledException();
+      if (received <= existing ||
+          (expectedResponseBytes != null &&
+              received - existing != expectedResponseBytes) ||
+          (total > 0 && received != total)) {
+        throw const DownloadUnsupportedException(
+          'The media download is incomplete. Retry to resume.',
+        );
+      }
+      if (!await isOfflineMediaIntact(partFile.path)) {
+        if (await validatorFile.exists()) await validatorFile.delete();
+        throw const DownloadUnsupportedException(
+          'The downloaded file has an invalid media container.',
+        );
+      }
+      await partFile.rename(finalFile.path);
+      if (await validatorFile.exists()) await validatorFile.delete();
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) throw const DownloadCancelledException();
+      if (error.response?.statusCode ==
+              HttpStatus.requestedRangeNotSatisfiable &&
+          await validatorFile.exists()) {
+        await validatorFile.delete();
+      }
       rethrow;
     }
-
-    // If we asked for a range but the server ignored it (200), restart fresh.
-    final bool serverResumed = response.statusCode == 206;
-    if (existing > 0 && !serverResumed) {
-      existing = 0;
-      if (partFile.existsSync()) await partFile.delete();
-    }
-
-    final int contentLength = _contentLengthFor(response, fromOffset: existing);
-    int received = existing;
-    if (onProgress != null) onProgress(received, contentLength);
-
-    final IOSink sink = partFile.openWrite(
-      mode: existing > 0 ? FileMode.append : FileMode.write,
-    );
-    try {
-      await for (final Uint8List chunk in response.data!.stream) {
-        if (cancelToken.isCancelled) {
-          throw const DownloadCancelledException();
-        }
-        sink.add(chunk);
-        received += chunk.length;
-        if (onProgress != null) onProgress(received, contentLength);
-      }
-      await sink.flush();
-    } finally {
-      await sink.close();
-    }
-
-    if (cancelToken.isCancelled) throw const DownloadCancelledException();
-    await partFile.rename(finalFile.path);
   }
 
-  int _contentLengthFor(
-    Response<ResponseBody> response, {
-    required int fromOffset,
-  }) {
-    // Prefer Content-Range total ("bytes start-end/total") when resuming.
-    final String? contentRange = response.headers.value(
-      HttpHeaders.contentRangeHeader,
-    );
-    if (contentRange != null && contentRange.contains('/')) {
-      final String totalPart = contentRange.split('/').last.trim();
-      final int? total = int.tryParse(totalPart);
-      if (total != null && total > 0) return total;
+  String? _resumeValidator(Response<dynamic> response) {
+    final etag = response.headers.value(HttpHeaders.etagHeader)?.trim();
+    if (etag != null && etag.startsWith('"') && etag.endsWith('"')) return etag;
+    final modified = response.headers
+        .value(HttpHeaders.lastModifiedHeader)
+        ?.trim();
+    return modified == null || modified.isEmpty ? null : modified;
+  }
+
+  (int, int, int)? _contentRange(Headers headers) {
+    final value = headers.value(HttpHeaders.contentRangeHeader) ?? '';
+    final match = RegExp(r'^bytes (\d+)-(\d+)/(\d+)$').firstMatch(value.trim());
+    if (match == null) return null;
+    final start = int.tryParse(match.group(1)!);
+    final end = int.tryParse(match.group(2)!);
+    final total = int.tryParse(match.group(3)!);
+    if (start == null || end == null || total == null || start > end) {
+      return null;
     }
-    final String? lenHeader = response.headers.value(
-      HttpHeaders.contentLengthHeader,
-    );
-    final int? len = int.tryParse(lenHeader ?? '');
-    if (len != null && len > 0) return fromOffset + len;
-    return 0;
+    return (start, end, total);
   }
 
   // HLS downloads include every segment and key in a local playlist.
@@ -361,7 +415,8 @@ class DownloadEngine {
     onProgress,
   }) async {
     final File finalPlaylist = File(p.join(dirPath, playlistFileName));
-    if (finalPlaylist.existsSync()) return;
+    if (await isOfflineMediaIntact(finalPlaylist.path)) return;
+    if (await finalPlaylist.exists()) await finalPlaylist.delete();
 
     // Resolve master -> variant if needed.
     Uri mediaUri = Uri.parse(playlistUrl);
@@ -411,13 +466,43 @@ class DownloadEngine {
       _ensureHlsPlaylist(playlistText);
     }
 
+    final File layout = File(p.join(dirPath, '.hls-layout'));
+    final String identity = sha256
+        .convert(utf8.encode(playlistText))
+        .toString();
+    if (!await layout.exists() || await layout.readAsString() != identity) {
+      await for (final file in Directory(dirPath).list()) {
+        if (file is File && p.basename(file.path).startsWith('seg_')) {
+          await file.delete();
+        }
+      }
+      await writeDownloadFileAtomically(layout, utf8.encode(identity));
+    }
+
     final List<String> lines = const LineSplitter().convert(playlistText);
     final List<String> outLines = <String>[];
     final List<_PendingSegment> segments = <_PendingSegment>[];
     int segIndex = 0;
+    (int, int?)? nextRange;
+    Uri? previousUri;
+    int? previousEnd;
 
     for (final String rawLine in lines) {
-      final String line = rawLine.trimRight();
+      final String line = rawLine.trim();
+      if (line.startsWith('#EXT-X-BYTERANGE:')) {
+        nextRange = parseDownloadByteRange(line.split(':').last);
+        if (nextRange == null) {
+          throw const DownloadUnsupportedException(
+            'Invalid HLS segment byte range.',
+          );
+        }
+        continue;
+      }
+      if (line.startsWith('#EXT-X-PART:') ||
+          line.startsWith('#EXT-X-PRELOAD-HINT:') ||
+          line.startsWith('#EXT-X-RENDITION-REPORT:')) {
+        continue;
+      }
       if (line.startsWith('#EXT-X-KEY')) {
         outLines.add(
           await _rewriteKeyLine(line, mediaUri, headers, dirPath, cancelToken),
@@ -439,12 +524,41 @@ class DownloadEngine {
       final String ext = _segmentExtension(segUri);
       final String name =
           'seg_${(segIndex + 1).toString().padLeft(5, '0')}$ext';
-      segments.add(_PendingSegment(uri: segUri, fileName: name));
+      final range = nextRange;
+      int? from;
+      int? to;
+      if (range != null) {
+        from = range.$2 ?? (previousUri == segUri ? previousEnd : null);
+        if (from == null) {
+          throw const DownloadUnsupportedException(
+            'Missing HLS byte range offset.',
+          );
+        }
+        to = from + range.$1;
+        if (to <= from) {
+          throw const DownloadUnsupportedException(
+            'Invalid HLS segment byte range.',
+          );
+        }
+      }
+      segments.add(
+        _PendingSegment(uri: segUri, fileName: name, start: from, end: to),
+      );
+      previousUri = segUri;
+      previousEnd = to;
+      nextRange = null;
       outLines.add(name);
       segIndex += 1;
     }
 
-    if (onPlaylistParsed != null) onPlaylistParsed(segments.length);
+    if (segments.isEmpty ||
+        nextRange != null ||
+        !outLines.contains('#EXT-X-ENDLIST')) {
+      throw const DownloadUnsupportedException(
+        'The HLS playlist is empty or unfinished.',
+      );
+    }
+    onPlaylistParsed?.call(segments.length);
 
     int done = 0;
     int receivedBytes = 0;
@@ -463,21 +577,25 @@ class DownloadEngine {
         }
         final Uint8List bytes;
         try {
-          bytes = await _fetchBytes(seg.uri, headers, cancelToken);
+          bytes = await _fetchBytes(
+            seg.uri,
+            headers,
+            cancelToken,
+            start: seg.start,
+            end: seg.end,
+          );
         } on DioException catch (error) {
           _logHlsHttpFailure('segment ${seg.fileName}', error);
           rethrow;
         }
-        await file.writeAsBytes(bytes, flush: true);
+        await writeDownloadFileAtomically(file, bytes);
         done += 1;
         receivedBytes += bytes.length;
         onProgress?.call(done, segments.length, receivedBytes);
       }
     }
 
-    final int workers = segments.length < _hlsConcurrency
-        ? (segments.isEmpty ? 0 : 1)
-        : _hlsConcurrency;
+    final int workers = segments.length.clamp(1, _hlsConcurrency);
     try {
       await Future.wait(<Future<void>>[
         for (int i = 0; i < workers; i++) worker(),
@@ -490,7 +608,10 @@ class DownloadEngine {
 
     // Write the rewritten playlist last so its presence reliably signals a
     // complete download (an interrupted run leaves only segments and resumes).
-    await finalPlaylist.writeAsString('${outLines.join('\n')}\n', flush: true);
+    await writeDownloadFileAtomically(
+      finalPlaylist,
+      utf8.encode('${outLines.join('\n')}\n'),
+    );
   }
 
   Future<void> downloadDash({
@@ -617,14 +738,16 @@ class DownloadEngine {
       RegExp(r'URI="[^"]+"', caseSensitive: false),
       'URI="audio/index.m3u8"',
     );
-    await finalPlaylist.writeAsString(
-      '#EXTM3U\n'
-      '#EXT-X-VERSION:7\n'
-      '#EXT-X-INDEPENDENT-SEGMENTS\n'
-      '$localAudioLine\n'
-      '${video.streamInfoLine}\n'
-      'video/index.m3u8\n',
-      flush: true,
+    await writeDownloadFileAtomically(
+      finalPlaylist,
+      utf8.encode(
+        '#EXTM3U\n'
+        '#EXT-X-VERSION:7\n'
+        '#EXT-X-INDEPENDENT-SEGMENTS\n'
+        '$localAudioLine\n'
+        '${video.streamInfoLine}\n'
+        'video/index.m3u8\n',
+      ),
     );
   }
 
@@ -695,7 +818,8 @@ class DownloadEngine {
   }
 
   void _ensureHlsPlaylist(String playlistText) {
-    if (!playlistText.contains('#EXTM3U')) {
+    if (const LineSplitter().convert(playlistText).firstOrNull?.trim() !=
+        '#EXTM3U') {
       throw const DownloadUnsupportedException('Not an HLS playlist');
     }
   }
@@ -715,12 +839,22 @@ class DownloadEngine {
         'Encrypted stream ($methodValue) cannot be downloaded.',
       );
     }
-    final RegExpMatch? uriMatch = RegExp(r'URI="([^"]+)"').firstMatch(line);
-    if (uriMatch == null) return line;
-    final Uri keyUri = mediaUri.resolve(uriMatch.group(1)!);
-    final Uint8List keyBytes = await _fetchBytes(keyUri, headers, cancelToken);
-    await File(p.join(dirPath, 'key.bin')).writeAsBytes(keyBytes, flush: true);
-    return line.replaceFirst(RegExp(r'URI="[^"]+"'), 'URI="key.bin"');
+    final rawUri = _hlsAttribute(line, 'URI');
+    if (rawUri == null || rawUri.isEmpty) {
+      throw const DownloadUnsupportedException(
+        'HLS encryption key is missing.',
+      );
+    }
+    final uri = mediaUri.resolve(rawUri);
+    final bytes = await _fetchBytes(uri, headers, cancelToken);
+    if (bytes.length != 16) {
+      throw const DownloadUnsupportedException(
+        'Invalid HLS AES-128 key length.',
+      );
+    }
+    final name = 'key_${sha256.convert(bytes)}.bin';
+    await writeDownloadFileAtomically(File(p.join(dirPath, name)), bytes);
+    return line.replaceFirst(RegExp(r'URI="[^"]+"'), 'URI="$name"');
   }
 
   Future<String> _rewriteMapLine(
@@ -730,14 +864,39 @@ class DownloadEngine {
     String dirPath,
     CancelToken cancelToken,
   ) async {
-    final RegExpMatch? uriMatch = RegExp(r'URI="([^"]+)"').firstMatch(line);
-    if (uriMatch == null) return line;
-    final Uri mapUri = mediaUri.resolve(uriMatch.group(1)!);
-    final String ext = _segmentExtension(mapUri);
-    final String name = 'init$ext';
-    final Uint8List bytes = await _fetchBytes(mapUri, headers, cancelToken);
-    await File(p.join(dirPath, name)).writeAsBytes(bytes, flush: true);
-    return line.replaceFirst(RegExp(r'URI="[^"]+"'), 'URI="$name"');
+    final rawUri = _hlsAttribute(line, 'URI');
+    if (rawUri == null || rawUri.isEmpty) {
+      throw const DownloadUnsupportedException(
+        'HLS initialization segment is missing.',
+      );
+    }
+    final uri = mediaUri.resolve(rawUri);
+    final rawRange = _hlsAttribute(line, 'BYTERANGE');
+    final range = rawRange == null ? null : parseDownloadByteRange(rawRange);
+    if (rawRange != null && range == null) {
+      throw const DownloadUnsupportedException(
+        'Invalid HLS initialization byte range.',
+      );
+    }
+    final start = range == null ? null : range.$2 ?? 0;
+    final end = start == null ? null : start + range!.$1;
+    if (start != null && end! <= start) {
+      throw const DownloadUnsupportedException(
+        'Invalid HLS initialization byte range.',
+      );
+    }
+    final bytes = await _fetchBytes(
+      uri,
+      headers,
+      cancelToken,
+      start: start,
+      end: end,
+    );
+    final name = 'init_${sha256.convert(bytes)}${_segmentExtension(uri)}';
+    await writeDownloadFileAtomically(File(p.join(dirPath, name)), bytes);
+    return line
+        .replaceFirst(RegExp(r'URI="[^"]+"'), 'URI="$name"')
+        .replaceFirst(RegExp(r',BYTERANGE="[^"]+"', caseSensitive: false), '');
   }
 
   String _segmentExtension(Uri uri) {
@@ -862,16 +1021,40 @@ class DownloadEngine {
   Future<Uint8List> _fetchBytes(
     Uri uri,
     Map<String, String> headers,
-    CancelToken cancelToken,
-  ) async {
+    CancelToken cancelToken, {
+    int? start,
+    int? end,
+  }) async {
+    final requestHeaders = <String, String>{...headers}
+      ..removeWhere((key, _) => key.toLowerCase() == 'range');
+    if (start != null) {
+      requestHeaders[HttpHeaders.rangeHeader] = 'bytes=$start-${end! - 1}';
+    }
     return _withNetworkRetry<Uint8List>(uri, cancelToken, () async {
-      final Response<List<int>> response = await _getWithRedirects<List<int>>(
+      final response = await _getWithRedirects<List<int>>(
         uri: uri,
-        headers: headers,
+        headers: requestHeaders,
         responseType: ResponseType.bytes,
         cancelToken: cancelToken,
       );
-      return Uint8List.fromList(response.data ?? const <int>[]);
+      final bytes = response.data ?? const <int>[];
+      if (start != null) {
+        final range = _contentRange(response.headers);
+        if (response.statusCode != 206 ||
+            range == null ||
+            range.$1 != start ||
+            range.$2 != end! - 1 ||
+            bytes.length != end - start) {
+          throw const DownloadUnsupportedException(
+            'The server did not return the requested media bytes.',
+          );
+        }
+      } else if (bytes.isEmpty || response.statusCode != 200) {
+        throw const DownloadUnsupportedException(
+          'The downloaded resource is empty or incomplete.',
+        );
+      }
+      return Uint8List.fromList(bytes);
     });
   }
 
@@ -898,6 +1081,9 @@ class DownloadEngine {
       );
       final int status = response.statusCode ?? 0;
       if (status < 300) return response;
+      if (response.data case final ResponseBody body) {
+        await body.stream.listen(null).cancel();
+      }
 
       final String location =
           response.headers.value(HttpHeaders.locationHeader)?.trim() ?? '';
@@ -1056,7 +1242,14 @@ int _urlFreshnessScore(String value) {
 }
 
 class _PendingSegment {
-  const _PendingSegment({required this.uri, required this.fileName});
+  const _PendingSegment({
+    required this.uri,
+    required this.fileName,
+    this.start,
+    this.end,
+  });
+  final int? start;
+  final int? end;
   final Uri uri;
   final String fileName;
 }

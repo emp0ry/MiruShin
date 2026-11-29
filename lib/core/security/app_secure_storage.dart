@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -33,6 +34,7 @@ class AppSecureStorage {
   static const String googleDriveAccountProfileKey =
       'googleDrive.accountProfile';
   static const String _fallbackPrefix = 'secureStorageFallback.';
+  static final Map<String, String> _sessionValues = {};
 
   /// Every secret that belongs in a portable MiruShin backup. Keep this list
   /// explicit so a backup cannot read or restore unrelated platform secrets.
@@ -260,34 +262,49 @@ class AppSecureStorage {
   }
 
   Future<String?> _read(String key) async {
+    if (_sessionValues.containsKey(key)) return _sessionValues[key];
+    final preferences = await SharedPreferences.getInstance();
+    final fallbackKey = '$_fallbackPrefix$key';
     try {
-      final String? value = await _storage.read(key: key);
+      final value = await _storage.read(key: key);
       if (value != null && value.isNotEmpty) {
+        if (preferences.containsKey(fallbackKey)) {
+          await preferences.remove(fallbackKey);
+        }
         return value;
       }
-    } on PlatformException {
-      // macOS can report missing Keychain entitlement in debug builds.
-    } catch (_) {
-      // Keep app startup resilient if a platform storage backend is unavailable.
+      final legacy = preferences.getString(fallbackKey);
+      if (legacy != null && legacy.isNotEmpty && kReleaseMode) {
+        await _storage.write(key: key, value: legacy);
+        await preferences.remove(fallbackKey);
+      }
+      return legacy;
+    } on Object {
+      return kReleaseMode ? null : preferences.getString(fallbackKey);
     }
-
-    final SharedPreferences preferences = await SharedPreferences.getInstance();
-    return preferences.getString('$_fallbackPrefix$key');
   }
 
   Future<void> _write(String key, String value) async {
-    final SharedPreferences preferences = await SharedPreferences.getInstance();
+    final preferences = await SharedPreferences.getInstance();
+    final fallbackKey = '$_fallbackPrefix$key';
     try {
       await _storage.write(key: key, value: value);
-      await preferences.remove('$_fallbackPrefix$key');
-    } on PlatformException {
-      await preferences.setString('$_fallbackPrefix$key', value);
-    } catch (_) {
-      await preferences.setString('$_fallbackPrefix$key', value);
+      _sessionValues.remove(key);
+      await preferences.remove(fallbackKey);
+    } on Object {
+      if (kReleaseMode) {
+        // Keep the current login usable while the OS credential store is locked.
+        _sessionValues[key] = value;
+        await preferences.remove(fallbackKey);
+        debugPrint('MiruShin could not persist an item in secure storage.');
+      } else {
+        await preferences.setString(fallbackKey, value);
+      }
     }
   }
 
   Future<void> _delete(String key) async {
+    _sessionValues.remove(key);
     final SharedPreferences preferences = await SharedPreferences.getInstance();
     await preferences.remove('$_fallbackPrefix$key');
     try {

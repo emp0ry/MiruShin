@@ -43,21 +43,9 @@ class CountingAdapter implements TrackerProviderAdapter {
   Future<void> applyMutation(SyncJournalEntry entry) async {}
 }
 
-class _StagedAdapter extends CountingAdapter
-    implements ActiveTrackerListAdapter {
+class _StagedAdapter extends CountingAdapter {
   final fullStarted = Completer<void>();
   final fullResult = Completer<List<UserMediaState>>();
-
-  @override
-  Future<List<UserMediaState>> fetchActiveList(String mediaKind) async {
-    reads.add('active $mediaKind');
-    return mediaKind == 'anime'
-        ? [
-            _entry(1, AniListListStatus.current, 4),
-            _entry(2, AniListListStatus.repeating, 2),
-          ]
-        : [];
-  }
 
   @override
   Future<List<UserMediaState>> fetchAnimeList() {
@@ -359,7 +347,7 @@ void main() {
     expect((await store.loadStates()).single.progress, 12);
   });
 
-  test('startup commits the active list before the full response', () async {
+  test('startup publishes the season transition in one full refresh', () async {
     SharedPreferences.setMockInitialValues({});
     final db = CanonicalLibraryDatabase(NativeDatabase.memory());
     final repo = CanonicalLibraryRepository(db);
@@ -401,30 +389,36 @@ void main() {
     final stop = container.read(trackerReconciliationLifecycleProvider);
     try {
       await adapter.fullStarted.future.timeout(const Duration(seconds: 5));
-      expect(adapter.reads, ['active anime', 'anime']);
+      expect(adapter.reads, ['anime']);
+      await sync.ingestAnimeLibrary(
+        source: TrackerSource.anilist,
+        folders: foldersFromUserMediaStates([
+          _entry(2, AniListListStatus.current, 1),
+        ]),
+        liveSnapshot: true,
+        completeSnapshot: false,
+      );
       final partial = await store.loadStates();
       expect(
         {
           for (final entry in partial)
             entry.identity.anilistId: (entry.status, entry.progress),
         },
-        {
-          1: (AniListListStatus.current, 4),
-          2: (AniListListStatus.repeating, 2),
-          3: (AniListListStatus.planning, 0),
-        },
+        {1: (AniListListStatus.current, 1), 3: (AniListListStatus.planning, 0)},
       );
 
       adapter.fullResult.complete([
-        _entry(1, AniListListStatus.current, 4),
-        _entry(2, AniListListStatus.repeating, 2),
+        _entry(1, AniListListStatus.completed, 12),
+        _entry(2, AniListListStatus.current, 1),
         _entry(4, AniListListStatus.planning, 0),
       ]);
       await stop();
-      expect(adapter.reads, ['active anime', 'anime', 'active manga', 'manga']);
+      expect(adapter.reads, ['anime', 'manga']);
       expect(
-        (await store.loadStates()).map((state) => state.identity.anilistId),
-        unorderedEquals([1, 2, 4]),
+        (await store.loadStates())
+            .where((state) => state.status == AniListListStatus.current)
+            .map((state) => state.identity.anilistId),
+        [2],
       );
     } finally {
       if (!adapter.fullResult.isCompleted) adapter.fullResult.complete([]);

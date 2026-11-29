@@ -1396,7 +1396,10 @@ List<AniListAnimeListFolder> foldersFromUserMediaStates(
         state.providerStates[state.source];
     final ProviderUserMediaState? aniListState =
         state.providerStates[TrackerSource.anilist];
-    final int displayProgress = canonicalEpisodeProgress(state.progress, null);
+    final int displayProgress = canonicalEpisodeProgress(
+      state.progress,
+      state.identity.mediaKind == 'anime' ? state.mediaItem.episodeCount : null,
+    );
     final AniListListStatus displayStatus = state.status;
     grouped
         .putIfAbsent(displayStatus, () => <AniListAnimeListEntry>[])

@@ -368,7 +368,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   void _handleNativePlayerEvent(NativePlayerEvent event) {
-    if (!mounted) return;
+    if (!mounted || !_nativePipActive || _exitingPlayer) return;
     switch (event) {
       case NativePlayerDismissed(
         :final positionMs,
@@ -498,7 +498,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final PlayerEngine? engine = s.engine;
     if (engine == null || !engine.state.value.isInitialized) return;
 
-    final bool wasPlaying = engine.state.value.isPlaying;
+    final bool wasPlaying = s.desiredPlaying;
     final int posMs = engine.state.value.position.inMilliseconds;
     final double rate = engine.state.value.playbackSpeed;
     final double volume = engine.state.value.volume;

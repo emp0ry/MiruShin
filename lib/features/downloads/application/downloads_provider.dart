@@ -12,6 +12,7 @@ import '../../addons/domain/sora_parsers.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../data/download_engine.dart';
+import '../data/download_integrity.dart';
 import '../data/download_store.dart';
 import '../domain/download_identity.dart';
 import '../domain/download_models.dart';
@@ -98,6 +99,24 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   Future<void> ensureLoaded() => _initFuture ??= _init();
 
   String? get rootPath => _rootPath;
+
+  Future<bool> verifyForPlayback(DownloadedEpisode episode) async {
+    final root = _rootPath;
+    if (root == null || !episode.isComplete) return false;
+    if (await isOfflineMediaIntact(_store.videoPath(root, episode))) {
+      return true;
+    }
+    if (!ref.mounted || _byId(episode.id)?.isComplete != true) return false;
+    _updateById(
+      episode.id,
+      (current) => current.copyWith(
+        status: DownloadStatus.failed,
+        error: 'Download is incomplete or damaged. Retry to repair it.',
+      ),
+    );
+    await _persist();
+    return false;
+  }
 
   // Queries
 
@@ -606,6 +625,15 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       }
       if (token.isCancelled) throw const DownloadCancelledException();
 
+      _updateById(
+        item.id,
+        (episode) => episode.copyWith(
+          status: DownloadStatus.completed,
+          clearError: true,
+        ),
+      );
+      await _persist();
+
       final DownloadedEpisode artworkSource = _byId(item.id) ?? current;
       final DownloadedEpisode artworkUpdated = await _cacheArtwork(
         artworkSource,
@@ -614,7 +642,9 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         cancelToken: token,
       );
       if (_artworkChanged(artworkSource, artworkUpdated)) {
-        _updateById(item.id, (_) => artworkUpdated);
+        if (!token.isCancelled) {
+          _updateById(item.id, (_) => artworkUpdated);
+        }
         _schedulePersist();
       }
 
@@ -632,14 +662,9 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         if (d != null) subs.add(d);
       }
 
-      _updateById(
-        item.id,
-        (DownloadedEpisode e) => e.copyWith(
-          status: DownloadStatus.completed,
-          subtitles: subs,
-          clearError: true,
-        ),
-      );
+      if (!token.isCancelled) {
+        _updateById(item.id, (episode) => episode.copyWith(subtitles: subs));
+      }
     } on DownloadCancelledException {
       final DownloadedEpisode? e = _byId(item.id);
       if (e != null && e.status == DownloadStatus.downloading) {
@@ -652,8 +677,16 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       debugPrint('Download failed (${item.id}): $error');
       _updateById(
         item.id,
-        (DownloadedEpisode e) =>
-            e.copyWith(status: DownloadStatus.failed, error: error.toString()),
+        (DownloadedEpisode e) => e.isComplete
+            ? e
+            : e.copyWith(
+                status: DownloadStatus.failed,
+                error:
+                    error is DioException &&
+                        error.type == DioExceptionType.badCertificate
+                    ? 'The media server certificate could not be verified.'
+                    : error.toString(),
+              ),
       );
     } finally {
       _tokens.remove(item.id);
@@ -978,7 +1011,11 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   Future<void> _persist() async {
     _persistTimer?.cancel();
     _persistTimer = null;
-    await _store.save(state);
+    try {
+      await _store.save(state);
+    } on Object catch (error) {
+      debugPrint('Could not save downloads: $error');
+    }
   }
 
   bool _isHttpUrl(String url) {

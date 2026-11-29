@@ -7,6 +7,10 @@ on:
         description: Paste only the new Markdown bullets. Newlines or literal \n are accepted.
         required: true
         type: string
+      notify_website:
+        description: Notify the separate website build after publication.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -116,8 +120,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  verify:
+    uses: ./.github/workflows/verify.yml
+
   build-all:
-    needs: prepare-release
+    needs: [prepare-release, verify]
     permissions:
       contents: read
     uses: ./.github/workflows/build-all-no-web.yml
@@ -210,6 +217,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   notify-website:
+    if: inputs.notify_website
     needs: publish-release
     permissions: {}
     uses: ./.github/workflows/notify-website.yml
