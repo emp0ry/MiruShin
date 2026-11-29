@@ -531,11 +531,13 @@ void main() {
     const List<String> keys = <String>[
       'Data & backup',
       'Full MiruShin backup',
-      'Includes every app setting and saved page state, player settings and stream choices, Watch with Friends relay and trust settings, AniList settings, AniList/MAL/Shikimori sessions and avatars, local library progress, addons, and source cookies. Downloaded videos and temporary caches are not included.',
+      'Saves app settings, player preferences, library progress, and addons. Account sessions, source cookies, and downloaded videos stay on this device.',
       'Export config',
       'Import config',
       'Export full backup?',
       'Import full backup?',
+      'This backup contains app settings, library data, and addons. Sign in separately on the device where you restore it.',
+      "Importing replaces this device's saved MiruShin settings, local library state, and addons. Older backups can also restore saved account sessions.",
       'Backup export cancelled',
       'Backup exported',
       'Backup import cancelled',
@@ -549,7 +551,7 @@ void main() {
           jsonDecode(File('lib/l10n/app_$locale.arb').readAsStringSync())
               as Map<String, dynamic>;
       for (final String key in keys) {
-        expect(values[key], isA<String>());
+        expect(values[key], isA<String>(), reason: '$locale: $key');
         expect((values[key] as String).trim(), isNotEmpty);
         if (locale != 'en') expect(values[key], isNot(key));
       }

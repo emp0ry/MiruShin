@@ -27,7 +27,27 @@ jobs:
       - name: Precache locked Linux SQLite library
         run: dart --disable-dart-dev tool/precache_sqlite_assets.dart libsqlite3.x64.linux.so
       - run: flutter analyze --no-pub
-      - run: flutter test --no-pub --reporter expanded
+      - name: Run Flutter tests with the bundled QuickJS bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          bridge_dir="$(python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+          from urllib.parse import urljoin, urlparse
+          from urllib.request import url2pathname
+
+          config = Path(".dart_tool/package_config.json").resolve()
+          packages = json.loads(config.read_text())["packages"]
+          root = next(package["rootUri"] for package in packages if package["name"] == "flutter_js")
+          directory = Path(url2pathname(urlparse(urljoin(config.as_uri(), root)).path)) / "linux" / "shared"
+          if not (directory / "libquickjs_c_bridge_plugin.so").is_file():
+              raise SystemExit("The locked flutter_js package is missing its Linux QuickJS bridge.")
+          print(directory)
+          PYTHON
+          )"
+          export LD_LIBRARY_PATH="$bridge_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          flutter test --no-pub --reporter expanded
 
   workers:
     runs-on: ubuntu-latest
