@@ -14,7 +14,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.47.9'
+          # Match the Dart SDK that resolved the committed pubspec.lock.
+          flutter-version: '3.41.6'
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
@@ -23,6 +24,8 @@ jobs:
         run: |
           printf '%s\n' 'TMDB_READ_ACCESS_TOKEN=test' 'MODULE_LIBRARY_URL=https://example.invalid/modules' > .env
           dart run build_runner build
+      - name: Precache locked Linux SQLite library
+        run: dart --disable-dart-dev tool/precache_sqlite_assets.dart libsqlite3.x64.linux.so
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub --reporter expanded
 
