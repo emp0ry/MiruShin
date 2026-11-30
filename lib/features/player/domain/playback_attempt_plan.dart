@@ -66,6 +66,35 @@ bool isPlaybackSourceProxyEligible({
       isLocalSegmentedPlaybackSource(url);
 }
 
+/// Downloaded HLS can normally be read straight off disk by MPV. Keep FVP as
+/// a separate fallback for playlists whose timestamps a particular MPV build
+/// cannot decode. A manual backend choice still gets the first attempt.
+List<PlaybackAttempt> buildDownloadedHlsAttemptPlan({
+  required PlayerBackend preference,
+  required bool mpvAvailable,
+  required bool fvpAvailable,
+}) {
+  const mpv = PlaybackAttempt(
+    backend: PlayerBackend.mpv,
+    route: PlaybackRoute.direct,
+  );
+  const fvpProxy = PlaybackAttempt(
+    backend: PlayerBackend.fvp,
+    route: PlaybackRoute.localProxy,
+  );
+  const fvpDirect = PlaybackAttempt(
+    backend: PlayerBackend.fvp,
+    route: PlaybackRoute.direct,
+  );
+  final fvpFirst = preference == PlayerBackend.fvp;
+  return [
+    if (mpvAvailable && !fvpFirst) mpv,
+    if (fvpAvailable) fvpProxy,
+    if (mpvAvailable && fvpFirst) mpv,
+    if (fvpAvailable) fvpDirect,
+  ];
+}
+
 /// Produces one immutable, deterministic attempt sequence for a stream open.
 ///
 /// Auto prefers MPV and exhausts its proxy/direct routes before trying FVP.

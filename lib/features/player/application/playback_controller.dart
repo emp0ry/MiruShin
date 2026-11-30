@@ -1901,6 +1901,21 @@ class PlaybackController extends Notifier<PlaybackState> {
   }) {
     final bool inlineDash = LocalHlsProxy.isInlineDashUrl(url);
     final bool localSegmentedMedia = isLocalSegmentedPlaybackSource(url);
+    if (localSegmentedMedia &&
+        streamType == StreamType.hls &&
+        !usesBrowserPlayerEngine) {
+      return buildDownloadedHlsAttemptPlan(
+        preference: preference,
+        mpvAvailable: isPlayerEngineBackendAvailable(
+          PlayerBackend.mpv,
+          streamType: streamType,
+        ),
+        fvpAvailable: isPlayerEngineBackendAvailable(
+          PlayerBackend.fvp,
+          streamType: streamType,
+        ),
+      );
+    }
     // A local HLS manifest remains proxy-eligible. FVP/MDK on Apple platforms
     // can reject a segmented `file://` source while accepting the same files
     // through the loopback HLS proxy.
@@ -1914,10 +1929,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     return buildPlaybackAttemptPlan(
       preference: preference,
       // Some stored segmented media retain non-zero or discontinuous source
-      // timestamps. libmpv can then expose only the first segment as the
-      // duration and reject every seek outside it. FVP resolves the rewritten
-      // local playlist as a complete timeline, so use it for all stored HLS.
-      // Network streams keep the normal MPV -> FVP attempt order.
+      // timestamps. Keep the FVP policy for downloaded DASH represented as
+      // fMP4 HLS. Regular downloaded HLS is planned separately above.
       mpvAvailable:
           !localSegmentedMedia &&
           isPlayerEngineBackendAvailable(

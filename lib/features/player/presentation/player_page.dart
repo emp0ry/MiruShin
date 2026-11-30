@@ -22,6 +22,7 @@ import '../data/native_player_service.dart';
 import '../data/pip_controller.dart';
 import '../data/subtitle_loader.dart';
 import '../domain/auto_skip.dart';
+import '../domain/playback_attempt_plan.dart';
 import '../domain/player_fullscreen_layout.dart';
 import '../domain/player_models.dart';
 import '../domain/player_volume_policy.dart';
@@ -446,7 +447,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       positionMs: positionMs,
       durationMs: durationMs,
     );
-    // Seek the paused FVP engine to where the native player left off.
+    // Seek the paused inline engine to where the native player left off.
     await _playbackNotifier.skipTo(Duration(milliseconds: positionMs));
     if (wasPlaying && mounted) {
       final PlayerEngine? engine = ref.read(playbackControllerProvider).engine;
@@ -514,7 +515,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         quality != null && quality.headers.isNotEmpty
         ? quality.headers
         : server.headers;
-    final String url = engine.nativePlaybackUrl?.isNotEmpty == true
+    final String url =
+        !isLocalSegmentedPlaybackSource(sourceUrl) &&
+            engine.nativePlaybackUrl?.isNotEmpty == true
         ? engine.nativePlaybackUrl!
         : sourceUrl;
     final Map<String, String> nativeHeaders = engine.nativePlaybackHeaders;
@@ -529,7 +532,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final PlayerSettings settings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
 
-    // Pause FVP and show the "Playing in PiP" overlay.
+    // Pause inline playback before handing it over to AVPlayer.
     if (_fullscreenLayout.edgeToEdge) {
       _restoreEdgeFullscreenAfterPip = true;
       _zoomBeforeNativePip = _edgeToEdgeVideoZoomed;

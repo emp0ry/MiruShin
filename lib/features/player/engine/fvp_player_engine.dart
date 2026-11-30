@@ -144,8 +144,6 @@ class FvpPlayerEngine extends PlayerEngine {
   double _playbackSpeed = 1;
   double _appliedPlaybackSpeed = 1;
   PlayerSource? _currentSource;
-  String? _nativePlaybackUrl;
-  Map<String, String> _nativePlaybackHeaders = const <String, String>{};
   Duration _currentStartAt = Duration.zero;
   bool _currentAutoplay = true;
   int _openGeneration = 0;
@@ -175,12 +173,6 @@ class FvpPlayerEngine extends PlayerEngine {
 
   @override
   ValueListenable<PlayerEngineState> get state => _state;
-
-  @override
-  String? get nativePlaybackUrl => _nativePlaybackUrl;
-
-  @override
-  Map<String, String> get nativePlaybackHeaders => _nativePlaybackHeaders;
 
   @override
   bool get managesInitialPosition => true;
@@ -375,8 +367,6 @@ class FvpPlayerEngine extends PlayerEngine {
               : 'FVP open direct MDK URL: ${mediaUrlForLog(playbackUrl)}',
         );
       }
-      _nativePlaybackUrl = isLocalHls && useProxy ? playbackUrl : null;
-      _nativePlaybackHeaders = const <String, String>{};
       if (!_isActivePlayer(player, openGeneration)) return;
       _applyDirectMdkHeaders(
         player,
@@ -1230,9 +1220,10 @@ class FvpPlayerEngine extends PlayerEngine {
     }
 
     try {
-      player.setProperty('avio.reconnect', '1');
-      player.setProperty('avio.reconnect_streamed', '1');
-      player.setProperty('avio.reconnect_at_eof', '1');
+      final reconnect = isNetwork ? '1' : '0';
+      player.setProperty('avio.reconnect', reconnect);
+      player.setProperty('avio.reconnect_streamed', reconnect);
+      player.setProperty('avio.reconnect_at_eof', reconnect);
       player.setProperty('avio.reconnect_delay_max', '5');
       player.setProperty('avio.rw_timeout', '15000000');
     } on Object {
@@ -1654,8 +1645,6 @@ class FvpPlayerEngine extends PlayerEngine {
     _hasMedia = false;
     _lastError = null;
     _currentSource = null;
-    _nativePlaybackUrl = null;
-    _nativePlaybackHeaders = const <String, String>{};
     _lastBufferedRanges = const <PlayerBufferedRange>[];
     _cachedMediaInfo = null;
     _nextMediaInfoRefresh = Duration.zero;

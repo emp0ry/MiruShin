@@ -408,81 +408,100 @@ void main() {
     },
   );
 
-  test('serves local downloaded HLS playlists and ranged segments', () async {
-    final Directory dir = await Directory.systemTemp.createTemp(
-      'mirushin_local_hls_proxy_test_',
-    );
-    final File playlist = File('${dir.path}/index.m3u8');
-    final File key = File('${dir.path}/key.bin');
-    final File segment = File('${dir.path}/seg_00001.ts');
-
-    await key.writeAsBytes(<int>[1, 2, 3, 4], flush: true);
-    await segment.writeAsString('segment-bytes', flush: true);
-    await playlist.writeAsString(
-      '#EXTM3U\n'
-      '#EXT-X-TARGETDURATION:4\n'
-      '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n'
-      '#EXTINF:4,\n'
-      'seg_00001.ts\n'
-      '#EXT-X-ENDLIST\n',
-      flush: true,
-    );
-
-    final LocalHlsProxy proxy = LocalHlsProxy();
-    final HttpClient client = HttpClient();
-
-    Future<HttpClientResponse> request(
-      Uri uri, {
-      Map<String, String> headers = const <String, String>{},
-    }) async {
-      final HttpClientRequest request = await client.getUrl(uri);
-      headers.forEach(request.headers.set);
-      return request.close();
-    }
-
-    Future<Uint8List> readBytes(HttpClientResponse response) async {
-      final BytesBuilder body = BytesBuilder(copy: false);
-      await for (final List<int> chunk in response) {
-        body.add(chunk);
-      }
-      return body.takeBytes();
-    }
-
-    try {
-      await proxy.start();
-      final String rewritten = utf8.decode(
-        await readBytes(
-          await request(Uri.parse(proxy.playlistUrl(playlist.uri))),
-        ),
-      );
-
-      final Uri proxiedKey = Uri.parse(
-        RegExp(r'URI="([^"]+)"').firstMatch(rewritten)!.group(1)!,
-      );
-      final Uri proxiedSegment = Uri.parse(
-        const LineSplitter()
-            .convert(rewritten)
-            .firstWhere((String line) => line.startsWith('http://127.0.0.1')),
-      );
-
-      final HttpClientResponse keyResponse = await request(proxiedKey);
-      expect(keyResponse.statusCode, HttpStatus.ok);
-      expect(await readBytes(keyResponse), <int>[1, 2, 3, 4]);
-
-      final HttpClientResponse segmentResponse = await request(
-        proxiedSegment,
-        headers: const <String, String>{'Range': 'bytes=0-6'},
-      );
-      expect(segmentResponse.statusCode, HttpStatus.partialContent);
-      expect(
-        segmentResponse.headers.value(HttpHeaders.contentRangeHeader),
-        'bytes 0-6/13',
-      );
-      expect(utf8.decode(await readBytes(segmentResponse)), 'segment');
-    } finally {
+  test('serves downloaded HLS as a seekable local HTTP origin', () async {
+    final dir = await Directory.systemTemp.createTemp('mirushin_offline_hls_');
+    final proxy = LocalHlsProxy();
+    final client = HttpClient();
+    addTearDown(() async {
       client.close(force: true);
       await proxy.stop();
       await dir.delete(recursive: true);
+    });
+    final playlist = File('${dir.path}/index.m3u8');
+    final media = File('${dir.path}/video/variant.m3u8');
+    const master =
+        '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\n'
+        'video/variant.m3u8\n';
+    const variant =
+        '#EXTM3U\n#EXT-X-TARGETDURATION:4\n'
+        '#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n'
+        '#EXTINF:4,\nseg_00001.ts\n#EXT-X-ENDLIST\n';
+
+    await media.parent.create();
+    await playlist.writeAsString(master);
+    await media.writeAsString(variant);
+    await File('${media.parent.path}/key.bin').writeAsBytes([1, 2, 3, 4]);
+    await File(
+      '${media.parent.path}/seg_00001.ts',
+    ).writeAsString('segment-bytes');
+
+    Future<HttpClientResponse> request(
+      Uri uri, {
+      String? range,
+      bool head = false,
+    }) async {
+      final request = await (head ? client.headUrl(uri) : client.getUrl(uri));
+      if (range != null) request.headers.set(HttpHeaders.rangeHeader, range);
+      return request.close();
+    }
+
+    await proxy.start();
+    final url = Uri.parse(proxy.playlistUrl(playlist.uri));
+    expect(url.pathSegments.last, 'index.m3u8');
+    expect(url.hasQuery, isFalse);
+    expect(url.toString(), isNot(contains(dir.path)));
+
+    final masterResponse = await request(url);
+    expect(masterResponse.statusCode, HttpStatus.ok);
+    expect(
+      masterResponse.headers.contentType?.mimeType,
+      'application/vnd.apple.mpegurl',
+    );
+    expect(await utf8.decoder.bind(masterResponse).join(), master);
+
+    final variantUrl = url.resolve('video/variant.m3u8');
+    final variantResponse = await request(variantUrl);
+    expect(variantResponse.statusCode, HttpStatus.ok);
+    expect(await utf8.decoder.bind(variantResponse).join(), variant);
+
+    final keyResponse = await request(variantUrl.resolve('key.bin'));
+    expect(keyResponse.statusCode, HttpStatus.ok);
+    expect(await keyResponse.expand((chunk) => chunk).toList(), [1, 2, 3, 4]);
+
+    final segmentUrl = variantUrl.resolve('seg_00001.ts');
+    final segmentResponse = await request(segmentUrl, range: 'bytes=0-6');
+    expect(segmentResponse.statusCode, HttpStatus.partialContent);
+    expect(segmentResponse.headers.contentType?.mimeType, 'video/mp2t');
+    expect(
+      segmentResponse.headers.value(HttpHeaders.contentRangeHeader),
+      'bytes 0-6/13',
+    );
+    expect(await utf8.decoder.bind(segmentResponse).join(), 'segment');
+
+    final headResponse = await request(segmentUrl, head: true);
+    expect(headResponse.statusCode, HttpStatus.ok);
+    expect(headResponse.contentLength, 13);
+    expect(headResponse.headers.value(HttpHeaders.acceptRangesHeader), 'bytes');
+    expect(await headResponse.expand((chunk) => chunk).toList(), isEmpty);
+
+    final unknownPackage = url.replace(
+      pathSegments: ['offline', 'unknown', 'index.m3u8'],
+    );
+    final unknownResponse = await request(unknownPackage);
+    expect(unknownResponse.statusCode, HttpStatus.notFound);
+    await unknownResponse.drain<void>();
+
+    for (final reference in [
+      'https://example.invalid/segment.ts',
+      '#EXT-X-KEY:METHOD=AES-128,URI="https://example.invalid/key"\nseg_00001.ts',
+      '../outside.ts',
+    ]) {
+      await media.writeAsString(
+        '#EXTM3U\n#EXTINF:4,\n$reference\n#EXT-X-ENDLIST\n',
+      );
+      final invalidResponse = await request(variantUrl);
+      expect(invalidResponse.statusCode, HttpStatus.badGateway);
+      await invalidResponse.drain<void>();
     }
   });
 

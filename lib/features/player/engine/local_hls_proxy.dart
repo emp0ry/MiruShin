@@ -155,7 +155,7 @@ class LocalHlsProxy {
   final Set<String> _dnsFallbackHosts = <String>{};
   final Set<String> _directMediaUrls = <String>{};
   Map<String, String> _forwardHeaders = <String, String>{};
-  final Set<String> _localRoots = <String>{};
+  final Map<String, String> _offlineRoots = <String, String>{};
   final Map<String, String> _inlineDashManifests = <String, String>{};
   final Map<String, Map<String, String>> _inlineDashHeaders =
       <String, Map<String, String>>{};
@@ -194,7 +194,7 @@ class LocalHlsProxy {
     _forwardHeaders = <String, String>{};
     _dnsFallbackHosts.clear();
     _directMediaUrls.clear();
-    _localRoots.clear();
+    _offlineRoots.clear();
     _inlineDashManifests.clear();
     _inlineDashHeaders.clear();
     _dashHlsPresentations.clear();
@@ -217,7 +217,7 @@ class LocalHlsProxy {
     Map<String, String> headers = const <String, String>{},
   }) {
     if (remoteUrl.scheme == 'file') {
-      _allowLocalRootFor(remoteUrl);
+      return _registerOfflinePlaylist(remoteUrl);
     }
     final String u = Uri.encodeQueryComponent(remoteUrl.toString());
     if (headers.isEmpty) {
@@ -225,6 +225,22 @@ class LocalHlsProxy {
     }
     final String h = Uri.encodeQueryComponent(jsonEncode(headers));
     return '$_base/m3u8?u=$u&h=$h';
+  }
+
+  /// Register a local package as a small HTTP origin. Relative playlist,
+  /// segment, key and map references resolve just as they do on disk.
+  String _registerOfflinePlaylist(Uri uri) {
+    final file = File.fromUri(uri);
+    final String root = file.parent.resolveSymbolicLinksSync();
+    final random = math.Random.secure();
+    final token = base64UrlEncode(
+      List<int>.generate(18, (_) => random.nextInt(256)),
+    );
+    final url = _base.replace(
+      pathSegments: ['offline', token, p.basename(file.path)],
+    );
+    _offlineRoots[token] = root;
+    return url.toString();
   }
 
   /// Returns the proxied URL for a direct network media resource.
@@ -315,6 +331,10 @@ class LocalHlsProxy {
 
   Future<void> _dispatch(HttpRequest req) async {
     try {
+      if (req.uri.pathSegments.firstOrNull == 'offline') {
+        await _serveOffline(req);
+        return;
+      }
       switch (req.uri.path) {
         case '/m3u8':
           await _servePlaylist(req);
@@ -343,6 +363,94 @@ class LocalHlsProxy {
       } catch (_) {}
     }
   }
+
+  Future<void> _serveOffline(HttpRequest req) async {
+    if (req.method != 'GET' && req.method != 'HEAD') {
+      req.response
+        ..statusCode = HttpStatus.methodNotAllowed
+        ..headers.set(HttpHeaders.allowHeader, 'GET, HEAD');
+      return req.response.close();
+    }
+    final parts = req.uri.pathSegments;
+    final root = parts.length > 2 ? _offlineRoots[parts[1]] : null;
+    if (root == null || !_isOfflineRelativePath(parts.skip(2))) {
+      req.response.statusCode = HttpStatus.notFound;
+      return req.response.close();
+    }
+    final file = File(p.joinAll([root, ...parts.skip(2)]));
+    if (!await file.exists()) {
+      req.response.statusCode = HttpStatus.notFound;
+      return req.response.close();
+    }
+    final realPath = await file.resolveSymbolicLinks();
+    if (!p.isWithin(root, realPath)) {
+      req.response.statusCode = HttpStatus.forbidden;
+      return req.response.close();
+    }
+    final uri = Uri.file(realPath);
+    if (p.extension(file.path).toLowerCase() == '.m3u8') {
+      try {
+        final manifest = await _fetchPlaylist(uri);
+        if (!manifest.trimLeft().startsWith('#EXTM3U') ||
+            !_isOfflineManifest(manifest)) {
+          throw const FormatException('Invalid offline playlist.');
+        }
+      } on FormatException {
+        req.response.statusCode = HttpStatus.badGateway;
+        return req.response.close();
+      }
+    }
+    return _serveLocalFileSegment(
+      req,
+      uri,
+      req.headers.value(HttpHeaders.rangeHeader),
+    );
+  }
+
+  static final _offlineUriAttribute = RegExp(
+    r'(?:^|[:,])\s*URI\s*=\s*(?:"([^"]*)"|([^,]*))',
+    caseSensitive: false,
+  );
+
+  bool _isOfflineManifest(String manifest) {
+    bool isLocal(String input) {
+      final uri = Uri.tryParse(input);
+      return uri != null &&
+          !uri.hasScheme &&
+          !uri.hasAuthority &&
+          !uri.hasAbsolutePath &&
+          !uri.hasQuery &&
+          !uri.hasFragment &&
+          _isOfflineRelativePath(uri.pathSegments);
+    }
+
+    for (final raw in const LineSplitter().convert(manifest)) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      if (!line.startsWith('#')) {
+        if (!isLocal(line)) return false;
+        continue;
+      }
+      if (!line.startsWith('#EXT')) continue;
+      for (final match in _offlineUriAttribute.allMatches(line)) {
+        final reference = match.group(1) ?? match.group(2)!;
+        if (!isLocal(reference.trim())) return false;
+      }
+    }
+    return true;
+  }
+
+  bool _isOfflineRelativePath(Iterable<String> parts) =>
+      parts.isNotEmpty &&
+      parts.every(
+        (part) =>
+            part.isNotEmpty &&
+            part != '.' &&
+            part != '..' &&
+            !part.contains('/') &&
+            !part.contains('\\') &&
+            !part.contains(':'),
+      );
 
   Future<void> _serveInlineDash(HttpRequest req) async {
     final String? id = req.uri.queryParameters['id'];
@@ -612,7 +720,7 @@ class LocalHlsProxy {
     _absorbInboundHeaders(req.headers);
 
     final Uri src = Uri.parse(rawUrl);
-    if (src.scheme == 'file' && !_isLocalFileAllowed(src)) {
+    if (src.scheme == 'file') {
       req.response.statusCode = HttpStatus.forbidden;
       return req.response.close();
     }
@@ -832,16 +940,8 @@ class LocalHlsProxy {
     final String? range = req.headers.value(HttpHeaders.rangeHeader);
 
     if (uri.scheme == 'file') {
-      if (!_isLocalFileAllowed(uri)) {
-        req.response.statusCode = HttpStatus.forbidden;
-        return req.response.close();
-      }
-      return _serveLocalFileSegment(
-        req,
-        uri,
-        range,
-        preserveContentType: preserveContentType,
-      );
+      req.response.statusCode = HttpStatus.forbidden;
+      return req.response.close();
     }
 
     return _serveStreamingSegment(
@@ -855,9 +955,8 @@ class LocalHlsProxy {
   Future<void> _serveLocalFileSegment(
     HttpRequest req,
     Uri uri,
-    String? range, {
-    required bool preserveContentType,
-  }) async {
+    String? range,
+  ) async {
     final File file = File.fromUri(uri);
     if (!file.existsSync()) {
       req.response.statusCode = HttpStatus.notFound;
@@ -887,10 +986,7 @@ class LocalHlsProxy {
       ..bufferOutput = false
       ..contentLength = contentLength
       ..headers.set(HttpHeaders.acceptRangesHeader, 'bytes')
-      ..headers.set(
-        HttpHeaders.contentTypeHeader,
-        _localContentType(uri, preserveContentType: preserveContentType),
-      );
+      ..headers.set(HttpHeaders.contentTypeHeader, _localContentType(req.uri));
     if (selectedRange != null) {
       req.response.headers.set(
         HttpHeaders.contentRangeHeader,
@@ -939,8 +1035,7 @@ class LocalHlsProxy {
     return (start: start, end: end);
   }
 
-  String _localContentType(Uri uri, {required bool preserveContentType}) {
-    if (!preserveContentType) return 'application/octet-stream';
+  String _localContentType(Uri uri) {
     final String path = uri.path.toLowerCase();
     if (path.endsWith('.ts')) return 'video/mp2t';
     if (path.endsWith('.m4s') ||
@@ -1196,27 +1291,7 @@ class LocalHlsProxy {
   bool _mediaUriAttrIsPlaylist(String line) =>
       line.startsWith('#EXT-X-RENDITION-REPORT');
 
-  bool _canProxy(Uri uri) =>
-      uri.scheme == 'http' ||
-      uri.scheme == 'https' ||
-      (uri.scheme == 'file' && _isLocalFileAllowed(uri));
-
-  void _allowLocalRootFor(Uri playlistUri) {
-    if (playlistUri.scheme != 'file') return;
-    final File file = File.fromUri(playlistUri);
-    _localRoots.add(_normalizeLocalPath(file.parent.path));
-  }
-
-  bool _isLocalFileAllowed(Uri uri) {
-    if (uri.scheme != 'file' || _localRoots.isEmpty) return false;
-    final String filePath = _normalizeLocalPath(File.fromUri(uri).path);
-    for (final String root in _localRoots) {
-      if (filePath == root || p.isWithin(root, filePath)) return true;
-    }
-    return false;
-  }
-
-  String _normalizeLocalPath(String path) => p.normalize(p.absolute(path));
+  bool _canProxy(Uri uri) => uri.scheme == 'http' || uri.scheme == 'https';
 
   Stream<List<int>> _activeStream(Stream<List<int>> upstream) async* {
     try {

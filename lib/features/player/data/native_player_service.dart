@@ -2,6 +2,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../domain/playback_attempt_plan.dart';
+import '../engine/local_hls_proxy.dart';
+
 sealed class NativePlayerEvent {
   const NativePlayerEvent();
 }
@@ -43,17 +46,15 @@ class NativePlayerService {
   static const MethodChannel _ch = MethodChannel('mirushin/native_player');
   static bool _active = false;
   static int _sessionId = 0;
+  static LocalHlsProxy? _offlineProxy;
   static bool get isActive => _active;
 
   static final StreamController<NativePlayerEvent> _eventCtrl =
       StreamController<NativePlayerEvent>.broadcast();
   static Stream<NativePlayerEvent> get events => _eventCtrl.stream;
 
-  // iOS/macOS use the OS-native AVPlayer PiP, which reuses a single player and
-  // is rock solid. Windows/Linux used to spin up a *second* MDK video engine in
-  // a floating window, which could collide with the main decoder on the GPU and
-  // crash; those platforms now use the window-resize mini-player in
-  // DesktopPipController instead, so they are intentionally excluded here.
+  // Apple platforms use a separate AVPlayer for system PiP. Desktop mini-player
+  // modes outside macOS keep the existing inline engine.
   static bool get isSupported =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.iOS ||
@@ -73,7 +74,7 @@ class NativePlayerService {
     switch (call.method) {
       case 'failed':
       case 'dismissed':
-        _active = false;
+        _endSession();
         _eventCtrl.add(
           NativePlayerDismissed(
             positionMs: posMs,
@@ -82,7 +83,7 @@ class NativePlayerService {
           ),
         );
       case 'completed':
-        _active = false;
+        _endSession();
         _eventCtrl.add(
           NativePlayerCompleted(positionMs: posMs, durationMs: durMs),
         );
@@ -92,6 +93,13 @@ class NativePlayerService {
           NativePlayerPipRestored(positionMs: posMs, durationMs: durMs),
         );
     }
+  }
+
+  static void _endSession() {
+    _active = false;
+    final proxy = _offlineProxy;
+    _offlineProxy = null;
+    if (proxy != null) unawaited(proxy.stop());
   }
 
   static Future<void> present({
@@ -113,10 +121,26 @@ class NativePlayerService {
     _active = true;
     final session = ++_sessionId;
     try {
+      final offlineHls = isLocalSegmentedPlaybackSource(url);
+      String playbackUrl = url;
+      if (offlineHls) {
+        // AVPlayer owns the handoff even if the inline engine releases its proxy.
+        final proxy = LocalHlsProxy();
+        _offlineProxy = proxy;
+        try {
+          await proxy.start();
+          playbackUrl = proxy.playlistUrl(Uri.parse(url));
+        } on Exception catch (error) {
+          throw PlatformException(
+            code: 'offline_pip_source',
+            message: error.toString(),
+          );
+        }
+      }
       await _ch.invokeMethod<void>('present', <String, Object?>{
         'sessionId': session,
-        'url': url,
-        'headers': headers,
+        'url': playbackUrl,
+        'headers': offlineHls ? const <String, String>{} : headers,
         'positionMs': positionMs.toDouble(),
         'playbackRate': playbackRate,
         'volume': volume,
@@ -130,7 +154,7 @@ class NativePlayerService {
         'autoSkipEnding': autoSkipEnding,
       });
     } on Object {
-      if (_sessionId == session) _active = false;
+      if (_sessionId == session) _endSession();
       rethrow;
     }
   }

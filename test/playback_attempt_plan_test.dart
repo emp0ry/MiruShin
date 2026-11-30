@@ -169,6 +169,39 @@ void main() {
     expect(labels(attempts), <String>['FVP + local proxy', 'FVP + direct']);
   });
 
+  test('downloaded HLS prefers disk playback and keeps FVP fallbacks', () {
+    expect(
+      labels(
+        buildDownloadedHlsAttemptPlan(
+          preference: PlayerBackend.auto,
+          mpvAvailable: true,
+          fvpAvailable: true,
+        ),
+      ),
+      ['MPV + direct', 'FVP + local proxy', 'FVP + direct'],
+    );
+    expect(
+      labels(
+        buildDownloadedHlsAttemptPlan(
+          preference: PlayerBackend.fvp,
+          mpvAvailable: true,
+          fvpAvailable: true,
+        ),
+      ),
+      ['FVP + local proxy', 'MPV + direct', 'FVP + direct'],
+    );
+    expect(
+      labels(
+        buildDownloadedHlsAttemptPlan(
+          preference: PlayerBackend.mpv,
+          mpvAvailable: false,
+          fvpAvailable: true,
+        ),
+      ),
+      ['FVP + local proxy', 'FVP + direct'],
+    );
+  });
+
   test('ordinary local files do not start a redundant proxy', () {
     const String url = 'file:///downloads/title/episode/video.mp4';
 
