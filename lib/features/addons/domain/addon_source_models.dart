@@ -82,7 +82,7 @@ class AddonSource {
   }
 }
 
-/// One module entry parsed from a catalog response. Mirrors the public Sora
+/// One module entry parsed from a catalog response. Mirrors the public addon
 /// module catalog shape; only the fields MiruShin needs to display and install
 /// are kept. [manifestUrl] is the key used to install the module through the
 /// existing preview/install pipeline.

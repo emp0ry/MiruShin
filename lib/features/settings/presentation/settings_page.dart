@@ -1233,9 +1233,9 @@ class _ApiConnectionsSection extends ConsumerWidget {
         if (kIsWeb) ...<Widget>[
           if (showTmdb) const SizedBox(height: AppSpacing.xxl),
           SettingsRow(
-            title: context.t('Sora web proxy URL'),
+            title: context.t('Addon web proxy URL'),
             subtitle: context.t(
-              'Optional CORS proxy for Sora manifest, script, source, and stream requests. Use {url} for the encoded target URL.',
+              'Optional CORS proxy for addon manifests, scripts, source searches, and stream requests. Use {url} for the encoded target URL.',
             ),
             trailing: _TextSettingField(
               initialValue: settings.soraWebProxyUrl,

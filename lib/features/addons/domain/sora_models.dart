@@ -151,7 +151,7 @@ class SoraAddonManifest {
   void validate() {
     final List<String> errors = validationErrors();
     if (errors.isNotEmpty) {
-      throw SoraAddonException('Invalid Sora manifest: ${errors.join(', ')}.');
+      throw SoraAddonException('Invalid addon manifest: ${errors.join(', ')}.');
     }
   }
 

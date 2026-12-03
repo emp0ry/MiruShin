@@ -8,7 +8,7 @@ import 'download_episode_display.dart';
 
 /// Builds a [MediaPlaybackItem] that plays a downloaded episode entirely from
 /// local files through the existing player. The anime/media ID is preserved
-/// for shared online/offline progress. Sora IDs remain available for source
+/// for shared online/offline progress. Addon IDs remain available for source
 /// selection and legacy checkpoint recovery.
 MediaPlaybackItem buildOfflinePlaybackItem({
   required DownloadedEpisode episode,

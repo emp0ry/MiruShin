@@ -197,7 +197,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                   if (_origin != null)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: TextButton(
+                      child: OutlinedButton(
                         onPressed: () => setState(() => _origin = null),
                         child: Text(context.t('Clear filters')),
                       ),

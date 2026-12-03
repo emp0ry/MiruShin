@@ -214,12 +214,13 @@ void main() {
       );
       final continueLabel = find.text('Continue EP 2');
       expect(continueLabel.hitTestable(), findsOneWidget);
-      final continueButton = tester.widget<FilledButton>(
+      expect(
         find.ancestor(of: continueLabel, matching: find.byType(FilledButton)),
+        findsOneWidget,
       );
       expect(
-        continueButton.style?.textStyle?.resolve({})?.fontWeight,
-        FontWeight.w600,
+        DefaultTextStyle.of(tester.element(continueLabel)).style.fontWeight,
+        FontWeight.bold,
       );
       expect(tester.takeException(), isNull);
     });

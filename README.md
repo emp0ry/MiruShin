@@ -98,7 +98,7 @@ assumed MAL ID, and only fields supported by its importer (which has no date fie
 - 🔄 **Tracker sync** for AniList, MyAnimeList, and Shikimori account workflows.
 - 🔐 **Per-account workspaces** so switching AniList accounts also switches that account's Local Library and MAL/Shikimori connections.
 - 📤 **Exports** to MyAnimeList XML and Shikimori JSON.
-- 🧩 **Add-ons** (Sora-compatible modules) for source search, installable by URL.
+- 🧩 **Addons** for source search, installable from a manifest URL.
 
 ## Download
 
@@ -154,7 +154,7 @@ Want more? Two optional steps unlock the rest:
 
 - **Sign in to AniList, MyAnimeList, or Shikimori** to sync library status and progress. AniList also unlocks profile pages, social surfaces, exports, and the AniList catalog.
 - **Choose Library sync source** in Settings → Library Log. AniList is the default; only the selected catalog imports tracking changes. Local edits are sent to all connected catalogs, and an outage never silently changes the source. With full-library Drive sync off, changes from that catalog apply automatically; a newer pending local edit is preserved. Pull down in Library or use its refresh button to fetch the current list.
-- **Add modules to watch** by opening the **Addons** page and pasting a trusted module manifest URL, then install and enable it. Need modules? Join the [Sora Discord](https://discord.gg/XR3SrmUbpd) to find them.
+- **Add modules to watch** by opening the **Addons** page and pasting a trusted module manifest URL, then install and enable it.
 - **Watch with friends** from Settings or the player. The host creates a short-lived room code/QR, guests join on their own device, and playback events sync after pairing.
 - **Connect Google Drive Sync** to sync compact episode positions (including resets and rewatch cycles), stream choices, per-account settings, addons, API connections, persistent Watch with Friends relay preferences, AniList accounts, and their MAL/Shikimori sessions. Library reads and tracker delivery do not wait for Drive in this default mode. Playback sync sends current values and media identifiers, without catalog metadata or library history.
 - **Sync full library** in Settings → Google Drive Sync is off by default, including after an update. This switch applies only to this device and is never synced through Drive. Enable it to restore or sync the complete Local Library. Existing backups and pending full-library changes are retained while it is off. Old cloud-only watch positions require temporarily enabling this switch; updated devices publish their existing local positions into the compact format automatically. A new device with no local library uses the selected catalog when it becomes available.
@@ -177,9 +177,9 @@ Love MiruShin? Fuel its development with a coffee! ☕
 > [!IMPORTANT]
 > **MiruShin is a media player and interface layer. It does not host, upload, stream, or otherwise provide any media content, and it contains no built-in sources, catalogs, or modules. Offline files are saved locally only when the user chooses to download from their own configured sources.**
 
-- MiruShin ships **no** media content, media links, Sora modules, module manifests, or third-party API tokens of its own. All content, sources, and modules are supplied entirely by the user.
+- MiruShin ships **no** media content, media links, addons, addon manifests, or third-party API tokens of its own. All content, sources, and modules are supplied entirely by the user.
 - Any watch functionality depends solely on content, services, and modules that the **user** chooses to add. The developer (`emp0ry`) neither provides nor endorses any such source.
-- Sora-compatible modules are third-party code, created and maintained by their own authors. They may make network requests. **Only install modules from creators you trust.** Their content and behavior are the responsibility of their creators, not of MiruShin or `emp0ry`.
+- Addons are third-party code, created and maintained by their own authors. They may make network requests. **Only install modules from creators you trust.** Their content and behavior are the responsibility of their creators, not of MiruShin or `emp0ry`.
 - By using MiruShin you accept sole responsibility for the content you access and for complying with all applicable local, national, and international laws, including copyright, licensing terms, and other intellectual property rights. You must ensure you hold the legal right to access or use any content.
 - The software is provided **"as is"** and **"as available"**, without warranties of any kind. To the maximum extent permitted by law, the developer accepts no liability for user actions, user-provided content, or third-party services or modules.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
@@ -288,7 +288,6 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 - [MyAnimeList](https://myanimelist.net/) for tracker sync and export workflows
 - [Shikimori](https://shikimori.io/) for tracker sync and Russian-title enrichment flows
 - [AniSkip](https://aniskip.com/) for OP/ED marker support
-- [cranci1](https://github.com/cranci1), author of Sora and the Sora module ecosystem
 
 ## Website
 

@@ -255,7 +255,7 @@ bool get _cloudflareWebViewSupported {
 /// Shows the interactive challenge page in the root overlay and returns the
 /// captured cookies. Registered into [CloudflareChallengeService] at app start.
 ///
-/// An overlay entry (rather than a pushed route) is deliberate: a Sora source
+/// An overlay entry (rather than a pushed route) is deliberate: an addon source
 /// can fire many parallel fetches, and the flow that triggered them often pops
 /// its own routes when it finishes. Popping those routes would tear down a
 /// challenge page before the user solves it. An overlay sits outside the navigation stack,

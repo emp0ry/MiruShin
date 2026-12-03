@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/widgets/neutral_placeholder.dart';
 import 'package:mirushin/core/widgets/section_header.dart';
 import 'package:mirushin/features/board/presentation/board_page.dart';
@@ -67,6 +68,16 @@ void main() {
         expect(bounds.bottom, greaterThan(300));
       }
       expect(pageScrollView.clipBehavior, Clip.none);
+      final Finder details = find.widgetWithText(FilledButton, 'Details');
+      expect(details, findsOneWidget);
+      final Finder detailsLabel = find.descendant(
+        of: details,
+        matching: find.text('Details'),
+      );
+      expect(
+        DefaultTextStyle.of(tester.element(detailsLabel)).style.fontWeight,
+        FontWeight.bold,
+      );
 
       final Positioned heroHairline = tester.widget<Positioned>(
         find.byKey(const ValueKey<String>('board-hero-bottom-hairline')),
@@ -362,7 +373,7 @@ Future<void> _pumpBoard(
       ],
       child: MaterialApp(
         locale: const Locale('en'),
-        theme: AppTheme.dark(),
+        theme: EditorialTheme.fromLegacy(AppTheme.dark()),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
           AppLocalizations.delegate,

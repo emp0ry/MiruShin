@@ -17,7 +17,7 @@ typedef CloudflareSolver =
       required String userAgent,
     });
 
-/// Context-less bridge between the Sora JS runtime (a data-layer service) and
+/// Context-less bridge between the addon JS runtime (a data-layer service) and
 /// the UI that can show a WebView.
 ///
 /// The widget tree registers a [CloudflareSolver] at app start (it pushes the

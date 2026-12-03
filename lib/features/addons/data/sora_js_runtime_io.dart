@@ -2158,7 +2158,7 @@ class _LoadedSoraModule {
 
   void registerCancelToken(CancelToken token) {
     if (_disposed) {
-      token.cancel('Sora runtime is disposing.');
+      token.cancel('Addon runtime is disposing.');
       return;
     }
     _cancelTokens.add(token);
@@ -2171,7 +2171,7 @@ class _LoadedSoraModule {
   void cancelPendingFetches() {
     for (final CancelToken token in _cancelTokens.toList(growable: false)) {
       if (!token.isCancelled) {
-        token.cancel('Sora runtime disposed before fetch completed.');
+        token.cancel('Addon runtime disposed before fetch completed.');
       }
     }
     _cancelTokens.clear();

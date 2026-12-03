@@ -78,7 +78,7 @@ class _AddonHero extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        PageHeading(context.t('Sora Addons')),
+        PageHeading(context.t('Addons')),
         const SizedBox(height: AppSpacing.lg),
         Wrap(
           spacing: AppSpacing.sm,
@@ -188,7 +188,7 @@ class _InstalledAddons extends ConsumerWidget {
     }
     if (state.installed.isEmpty) {
       return NeutralPlaceholder(
-        title: context.t('No Sora addons installed'),
+        title: context.t('No addons installed'),
         message: context.t(
           'Add a source to find episodes. You can preview it before installing.',
         ),
@@ -981,7 +981,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
         borderRadius: AppRadius.all(AppRadius.xl),
         side: BorderSide(color: palette.borderColor),
       ),
-      title: Text(context.t('Add Sora Addon')),
+      title: Text(context.t('Add Addon')),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
         child: SingleChildScrollView(

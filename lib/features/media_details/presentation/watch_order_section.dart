@@ -260,18 +260,26 @@ class _WatchOrderTile extends ConsumerWidget {
       color: palette.surfaceSoftColor,
       child: const Center(child: Icon(Icons.movie_outlined, size: 24)),
     );
-    return Container(
+    final BorderRadius corners = AppRadius.all(AppRadius.sm);
+    return Material(
       key: ValueKey('watch-order-shell-${media.id}'),
-      decoration: BoxDecoration(
-        color: current ? colorScheme.primary.withValues(alpha: 0.08) : null,
-        border: current
-            ? Border.all(color: colorScheme.primary, width: 2)
-            : null,
-        borderRadius: AppRadius.all(AppRadius.sm),
+      color: current
+          ? Color.alphaBlend(
+              colorScheme.primary.withValues(alpha: 0.08),
+              palette.surfaceColor,
+            )
+          : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: corners,
+        side: current
+            ? BorderSide(color: colorScheme.primary, width: 2)
+            : BorderSide.none,
       ),
       child: InkWell(
         key: ValueKey('watch-order-${media.id}'),
-        borderRadius: AppRadius.all(AppRadius.sm),
+        borderRadius: corners,
+        hoverColor: colorScheme.primary.withValues(alpha: 0.14),
+        focusColor: colorScheme.primary.withValues(alpha: 0.20),
         onTap: current
             ? null
             : () => context.push(

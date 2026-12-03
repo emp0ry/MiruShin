@@ -252,7 +252,9 @@ void cancelAllSoraSearches([SoraJsRuntime? runtime]) {
     session.cancel();
   }
   runtime?.cancelActiveSearches();
-  debugPrint('[Sora] Search loading cancel requested epoch=$_soraSearchEpoch');
+  debugPrint(
+    '[Addons] Search loading cancel requested epoch=$_soraSearchEpoch',
+  );
 }
 
 final soraSourceSearchProvider = FutureProvider.autoDispose
@@ -265,13 +267,13 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
           _soraSearchCompletedCache[cacheKey];
       if (cached != null) {
         debugPrint(
-          '[Sora] Search loading cache hit ${_soraSearchDebugLabel(request)}',
+          '[Addons] Search loading cache hit ${_soraSearchDebugLabel(request)}',
         );
         return cached;
       }
       final Stopwatch searchStopwatch = Stopwatch()..start();
       final String searchLabel = _soraSearchDebugLabel(request);
-      debugPrint('[Sora] Search loading start $searchLabel');
+      debugPrint('[Addons] Search loading start $searchLabel');
       // Capture epoch at provider start. Any later increment stops this run.
       final int myEpoch = _soraSearchEpoch;
       bool providerDisposed = false;
@@ -280,7 +282,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
         providerDisposed = true;
         if (!completed) {
           debugPrint(
-            '[Sora] Search loading disposed $searchLabel '
+            '[Addons] Search loading disposed $searchLabel '
             'elapsed=${searchStopwatch.elapsedMilliseconds}ms',
           );
         }
@@ -313,14 +315,14 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
                     .first,
               );
         debugPrint(
-          '[Sora] Search loading variants $searchLabel '
+          '[Addons] Search loading variants $searchLabel '
           'variants=${variants.length} addons=${addons.length} '
           'elapsed=${searchStopwatch.elapsedMilliseconds}ms',
         );
         if (shouldStop()) {
           completed = true;
           debugPrint(
-            '[Sora] Search loading cancelled $searchLabel '
+            '[Addons] Search loading cancelled $searchLabel '
             'stage=variants elapsed=${searchStopwatch.elapsedMilliseconds}ms',
           );
           return SoraSourceSearchBundle(
@@ -332,7 +334,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
         if (addons.isEmpty) {
           completed = true;
           debugPrint(
-            '[Sora] Search loading done $searchLabel '
+            '[Addons] Search loading done $searchLabel '
             'reason=no_addons elapsed=${searchStopwatch.elapsedMilliseconds}ms',
           );
           return SoraSourceSearchBundle(
@@ -379,7 +381,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
                     ),
             );
             debugPrint(
-              '[Sora] Search loading language $searchLabel '
+              '[Addons] Search loading language $searchLabel '
               'language=$languageCode queries=${queries.length}',
             );
             for (final SoraInstalledAddon addon in addons) {
@@ -404,7 +406,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
                 final Stopwatch queryStopwatch = Stopwatch()..start();
                 try {
                   debugPrint(
-                    '[Sora] Search addon="${addon.manifest.sourceName}" '
+                    '[Addons] Search addon="${addon.manifest.sourceName}" '
                     'language=$languageCode query="$query"',
                   );
                   final List<SoraSearchResult> results = await runtime
@@ -417,7 +419,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
                       );
                   if (shouldStop()) break outer;
                   debugPrint(
-                    '[Sora] Search result addon="${addon.manifest.sourceName}" '
+                    '[Addons] Search result addon="${addon.manifest.sourceName}" '
                     'language=$languageCode query="$query" '
                     'count=${results.length} '
                     'elapsed=${queryStopwatch.elapsedMilliseconds}ms',
@@ -436,7 +438,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
                 } on Object catch (error) {
                   if (shouldStop()) break outer;
                   debugPrint(
-                    '[Sora] Search error addon="${addon.manifest.sourceName}" '
+                    '[Addons] Search error addon="${addon.manifest.sourceName}" '
                     'language=$languageCode query="$query" '
                     'elapsed=${queryStopwatch.elapsedMilliseconds}ms '
                     'error=${_friendlyError(error)}',
@@ -480,7 +482,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
         completed = true;
         if (cancelled) {
           debugPrint(
-            '[Sora] Search loading cancelled $searchLabel '
+            '[Addons] Search loading cancelled $searchLabel '
             'results=${results.length} errors=${uniqueErrors.length} '
             'matchedAddons=${matchedAddonIds.length} '
             'elapsed=${searchStopwatch.elapsedMilliseconds}ms',
@@ -492,7 +494,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
             _soraSearchCompletedCache[cacheKey] = bundle;
           }
           debugPrint(
-            '[Sora] Search loading done $searchLabel '
+            '[Addons] Search loading done $searchLabel '
             'results=${results.length} errors=${uniqueErrors.length} '
             'matchedAddons=${matchedAddonIds.length} '
             'elapsed=${searchStopwatch.elapsedMilliseconds}ms',
@@ -502,7 +504,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
       } on Object catch (error) {
         completed = true;
         debugPrint(
-          '[Sora] Search loading failed $searchLabel '
+          '[Addons] Search loading failed $searchLabel '
           'elapsed=${searchStopwatch.elapsedMilliseconds}ms '
           'error=${_friendlyError(error)}',
         );
@@ -510,7 +512,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
       } finally {
         if (!completed && shouldStop()) {
           debugPrint(
-            '[Sora] Search loading cancelled $searchLabel '
+            '[Addons] Search loading cancelled $searchLabel '
             'elapsed=${searchStopwatch.elapsedMilliseconds}ms',
           );
         }
@@ -650,7 +652,7 @@ class SoraSourceLanguageController extends Notifier<List<String>> {
       next.add(SoraSearchLanguage.defaultPriority.first);
     }
     state = next;
-    debugPrint('[Sora] Source language order: ${state.join(' -> ')}');
+    debugPrint('[Addons] Source language order: ${state.join(' -> ')}');
     await _save();
   }
 
@@ -665,7 +667,7 @@ class SoraSourceLanguageController extends Notifier<List<String>> {
       ..removeAt(index)
       ..insert(target, code);
     state = next;
-    debugPrint('[Sora] Source language order: ${state.join(' -> ')}');
+    debugPrint('[Addons] Source language order: ${state.join(' -> ')}');
     await _save();
   }
 
@@ -1332,7 +1334,7 @@ String _friendlyError(Object error) {
     return error.message;
   }
   if (kIsWeb && _looksLikeBrowserNetworkBlock(error)) {
-    return 'Browser blocked this source request. Configure Settings > API Connections > Sora web proxy URL, or use a source that allows browser CORS requests.';
+    return 'Browser blocked this source request. Configure Settings > API Connections > Addon web proxy URL, or use a source that allows browser CORS requests.';
   }
   return error.toString();
 }
@@ -1369,7 +1371,7 @@ void _debugPrintTitleVariants(
         .putIfAbsent(v.languageCode, () => <String>[])
         .add('"${v.title}"');
   }
-  final StringBuffer sb = StringBuffer('[Sora] Find Sources - "$mediaTitle"');
+  final StringBuffer sb = StringBuffer('[Addons] Find Sources - "$mediaTitle"');
   for (final String code in codes) {
     final List<String> titles = variantsByLang[code] ?? const <String>[];
     sb.write('\n  [$code] ${titles.isEmpty ? "(none)" : titles.join(", ")}');

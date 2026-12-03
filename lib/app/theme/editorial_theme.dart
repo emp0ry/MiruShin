@@ -195,7 +195,7 @@ abstract final class EditorialTheme {
           foregroundColor: onAccent,
           minimumSize: const Size(44, 40),
           shape: shape,
-          textStyle: const TextStyle(fontWeight: FontWeight.w500),
+          textStyle: const TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -225,8 +225,8 @@ abstract final class EditorialTheme {
         ),
       ),
       chipTheme: legacy.chipTheme.copyWith(
-        backgroundColor: surface,
-        selectedColor: accent.withValues(alpha: 0.13),
+        backgroundColor: raised,
+        selectedColor: Color.alphaBlend(accent.withValues(alpha: 0.20), raised),
         side: BorderSide.none,
         shape: shape,
         labelStyle: TextStyle(color: ink, fontWeight: FontWeight.w600),

@@ -59,7 +59,7 @@ class WatchPartyResolutionGuard {
 
 /// Resolves the host's canonical source on this device. A compatible completed
 /// download wins regardless of whether the host itself is online or offline;
-/// otherwise the same Sora addon re-resolves an online URL locally.
+/// otherwise the same addon re-resolves an online URL locally.
 class WatchPartyGuestResolver {
   WatchPartyGuestResolver(this._ref);
 

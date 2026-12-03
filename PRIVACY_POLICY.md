@@ -6,7 +6,7 @@ This Privacy Policy applies to **MiruShin**, published by **emp0ry**, and to the
 
 ## Summary
 
-MiruShin does not operate its own user account system or hosted streaming service. The app primarily stores settings and tokens on your device, then connects to third-party services you choose to use, such as TMDB, AniList, MyAnimeList, Shikimori, and user-installed Sora modules.
+MiruShin does not operate its own user account system or hosted streaming service. The app primarily stores settings and tokens on your device, then connects to third-party services you choose to use, such as TMDB, AniList, MyAnimeList, Shikimori, and user-installed addons.
 
 Default MyAnimeList and Shikimori login uses a small Cloudflare Worker at `auth.emp0ry.com` to keep shared OAuth app credentials out of the public app binary. Watch with Friends also uses that Worker for short-lived room pairing. Optional Google Drive Sync stores app-private cross-device data in the signed-in user's Google Drive `appDataFolder`.
 
@@ -17,7 +17,7 @@ Depending on how you use the app, MiruShin may store the following locally on yo
 - App settings, theme preferences, language preferences, and player settings
 - Metadata cache and image cache
 - Local library data and playback progress
-- Installed Sora module records and module ordering
+- Installed addon records and addon ordering
 - Exported files you explicitly choose to create
 - API credentials and session tokens you enter or receive through login, including TMDB, AniList, MyAnimeList, and Shikimori tokens
 
@@ -36,7 +36,7 @@ Synced data can include:
 - Saved AniList account profiles and the MyAnimeList and Shikimori connections assigned to each profile
 - AniList, MyAnimeList, and Shikimori access/refresh tokens required to restore those connections on another device
 - User-provided tracker OAuth client identifiers and a user-provided Shikimori client secret when custom tracker credentials are enabled
-- User-provided API connection settings and credentials, including Fanart.tv, TMDB, TVDB, Sora Web proxy, and AniList client configuration
+- User-provided API connection settings and credentials, including Fanart.tv, TMDB, TVDB, addon web proxy, and AniList client configuration
 - Persistent Watch with Friends connection preferences, including a self-hosted relay URL and trusted relay origins
 - Per-account Library and app preferences, including language, title display, notifications, automatic progress tracking, default Library page, and per-page view/sort/filter choices
 
@@ -58,7 +58,7 @@ MiruShin can send requests to third-party services when you enable or use relate
 - Google Drive for optional private cross-device synchronization in the user's `appDataFolder`
 - AniSkip for skip-marker data
 - Discord for Rich Presence features on supported desktop platforms
-- User-installed Sora modules and any services those modules contact
+- User-installed addons and any services those modules contact
 
 These services operate under their own privacy policies and terms. MiruShin cannot control how third-party services or third-party modules collect, process, or retain data.
 
@@ -84,7 +84,7 @@ Based on the repository codebase, MiruShin does not include its own hosted analy
 
 ## User-Installed Modules
 
-MiruShin does not ship with built-in Sora modules. If you install third-party modules, those modules may make their own network requests and may process titles, episode information, stream URLs, or related data needed for their functionality.
+MiruShin does not ship with built-in addons. If you install third-party modules, those modules may make their own network requests and may process titles, episode information, stream URLs, or related data needed for their functionality.
 
 You are responsible for reviewing and trusting any module you install.
 

@@ -2202,6 +2202,73 @@ class _FolderViewState extends ConsumerState<_FolderView>
       );
     }
 
+    Widget buildTagControls(BuildContext context, StateSetter setLocal) {
+      final groups = visibleTagGroups();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          TextField(
+            key: const PageStorageKey<String>('library-tag-search'),
+            controller: tagSearch,
+            decoration: InputDecoration(
+              hintText: context.t('Search tags'),
+              prefixIcon: const Icon(Icons.search_rounded),
+              isDense: true,
+            ),
+            onChanged: (_) => setLocal(() {}),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (groups.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Text(context.t('No tags found')),
+            )
+          else
+            ...groups.entries.map((
+              MapEntry<String, List<({String category, String name})>> entry,
+            ) {
+              final bool hasSelected = entry.value.any(
+                (({String category, String name}) tag) =>
+                    tmpTags.contains(tag.name) ||
+                    tmpTagExcludes.contains(tag.name),
+              );
+              return ExpansionTile(
+                key: PageStorageKey<String>(
+                  'library-tag-category-${entry.key}',
+                ),
+                tilePadding: EdgeInsets.zero,
+                initiallyExpanded:
+                    hasSelected || tagSearch.text.trim().isNotEmpty,
+                title: Text(context.t(_displayAniListTagCategory(entry.key))),
+                children: <Widget>[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _FilterTriStateChips<String>(
+                      options: entry.value.map((
+                        ({String category, String name}) tag,
+                      ) {
+                        return (value: tag.name, label: context.t(tag.name));
+                      }).toList(),
+                      included: tmpTags,
+                      excluded: tmpTagExcludes,
+                      onChanged: (Set<String> included, Set<String> excluded) =>
+                          setLocal(() {
+                            tmpTags
+                              ..clear()
+                              ..addAll(included);
+                            tmpTagExcludes
+                              ..clear()
+                              ..addAll(excluded);
+                          }),
+                    ),
+                  ),
+                ],
+              );
+            }),
+        ],
+      );
+    }
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -2234,12 +2301,13 @@ class _FolderViewState extends ConsumerState<_FolderView>
                   ),
                   child: Row(
                     children: <Widget>[
-                      Text(
-                        context.t('Filters'),
-                        style: Theme.of(context).textTheme.titleMedium,
+                      Expanded(
+                        child: Text(
+                          context.t('Filters'),
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
-                      const Spacer(),
-                      TextButton(
+                      OutlinedButton(
                         onPressed: () => setLocal(() {
                           tmpStatuses.clear();
                           tmpStatusExcludes.clear();
@@ -2261,6 +2329,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                         }),
                         child: Text(context.t('Clear all')),
                       ),
+                      const SizedBox(width: AppSpacing.sm),
                       FilledButton(
                         onPressed: () {
                           setState(() {
@@ -2593,82 +2662,22 @@ class _FolderViewState extends ConsumerState<_FolderView>
                         ),
                       if (allTags.isNotEmpty) ...<Widget>[
                         const SizedBox(height: AppSpacing.md),
-                        Text(
-                          context.t('Tags'),
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        TextField(
-                          controller: tagSearch,
-                          decoration: InputDecoration(
-                            hintText: context.t('Search tags'),
-                            prefixIcon: const Icon(Icons.search_rounded),
-                            isDense: true,
+                        ExpansionTile(
+                          key: const PageStorageKey<String>(
+                            'library-tag-filters',
                           ),
-                          onChanged: (_) => setLocal(() {}),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        if (visibleTagGroups().isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: AppSpacing.sm,
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: const EdgeInsets.only(
+                            bottom: AppSpacing.sm,
+                          ),
+                          title: Text(context.t('Tags')),
+                          children: <Widget>[
+                            Builder(
+                              builder: (context) =>
+                                  buildTagControls(context, setLocal),
                             ),
-                            child: Text(context.t('No tags found')),
-                          )
-                        else
-                          ...visibleTagGroups().entries.map((
-                            MapEntry<
-                              String,
-                              List<({String category, String name})>
-                            >
-                            entry,
-                          ) {
-                            final bool hasSelected = entry.value.any(
-                              (({String category, String name}) tag) =>
-                                  tmpTags.contains(tag.name) ||
-                                  tmpTagExcludes.contains(tag.name),
-                            );
-                            return ExpansionTile(
-                              tilePadding: EdgeInsets.zero,
-                              initiallyExpanded:
-                                  hasSelected ||
-                                  tagSearch.text.trim().isNotEmpty,
-                              title: Text(
-                                context.t(
-                                  _displayAniListTagCategory(entry.key),
-                                ),
-                              ),
-                              children: <Widget>[
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: _FilterTriStateChips<String>(
-                                    options: entry.value.map((
-                                      ({String category, String name}) tag,
-                                    ) {
-                                      return (
-                                        value: tag.name,
-                                        label: context.t(tag.name),
-                                      );
-                                    }).toList(),
-                                    included: tmpTags,
-                                    excluded: tmpTagExcludes,
-                                    onChanged:
-                                        (
-                                          Set<String> included,
-                                          Set<String> excluded,
-                                        ) => setLocal(() {
-                                          tmpTags
-                                            ..clear()
-                                            ..addAll(included);
-                                          tmpTagExcludes
-                                            ..clear()
-                                            ..addAll(excluded);
-                                        }),
-                                  ),
-                                ),
-                              ],
-                            );
-                          }),
+                          ],
+                        ),
                       ],
                     ],
                   ),
@@ -3435,9 +3444,6 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
         statusInfo: statusInfo,
         actionLabel: actionLabel,
         onEdit: _openEditSheet,
-        onIncrement: _canInc && !_syncing ? () => _adjust(1) : null,
-        tracking: true,
-        syncing: _syncing,
       ),
     );
   }
@@ -4073,9 +4079,6 @@ class _LibraryLine extends StatelessWidget {
     required this.statusInfo,
     required this.actionLabel,
     required this.onEdit,
-    this.onIncrement,
-    this.tracking = false,
-    this.syncing = false,
   });
   final MediaItem media;
   final Map<String, bool> metadata;
@@ -4083,8 +4086,6 @@ class _LibraryLine extends StatelessWidget {
   final String progressText, actionLabel;
   final List<Widget> statusInfo;
   final VoidCallback onEdit;
-  final VoidCallback? onIncrement;
-  final bool tracking, syncing;
 
   @override
   Widget build(BuildContext context) {
@@ -4092,38 +4093,22 @@ class _LibraryLine extends StatelessWidget {
     final icon = actionLabel == 'Read'
         ? Icons.menu_book_rounded
         : Icons.play_arrow_rounded;
-    final progressControl = Row(
+    final progressDisplay = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(progressText, style: theme.textTheme.labelLarge),
-            if (progress != null) ...[
-              const SizedBox(height: 4),
-              SizedBox(
-                width: 64,
-                child: LinearProgressIndicator(
-                  minHeight: 3,
-                  value: progress,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-            ],
-          ],
-        ),
-        if (tracking)
-          IconButton(
-            tooltip: context.t('Increase progress'),
-            onPressed: onIncrement,
-            icon: syncing
-                ? const SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.add_rounded, size: 18),
+        Text(progressText, style: theme.textTheme.labelLarge),
+        if (progress != null) ...[
+          const SizedBox(height: 4),
+          SizedBox(
+            width: 64,
+            child: LinearProgressIndicator(
+              minHeight: 3,
+              value: progress,
+              borderRadius: BorderRadius.circular(3),
+            ),
           ),
+        ],
       ],
     );
     return Material(
@@ -4173,7 +4158,7 @@ class _LibraryLine extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (narrow) progressControl,
+                if (narrow) progressDisplay,
               ],
             );
             return Padding(
@@ -4198,7 +4183,7 @@ class _LibraryLine extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(child: copy),
                   const SizedBox(width: 4),
-                  if (!narrow) ...[progressControl, const SizedBox(width: 12)],
+                  if (!narrow) ...[progressDisplay, const SizedBox(width: 12)],
                   IconButton(
                     tooltip: context.t(actionLabel),
                     icon: Icon(icon),
@@ -4825,12 +4810,13 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                       ),
                       child: Row(
                         children: <Widget>[
-                          Text(
-                            context.t('Filters'),
-                            style: Theme.of(context).textTheme.titleMedium,
+                          Expanded(
+                            child: Text(
+                              context.t('Filters'),
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
                           ),
-                          const Spacer(),
-                          TextButton(
+                          OutlinedButton(
                             onPressed: () => setLocal(() {
                               tmpStatuses.clear();
                               tmpStatusExcludes.clear();
@@ -4844,6 +4830,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                             }),
                             child: Text(context.t('Clear all')),
                           ),
+                          const SizedBox(width: AppSpacing.sm),
                           FilledButton(
                             onPressed: () {
                               setState(() {

@@ -6,12 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/widgets/include_exclude_filter_chip.dart';
 import 'package:mirushin/core/widgets/media_poster_card.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 import 'package:mirushin/features/catalog/application/catalog_repository.dart';
 import 'package:mirushin/features/discovery/presentation/discovery_page.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
+import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
+import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/calendar_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -131,8 +135,23 @@ void main() {
       final Rect anime = tester.getRect(find.text('Anime').first);
       final Rect manga = tester.getRect(find.text('Manga').first);
       final Finder menu = find.byKey(const ValueKey('discovery-browse-menu'));
-      final Rect filters = tester.getRect(
-        find.byKey(const ValueKey('discovery-filters-button')),
+      final Finder filterButton = find.byKey(
+        const ValueKey('discovery-filters-button'),
+      );
+      final Rect filters = tester.getRect(filterButton);
+      expect(tester.widget(filterButton), isA<OutlinedButton>());
+      final ThemeData theme = Theme.of(tester.element(filterButton));
+      expect(
+        theme.outlinedButtonTheme.style?.backgroundColor?.resolve({}),
+        theme.colorScheme.surfaceContainerHigh,
+      );
+      expect(
+        theme.chipTheme.backgroundColor,
+        theme.colorScheme.surfaceContainerHigh,
+      );
+      expect(
+        theme.filledButtonTheme.style?.textStyle?.resolve({})?.fontWeight,
+        FontWeight.bold,
       );
       expect(manga.left, greaterThan(anime.right));
       expect(tester.getRect(menu).left, greaterThan(manga.right));
@@ -150,12 +169,94 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'Discovery hides tag controls until expanded and keeps selection',
+    (tester) async {
+      await _pumpDiscovery(
+        tester,
+        const Size(1280, 900),
+        filterClient: _TagFilterClient(),
+      );
+      final filters = find.byKey(
+        const ValueKey<String>('discovery-filters-button'),
+      );
+      final tags = find.text('Tags');
+      final category = find.text('Action');
+      final search = find.widgetWithText(TextField, 'Search tags');
+      final tag = find.widgetWithText(IncludeExcludeFilterChip, 'Swordplay');
+
+      Future<void> scrollTo(Finder target) => tester.scrollUntilVisible(
+        target.hitTestable(),
+        160,
+        scrollable: find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+
+      await tester.tap(filters);
+      await tester.pumpAndSettle();
+      await scrollTo(tags);
+      expect(search, findsNothing);
+      expect(category, findsNothing);
+
+      await tester.tap(tags);
+      await tester.pumpAndSettle();
+      await scrollTo(category);
+      expect(search, findsOneWidget);
+      expect(tag, findsNothing);
+      await tester.tap(category);
+      await tester.pumpAndSettle();
+      await scrollTo(tag);
+      await tester.tap(tag);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<IncludeExcludeFilterChip>(tag).state,
+        IncludeExcludeState.included,
+      );
+
+      await tester.ensureVisible(tags);
+      await tester.pumpAndSettle();
+      await tester.tap(tags);
+      await tester.pumpAndSettle();
+      expect(search, findsNothing);
+      expect(category, findsNothing);
+      await tester.tap(tags);
+      await tester.pumpAndSettle();
+      await scrollTo(tag);
+      expect(
+        tester.widget<IncludeExcludeFilterChip>(tag).state,
+        IncludeExcludeState.included,
+      );
+
+      final apply = find.text('Apply');
+      await scrollTo(apply);
+      await tester.tap(apply);
+      await tester.pumpAndSettle();
+      expect(find.text('Filters (active)'), findsOneWidget);
+
+      await tester.tap(filters);
+      await tester.pumpAndSettle();
+      await scrollTo(tags);
+      expect(category, findsNothing);
+      await tester.tap(tags);
+      await tester.pumpAndSettle();
+      await scrollTo(tag);
+      expect(
+        tester.widget<IncludeExcludeFilterChip>(tag).state,
+        IncludeExcludeState.included,
+      );
+    },
+  );
 }
 
 Future<void> _pumpDiscovery(
   WidgetTester tester,
   Size size, {
   CatalogRepository? repository,
+  AniListApiClient? filterClient,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -169,10 +270,12 @@ Future<void> _pumpDiscovery(
           repository ?? _DiscoveryCatalogRepository(),
         ),
         anilistAnimeListProvider.overrideWith(_EmptyAniListLibrary.new),
+        if (filterClient != null)
+          aniListProfileClientProvider.overrideWithValue(filterClient),
       ],
       child: MaterialApp(
         locale: const Locale('en'),
-        theme: AppTheme.dark(),
+        theme: EditorialTheme.fromLegacy(AppTheme.dark()),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
           AppLocalizations.delegate,
@@ -201,6 +304,20 @@ class _EmptyAniListLibrary extends AniListLibraryNotifier {
   @override
   Future<List<AniListAnimeListFolder>> build() async =>
       const <AniListAnimeListFolder>[];
+}
+
+class _TagFilterClient extends AniListApiClient {
+  @override
+  Future<List<String>> fetchGenres() async => const ['Drama'];
+
+  @override
+  Future<List<AniListMediaTagInfo>> fetchMediaTags() async => const [
+    AniListMediaTagInfo(
+      name: 'Swordplay',
+      category: 'Theme-Action',
+      isAdult: false,
+    ),
+  ];
 }
 
 class _DiscoveryCatalogRepository implements CatalogRepository {

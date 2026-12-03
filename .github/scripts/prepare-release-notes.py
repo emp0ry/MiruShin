@@ -51,8 +51,27 @@ def without_version(history: str, tag: str) -> str:
     return section.sub("", history).strip()
 
 
+def normalize_previous_addon_wording(body: str) -> str:
+    """Use current addon wording when copying older notes into a new release."""
+    body = re.sub(r"(?m)^- .*\[Sora Discord\]\([^)]+\).*\n?", "", body)
+    for previous, current in (
+        ("Sora-compatible modules appear as **addons**", "Third-party modules appear as **addons**"),
+        ("Sora/Cloudflare", "Cloudflare"),
+        ("Sora and Cloudflare", "Cloudflare"),
+        ("widget, Sora, and Worker", "widget, addon runtime, and Worker"),
+        ("custom Sora episode formats", "custom addon episode formats"),
+        ("Sora add-ons", "addons"),
+        ("Sora addons", "addons"),
+        ("Sora modules", "addons"),
+    ):
+        body = body.replace(previous, current)
+    return body
+
+
 def build_release_body(latest_body: str, previous_tag: str, whats_new: str) -> str:
-    body = latest_body.replace("\r\n", "\n").replace("\r", "\n").strip()
+    body = normalize_previous_addon_wording(
+        latest_body.replace("\r\n", "\n").replace("\r", "\n")
+    ).strip()
     heading = WHATS_NEW_HEADING.search(body)
     if heading is None:
         raise ValueError("latest release body has no '## What's New' section")

@@ -1969,11 +1969,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
               child: Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
                   onPressed: () => _pickEpisode(
                     _episodeForPlayback(
                       _continueEpisode!,
@@ -2504,7 +2499,7 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
     if (addonsState.installed.isEmpty) {
       return NeutralPlaceholder(
         title: context.t('No addons installed'),
-        message: context.t('Install a Sora addon to search for sources.'),
+        message: context.t('Install an addon to search for sources.'),
         height: 200,
         icon: Icons.extension_off_rounded,
         action: OutlinedButton.icon(
@@ -2575,7 +2570,7 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
     if (_lastSearchDebugSignature == signature) return;
     _lastSearchDebugSignature = signature;
     debugPrint(
-      '[SoraSearchItem] id=${item.id} type=${item.type.name} '
+      '[AddonSearchItem] id=${item.id} type=${item.type.name} '
       'title="${item.title}" original="${item.originalTitle}" '
       'season=${item.externalIds['sora_season_number'] ?? '-'} '
       'seasonName="${item.externalIds['sora_season_name'] ?? ''}" '

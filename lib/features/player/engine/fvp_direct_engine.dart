@@ -58,7 +58,7 @@ class FvpDirectEngine extends PlayerEngine {
     // fvp exposes a direct MDK backend, but the public direct Player API does
     // not provide the same stable httpHeaders argument that video_player has.
     // Keep header-heavy sources on VideoPlayerEngine until a tested MDK header
-    // mapping is added, otherwise those Sora streams can fail before playback.
+    // mapping is added, otherwise those addon streams can fail before playback.
     if (source.headers.isNotEmpty) {
       throw UnsupportedError(
         'FVP Direct currently does not support per-source HTTP headers safely.',

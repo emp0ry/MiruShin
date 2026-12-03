@@ -11,8 +11,6 @@ import '../data/cloudflare_challenge.dart';
 
 /// Interactive Cloudflare challenge solver.
 ///
-/// Mirrors the proven reference recipe (Sora/Shirox's `CloudflareBypassManager`):
-///
 /// - Starts at the **site root** `scheme://host/`, matching the proven Windows
 ///   flow. Apple WebKit then navigates the same visible browser to the exact
 ///   challenged URL. This preserves the root page's browser state while letting

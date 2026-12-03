@@ -32,7 +32,7 @@ To the maximum extent permitted by law, users bear full responsibility for their
 
 ## Modules
 
-MiruShin does not include built-in Sora modules.
+MiruShin does not include built-in addons.
 
 Third-party modules are created, distributed, and maintained by their own authors. Those modules are the responsibility of their creators, not of MiruShin or `emp0ry`.
 

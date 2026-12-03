@@ -129,14 +129,28 @@ void main() {
       final Finder currentShell = find.byKey(
         const ValueKey<String>('watch-order-shell-1'),
       );
-      final BoxDecoration decoration =
-          tester.widget<Container>(currentShell).decoration! as BoxDecoration;
-      final Border border = decoration.border! as Border;
-      expect(
-        border.top.color,
-        Theme.of(tester.element(currentShell)).colorScheme.primary,
+      final RoundedRectangleBorder shape =
+          tester.widget<Material>(currentShell).shape!
+              as RoundedRectangleBorder;
+      final Color accent = Theme.of(
+        tester.element(currentShell),
+      ).colorScheme.primary;
+      expect(shape.side.color, accent);
+      expect(shape.side.width, 2);
+      final Finder otherTile = find.byKey(
+        const ValueKey<String>('watch-order-2'),
       );
-      expect(border.top.width, 2);
+      expect(
+        tester.widget<InkWell>(otherTile).hoverColor,
+        accent.withValues(alpha: 0.14),
+      );
+      expect(
+        find.ancestor(
+          of: otherTile,
+          matching: find.byKey(const ValueKey<String>('watch-order-shell-2')),
+        ),
+        findsOneWidget,
+      );
       library.setProgress(7, AniListListStatus.current);
       await tester.pumpAndSettle();
       expect(find.text('Watching · 7 / 12'), findsOneWidget);

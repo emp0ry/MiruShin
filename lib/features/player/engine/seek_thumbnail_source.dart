@@ -81,7 +81,7 @@ SeekThumbnailPlan buildSeekThumbnailPlan({
           );
           if (bitrate != 0) return bitrate;
         }
-        // Sora qualities are stored highest-to-lowest. Preserve that useful signal
+        // Addon qualities are stored highest-to-lowest. Preserve that useful signal
         // for providers whose labels do not expose a numeric resolution.
         return b.index.compareTo(a.index);
       });

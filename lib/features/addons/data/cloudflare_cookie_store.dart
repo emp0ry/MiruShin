@@ -7,7 +7,7 @@ import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
 
 /// Persists the `cf_clearance` cookie (plus the User-Agent it was minted for)
 /// per host, so a Cloudflare challenge only has to be solved once per ~30 min
-/// rather than on every Sora fetch.
+/// rather than on every addon request.
 ///
 /// Cloudflare ties a clearance cookie to the exact User-Agent that solved the
 /// challenge, so both are stored together and replayed together. Entries are

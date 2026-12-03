@@ -67,7 +67,14 @@ void main() {
             onRequest: (o, h) {
               expect(o.headers['Authorization'], 'Bearer fixture');
               final vars = o.data['variables'] as Map;
-              if (vars.containsKey('read')) reset.add(vars['read']);
+              if (vars.containsKey('read')) {
+                reset.add(vars['read']);
+                expect(
+                  o.data['query'],
+                  contains('coverImage { large medium }'),
+                );
+                expect(o.data['query'], contains('avatar { medium large }'));
+              }
               h.resolve(
                 Response(
                   requestOptions: o,
@@ -77,6 +84,15 @@ void main() {
                       'Page': {
                         'pageInfo': {'hasNextPage': true},
                         'notifications': [
+                          {
+                            'id': 13,
+                            'type': 'AIRING',
+                            'media': {
+                              'coverImage': {
+                                'large': 'https://example.org/cover.jpg',
+                              },
+                            },
+                          },
                           {
                             'id': 12,
                             'type': 'MEDIA_DELETION',
@@ -93,10 +109,11 @@ void main() {
         );
       final client = AniListApiClient(dio: dio, accessToken: 'fixture');
       expect(await client.unreadNotifications(), 4);
-      expect(
-        (await client.notifications(2)).items.single['deletedMediaTitle'],
-        'Old title',
-      );
+      final inbox = await client.notifications(2);
+      expect(inbox.items.first['media'], {
+        'coverImage': {'large': 'https://example.org/cover.jpg'},
+      });
+      expect(inbox.items.last['deletedMediaTitle'], 'Old title');
       expect((await client.notifications(1, markRead: true)).more, isTrue);
       expect(reset, [false, true]);
     },

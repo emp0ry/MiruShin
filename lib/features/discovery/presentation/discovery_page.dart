@@ -831,15 +831,25 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         if (hasAdvancedFilters)
-          TextButton.icon(
+          OutlinedButton.icon(
             onPressed: mode == CatalogMode.anilist
                 ? _clearAdvancedFilter
                 : _clearTmdbAdvancedFilter,
             icon: const Icon(Icons.filter_list_off_rounded, size: 18),
             label: Text(context.t('Clear filters')),
           ),
-        TextButton.icon(
+        OutlinedButton.icon(
           key: const ValueKey<String>('discovery-filters-button'),
+          style: hasAdvancedFilters
+              ? OutlinedButton.styleFrom(
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.secondaryContainer,
+                  foregroundColor: Theme.of(
+                    context,
+                  ).colorScheme.onSecondaryContainer,
+                )
+              : null,
           onPressed: mode == CatalogMode.anilist
               ? _openFilterSheet
               : _openTmdbFilterSheet,
@@ -1608,6 +1618,74 @@ class _DiscoveryAdvancedFilterSheetState
     );
   }
 
+  Widget _buildTagControls(BuildContext context) {
+    final groups = _tagsByCategory();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        TextField(
+          key: const PageStorageKey<String>('discovery-tag-search'),
+          controller: _tagSearch,
+          decoration: InputDecoration(
+            hintText: context.t('Search tags'),
+            prefixIcon: const Icon(Icons.search_rounded),
+            isDense: true,
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (groups.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Text(context.t('No tags found')),
+          )
+        else
+          ...groups.entries.map((
+            MapEntry<String, List<AniListMediaTagInfo>> entry,
+          ) {
+            final bool hasSelected = entry.value.any(
+              (AniListMediaTagInfo tag) =>
+                  _draft.tagIn.contains(tag.name) ||
+                  _draft.tagNotIn.contains(tag.name),
+            );
+            return ExpansionTile(
+              key: PageStorageKey<String>(
+                'discovery-tag-category-${entry.key}',
+              ),
+              tilePadding: EdgeInsets.zero,
+              initiallyExpanded:
+                  hasSelected || _tagSearch.text.trim().isNotEmpty,
+              title: Text(context.t(_displayTagCategory(entry.key))),
+              children: <Widget>[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _IncludeExcludeChips<String>(
+                    options: entry.value.map((AniListMediaTagInfo tag) {
+                      final String label = context.t(tag.name);
+                      return (
+                        value: tag.name,
+                        label: tag.isAdult ? '$label  18+' : label,
+                      );
+                    }).toList(),
+                    included: _draft.tagIn.toSet(),
+                    excluded: _draft.tagNotIn.toSet(),
+                    onChanged: (Set<String> included, Set<String> excluded) {
+                      setState(() {
+                        _draft = _draft.copyWith(
+                          tagIn: included.toList()..sort(),
+                          tagNotIn: excluded.toList()..sort(),
+                        );
+                      });
+                    },
+                  ),
+                ),
+              ],
+            );
+          }),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isAnime = widget.kind == _AniListDiscoveryKind.anime;
@@ -1839,70 +1917,20 @@ class _DiscoveryAdvancedFilterSheetState
               ],
             ),
 
-            if (widget.loadingTags) ...[
-              _FilterSectionHeader(context.t('Tags')),
-              const LinearProgressIndicator(),
-            ],
             // Tags stay at the bottom because this can be the longest section.
-            if (widget.tags.isNotEmpty) ...<Widget>[
+            if (widget.loadingTags || widget.tags.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.lg),
-              _FilterSectionHeader(context.t('Tags')),
-              TextField(
-                controller: _tagSearch,
-                decoration: InputDecoration(
-                  hintText: context.t('Search tags'),
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  isDense: true,
-                ),
-                onChanged: (_) => setState(() {}),
+              ExpansionTile(
+                key: const PageStorageKey<String>('discovery-tag-filters'),
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                title: Text(context.t('Tags')),
+                children: <Widget>[
+                  if (widget.loadingTags) const LinearProgressIndicator(),
+                  if (widget.tags.isNotEmpty)
+                    Builder(builder: _buildTagControls),
+                ],
               ),
-              const SizedBox(height: AppSpacing.sm),
-              if (_tagsByCategory().isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                  child: Text(context.t('No tags found')),
-                )
-              else
-                ..._tagsByCategory().entries.map((
-                  MapEntry<String, List<AniListMediaTagInfo>> entry,
-                ) {
-                  final bool hasSelected = entry.value.any(
-                    (AniListMediaTagInfo tag) =>
-                        _draft.tagIn.contains(tag.name) ||
-                        _draft.tagNotIn.contains(tag.name),
-                  );
-                  return ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    initiallyExpanded:
-                        hasSelected || _tagSearch.text.trim().isNotEmpty,
-                    title: Text(context.t(_displayTagCategory(entry.key))),
-                    children: <Widget>[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: _IncludeExcludeChips<String>(
-                          options: entry.value.map((AniListMediaTagInfo tag) {
-                            final String label = context.t(tag.name);
-                            return (
-                              value: tag.name,
-                              label: tag.isAdult ? '$label  18+' : label,
-                            );
-                          }).toList(),
-                          included: _draft.tagIn.toSet(),
-                          excluded: _draft.tagNotIn.toSet(),
-                          onChanged:
-                              (Set<String> included, Set<String> excluded) {
-                                setState(() {
-                                  _draft = _draft.copyWith(
-                                    tagIn: included.toList()..sort(),
-                                    tagNotIn: excluded.toList()..sort(),
-                                  );
-                                });
-                              },
-                        ),
-                      ),
-                    ],
-                  );
-                }),
             ],
             const SizedBox(height: AppSpacing.xl),
 

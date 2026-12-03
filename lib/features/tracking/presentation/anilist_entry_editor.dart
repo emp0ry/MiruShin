@@ -416,6 +416,10 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
               final String progressLimit = total == null
                   ? '?'
                   : total.toString();
+              final bool requiresFinalEpisodeCount =
+                  !isManga &&
+                  draftStatusKey == AniListListStatus.completed.graphQlValue &&
+                  (total == null || total <= 0);
 
               return AniListSheetSurface(
                 child: SafeArea(
@@ -464,110 +468,74 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                             ],
                           ),
                           const SizedBox(height: AppSpacing.md),
-                          DropdownButtonFormField<String>(
-                            initialValue: draftStatusKey,
-                            decoration: InputDecoration(
-                              labelText: sheetContext.t('Status'),
-                              border: const OutlineInputBorder(),
+                          _EntryEditorField(
+                            label: sheetContext.t('Status'),
+                            child: DropdownButtonFormField<String>(
+                              initialValue: draftStatusKey,
+                              isExpanded: true,
+                              decoration: _entryEditorInputDecoration,
+                              items: <DropdownMenuItem<String>>[
+                                DropdownMenuItem<String>(
+                                  value: _aniListStatusNoneKey,
+                                  child: Text(sheetContext.t('Not chosen')),
+                                ),
+                                ...AniListListStatus.values.map(
+                                  (AniListListStatus value) =>
+                                      DropdownMenuItem<String>(
+                                        value: value.graphQlValue,
+                                        child: Text(
+                                          sheetContext.t(value.label),
+                                        ),
+                                      ),
+                                ),
+                              ],
+                              onChanged: (String? value) {
+                                if (value == null) return;
+                                setSheetState(() {
+                                  if (!isManga &&
+                                      (total == null || total <= 0) &&
+                                      draftStatusKey !=
+                                          AniListListStatus
+                                              .completed
+                                              .graphQlValue &&
+                                      value ==
+                                          AniListListStatus
+                                              .completed
+                                              .graphQlValue) {
+                                    // Do not silently mistake current progress
+                                    // for the final total when it is unknown.
+                                    progressController.clear();
+                                    draftProgress = 0;
+                                  }
+                                  draftStatusKey = value;
+                                });
+                              },
                             ),
-                            items: <DropdownMenuItem<String>>[
-                              DropdownMenuItem<String>(
-                                value: _aniListStatusNoneKey,
-                                child: Text(sheetContext.t('Not chosen')),
-                              ),
-                              ...AniListListStatus.values.map(
-                                (AniListListStatus value) =>
-                                    DropdownMenuItem<String>(
-                                      value: value.graphQlValue,
-                                      child: Text(sheetContext.t(value.label)),
-                                    ),
-                              ),
-                            ],
-                            onChanged: (String? value) {
-                              if (value == null) return;
-                              setSheetState(() {
-                                if (!isManga &&
-                                    (total == null || total <= 0) &&
-                                    draftStatusKey !=
-                                        AniListListStatus
-                                            .completed
-                                            .graphQlValue &&
-                                    value ==
-                                        AniListListStatus
-                                            .completed
-                                            .graphQlValue) {
-                                  // Do not silently mistake current progress
-                                  // for the final total when it is unknown.
-                                  progressController.clear();
-                                  draftProgress = 0;
-                                }
-                                draftStatusKey = value;
-                              });
-                            },
                           ),
                           const SizedBox(height: AppSpacing.md),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Expanded(
-                                child: TvTextFieldFocus(
-                                  child: TextField(
-                                    controller: progressController,
-                                    decoration: InputDecoration(
-                                      labelText:
-                                          !isManga &&
-                                              draftStatusKey ==
-                                                  AniListListStatus
-                                                      .completed
-                                                      .graphQlValue &&
-                                              (total == null || total <= 0)
-                                          ? sheetContext.t(
-                                              'Final episode count',
-                                            )
-                                          : sheetContext.t('Progress'),
-                                      helperText:
-                                          !isManga &&
-                                              draftStatusKey ==
-                                                  AniListListStatus
-                                                      .completed
-                                                      .graphQlValue &&
-                                              (total == null || total <= 0)
-                                          ? null
-                                          : sheetContext.tf(
-                                              'of {total}',
-                                              <String, Object?>{
-                                                'total': progressLimit,
-                                              },
-                                            ),
-                                      border: const OutlineInputBorder(),
-                                    ),
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: <TextInputFormatter>[
-                                      FilteringTextInputFormatter.digitsOnly,
-                                    ],
-                                    onChanged: (String value) {
-                                      draftProgress = clampProgress(
-                                        int.tryParse(value) ?? 0,
-                                      );
-                                    },
+                          _EntryEditorCount(
+                            label: sheetContext.t(
+                              requiresFinalEpisodeCount
+                                  ? 'Final episode count'
+                                  : 'Progress',
+                            ),
+                            helper: requiresFinalEpisodeCount
+                                ? null
+                                : sheetContext.tf(
+                                    'of {total}',
+                                    <String, Object?>{'total': progressLimit},
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: AniListStepperButtons(
-                                  onMinus: () => setSheetState(
-                                    () => setProgress(draftProgress - 1),
-                                  ),
-                                  onPlus: () => setSheetState(
-                                    () => setProgress(draftProgress + 1),
-                                  ),
-                                ),
-                              ),
-                            ],
+                            controller: progressController,
+                            onChanged: (int value) =>
+                                draftProgress = clampProgress(value),
+                            onMinus: () => setSheetState(
+                              () => setProgress(draftProgress - 1),
+                            ),
+                            onPlus: () => setSheetState(
+                              () => setProgress(draftProgress + 1),
+                            ),
                           ),
-                          const SizedBox(height: AppSpacing.md),
+                          const SizedBox(height: AppSpacing.lg),
                           AniListScoreEditor(
                             score: draftScore,
                             format: scoreFormat,
@@ -575,83 +543,30 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                               setSheetState(() => draftScore = value);
                             },
                           ),
-                          const SizedBox(height: AppSpacing.sm),
-                          Row(
-                            children: <Widget>[
-                              Expanded(
-                                child: TvTextFieldFocus(
-                                  child: TextField(
-                                    controller: repeatController,
-                                    decoration: InputDecoration(
-                                      labelText: sheetContext.t('Repeat count'),
-                                      border: const OutlineInputBorder(),
-                                    ),
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: <TextInputFormatter>[
-                                      FilteringTextInputFormatter.digitsOnly,
-                                    ],
-                                    onChanged: (String value) {
-                                      draftRepeat = (int.tryParse(value) ?? 0)
-                                          .clamp(0, 999)
-                                          .toInt();
-                                    },
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              AniListStepperButtons(
-                                onMinus: () => setSheetState(
-                                  () => setRepeat(draftRepeat - 1),
-                                ),
-                                onPlus: () => setSheetState(
-                                  () => setRepeat(draftRepeat + 1),
-                                ),
-                              ),
-                            ],
+                          const SizedBox(height: AppSpacing.lg),
+                          _EntryEditorCount(
+                            label: sheetContext.t('Repeat count'),
+                            controller: repeatController,
+                            onChanged: (int value) =>
+                                draftRepeat = value.clamp(0, 999),
+                            onMinus: () =>
+                                setSheetState(() => setRepeat(draftRepeat - 1)),
+                            onPlus: () =>
+                                setSheetState(() => setRepeat(draftRepeat + 1)),
                           ),
                           if (isManga) ...<Widget>[
                             const SizedBox(height: AppSpacing.md),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Expanded(
-                                  child: TvTextFieldFocus(
-                                    child: TextField(
-                                      controller: volumesController,
-                                      decoration: InputDecoration(
-                                        labelText: sheetContext.t(
-                                          'Volumes read',
-                                        ),
-                                        border: const OutlineInputBorder(),
-                                      ),
-                                      keyboardType: TextInputType.number,
-                                      inputFormatters: <TextInputFormatter>[
-                                        FilteringTextInputFormatter.digitsOnly,
-                                      ],
-                                      onChanged: (String value) {
-                                        draftProgressVolumes =
-                                            (int.tryParse(value) ?? 0)
-                                                .clamp(0, 100000)
-                                                .toInt();
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: AniListStepperButtons(
-                                    onMinus: () => setSheetState(
-                                      () =>
-                                          setVolumes(draftProgressVolumes - 1),
-                                    ),
-                                    onPlus: () => setSheetState(
-                                      () =>
-                                          setVolumes(draftProgressVolumes + 1),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            _EntryEditorCount(
+                              label: sheetContext.t('Volumes read'),
+                              controller: volumesController,
+                              onChanged: (int value) =>
+                                  draftProgressVolumes = value.clamp(0, 100000),
+                              onMinus: () => setSheetState(
+                                () => setVolumes(draftProgressVolumes - 1),
+                              ),
+                              onPlus: () => setSheetState(
+                                () => setVolumes(draftProgressVolumes + 1),
+                              ),
                             ),
                           ],
                           const SizedBox(height: AppSpacing.sm),
@@ -790,76 +705,82 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                               malData.isNotEmpty)
                             ExpansionTile(
                               tilePadding: EdgeInsets.zero,
-                              childrenPadding: const EdgeInsets.only(
-                                bottom: AppSpacing.sm,
+                              childrenPadding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.md,
                               ),
                               leading: const Icon(Icons.extension_outlined),
                               title: Text(
                                 sheetContext.t('MyAnimeList options'),
                               ),
                               children: <Widget>[
-                                DropdownButtonFormField<int>(
-                                  initialValue: draftMalPriority,
-                                  decoration: InputDecoration(
-                                    labelText: sheetContext.t('MAL priority'),
-                                    border: const OutlineInputBorder(),
-                                  ),
-                                  items: <DropdownMenuItem<int>>[
-                                    DropdownMenuItem<int>(
-                                      value: 0,
-                                      child: Text(sheetContext.t('Low')),
-                                    ),
-                                    DropdownMenuItem<int>(
-                                      value: 1,
-                                      child: Text(sheetContext.t('Medium')),
-                                    ),
-                                    DropdownMenuItem<int>(
-                                      value: 2,
-                                      child: Text(sheetContext.t('High')),
-                                    ),
-                                  ],
-                                  onChanged: (int? value) {
-                                    if (value == null) return;
-                                    setSheetState(
-                                      () => draftMalPriority = value,
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                DropdownButtonFormField<int>(
-                                  initialValue: draftMalRewatchValue,
-                                  decoration: InputDecoration(
-                                    labelText: sheetContext.t(
-                                      isManga
-                                          ? 'Reread value'
-                                          : 'Rewatch value',
-                                    ),
-                                    border: const OutlineInputBorder(),
-                                  ),
-                                  items: <DropdownMenuItem<int>>[
-                                    for (int value = 0; value <= 5; value += 1)
+                                _EntryEditorField(
+                                  label: sheetContext.t('MAL priority'),
+                                  child: DropdownButtonFormField<int>(
+                                    initialValue: draftMalPriority,
+                                    isExpanded: true,
+                                    decoration: _entryEditorInputDecoration,
+                                    items: <DropdownMenuItem<int>>[
                                       DropdownMenuItem<int>(
-                                        value: value,
-                                        child: Text('$value'),
+                                        value: 0,
+                                        child: Text(sheetContext.t('Low')),
                                       ),
-                                  ],
-                                  onChanged: (int? value) {
-                                    if (value == null) return;
-                                    setSheetState(
-                                      () => draftMalRewatchValue = value,
-                                    );
-                                  },
+                                      DropdownMenuItem<int>(
+                                        value: 1,
+                                        child: Text(sheetContext.t('Medium')),
+                                      ),
+                                      DropdownMenuItem<int>(
+                                        value: 2,
+                                        child: Text(sheetContext.t('High')),
+                                      ),
+                                    ],
+                                    onChanged: (int? value) {
+                                      if (value == null) return;
+                                      setSheetState(
+                                        () => draftMalPriority = value,
+                                      );
+                                    },
+                                  ),
                                 ),
                                 const SizedBox(height: AppSpacing.md),
-                                TvTextFieldFocus(
-                                  child: TextField(
-                                    controller: malTagsController,
-                                    decoration: InputDecoration(
-                                      labelText: sheetContext.t('MAL tags'),
-                                      helperText: sheetContext.t(
-                                        'Separate tags with commas.',
-                                      ),
-                                      border: const OutlineInputBorder(),
+                                _EntryEditorField(
+                                  label: sheetContext.t(
+                                    isManga ? 'Reread value' : 'Rewatch value',
+                                  ),
+                                  child: DropdownButtonFormField<int>(
+                                    initialValue: draftMalRewatchValue,
+                                    isExpanded: true,
+                                    decoration: _entryEditorInputDecoration,
+                                    items: <DropdownMenuItem<int>>[
+                                      for (
+                                        int value = 0;
+                                        value <= 5;
+                                        value += 1
+                                      )
+                                        DropdownMenuItem<int>(
+                                          value: value,
+                                          child: Text('$value'),
+                                        ),
+                                    ],
+                                    onChanged: (int? value) {
+                                      if (value == null) return;
+                                      setSheetState(
+                                        () => draftMalRewatchValue = value,
+                                      );
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                _EntryEditorField(
+                                  label: sheetContext.t('MAL tags'),
+                                  child: TvTextFieldFocus(
+                                    child: TextField(
+                                      controller: malTagsController,
+                                      decoration: _entryEditorInputDecoration
+                                          .copyWith(
+                                            helperText: sheetContext.t(
+                                              'Separate tags with commas.',
+                                            ),
+                                          ),
                                     ),
                                   ),
                                 ),
@@ -879,20 +800,24 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                               ),
                             ),
                           const SizedBox(height: AppSpacing.md),
-                          TextField(
-                            controller: notesController,
-                            minLines: 3,
-                            maxLines: 5,
-                            decoration: InputDecoration(
-                              labelText: sheetContext.t('Notes'),
-                              alignLabelWithHint: true,
-                              border: const OutlineInputBorder(),
+                          _EntryEditorField(
+                            label: sheetContext.t('Notes'),
+                            child: TvTextFieldFocus(
+                              child: TextField(
+                                controller: notesController,
+                                minLines: 3,
+                                maxLines: 5,
+                                decoration: _entryEditorInputDecoration,
+                              ),
                             ),
                           ),
                           const SizedBox(height: AppSpacing.lg),
-                          Row(
+                          OverflowBar(
+                            alignment: MainAxisAlignment.end,
+                            spacing: AppSpacing.sm,
+                            overflowSpacing: AppSpacing.xs,
                             children: <Widget>[
-                              if (allowRemove) ...<Widget>[
+                              if (allowRemove)
                                 TextButton.icon(
                                   onPressed: () => Navigator.pop(
                                     sheetContext,
@@ -906,13 +831,10 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                   ),
                                   label: Text(sheetContext.t('Remove')),
                                 ),
-                                const SizedBox(width: AppSpacing.sm),
-                              ],
                               TextButton(
                                 onPressed: () => Navigator.pop(sheetContext),
                                 child: Text(sheetContext.t('Cancel')),
                               ),
-                              const Spacer(),
                               FilledButton.icon(
                                 onPressed: () {
                                   final int parsedProgress =
@@ -1476,6 +1398,85 @@ class AniListSheetSurface extends StatelessWidget {
   }
 }
 
+const _entryEditorInputDecoration = InputDecoration(
+  contentPadding: EdgeInsets.symmetric(
+    horizontal: AppSpacing.md,
+    vertical: AppSpacing.md,
+  ),
+);
+
+class _EntryEditorField extends StatelessWidget {
+  const _EntryEditorField({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        ExcludeSemantics(
+          child: Text(label, style: Theme.of(context).textTheme.labelLarge),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Semantics(container: true, label: label, child: child),
+      ],
+    );
+  }
+}
+
+class _EntryEditorCount extends StatelessWidget {
+  const _EntryEditorCount({
+    required this.label,
+    required this.controller,
+    required this.onChanged,
+    required this.onMinus,
+    required this.onPlus,
+    this.helper,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final ValueChanged<int> onChanged;
+  final VoidCallback onMinus;
+  final VoidCallback onPlus;
+  final String? helper;
+
+  @override
+  Widget build(BuildContext context) {
+    return _EntryEditorField(
+      label: label,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: TvTextFieldFocus(
+              child: TextField(
+                controller: controller,
+                decoration: _entryEditorInputDecoration.copyWith(
+                  helperText: helper,
+                ),
+                keyboardType: TextInputType.number,
+                inputFormatters: <TextInputFormatter>[
+                  FilteringTextInputFormatter.digitsOnly,
+                ],
+                onChanged: (String value) =>
+                    onChanged(int.tryParse(value) ?? 0),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          SizedBox(
+            height: 48,
+            child: AniListStepperButtons(onMinus: onMinus, onPlus: onPlus),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class AniListStepperButtons extends StatelessWidget {
   const AniListStepperButtons({
     required this.onMinus,
@@ -1647,32 +1648,33 @@ class AniListSmileyPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme colors = Theme.of(context).colorScheme;
-    return InputDecorator(
-      decoration: InputDecoration(
-        labelText: context.t('Score'),
-        border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
+    return _EntryEditorField(
+      label: context.t('Score'),
+      child: InputDecorator(
+        decoration: const InputDecoration(
+          contentPadding: EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.xs,
+          ),
         ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: _options
-            .map((({IconData icon, String tooltip, double value}) opt) {
-              final bool selected =
-                  score > 0 && aniListSmileyScoreIcon(score) == opt.icon;
-              return IconButton(
-                tooltip: context.t(selected ? 'Unscore' : opt.tooltip),
-                iconSize: 30,
-                icon: Icon(opt.icon),
-                color: selected
-                    ? colors.primary
-                    : colors.surfaceContainerHighest,
-                onPressed: () => onChanged(selected ? 0 : opt.value),
-              );
-            })
-            .toList(growable: false),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: _options
+              .map((({IconData icon, String tooltip, double value}) opt) {
+                final bool selected =
+                    score > 0 && aniListSmileyScoreIcon(score) == opt.icon;
+                return IconButton(
+                  tooltip: context.t(selected ? 'Unscore' : opt.tooltip),
+                  iconSize: 30,
+                  icon: Icon(opt.icon),
+                  color: selected
+                      ? colors.primary
+                      : colors.surfaceContainerHighest,
+                  onPressed: () => onChanged(selected ? 0 : opt.value),
+                );
+              })
+              .toList(growable: false),
+        ),
       ),
     );
   }

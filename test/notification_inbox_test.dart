@@ -1,0 +1,189 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/widgets/poster_image.dart';
+import 'package:mirushin/features/metadata/application/metadata_providers.dart';
+import 'package:mirushin/features/profile/presentation/notification_inbox.dart';
+import 'package:mirushin/features/settings/application/settings_state.dart';
+import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
+
+typedef _Batch = ({List<Map<String, dynamic>> items, bool more});
+
+class _InboxClient extends AniListApiClient {
+  _InboxClient(this.fetch);
+
+  final Future<_Batch> Function(int page) fetch;
+  final requests = <int>[];
+
+  @override
+  Future<int> unreadNotifications() async => 0;
+
+  @override
+  Future<_Batch> notifications(int page, {bool markRead = false}) {
+    requests.add(page);
+    return fetch(page);
+  }
+}
+
+class _Connected extends SettingsController {
+  @override
+  SettingsState build() => SettingsState(
+    anilistAccessToken: 'test-token',
+    anilistViewerId: 1,
+    anilistExpiresAt: DateTime.utc(2100),
+  );
+}
+
+Map<String, dynamic> _mediaNotification(
+  int id, {
+  String? title,
+  String? poster,
+}) => {
+  'id': id,
+  'type': 'AIRING',
+  'episode': id,
+  'createdAt': 1796328000,
+  'media': {
+    'id': id,
+    'type': 'ANIME',
+    'title': {'userPreferred': title ?? 'Series $id'},
+    if (poster != null) 'coverImage': {'large': poster},
+  },
+};
+
+Future<void> _pumpInbox(WidgetTester tester, _InboxClient client) async {
+  tester.view.physicalSize = const Size(360, 760);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        settingsProvider.overrideWith(_Connected.new),
+        anilistApiClientProvider.overrideWithValue(client),
+      ],
+      child: MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: const [AppLocalizations.delegate],
+        theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+        home: const Scaffold(body: NotificationInbox()),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+ScrollableState _scrollState(WidgetTester tester) =>
+    tester.state<ScrollableState>(find.byType(Scrollable).first);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => AppLocalizations.load(const Locale('en')));
+
+  testWidgets('shows artwork and retries appending at the end of the inbox', (
+    tester,
+  ) async {
+    const poster = 'https://example.invalid/cover.jpg';
+    const avatar = 'https://example.invalid/avatar.jpg';
+    int nextAttempts = 0;
+    final client = _InboxClient((page) async {
+      if (page == 1) {
+        return (
+          items: [
+            _mediaNotification(1, poster: poster),
+            {
+              'id': 2,
+              'type': 'FOLLOWING',
+              'user': {
+                'id': 8,
+                'name': 'New follower',
+                'avatar': {'medium': avatar},
+              },
+            },
+            for (var id = 3; id <= 16; id++) _mediaNotification(id),
+          ],
+          more: true,
+        );
+      }
+      if (++nextAttempts == 1) throw StateError('temporary failure');
+      return (
+        items: [
+          _mediaNotification(16, title: 'Duplicate notification'),
+          _mediaNotification(17),
+        ],
+        more: false,
+      );
+    });
+    await _pumpInbox(tester, client);
+
+    expect(client.requests, [1]);
+    expect(
+      tester
+          .widgetList<PosterImage>(find.byType(PosterImage))
+          .map((image) => image.imageUrl),
+      containsAll([poster, avatar]),
+    );
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+
+    final scroll = _scrollState(tester);
+    scroll.position.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(client.requests, [1, 2]);
+    expect(find.text('Series 16'), findsOneWidget);
+
+    final retry = find.text('Retry');
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(client.requests, [1, 2, 2]);
+    expect(find.text('Series 16'), findsOneWidget);
+    expect(find.text('Duplicate notification'), findsNothing);
+    expect(find.text('Series 17'), findsOneWidget);
+    scroll.position.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(client.requests, [1, 2, 2]);
+  });
+
+  testWidgets('refresh discards a stale request for older notifications', (
+    tester,
+  ) async {
+    final oldRequest = Completer<_Batch>();
+    int refreshes = 0;
+    final client = _InboxClient((page) async {
+      if (page == 2) return oldRequest.future;
+      return ++refreshes == 1
+          ? (
+              items: [for (var id = 1; id <= 16; id++) _mediaNotification(id)],
+              more: true,
+            )
+          : (
+              items: [_mediaNotification(20, title: 'Refreshed notification')],
+              more: false,
+            );
+    });
+    await _pumpInbox(tester, client);
+
+    final scroll = _scrollState(tester);
+    scroll.position.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    expect(client.requests, [1, 2]);
+
+    await tester.tap(find.byTooltip('Refresh'));
+    await tester.pumpAndSettle();
+    expect(client.requests, [1, 2, 1]);
+    expect(find.text('Refreshed notification'), findsOneWidget);
+    oldRequest.complete((
+      items: [_mediaNotification(19, title: 'Stale notification')],
+      more: false,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Refreshed notification'), findsOneWidget);
+    expect(find.text('Stale notification'), findsNothing);
+  });
+}

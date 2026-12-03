@@ -604,7 +604,7 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                         ),
-                        TextButton(
+                        OutlinedButton(
                           onPressed: () => updateSheet(() {
                             tmpLanguageFilters.clear();
                             tmpLanguageExcludes.clear();

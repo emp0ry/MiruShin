@@ -66,7 +66,7 @@ class SoraAddonStore {
   static const String _defaultUserAgent =
       'MiruShin/1.0 SoraAddonRuntime (+https://github.com/emp0ry)';
 
-  /// Public catalog of Sora modules, keyed by short ids (e.g. "Ag9V"). Used to
+  /// Public addon catalog, keyed by short ids (e.g. "Ag9V"). Used to
   /// resolve an addon id typed in the Add Addon dialog to its manifest URL.
   /// The endpoint is XOR-obfuscated via envied so it is not a plain string in
   /// the source or the compiled binary.
@@ -859,7 +859,7 @@ class SoraAddonStore {
 
   /// Resolves the Add Addon input into a manifest URI. Accepts a full manifest
   /// URL or a short module library id (e.g. "Ag9V"), which is looked up in the
-  /// public Sora module catalog and mapped to its manifest URL.
+  /// public addon catalog and mapped to its manifest URL.
   Future<Uri> _resolveManifestUri(String input) async {
     final String trimmed = input.trim();
     final Uri? uri = Uri.tryParse(trimmed);
@@ -937,7 +937,7 @@ class SoraAddonStore {
         .replaceAll(RegExp(r'[_-]+'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    return cleaned.isEmpty ? 'Sora Addon' : cleaned;
+    return cleaned.isEmpty ? 'Addon' : cleaned;
   }
 
   Map<String, Object?> _portableExportJson(SoraInstalledAddon addon) {
@@ -1040,7 +1040,7 @@ class SoraAddonStore {
         return 'HTTP $statusCode while fetching addon.';
       }
       if (kIsWeb && _looksLikeBrowserNetworkBlock(error)) {
-        return 'Browser could not fetch this addon URL. This is usually CORS: configure Settings > API Connections > Sora web proxy URL, or host the addon with Access-Control-Allow-Origin enabled.';
+        return 'Browser could not fetch this addon URL. This is usually CORS: configure Settings > API Connections > Addon web proxy URL, or host the addon with Access-Control-Allow-Origin enabled.';
       }
       return error.message ?? 'Network request failed.';
     }

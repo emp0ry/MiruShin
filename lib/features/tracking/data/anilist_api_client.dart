@@ -216,8 +216,9 @@ class AniListApiClient {
     int page, {
     bool markRead = false,
   }) async {
-    const media = 'media { id type title { userPreferred } }';
-    const user = 'user { id name } context';
+    const media =
+        'media { id type title { userPreferred } coverImage { large medium } }';
+    const user = 'user { id name avatar { medium large } } context';
     const fields = {
       'Airing': 'episode $media',
       'RelatedMediaAddition': 'context $media',
@@ -248,7 +249,7 @@ class AniListApiClient {
                 'ThreadLike',
               ])
                 kind: '$user thread { id title }',
-              'MediaSubmissionUpdate': 'submittedTitle status',
+              'MediaSubmissionUpdate': 'submittedTitle status $media',
               'CharacterSubmissionUpdate': 'status',
               'StaffSubmissionUpdate': 'status',
             }.entries

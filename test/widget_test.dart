@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/app.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/widgets/metadata_chip.dart';
 import 'package:mirushin/features/calendar/application/calendar_items_provider.dart';
 import 'package:mirushin/features/calendar/presentation/calendar_page.dart';
@@ -17,6 +18,7 @@ import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/settings/presentation/widgets/settings_widgets.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
+import 'package:mirushin/features/tracking/presentation/anilist_entry_editor.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
 import 'package:mirushin/features/watch_party/presentation/join_room_screen.dart';
@@ -445,7 +447,7 @@ void main() {
           ],
           child: MaterialApp(
             locale: const Locale('en'),
-            theme: AppTheme.dark(),
+            theme: EditorialTheme.fromLegacy(AppTheme.dark()),
             supportedLocales: AppLocalizations.supportedLocales,
             localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
               AppLocalizations.delegate,
@@ -592,7 +594,17 @@ void main() {
       final Finder heroTitle = find.text(item.title);
       final Rect titleRect = tester.getRect(heroTitle);
       expect(watchSize.height, greaterThanOrEqualTo(44));
-      expect(watchSize.width, greaterThan(trailerSize.width));
+      double paintedActionHeight(String action) => tester
+          .getSize(
+            find.descendant(
+              of: find.byKey(ValueKey<String>('details-$action-action')),
+              matching: find.byType(InkWell),
+            ),
+          )
+          .height;
+      expect(paintedActionHeight('trailer'), paintedActionHeight('watch'));
+      expect(paintedActionHeight('edit'), paintedActionHeight('watch'));
+      expect(watchSize.width, greaterThanOrEqualTo(118));
       if (expectCompactPoster) {
         expect(posterRect.width, lessThan(188));
         expect(posterRect.right, lessThan(titleRect.left));
@@ -769,9 +781,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('MAL fallback details keep Watch and Edit enabled', (
+  testWidgets('MAL details keep actions and editor fields usable', (
     WidgetTester tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     const MediaItem item = MediaItem(
       id: 'mal:5114',
       title: 'Fullmetal Alchemist: Brotherhood',
@@ -804,7 +820,7 @@ void main() {
         ],
         child: MaterialApp(
           locale: const Locale('en'),
-          theme: AppTheme.dark(),
+          theme: EditorialTheme.fromLegacy(AppTheme.dark()),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
             AppLocalizations.delegate,
@@ -848,11 +864,44 @@ void main() {
           .onTap,
       isNotNull,
     );
-    await tester.tap(edit);
-    await tester.pumpAndSettle();
-    expect(find.text('Edit'), findsWidgets);
-    expect(find.text('Not chosen'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    for (final Size size in [const Size(1280, 900), const Size(320, 844)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      expect(find.text('Edit'), findsWidgets);
+      expect(find.text('Not chosen'), findsOneWidget);
+
+      final Finder score = find.byType(AniListScoreEditor);
+      final Rect scoreRect = tester.getRect(score);
+      final Rect repeatLabel = tester.getRect(find.text('Repeat count'));
+      expect(repeatLabel.left, scoreRect.left);
+      expect(repeatLabel.top - scoreRect.bottom, greaterThanOrEqualTo(16));
+
+      final Finder sheet = find.byType(BottomSheet);
+      final Finder scroll = find
+          .descendant(of: sheet, matching: find.byType(Scrollable))
+          .first;
+      final Finder malOptions = find.text('MyAnimeList options');
+      await tester.scrollUntilVisible(malOptions, 160, scrollable: scroll);
+      await tester.tap(malOptions);
+      await tester.pumpAndSettle();
+
+      final Finder priority = find.text('MAL priority');
+      await tester.scrollUntilVisible(priority, 120, scrollable: scroll);
+      final Finder priorityField = find
+          .byType(DropdownButtonFormField<int>)
+          .first;
+      expect(priority.hitTestable(), findsOneWidget);
+      expect(tester.getRect(priority).left, repeatLabel.left);
+      expect(
+        tester.getRect(priorityField).top,
+        greaterThan(tester.getRect(priority).bottom),
+      );
+      expect(tester.takeException(), isNull);
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+    }
   });
 }
 

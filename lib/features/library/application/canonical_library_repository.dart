@@ -5278,7 +5278,7 @@ class CanonicalLibraryRepository {
   );
 
   /// Raw episode aliases that cannot yet be attached to an exact canonical
-  /// media id (for example a Sora source episode) also belong in SQLite, never
+  /// media id (for example an addon source episode) also belong in SQLite, never
   /// NSUserDefaults. Exact identities continue to use EpisodeStateRecords and
   /// are included in Drive snapshots.
   Future<Map<String, dynamic>> loadLocalEpisodeProgress() async {

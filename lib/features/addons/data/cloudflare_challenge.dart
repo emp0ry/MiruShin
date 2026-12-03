@@ -1,5 +1,5 @@
 /// Detects Cloudflare anti-bot interstitials ("Just a moment..." / Turnstile) in
-/// the responses the Sora JS runtime gets back from Dio.
+/// the responses the addon JS runtime gets back from Dio.
 ///
 /// Cloudflare serves these as a `403`/`503` with a `Server: cloudflare` header
 /// (or the newer `cf-mitigated: challenge` header) and an HTML body that wires

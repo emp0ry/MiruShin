@@ -10,7 +10,7 @@ part of the shared stream identity and remains device-local.
 | Online or offline | Missing or unreadable | Installed | Same stream online |
 | Online or offline | Missing or unreadable | Missing | Stay connected and show retryable module error |
 
-Only provider IDs and the canonical Sora selection are shared. File paths,
+Only provider IDs and the canonical addon selection are shared. File paths,
 download IDs, stream URLs and request headers never leave the device. New
 downloads use a server-and-voiceover variant key so different voiceovers can
 coexist; quality changes reuse the same variant. Existing registry paths stay

@@ -1523,39 +1523,11 @@ class _ActionPanel extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          final int primaryIndex = actions.indexWhere(
-            (_DetailsActionButton action) =>
-                action.style == _DetailsActionStyle.primary,
-          );
-          final _DetailsActionButton? primary = primaryIndex < 0
-              ? null
-              : actions[primaryIndex];
-          final List<_DetailsActionButton> secondary = actions
-              .where(
-                (_DetailsActionButton action) =>
-                    action.style != _DetailsActionStyle.primary,
-              )
-              .toList(growable: false);
-
-          return Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (primary != null)
-                ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minWidth: 118,
-                    minHeight: 46,
-                  ),
-                  child: primary,
-                ),
-              ...secondary,
-            ],
-          );
-        },
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: actions,
       ),
     );
   }
@@ -1586,22 +1558,34 @@ class _DetailsActionButton extends StatelessWidget {
       textAlign: TextAlign.center,
     );
     final Icon symbol = Icon(icon, size: 20);
-    if (style == _DetailsActionStyle.primary) {
+    final bool isPrimary = style == _DetailsActionStyle.primary;
+    final ButtonStyle buttonStyle = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(isPrimary ? 118 : 0, 46)),
+      visualDensity: VisualDensity.standard,
+      padding: WidgetStatePropertyAll(
+        isPrimary
+            ? const EdgeInsetsDirectional.fromSTEB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.xl,
+                AppSpacing.sm,
+              )
+            : const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.sm,
+              ),
+      ),
+    );
+    if (isPrimary) {
       return FilledButton.icon(
-        style: FilledButton.styleFrom(
-          textStyle: Theme.of(
-            context,
-          ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
-        ),
+        style: buttonStyle,
         onPressed: onPressed,
         icon: symbol,
         label: caption,
       );
     }
     return TextButton.icon(
-      style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-      ),
+      style: buttonStyle,
       onPressed: onPressed,
       icon: symbol,
       label: caption,

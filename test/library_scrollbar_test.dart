@@ -114,6 +114,8 @@ void main() {
 
       await tester.tap(find.text('Watching  20'));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('Increase progress'), findsNothing);
+      expect(find.byTooltip('Edit'), findsWidgets);
       await tester.tap(find.text('Completed  20'));
       await tester.pumpAndSettle();
       await tester.drag(

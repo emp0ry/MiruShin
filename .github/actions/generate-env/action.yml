@@ -8,7 +8,7 @@ inputs:
     description: TMDB v4 Read Access Token bundled as the default API key.
     required: true
   module-library-url:
-    description: Public Sora module catalog endpoint (obfuscated by envied).
+    description: Public addon catalog endpoint (obfuscated by envied).
     required: true
   fanart-tv-api-key:
     description: Fanart.tv project API key (obfuscated by envied).
