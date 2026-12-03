@@ -8,18 +8,25 @@ class SettingsSection extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.children,
+    this.topSpacing = AppSpacing.lg,
+    this.contentPadding = const EdgeInsets.symmetric(
+      horizontal: AppSpacing.lg,
+      vertical: AppSpacing.md,
+    ),
     super.key,
   });
 
   final String title;
   final IconData icon;
   final List<Widget> children;
+  final double topSpacing;
+  final EdgeInsetsGeometry contentPadding;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 16),
+      padding: EdgeInsets.only(top: topSpacing),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -45,7 +52,7 @@ class SettingsSection extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: contentPadding,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: children,
@@ -64,6 +71,7 @@ class SettingsRow extends StatelessWidget {
     this.subtitle,
     this.trailing,
     this.fullWidthTrailing = false,
+    this.compact = false,
     this.labelFlex = 1,
     this.trailingFlex = 1,
     this.stackBreakpoint = 560,
@@ -74,6 +82,7 @@ class SettingsRow extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
   final bool fullWidthTrailing;
+  final bool compact;
   final int labelFlex;
   final int trailingFlex;
   final double stackBreakpoint;
@@ -81,7 +90,7 @@ class SettingsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      padding: EdgeInsets.symmetric(vertical: compact ? 0 : AppSpacing.sm),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final Widget label = Column(
@@ -121,7 +130,7 @@ class SettingsRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 label,
-                const SizedBox(height: AppSpacing.md),
+                SizedBox(height: compact ? AppSpacing.xs : AppSpacing.md),
                 trailing!,
               ],
             );

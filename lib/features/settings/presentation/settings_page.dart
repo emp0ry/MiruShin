@@ -151,13 +151,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               child: ListView(
                 key: PageStorageKey<String>('settings-${group.name}'),
                 primary: false,
-                padding: const EdgeInsets.only(bottom: 32),
+                padding: EdgeInsets.only(
+                  bottom: group == _SettingsGroup.preferences
+                      ? AppSpacing.lg
+                      : AppSpacing.xxl,
+                ),
                 children: [
-                  for (final section in groups[group]!)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 20),
-                      child: section,
-                    ),
+                  for (final (index, section) in groups[group]!.indexed) ...[
+                    if (index > 0) const SizedBox(height: 20),
+                    section,
+                  ],
                 ],
               ),
             )
@@ -1672,6 +1675,12 @@ class _AppearanceSection extends StatelessWidget {
     return SettingsSection(
       title: context.t('Appearance'),
       icon: Icons.palette_rounded,
+      contentPadding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.xs,
+      ),
       children: <Widget>[
         _ThemeModeSelector(
           value: settings.themeMode,
@@ -1720,6 +1729,7 @@ class _AppearanceSection extends StatelessWidget {
         ),
         SettingsRow(
           title: context.t('Startup page'),
+          compact: true,
           stackBreakpoint: 330,
           trailing: DropdownButton<AppStartupPage>(
             value: settings.startupPage,
@@ -2648,7 +2658,7 @@ class _PlayerEngineSection extends ConsumerWidget {
               onChanged: controller.setMacosEdgeToEdgeFullscreen,
             ),
           ),
-        const PlayerDiagnosticsControls(),
+        const PlayerDiagnosticsControls(contentPadding: EdgeInsets.zero),
       ],
     );
   }
@@ -2670,9 +2680,15 @@ class _LanguageSection extends StatelessWidget {
     return SettingsSection(
       title: context.t('Language'),
       icon: Icons.language_rounded,
+      topSpacing: 0,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.xs,
+      ),
       children: <Widget>[
         SettingsRow(
           title: context.t('App language'),
+          compact: true,
           stackBreakpoint: 330,
           trailing: _LanguageDropdown(
             value: settings.appLocale,
@@ -2682,6 +2698,7 @@ class _LanguageSection extends StatelessWidget {
         if (!showMetadataLanguage && !settings.hasAniListSession)
           SettingsRow(
             title: context.t('Title language'),
+            compact: true,
             stackBreakpoint: 330,
             trailing: DropdownButton<String>(
               value: switch (settings.anilistTitleLanguage) {
@@ -2715,6 +2732,7 @@ class _LanguageSection extends StatelessWidget {
         if (showMetadataLanguage) ...<Widget>[
           SettingsRow(
             title: context.t('Metadata language'),
+            compact: true,
             subtitle: context.t('Controls titles and overviews from TMDB.'),
             trailing: _LanguageDropdown(
               value: settings.metadataLocale,

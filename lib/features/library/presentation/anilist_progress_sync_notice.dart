@@ -43,6 +43,9 @@ class _AniListProgressSyncNoticeState
     final connected = ref.watch(
       settingsProvider.select((settings) => settings.hasAniListSession),
     );
+    if (conflict == null && connected && !sync.blocked) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.sm),
       child: conflict == null
@@ -50,8 +53,6 @@ class _AniListProgressSyncNoticeState
               context.t(
                 sync.blocked
                     ? 'AniList could not save this episode progress. Check the count and try again.'
-                    : connected
-                    ? 'Episode progress is waiting to sync with AniList.'
                     : 'Reconnect AniList to sync episode progress.',
               ),
             )

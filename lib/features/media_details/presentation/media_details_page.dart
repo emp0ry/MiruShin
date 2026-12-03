@@ -1093,6 +1093,33 @@ class _DetailsHero extends ConsumerWidget {
                     ),
 
                     Positioned(
+                      left: compact ? AppSpacing.lg : AppSpacing.xxl,
+                      right: compact ? AppSpacing.lg : AppSpacing.xxl,
+                      bottom: AppSpacing.xl,
+                      child: compact
+                          ? _HeroCopy(
+                              item: item,
+                              compact: true,
+                              compactTextScale: compactTextScale,
+                              leading: item.posterUrl.isEmpty
+                                  ? null
+                                  : _PosterPreview(
+                                      item: item,
+                                      width: compactPosterWidth,
+                                      height: compactPosterWidth * 1.5,
+                                      radius: AppRadius.lg,
+                                    ),
+                            )
+                          : Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: <Widget>[
+                                _PosterPreview(item: item),
+                                const SizedBox(width: AppSpacing.xxl),
+                                Expanded(child: _HeroCopy(item: item)),
+                              ],
+                            ),
+                    ),
+                    Positioned(
                       top: AppSpacing.md,
                       left: AppSpacing.md,
                       child: PageBackButton(
@@ -1117,34 +1144,6 @@ class _DetailsHero extends ConsumerWidget {
                         ),
                       ),
                     ),
-
-                    Positioned(
-                      left: compact ? AppSpacing.lg : AppSpacing.xxl,
-                      right: compact ? AppSpacing.lg : AppSpacing.xxl,
-                      bottom: compact ? AppSpacing.xl : AppSpacing.xxl,
-                      child: compact
-                          ? _HeroCopy(
-                              item: item,
-                              compact: true,
-                              compactTextScale: compactTextScale,
-                              leading: item.posterUrl.isEmpty
-                                  ? null
-                                  : _PosterPreview(
-                                      item: item,
-                                      width: compactPosterWidth,
-                                      height: compactPosterWidth * 1.5,
-                                      radius: AppRadius.lg,
-                                    ),
-                            )
-                          : Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: <Widget>[
-                                _PosterPreview(item: item),
-                                const SizedBox(width: AppSpacing.xxl),
-                                Expanded(child: _HeroCopy(item: item)),
-                              ],
-                            ),
-                    ),
                   ],
                 ),
               ),
@@ -1163,8 +1162,8 @@ void _goBackFromDetails(BuildContext context) {
 class _PosterPreview extends StatelessWidget {
   const _PosterPreview({
     required this.item,
-    this.width = 188,
-    this.height = 282,
+    this.width = 160,
+    this.height = 240,
     this.radius = AppRadius.xl,
   });
 
@@ -1589,6 +1588,11 @@ class _DetailsActionButton extends StatelessWidget {
     final Icon symbol = Icon(icon, size: 20);
     if (style == _DetailsActionStyle.primary) {
       return FilledButton.icon(
+        style: FilledButton.styleFrom(
+          textStyle: Theme.of(
+            context,
+          ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+        ),
         onPressed: onPressed,
         icon: symbol,
         label: caption,

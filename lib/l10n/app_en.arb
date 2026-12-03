@@ -1,4 +1,7 @@
 {
+  "Enable an addon to search for sources.": "Enable an addon to search for sources.",
+  "Increase priority": "Increase priority",
+  "Decrease priority": "Decrease priority",
   "No changes from this source.": "No changes from this source.",
   "Try again to load the latest titles.": "Try again to load the latest titles.",
   "Try loading this title again or return to Discovery.": "Try loading this title again or return to Discovery.",
@@ -1680,7 +1683,6 @@
   "Review the catalog account to import its library.": "Review the catalog account to import its library.",
   "Saved on this device. Reconnect AniList to sync this change.": "Saved on this device. Reconnect AniList to sync this change.",
   "Saved on this device. Sync is pending.": "Saved on this device. Sync is pending.",
-  "Episode progress is waiting to sync with AniList.": "Episode progress is waiting to sync with AniList.",
   "Reconnect AniList to sync episode progress.": "Reconnect AniList to sync episode progress.",
   "Choose which episode progress to keep.": "Choose which episode progress to keep.",
   "Keep MiruShin progress": "Keep MiruShin progress",

@@ -1,0 +1,227 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
+import 'package:mirushin/features/addons/application/sora_source_providers.dart';
+import 'package:mirushin/features/addons/data/sora_addon_store.dart';
+import 'package:mirushin/features/addons/data/sora_js_runtime.dart';
+import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/downloads/application/downloads_provider.dart';
+import 'package:mirushin/features/downloads/domain/download_models.dart';
+import 'package:mirushin/features/library/application/episode_progress_provider.dart';
+import 'package:mirushin/features/library/application/local_library_provider.dart';
+import 'package:mirushin/features/metadata/application/metadata_providers.dart';
+import 'package:mirushin/features/metadata/domain/anime_episode_metadata.dart';
+import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
+import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
+import 'package:mirushin/features/watch/application/stream_selection_preferences.dart';
+import 'package:mirushin/features/watch/presentation/watch_page.dart';
+import 'package:mirushin/shared/models/anilist_models.dart';
+import 'package:mirushin/shared/models/library_item.dart';
+import 'package:mirushin/shared/models/media_item.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _item = MediaItem(
+  id: 'anilist:123',
+  title: 'Fool Night',
+  originalTitle: 'Fool Night',
+  overview: '',
+  type: MediaType.anime,
+  year: 2026,
+  posterUrl: '',
+  backdropUrl: '',
+  rating: 8.1,
+  genres: [],
+  sourceProvider: 'AniList',
+  statusLabel: 'RELEASING',
+  externalIds: {'anilist': '123'},
+  episodeCount: 12,
+);
+
+const _result = SoraSearchResult(
+  addonId: 'fixture',
+  addonName: 'Demo Source',
+  title: 'Ночь дурака',
+  image: '',
+  href: 'https://example.invalid/series',
+  languageCode: 'ru',
+  query: 'Fool Night',
+  score: 1,
+);
+
+class _InstalledAddon extends SoraAddonsController {
+  @override
+  SoraAddonsState build() => SoraAddonsState(
+    loading: false,
+    installed: [
+      SoraInstalledAddon(
+        id: 'fixture',
+        manifestUrl: '',
+        manifest: SoraAddonManifest.fromJson({'sourceName': 'Demo Source'}),
+        manifestPath: '',
+        scriptPath: '',
+        enabled: true,
+        order: 0,
+        installedAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        lastCheckedAt: null,
+        lastError: null,
+      ),
+    ],
+  );
+}
+
+class _EpisodeRuntime extends SoraJsRuntime {
+  _EpisodeRuntime() : super(store: SoraAddonStore());
+
+  @override
+  Future<List<SoraEpisode>> extractEpisodes({
+    required SoraInstalledAddon addon,
+    required SoraSearchResult result,
+  }) async => [
+    for (int number = 1; number <= 4; number++)
+      SoraEpisode(
+        number: number.toDouble(),
+        href: '${result.href}/$number',
+        title: 'Fool Night · Part $number',
+        image: '',
+        description: '',
+        duration: '26 min',
+      ),
+  ];
+}
+
+class _Downloads extends DownloadController {
+  @override
+  List<DownloadedEpisode> build() => [];
+}
+
+class _RemoteLibrary extends AniListLibraryNotifier {
+  @override
+  Future<List<AniListAnimeListFolder>> build() async => [];
+}
+
+class _LocalLibrary extends LocalLibraryController {
+  @override
+  List<LibraryItem> build() => [];
+}
+
+class _LanguagePriority extends SoraSourceLanguageController {
+  @override
+  List<String> build() => ['ru'];
+}
+
+class _Preferences extends Fake implements StreamSelectionPreferenceStore {
+  @override
+  Future<StreamSelectionPreference?> read({
+    required MediaType mediaType,
+    required String mediaId,
+  }) async => null;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => AppLocalizations.load(const Locale('en')));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({'catalog.mode': 'anilist'});
+  });
+
+  for (final size in [const Size(358, 780), const Size(1280, 900)]) {
+    testWidgets('filled source and episode picker at ${size.width}px', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final theme = EditorialTheme.fromLegacy(AppTheme.dark());
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            mediaDetailsProvider.overrideWith((ref, id) async => _item),
+            animeEpisodeMetadataProvider.overrideWith(
+              (ref, request) async => AnimeEpisodeMetadataBundle.empty,
+            ),
+            soraAddonsProvider.overrideWith(_InstalledAddon.new),
+            soraSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
+            localLibraryProvider.overrideWith(_LocalLibrary.new),
+            streamSelectionPreferenceStoreProvider.overrideWithValue(
+              _Preferences(),
+            ),
+            soraJsRuntimeProvider.overrideWith((ref) => _EpisodeRuntime()),
+            soraSourceSearchProvider.overrideWith(
+              (ref, request) async => const SoraSourceSearchBundle(
+                variants: [],
+                results: [_result],
+                errors: [],
+              ),
+            ),
+            downloadsProvider.overrideWith(_Downloads.new),
+            mediaEpisodeProgressProvider.overrideWith(
+              (ref, id) => Stream.value({}),
+            ),
+            anilistAnimeListProvider.overrideWith(_RemoteLibrary.new),
+            anilistAnimePreviewListProvider.overrideWith((ref) async => []),
+            trackerLocalAnimeLibraryProvider.overrideWith(
+              (ref) async => const TrackerLocalAnimeLibrary(
+                folders: [
+                  AniListAnimeListFolder(
+                    name: 'Watching',
+                    status: AniListListStatus.current,
+                    entries: [
+                      AniListAnimeListEntry(
+                        id: 1,
+                        status: AniListListStatus.current,
+                        progress: 1,
+                        mediaItem: _item,
+                      ),
+                    ],
+                  ),
+                ],
+                pendingMutations: [],
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: theme,
+            locale: const Locale('en'),
+            localizationsDelegates: const [AppLocalizations.delegate],
+            home: const Scaffold(
+              body: WatchPage(id: 'anilist:123', initialItem: _item),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Find Sources'), findsOneWidget);
+      final source = find.text(_result.title);
+      final filled = find.byWidgetPredicate(
+        (widget) =>
+            widget is Material && widget.color == theme.colorScheme.surface,
+      );
+      expect(find.ancestor(of: source, matching: filled), findsWidgets);
+      await tester.tap(source);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.ancestor(of: find.text('Episode 2'), matching: filled),
+        findsWidgets,
+      );
+      final continueLabel = find.text('Continue EP 2');
+      expect(continueLabel.hitTestable(), findsOneWidget);
+      final continueButton = tester.widget<FilledButton>(
+        find.ancestor(of: continueLabel, matching: find.byType(FilledButton)),
+      );
+      expect(
+        continueButton.style?.textStyle?.resolve({})?.fontWeight,
+        FontWeight.w600,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

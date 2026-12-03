@@ -42,7 +42,9 @@ KeyEventResult handlePlayerDiagnosticKeyEvent(
 }
 
 class PlayerDiagnosticsControls extends ConsumerWidget {
-  const PlayerDiagnosticsControls({super.key});
+  const PlayerDiagnosticsControls({this.contentPadding, super.key});
+
+  final EdgeInsetsGeometry? contentPadding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -52,6 +54,7 @@ class PlayerDiagnosticsControls extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SwitchListTile(
+          contentPadding: contentPadding,
           title: Text(context.t('Playback diagnostics')),
           subtitle: Text(
             context.t(
@@ -65,7 +68,8 @@ class PlayerDiagnosticsControls extends ConsumerWidget {
         ),
         if (enabled)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding:
+                contentPadding ?? const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

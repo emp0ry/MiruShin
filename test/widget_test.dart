@@ -15,6 +15,7 @@ import 'package:mirushin/features/media_details/domain/watch_order.dart';
 import 'package:mirushin/features/media_details/presentation/media_details_page.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
+import 'package:mirushin/features/settings/presentation/widgets/settings_widgets.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
@@ -246,6 +247,55 @@ void main() {
     expect(find.text('Score format'), findsNothing);
     expect(find.text('Show adult content'), findsNothing);
     expect(find.text('Theme mode'), findsWidgets);
+    final startup = find.text('Startup page');
+    final appearance = find.ancestor(
+      of: startup,
+      matching: find.byType(SettingsSection),
+    );
+    final startupRow = find.ancestor(
+      of: startup,
+      matching: find.byType(SettingsRow),
+    );
+    final languageRow = find.ancestor(
+      of: find.text('App language'),
+      matching: find.byType(SettingsRow),
+    );
+    expect(tester.getSize(startupRow).height, 48);
+    expect(tester.getSize(languageRow).height, 48);
+    expect(
+      tester.getBottomLeft(appearance).dy - tester.getBottomLeft(startupRow).dy,
+      4,
+    );
+
+    await tester.tap(find.text('Playback'));
+    await tester.pumpAndSettle();
+    final seekLabel = find.text('Horizontal swipe seeking');
+    final diagnosticsLabel = find.text('Playback diagnostics');
+    final seekRow = find.ancestor(
+      of: seekLabel,
+      matching: find.byType(SettingsRow),
+    );
+    final diagnosticsRow = find.ancestor(
+      of: diagnosticsLabel,
+      matching: find.byType(SwitchListTile),
+    );
+    expect(
+      tester.getTopLeft(diagnosticsLabel).dx,
+      tester.getTopLeft(seekLabel).dx,
+    );
+    expect(
+      tester
+          .getTopRight(
+            find.descendant(of: diagnosticsRow, matching: find.byType(Switch)),
+          )
+          .dx,
+      tester
+          .getTopRight(
+            find.descendant(of: seekRow, matching: find.byType(Switch)),
+          )
+          .dx,
+    );
+
     await tester.tap(find.text('Connections'));
     await tester.pumpAndSettle();
     expect(find.text('Fanart.tv API key'), findsOneWidget);
@@ -533,6 +583,12 @@ void main() {
         find.byKey(const ValueKey<String>('details-edit-action')),
       );
       final Rect posterRect = tester.getRect(posterButton);
+      final back = find.descendant(
+        of: detailsHero,
+        matching: find.byTooltip('Back'),
+      );
+      expect(back.hitTestable(), findsOneWidget);
+      expect(tester.getRect(back).overlaps(posterRect), isFalse);
       final Finder heroTitle = find.text(item.title);
       final Rect titleRect = tester.getRect(heroTitle);
       expect(watchSize.height, greaterThanOrEqualTo(44));

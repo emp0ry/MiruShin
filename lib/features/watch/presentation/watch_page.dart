@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +23,7 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
+import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
@@ -1826,6 +1826,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     return Stack(
       children: <Widget>[
         AdaptivePage(
+          maxWidth: 930,
           child: SingleChildScrollView(
             controller: _scrollController,
             child: Column(
@@ -1849,7 +1850,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                   )
                 else ...<Widget>[
                   _WatchHeader(item: _heroDisplayItem(item, session)),
-                  const SizedBox(height: AppSpacing.xl),
+                  const SizedBox(height: AppSpacing.lg),
                   if (session != null) ...<Widget>[
                     // Step 1: season picker for series with multiple seasons.
                     if (session.step == WatchStep.pickSeason)
@@ -1883,7 +1884,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                           if (tab != 1) _episodeDownloadMode = false;
                         }),
                       ),
-                      const SizedBox(height: AppSpacing.xxl),
+                      const SizedBox(height: AppSpacing.lg),
                     ],
 
                     // Tab 0: source search. Hide it on the episode tab so searches
@@ -1954,29 +1955,38 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                     ],
                   ],
                 ],
-                const SizedBox(height: AppSpacing.xxl),
+                SizedBox(height: showContinueButton ? 88 : AppSpacing.xxl),
               ],
             ),
           ),
         ),
         if (showContinueButton)
-          Positioned(
-            right: AppSpacing.lg,
+          PositionedDirectional(
+            start: AppSpacing.lg,
+            end: AppSpacing.lg,
             bottom: AppSpacing.xl,
             child: SafeArea(
-              child: FilledButton.icon(
-                onPressed: () => _pickEpisode(
-                  _episodeForPlayback(
-                    _continueEpisode!,
-                    _continueEpisodeMeta,
-                    _continueTmdbEpisodeMeta,
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                label: Text(
-                  context.tf('Continue EP {number}', <String, Object?>{
-                    'number': _continueDisplayNum,
-                  }),
+                  onPressed: () => _pickEpisode(
+                    _episodeForPlayback(
+                      _continueEpisode!,
+                      _continueEpisodeMeta,
+                      _continueTmdbEpisodeMeta,
+                    ),
+                  ),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  label: Text(
+                    context.tf('Continue EP {number}', <String, Object?>{
+                      'number': _continueDisplayNum,
+                    }),
+                  ),
                 ),
               ),
             ),
@@ -2002,62 +2012,51 @@ class _WatchHeader extends ConsumerWidget {
       if (item.episodeCount != null || item.runtimeMinutes != null)
         item.durationLabel,
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
       children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            BackButton(
-              onPressed: () =>
-                  goBackOrGo(context, AppRoutes.mediaDetailsPath(item.id)),
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            if (item.posterUrl.isNotEmpty) ...<Widget>[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 68,
-                  height: 102,
-                  child: CachedNetworkImage(
-                    imageUrl: item.posterUrl,
-                    fit: BoxFit.cover,
-                    memCacheWidth: (68 * MediaQuery.devicePixelRatioOf(context))
-                        .ceil(),
-                    errorWidget: (_, _, _) =>
-                        ColoredBox(color: palette.surfaceSoftColor),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.lg),
-            ],
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        item.title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: type.headlineMedium,
-                      ),
-                    ),
-                    if (facts.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(facts.join(' · '), style: type.bodyMedium),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ],
+        PageBackButton(
+          onPressed: () =>
+              goBackOrGo(context, AppRoutes.mediaDetailsPath(item.id)),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        const SizedBox(height: 4),
+        const SizedBox(width: AppSpacing.sm),
+        if (item.posterUrl.isNotEmpty) ...<Widget>[
+          ClipRRect(
+            borderRadius: AppRadius.all(AppRadius.md),
+            child: SizedBox(
+              width: 48,
+              height: 72,
+              child: CachedNetworkImage(
+                imageUrl: item.posterUrl,
+                fit: BoxFit.cover,
+                memCacheWidth: (48 * MediaQuery.devicePixelRatioOf(context))
+                    .ceil(),
+                errorWidget: (_, _, _) =>
+                    ColoredBox(color: palette.surfaceSoftColor),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  item.title,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: type.headlineMedium,
+                ),
+              ),
+              if (facts.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(facts.join(' · '), style: type.bodyMedium),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -2076,24 +2075,28 @@ class _WatchTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Wrap(
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
-      children: <Widget>[
-        ChoiceChip(
-          label: Text(context.t('Find Sources')),
-          avatar: const Icon(Icons.search_rounded, size: 18),
-          showCheckmark: false,
-          selected: selectedTab == 0,
-          onSelected: (_) => onTabSelected(0),
-        ),
-        ChoiceChip(
-          label: Text(context.t('Choose Episode')),
-          avatar: const Icon(Icons.list_rounded, size: 18),
-          showCheckmark: false,
-          selected: selectedTab == 1,
-          onSelected: hasEpisodes ? (_) => onTabSelected(1) : null,
-        ),
+      children: [
+        for (final (index, (label, icon)) in const [
+          ('Find Sources', Icons.search_rounded),
+          ('Choose Episode', Icons.list_rounded),
+        ].indexed)
+          ChoiceChip(
+            label: Text(context.t(label)),
+            labelStyle: Theme.of(context).textTheme.labelLarge,
+            avatar: Icon(icon, size: 18),
+            showCheckmark: false,
+            selected: selectedTab == index,
+            side: BorderSide.none,
+            backgroundColor: scheme.surface,
+            disabledColor: scheme.surface.withValues(alpha: 0.6),
+            onSelected: index == 0 || hasEpisodes
+                ? (_) => onTabSelected(index)
+                : null,
+          ),
       ],
     );
   }
@@ -2515,50 +2518,50 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
     // Load each enabled addon independently in its configured order.
     final List<SoraInstalledAddon> enabledAddons = addonsState.enabledOrdered;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SectionHeader(title: context.t('Find Sources')),
+    if (enabledAddons.isEmpty) {
+      return NeutralPlaceholder(
+        title: context.t('Enable addons'),
+        message: context.t('Enable an addon to search for sources.'),
+        icon: Icons.extension_off_rounded,
+        action: FilledButton.tonalIcon(
+          onPressed: () => context.go(AppRoutes.addons),
+          icon: const Icon(Icons.extension_rounded),
+          label: Text(context.t('Addons')),
+        ),
+      );
+    }
 
-          // Language priority row
-          _LanguagePriorityRow(
-            languages: languageCodes,
-            onMove: (String code, int direction) =>
-                langController.move(code, direction),
-            onToggle: (String code) => langController.toggle(code),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _LanguagePriorityRow(
+          languages: languageCodes,
+          onMove: (code, direction) => langController.move(code, direction),
+          onToggle: (code) => langController.toggle(code),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        for (final addon in enabledAddons) ...[
+          _AddonSearchRow(
+            addon: addon,
+            request: SoraSourceSearchRequest(
+              media: widget.item,
+              languageCodes: languageCodes,
+              addonId: addon.id,
+              customQuery: _customQueries[addon.id],
+            ),
+            showMore: _showMore[addon.id] ?? false,
+            selectedHref: widget.selectedHref,
+            onToggleMore: () => setState(() {
+              _showMore[addon.id] = !(_showMore[addon.id] ?? false);
+            }),
+            onResultTapped: widget.onSourcePicked,
+            onCustomSearch: (query) => setState(() {
+              _customQueries[addon.id] = query;
+            }),
           ),
           const SizedBox(height: AppSpacing.lg),
-
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              for (final SoraInstalledAddon addon in enabledAddons) ...<Widget>[
-                _AddonSearchRow(
-                  addon: addon,
-                  request: SoraSourceSearchRequest(
-                    media: widget.item,
-                    languageCodes: languageCodes,
-                    addonId: addon.id,
-                    customQuery: _customQueries[addon.id],
-                  ),
-                  showMore: _showMore[addon.id] ?? false,
-                  selectedHref: widget.selectedHref,
-                  onToggleMore: () => setState(() {
-                    _showMore[addon.id] = !(_showMore[addon.id] ?? false);
-                  }),
-                  onResultTapped: widget.onSourcePicked,
-                  onCustomSearch: (String query) => setState(() {
-                    _customQueries[addon.id] = query;
-                  }),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-              ],
-            ],
-          ),
         ],
-      ),
+      ],
     );
   }
 
@@ -2597,112 +2600,106 @@ class _LanguagePriorityRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final List<SoraSearchLanguage> all = SoraSearchLanguage.supported;
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
+    return Wrap(
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.xs,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
         Text(
           context.t('Search language priority'),
           style: Theme.of(context).textTheme.labelMedium,
         ),
-        const SizedBox(height: AppSpacing.sm),
         Wrap(
           spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: <Widget>[
-            // Active languages with up/down controls.
-            for (int i = 0; i < languages.length; i++) ...<Widget>[
-              Container(
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.10),
-                  borderRadius: AppRadius.all(AppRadius.md),
-                  border: Border.all(
-                    color: scheme.primary.withValues(alpha: 0.35),
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final (index, code) in languages.indexed)
+              Material(
+                color: Color.alphaBlend(
+                  scheme.primary.withValues(alpha: 0.13),
+                  scheme.surface,
+                ),
+                borderRadius: AppRadius.all(AppRadius.md),
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    start: AppSpacing.md,
+                    end: languages.length > 1 ? AppSpacing.xs : AppSpacing.md,
                   ),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: 4,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      '${i + 1}. ${SoraSearchLanguage.byCode(languages[i]).name}',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    if (i > 0)
-                      GestureDetector(
-                        onTap: () => onMove(languages[i], -1),
-                        child: Icon(
-                          Icons.arrow_left_rounded,
-                          size: 18,
-                          color: scheme.primary,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.sm,
                         ),
-                      ),
-                    if (i < languages.length - 1)
-                      GestureDetector(
-                        onTap: () => onMove(languages[i], 1),
-                        child: Icon(
-                          Icons.arrow_right_rounded,
-                          size: 18,
-                          color: scheme.primary,
-                        ),
-                      ),
-                    if (languages.length > 1)
-                      GestureDetector(
-                        onTap: () => onToggle(languages[i]),
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 16,
-                          color: scheme.primary.withValues(alpha: 0.7),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-            // Inactive languages as add buttons.
-            for (final SoraSearchLanguage lang in all)
-              if (!languages.contains(lang.code))
-                InkWell(
-                  onTap: () => onToggle(lang.code),
-                  borderRadius: AppRadius.all(AppRadius.md),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: AppRadius.all(AppRadius.md),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          Icons.add_rounded,
-                          size: 14,
-                          color: scheme.onSurface.withValues(alpha: 0.5),
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          lang.name,
+                        child: Text(
+                          '${index + 1}. ${SoraSearchLanguage.byCode(code).name}',
                           style: Theme.of(context).textTheme.labelSmall
                               ?.copyWith(
-                                color: scheme.onSurface.withValues(alpha: 0.6),
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w600,
                               ),
                         ),
-                      ],
-                    ),
+                      ),
+                      if (index > 0)
+                        _priorityButton(
+                          context,
+                          'Increase priority',
+                          Icons.arrow_left_rounded,
+                          () => onMove(code, -1),
+                        ),
+                      if (index < languages.length - 1)
+                        _priorityButton(
+                          context,
+                          'Decrease priority',
+                          Icons.arrow_right_rounded,
+                          () => onMove(code, 1),
+                        ),
+                      if (languages.length > 1)
+                        _priorityButton(
+                          context,
+                          'Remove',
+                          Icons.close_rounded,
+                          () => onToggle(code),
+                        ),
+                    ],
                   ),
+                ),
+              ),
+            for (final lang in all)
+              if (!languages.contains(lang.code))
+                ActionChip(
+                  avatar: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(lang.name),
+                  labelStyle: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w600),
+                  side: BorderSide.none,
+                  backgroundColor: scheme.surface,
+                  onPressed: () => onToggle(lang.code),
                 ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _priorityButton(
+    BuildContext context,
+    String label,
+    IconData icon,
+    VoidCallback onPressed,
+  ) {
+    return IconButton(
+      style: IconButton.styleFrom(
+        minimumSize: const Size.square(32),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      tooltip: context.t(label),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 17),
     );
   }
 }
@@ -2903,7 +2900,6 @@ class _AddonEmptyRowState extends State<_AddonEmptyRow> {
             padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,
-            foregroundColor: Theme.of(context).disabledColor,
           ),
           icon: const Icon(Icons.manage_search_rounded, size: 16),
           label: Text(
@@ -3023,7 +3019,6 @@ class _AddonGroupState extends State<_AddonGroup> {
                   padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   visualDensity: VisualDensity.compact,
-                  foregroundColor: Theme.of(context).disabledColor,
                 ),
                 icon: const Icon(Icons.manage_search_rounded, size: 16),
                 label: Text(
@@ -3081,7 +3076,6 @@ class _AddonLogo extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
-        border: Border.all(color: AppColors.border),
       ),
       child: Icon(Icons.extension_rounded, size: _size * 0.48),
     );
@@ -3115,60 +3109,68 @@ class _SourceResultTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: AppRadius.all(AppRadius.lg),
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-        padding: const EdgeInsets.all(AppSpacing.sm),
-        decoration: BoxDecoration(
-          color: selected
-              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.10)
-              : null,
-          borderRadius: AppRadius.all(AppRadius.lg),
-          border: Border.all(
-            color: selected
-                ? Theme.of(context).colorScheme.primary
-                : AppColors.border,
-          ),
-        ),
-        child: Row(
-          children: <Widget>[
-            ClipRRect(
-              borderRadius: AppRadius.all(AppRadius.md),
-              child: SizedBox(
-                width: 80,
-                height: 52,
-                child: result.image.isEmpty
-                    ? _ThumbnailFallback(title: result.title)
-                    : CachedNetworkImage(
-                        imageUrl: result.image,
-                        fit: BoxFit.cover,
-                        errorWidget: (context, url, err) =>
-                            _ThumbnailFallback(title: result.title),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: _WatchSelectionTile(
+        selected: selected,
+        onTap: onTap,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final bool narrow =
+                constraints.maxWidth <
+                360 * MediaQuery.textScalerOf(context).scale(14) / 14;
+            final badge = _ScoreBadge(
+              score: result.score,
+              languageCode: result.languageCode,
+            );
+            final scheme = Theme.of(context).colorScheme;
+            return Row(
+              children: [
+                ClipRRect(
+                  borderRadius: AppRadius.all(AppRadius.md),
+                  child: SizedBox(
+                    width: narrow ? 60 : 72,
+                    height: narrow ? 42 : 48,
+                    child: result.image.isEmpty
+                        ? _ThumbnailFallback(title: result.title)
+                        : CachedNetworkImage(
+                            imageUrl: result.image,
+                            fit: BoxFit.cover,
+                            errorWidget: (context, url, err) =>
+                                _ThumbnailFallback(title: result.title),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        result.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                result.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            _ScoreBadge(score: result.score, languageCode: result.languageCode),
-            if (selected) ...<Widget>[
-              const SizedBox(width: AppSpacing.xs),
-              Icon(
-                Icons.check_circle_rounded,
-                color: Theme.of(context).colorScheme.primary,
-                size: 20,
-              ),
-            ],
-          ],
+                      if (narrow) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        badge,
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                if (!narrow) ...[badge, const SizedBox(width: AppSpacing.sm)],
+                Icon(
+                  selected
+                      ? Icons.check_circle_rounded
+                      : Icons.chevron_right_rounded,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  size: 20,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -3183,11 +3185,12 @@ class _ScoreBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final light = Theme.of(context).brightness == Brightness.light;
     final Color color = score >= 0.8
-        ? AppColors.success
+        ? (light ? const Color(0xFF0D6849) : AppColors.success)
         : score >= 0.5
-        ? AppColors.warning
-        : AppColors.danger;
+        ? (light ? const Color(0xFF785208) : AppColors.warning)
+        : (light ? const Color(0xFFA12436) : AppColors.danger);
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
@@ -3196,7 +3199,6 @@ class _ScoreBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
         borderRadius: AppRadius.all(AppRadius.sm),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
       ),
       child: Text(
         '${_languageFlag(languageCode)} ${(score * 100).round()}%'.trim(),
@@ -3563,7 +3565,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
     );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -4355,115 +4357,147 @@ class _EpisodeTile extends StatelessWidget {
         progressFraction > 0.02 && progressFraction < 0.99;
 
     final bool highlight = isSelected || (downloadMode && selectedForDownload);
-    return InkWell(
-      borderRadius: AppRadius.all(AppRadius.lg),
+    final hasBadge = episode.number != 0 && (isWatched || isContinue);
+    final compact = MediaQuery.sizeOf(context).width < 520;
+    return _WatchSelectionTile(
+      selected: highlight,
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.sm),
-        decoration: BoxDecoration(
-          color: highlight
-              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.10)
-              : null,
-          borderRadius: AppRadius.all(AppRadius.lg),
-          border: Border.all(
-            color: highlight
-                ? Theme.of(context).colorScheme.primary
-                : AppColors.border,
-          ),
-        ),
-        child: Row(
-          children: <Widget>[
-            ClipRRect(
-              borderRadius: AppRadius.all(AppRadius.md),
-              child: SizedBox(
-                width: 120,
-                height: 68,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: <Widget>[
-                    imageUrl.isEmpty
-                        ? _EpisodeThumbFallback(number: episode.number)
-                        : CachedNetworkImage(
-                            imageUrl: imageUrl,
-                            fit: BoxFit.cover,
-                            errorWidget: (context, url, err) =>
-                                _EpisodeThumbFallback(number: episode.number),
-                          ),
-                    if (episode.number != 0 && (isWatched || isContinue))
-                      _WatchedBadge(isContinue: isContinue),
-                    if (showProgressBar)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: LinearProgressIndicator(
-                          value: progressFraction,
-                          minHeight: 3,
-                          backgroundColor: Colors.black38,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: AppRadius.all(AppRadius.md),
+            child: SizedBox(
+              width: compact ? 88 : 112,
+              height: compact ? 50 : 63,
+              child: Stack(
+                fit: StackFit.expand,
                 children: <Widget>[
-                  Text(
-                    header,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  if (subtitle.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                  imageUrl.isEmpty
+                      ? _EpisodeThumbFallback(
+                          number: episode.number,
+                          hasBadge: hasBadge,
+                        )
+                      : CachedNetworkImage(
+                          imageUrl: imageUrl,
+                          fit: BoxFit.cover,
+                          errorWidget: (context, url, err) =>
+                              _EpisodeThumbFallback(
+                                number: episode.number,
+                                hasBadge: hasBadge,
+                              ),
+                        ),
+                  if (hasBadge) _WatchedBadge(isContinue: isContinue),
+                  if (showProgressBar)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: LinearProgressIndicator(
+                        value: progressFraction,
+                        minHeight: 3,
+                        backgroundColor: Colors.black38,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
                     ),
-                  ],
                 ],
               ),
             ),
-            const SizedBox(width: AppSpacing.sm),
-            if (downloadMode)
-              Icon(
-                selectedForDownload
-                    ? Icons.check_box_rounded
-                    : Icons.check_box_outline_blank_rounded,
-                color: selectedForDownload
-                    ? Theme.of(context).colorScheme.primary
-                    : null,
-                size: 22,
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  header,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                if (subtitle.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          if (downloadMode)
+            Icon(
+              selectedForDownload
+                  ? Icons.check_box_rounded
+                  : Icons.check_box_outline_blank_rounded,
+              color: selectedForDownload
+                  ? Theme.of(context).colorScheme.primary
+                  : null,
+              size: 22,
+            )
+          else if (downloadStatus == DownloadStatus.completed)
+            Icon(
+              Icons.download_done_rounded,
+              color: Theme.of(context).colorScheme.primary,
+              size: 20,
+            )
+          else if (downloadStatus == DownloadStatus.failed)
+            const Icon(Icons.error_outline_rounded, size: 20)
+          else if (downloadStatus != null)
+            const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else if (isSelected)
+            Icon(
+              Icons.radio_button_checked,
+              color: Theme.of(context).colorScheme.primary,
+              size: 20,
+            )
+          else
+            const Icon(Icons.chevron_right, size: 20),
+        ],
+      ),
+    );
+  }
+}
+
+class _WatchSelectionTile extends StatelessWidget {
+  const _WatchSelectionTile({
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected
+            ? Color.alphaBlend(
+                scheme.primary.withValues(alpha: 0.18),
+                scheme.surfaceContainerHigh,
               )
-            else if (downloadStatus == DownloadStatus.completed)
-              Icon(
-                Icons.download_done_rounded,
-                color: Theme.of(context).colorScheme.primary,
-                size: 20,
-              )
-            else if (downloadStatus == DownloadStatus.failed)
-              const Icon(Icons.error_outline_rounded, size: 20)
-            else if (downloadStatus != null)
-              const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            else if (isSelected)
-              Icon(
-                Icons.radio_button_checked,
-                color: Theme.of(context).colorScheme.primary,
-                size: 20,
-              )
-            else
-              const Icon(Icons.chevron_right, size: 20),
-          ],
+            : scheme.surface,
+        borderRadius: AppRadius.all(AppRadius.md),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          focusColor: scheme.primary.withValues(alpha: 0.23),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            child: child,
+          ),
         ),
       ),
     );
@@ -4476,24 +4510,27 @@ class _WatchedBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String text = isContinue ? 'Continue' : 'Watched';
     return Align(
-      alignment: Alignment.bottomLeft,
-      child: ClipRRect(
-        borderRadius: const BorderRadius.only(topRight: Radius.circular(6)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            color: Colors.black.withValues(alpha: 0.55),
-            child: Text(
-              text,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+      alignment: AlignmentDirectional.bottomStart,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.black87,
+          borderRadius: BorderRadiusDirectional.only(
+            topEnd: Radius.circular(6),
+          ),
+        ),
+        child: Text(
+          context.t(isContinue ? 'Continue' : 'Watched'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -4502,9 +4539,10 @@ class _WatchedBadge extends StatelessWidget {
 }
 
 class _EpisodeThumbFallback extends StatelessWidget {
-  const _EpisodeThumbFallback({required this.number});
+  const _EpisodeThumbFallback({required this.number, required this.hasBadge});
 
   final double number;
+  final bool hasBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -4521,15 +4559,17 @@ class _EpisodeThumbFallback extends StatelessWidget {
           ],
         ),
       ),
-      child: Center(
-        child: Text(
-          n > 0 ? n.toString().padLeft(2, '0') : '▶',
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            color: scheme.primary,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+      child: hasBadge
+          ? null
+          : Center(
+              child: Text(
+                n > 0 ? n.toString().padLeft(2, '0') : '▶',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
     );
   }
 }
