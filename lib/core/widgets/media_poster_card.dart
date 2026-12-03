@@ -3,18 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_animations.dart';
-import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../features/catalog/application/catalog_mode.dart';
 import '../../shared/models/media_item.dart';
-import 'metadata_chip.dart';
 import 'poster_image.dart';
 import 'skeleton_box.dart';
 import 'tv_focusable.dart';
 
 const Color _posterHairlineColor = Color(0x8C000000);
+const double _posterCorner = 6;
 
 class MediaPosterCard extends ConsumerStatefulWidget {
   const MediaPosterCard({
@@ -38,6 +37,11 @@ class MediaPosterCard extends ConsumerStatefulWidget {
   final VoidCallback? onSecondaryTap;
   final bool autofocus;
 
+  static double extentFor(BuildContext context, double width) {
+    final TextScaler scale = MediaQuery.textScalerOf(context);
+    return width * 1.48 + 12 + scale.scale(14) * 2.55 + scale.scale(12) * 1.4;
+  }
+
   @override
   ConsumerState<MediaPosterCard> createState() => _MediaPosterCardState();
 }
@@ -55,181 +59,151 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
       context,
       AppAnimations.quick,
     );
-    final double scale = _pressed ? 0.985 : (_hovered ? 1.025 : 1);
-    return TvFocusable(
-      onTap: widget.onTap,
-      // Holding the D-pad centre / Enter long-presses (e.g. opens the AniList
-      // entry editor); pointer long-presses stay with the InkWell below.
-      onLongPress: widget.onLongPress,
-      autofocus: widget.autofocus,
-      borderRadius: AppRadius.all(AppRadius.lg),
-      interactPointer: false,
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() {
-          _hovered = false;
-          _pressed = false;
-        }),
-        child: AnimatedScale(
-          duration: motionDuration,
-          curve: AppAnimations.emphasized,
-          scale: scale,
-          child: AnimatedContainer(
-            duration: motionDuration,
-            curve: AppAnimations.standard,
-            foregroundDecoration: BoxDecoration(
-              borderRadius: AppRadius.all(AppRadius.lg),
-              border: Border.all(
-                color: _hovered
-                    ? accent.withValues(alpha: 0.52)
-                    : Colors.transparent,
-                width: 1.5,
-              ),
+    final theme = Theme.of(context);
+    final String facts = <String>[
+      if (item.year > 0) item.year.toString(),
+      if (mode != CatalogMode.anilist) context.t(item.type.labelKey),
+    ].join(' · ');
+    final bool rated = item.rating > 0 && item.rating <= 10;
+    final Widget art = ClipRRect(
+      key: const ValueKey<String>('media-poster-clip'),
+      borderRadius: BorderRadius.circular(_posterCorner),
+      clipBehavior: Clip.hardEdge,
+      child: Stack(
+        key: const ValueKey<String>('media-poster-stack'),
+        fit: StackFit.expand,
+        clipBehavior: Clip.hardEdge,
+        children: <Widget>[
+          ColoredBox(color: theme.colorScheme.surfaceContainerHigh),
+          if (item.posterUrl.isEmpty)
+            const _PosterFallback()
+          else
+            PosterImage(
+              imageUrl: item.posterUrl,
+              fit: BoxFit.cover,
+              placeholder: (_, _) => const SkeletonBox(radius: _posterCorner),
+              errorWidget: (_, _, _) => const _PosterFallback(),
             ),
-            decoration: BoxDecoration(
-              borderRadius: AppRadius.all(AppRadius.lg),
-              boxShadow: _hovered && !_pressed
-                  ? <BoxShadow>[
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.30),
-                        blurRadius: 24,
-                        offset: const Offset(0, 10),
-                      ),
-                      BoxShadow(
-                        color: accent.withValues(alpha: 0.13),
-                        blurRadius: 18,
-                      ),
-                    ]
-                  : const <BoxShadow>[],
+          const Positioned(
+            key: ValueKey<String>('media-poster-bottom-hairline'),
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 1,
+            child: ColoredBox(color: _posterHairlineColor),
+          ),
+          if (widget.watchProgress != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _ProgressBar(progress: widget.watchProgress!),
             ),
-            child: InkWell(
-              canRequestFocus: false,
-              borderRadius: AppRadius.all(AppRadius.lg),
-              onTap: widget.onTap,
-              onLongPress: widget.onLongPress,
-              onSecondaryTap: widget.onSecondaryTap,
-              onHighlightChanged: (bool value) {
-                if (_pressed != value) setState(() => _pressed = value);
-              },
-              child: ClipRRect(
-                key: const ValueKey<String>('media-poster-clip'),
-                borderRadius: AppRadius.all(AppRadius.lg),
-                clipBehavior: Clip.hardEdge,
-                child: Stack(
-                  key: const ValueKey<String>('media-poster-stack'),
-                  fit: StackFit.expand,
-                  clipBehavior: Clip.hardEdge,
-                  children: <Widget>[
-                    Positioned.fill(
-                      child: item.posterUrl.isEmpty
-                          ? _PosterFallback(title: item.title)
-                          : PosterImage(
-                              imageUrl: item.posterUrl,
-                              fit: BoxFit.cover,
-                              placeholder: (BuildContext context, String url) =>
-                                  const SkeletonBox(),
-                              errorWidget:
-                                  (
-                                    BuildContext context,
-                                    String url,
-                                    Object error,
-                                  ) => _PosterFallback(title: item.title),
-                            ),
-                    ),
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      right: -1,
-                      bottom: 0,
-                      child: DecoratedBox(
-                        key: const ValueKey<String>('media-poster-gradient'),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: <Color>[
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.24),
-                              Colors.black,
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (widget.watchProgress != null)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: _ProgressBar(progress: widget.watchProgress!),
-                      ),
-                    if (widget.statusBadgeLabel?.trim().isNotEmpty == true)
-                      Positioned(
-                        left: AppSpacing.sm,
-                        top: AppSpacing.sm,
-                        child: _PosterStatusBadge(
-                          label: widget.statusBadgeLabel!.trim(),
-                        ),
-                      ),
-                    Positioned(
-                      left: AppSpacing.md,
-                      right: AppSpacing.md,
-                      bottom: widget.watchProgress != null
-                          ? AppSpacing.md + 4
-                          : AppSpacing.md,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Text(
-                            item.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(color: Colors.white),
-                          ),
-                          if (!widget.compact) ...<Widget>[
-                            const SizedBox(height: AppSpacing.sm),
-                            Wrap(
-                              spacing: AppSpacing.xs,
-                              runSpacing: AppSpacing.xs,
-                              children: <Widget>[
-                                MetadataChip(
-                                  label: item.year.toString(),
-                                  onImage: true,
-                                ),
-                                if (item.rating > 0 && item.rating <= 10)
-                                  MetadataChip(
-                                    icon: Icons.star_rounded,
-                                    label: item.rating.toStringAsFixed(1),
-                                    color: AppColors.accentAmber,
-                                    onImage: true,
-                                  ),
-                                if (mode != CatalogMode.anilist)
-                                  MetadataChip(
-                                    label: context.t(item.type.labelKey),
-                                    onImage: true,
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    Positioned(
-                      key: const ValueKey<String>(
-                        'media-poster-bottom-hairline',
-                      ),
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: 1,
-                      child: const ColoredBox(color: _posterHairlineColor),
-                    ),
-                  ],
+          if (widget.statusBadgeLabel?.trim().isNotEmpty == true)
+            PositionedDirectional(
+              start: 6,
+              end: 6,
+              top: 6,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _PosterStatusBadge(
+                  label: widget.statusBadgeLabel!.trim(),
                 ),
               ),
             ),
+          IgnorePointer(
+            child: AnimatedContainer(
+              duration: motionDuration,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(_posterCorner),
+                border: Border.all(
+                  color: _hovered ? accent : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return TvFocusable(
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      autofocus: widget.autofocus,
+      borderRadius: BorderRadius.circular(_posterCorner),
+      interactPointer: false,
+      child: InkWell(
+        canRequestFocus: false,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        onSecondaryTap: widget.onSecondaryTap,
+        borderRadius: BorderRadius.circular(_posterCorner),
+        splashFactory: NoSplash.splashFactory,
+        onHover: (value) => setState(() => _hovered = value),
+        onHighlightChanged: (value) => setState(() => _pressed = value),
+        child: AnimatedScale(
+          duration: motionDuration,
+          scale: _pressed ? 0.99 : 1,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Expanded(child: art),
+              const SizedBox(height: 7),
+              SizedBox(
+                height:
+                    MediaQuery.textScalerOf(context).scale(14) * 2.65 +
+                    (widget.compact
+                        ? 0
+                        : MediaQuery.textScalerOf(context).scale(12) * 1.4 + 2),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: _hovered ? accent : theme.colorScheme.onSurface,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 14,
+                        height: 1.25,
+                        letterSpacing: -0.15,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    if (!widget.compact && (facts.isNotEmpty || rated))
+                      DefaultTextStyle(
+                        style: theme.textTheme.labelMedium!.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontSize: 12,
+                          height: 1.4,
+                          fontWeight: FontWeight.w400,
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                facts,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (rated) ...<Widget>[
+                              Icon(
+                                Icons.star_rounded,
+                                size: 13,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(item.rating.toStringAsFixed(1)),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -296,24 +270,15 @@ class _ProgressBar extends StatelessWidget {
 }
 
 class _PosterFallback extends StatelessWidget {
-  const _PosterFallback({required this.title});
-
-  final String title;
+  const _PosterFallback();
 
   @override
   Widget build(BuildContext context) {
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    return Container(
-      decoration: BoxDecoration(gradient: palette.posterFallbackGradient),
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      alignment: Alignment.bottomLeft,
-      child: Text(
-        title,
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(
-          context,
-        ).textTheme.titleLarge?.copyWith(color: Colors.white),
+    return Center(
+      child: Icon(
+        Icons.image_outlined,
+        size: 26,
+        color: AppThemeExtension.of(context).textMutedColor,
       ),
     );
   }

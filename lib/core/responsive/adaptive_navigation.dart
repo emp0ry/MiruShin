@@ -1,8 +1,7 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 
 import '../../app/localization/app_localizations.dart';
+import '../../app/theme/app_animations.dart';
 import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
@@ -144,57 +143,43 @@ class _BottomNavigation extends StatelessWidget {
     final int selectedIndex = visibleIndex >= 0
         ? visibleIndex
         : visibleItems.length;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[
-                palette.glassColor.withValues(alpha: 0.4),
-                palette.surfaceColor.withValues(alpha: 0.4),
-              ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.surfaceColor,
+        border: Border(top: BorderSide(color: palette.borderColor)),
+      ),
+      child: NavigationBar(
+        backgroundColor: palette.surfaceColor,
+        selectedIndex: selectedIndex,
+        indicatorColor: Colors.transparent,
+        onDestinationSelected: (int index) {
+          if (index < visibleItems.length) {
+            onDestinationSelected(visibleItems[index].path);
+            return;
+          }
+          _showMoreDestinations(
+            context,
+            items: moreItems,
+            currentLocation: currentLocation,
+            onDestinationSelected: onDestinationSelected,
+            catalogMode: catalogMode,
+            onSwitchCatalogMode: onSwitchCatalogMode,
+          );
+        },
+        destinations: <NavigationDestination>[
+          ...visibleItems.map(
+            (AppNavigationItem item) => NavigationDestination(
+              icon: Icon(item.icon),
+              selectedIcon: Icon(item.selectedIcon, color: accent),
+              label: context.t(item.labelKey),
             ),
           ),
-          child: NavigationBar(
-            backgroundColor: Colors.transparent,
-            surfaceTintColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            elevation: 0,
-            indicatorColor: accent.withValues(alpha: 0.16),
-            selectedIndex: selectedIndex,
-            onDestinationSelected: (int index) {
-              if (index < visibleItems.length) {
-                onDestinationSelected(visibleItems[index].path);
-                return;
-              }
-              _showMoreDestinations(
-                context,
-                items: moreItems,
-                currentLocation: currentLocation,
-                onDestinationSelected: onDestinationSelected,
-                catalogMode: catalogMode,
-                onSwitchCatalogMode: onSwitchCatalogMode,
-              );
-            },
-            destinations: <NavigationDestination>[
-              ...visibleItems.map(
-                (AppNavigationItem item) => NavigationDestination(
-                  icon: Icon(item.icon),
-                  selectedIcon: Icon(item.selectedIcon),
-                  label: context.t(item.labelKey),
-                ),
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.more_horiz_rounded),
-                selectedIcon: const Icon(Icons.more_rounded),
-                label: context.t('More'),
-              ),
-            ],
+          NavigationDestination(
+            icon: const Icon(Icons.more_horiz_rounded),
+            selectedIcon: Icon(Icons.more_horiz_rounded, color: accent),
+            label: context.t('More'),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -240,6 +225,7 @@ class _MoreDestinationsSheet extends StatelessWidget {
               child: _CatalogModeSwitchTile(
                 catalogMode: catalogMode,
                 accent: accent,
+                showActionLabel: true,
                 onTap: () {
                   Navigator.of(context).pop();
                   onSwitchCatalogMode();
@@ -268,68 +254,72 @@ class _CatalogModeSwitchTile extends StatelessWidget {
     required this.catalogMode,
     required this.accent,
     required this.onTap,
+    this.showActionLabel = false,
   });
 
   final CatalogMode catalogMode;
   final Color accent;
   final VoidCallback onTap;
+  final bool showActionLabel;
 
   @override
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
-    final CatalogMode nextMode = catalogMode.toggled;
-    return Semantics(
-      button: true,
-      label: context.t('Switch Catalog Mode'),
-      child: InkWell(
-        borderRadius: AppRadius.all(AppRadius.lg),
+    final String label = context.t('Switch Catalog Mode');
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        value: catalogMode.label,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.12),
-            borderRadius: AppRadius.all(AppRadius.lg),
-            border: Border.all(color: accent.withValues(alpha: 0.28)),
-          ),
-          child: Row(
-            children: <Widget>[
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.16),
-                  borderRadius: AppRadius.all(AppRadius.md),
+        child: ExcludeSemantics(
+          child: Material(
+            color: palette.surfaceSoftColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(9),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
                 ),
-                child: Icon(Icons.swap_horiz_rounded, color: accent),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: <Widget>[
-                    Text(
-                      context.t('Switch Catalog Mode'),
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: palette.textPrimaryColor,
+                    Icon(Icons.swap_horiz_rounded, color: accent, size: 21),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (showActionLabel)
+                            Text(
+                              label,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
+                          Text(
+                            catalogMode.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: showActionLabel
+                                ? Theme.of(context).textTheme.labelMedium
+                                : Theme.of(context).textTheme.labelLarge,
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${catalogMode.label} -> ${nextMode.label}',
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: palette.textMutedColor,
-                      ),
+                    Icon(
+                      Icons.unfold_more_rounded,
+                      color: palette.textMutedColor,
+                      size: 16,
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, color: accent),
-            ],
+            ),
           ),
         ),
       ),
@@ -352,54 +342,17 @@ class _MoreDestinationTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    return InkWell(
-      borderRadius: AppRadius.all(AppRadius.lg),
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: selected ? accent.withValues(alpha: 0.14) : palette.glassColor,
-          borderRadius: AppRadius.all(AppRadius.lg),
-          border: Border.all(
-            color: selected
-                ? accent.withValues(alpha: 0.36)
-                : palette.borderColor,
-          ),
-        ),
-        child: Row(
-          children: <Widget>[
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: selected
-                    ? accent.withValues(alpha: 0.18)
-                    : palette.surfaceSoftColor,
-                borderRadius: AppRadius.all(AppRadius.md),
-              ),
-              child: Icon(
-                selected ? item.selectedIcon : item.icon,
-                color: selected ? accent : palette.textSecondaryColor,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                context.t(item.labelKey),
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: selected ? accent : palette.textPrimaryColor,
-                ),
-              ),
-            ),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: selected ? accent : palette.textMutedColor,
-            ),
-          ],
-        ),
+    return Semantics(
+      selected: selected,
+      child: ListTile(
+        leading: Icon(selected ? item.selectedIcon : item.icon, size: 21),
+        title: Text(context.t(item.labelKey)),
+        selected: selected,
+        selectedColor: accent,
+        trailing: selected
+            ? Icon(Icons.check_rounded, size: 18, color: accent)
+            : null,
+        onTap: onTap,
       ),
     );
   }
@@ -452,12 +405,12 @@ class _NavigationRail extends StatelessWidget {
             : selectedIndex.clamp(0, visibleItems.length - 1);
 
         return Container(
-          width: 104,
-          margin: const EdgeInsets.all(AppSpacing.md),
+          width: 76,
           decoration: BoxDecoration(
-            color: palette.glassColor,
-            borderRadius: AppRadius.all(AppRadius.xl),
-            border: Border.all(color: palette.borderColor),
+            color: palette.surfaceColor,
+            border: BorderDirectional(
+              end: BorderSide(color: palette.borderColor),
+            ),
           ),
           child: NavigationRail(
             scrollable: true,
@@ -466,7 +419,7 @@ class _NavigationRail extends StatelessWidget {
               child: AppLogo(compact: true, onPressed: onLogoPressed),
             ),
             selectedIndex: railSelectedIndex,
-            labelType: NavigationRailLabelType.all,
+            labelType: NavigationRailLabelType.none,
             groupAlignment: -0.75,
             onDestinationSelected: (int index) {
               if (useMore && index == visibleItems.length) {
@@ -559,82 +512,81 @@ class _SidebarNavigation extends StatelessWidget {
             ? (selectedItemIndex < 0 ? 0 : selectedItemIndex)
             : -1;
 
+        Widget destination(AppNavigationItem item) {
+          final int index = visibleItems.indexOf(item);
+          return _SidebarButton(
+            item: item,
+            selected: _matchesLocation(item, currentLocation),
+            accent: accent,
+            autofocus: index == autofocusIndex,
+            focusNode: index == autofocusIndex ? navFocusNode : null,
+            onTap: () => onDestinationSelected(item.path),
+          );
+        }
+
+        bool utility(AppNavigationItem item) =>
+            item.labelKey == 'Profile' || item.labelKey == 'Settings';
+        final utilities = visibleItems.where(utility);
         return Container(
-          width: 256,
-          margin: const EdgeInsets.all(AppSpacing.lg),
-          padding: const EdgeInsets.all(AppSpacing.lg),
+          width: isTv ? 224 : 192,
+          padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
           decoration: BoxDecoration(
-            color: palette.glassColor,
-            borderRadius: AppRadius.all(AppRadius.xxl),
-            border: Border.all(color: palette.borderColor),
-            gradient: palette.cardGradient,
+            color: Color.lerp(
+              Theme.of(context).scaffoldBackgroundColor,
+              palette.surfaceColor,
+              0.55,
+            ),
+            border: BorderDirectional(
+              end: BorderSide(color: palette.borderColor),
+            ),
           ),
           child: CustomScrollView(
             slivers: <Widget>[
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
+                  padding: const EdgeInsetsDirectional.fromSTEB(6, 0, 0, 28),
                   child: AppLogo(
                     taglineOverride: catalogMode.label,
                     onPressed: onLogoPressed,
                   ),
                 ),
               ),
-              SliverList(
-                delegate: SliverChildListDelegate(<Widget>[
-                  ...visibleItems.indexed.map(((int, AppNavigationItem) entry) {
-                    final int index = entry.$1;
-                    final AppNavigationItem item = entry.$2;
-                    final bool selected = _matchesLocation(
-                      item,
-                      currentLocation,
-                    );
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: _SidebarButton(
-                        item: item,
-                        selected: selected,
-                        accent: accent,
-                        autofocus: index == autofocusIndex,
-                        focusNode: index == autofocusIndex
-                            ? navFocusNode
-                            : null,
-                        onTap: () => onDestinationSelected(item.path),
-                      ),
-                    );
-                  }),
+              SliverList.list(
+                children: <Widget>[
+                  for (final item in visibleItems.where(
+                    (item) => !utility(item),
+                  ))
+                    destination(item),
                   if (useMore)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                      child: _SidebarMoreButton(
-                        selected: moreSelected,
-                        accent: accent,
-                        onTap: () => _showMoreDestinations(
-                          context,
-                          items: moreItems,
-                          currentLocation: currentLocation,
-                          onDestinationSelected: onDestinationSelected,
-                          catalogMode: catalogMode,
-                          onSwitchCatalogMode: onLogoPressed,
-                        ),
+                    _SidebarMoreButton(
+                      selected: moreSelected,
+                      accent: accent,
+                      onTap: () => _showMoreDestinations(
+                        context,
+                        items: moreItems,
+                        currentLocation: currentLocation,
+                        onDestinationSelected: onDestinationSelected,
+                        catalogMode: catalogMode,
+                        onSwitchCatalogMode: onLogoPressed,
                       ),
                     ),
-                ]),
+                ],
               ),
-              // if (showFooter) ...<Widget>[
-              //   SliverToBoxAdapter(
-              //     child: Padding(
-              //       padding: const EdgeInsets.only(top: AppSpacing.sm),
-              //       child: Text(
-              //         AppConstants.appVersion.split('+').first,
-              //         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              //           color: palette.textMutedColor,
-              //           fontSize: 12,
-              //         ),
-              //       ),
-              //     ),
-              //   ),
-              // ],
+              if (utilities.isNotEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const Divider(),
+                        const SizedBox(height: 8),
+                        for (final item in utilities) destination(item),
+                      ],
+                    ),
+                  ),
+                ),
             ],
           ),
         );
@@ -663,10 +615,10 @@ class _SidebarMoreButton extends StatelessWidget {
         borderRadius: AppRadius.all(AppRadius.lg),
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+          duration: AppAnimations.duration(context, AppAnimations.quick),
           curve: Curves.easeOutCubic,
           padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
+            horizontal: AppSpacing.md,
             vertical: AppSpacing.md,
           ),
           decoration: BoxDecoration(
@@ -676,7 +628,7 @@ class _SidebarMoreButton extends StatelessWidget {
             borderRadius: AppRadius.all(AppRadius.lg),
             border: Border.all(
               color: selected
-                  ? accent.withValues(alpha: 0.36)
+                  ? accent.withValues(alpha: 0.22)
                   : Colors.transparent,
             ),
           ),
@@ -724,48 +676,55 @@ class _SidebarButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
-    return Tooltip(
-      message: context.t(item.labelKey),
-      child: InkWell(
-        autofocus: autofocus,
-        focusNode: focusNode,
-        borderRadius: AppRadius.all(AppRadius.lg),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
-            vertical: AppSpacing.md,
-          ),
-          decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: 0.14)
-                : Colors.transparent,
-            borderRadius: AppRadius.all(AppRadius.lg),
-            border: Border.all(
-              color: selected
-                  ? accent.withValues(alpha: 0.36)
-                  : Colors.transparent,
-            ),
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(
-                selected ? item.selectedIcon : item.icon,
-                color: selected ? accent : palette.textSecondaryColor,
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text(
-                  context.t(item.labelKey),
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+    return Semantics(
+      selected: selected,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 3),
+        child: Material(
+          color: selected ? accent.withValues(alpha: 0.10) : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          child: InkWell(
+            autofocus: autofocus,
+            focusNode: focusNode,
+            onTap: onTap,
+            focusColor: accent.withValues(alpha: 0.28),
+            borderRadius: BorderRadius.circular(6),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 3,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: selected ? accent : Colors.transparent,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 11),
+                  Icon(
+                    selected ? item.selectedIcon : item.icon,
+                    size: 20,
                     color: selected ? accent : palette.textSecondaryColor,
                   ),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      context.t(item.labelKey),
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: selected
+                            ? palette.textPrimaryColor
+                            : palette.textSecondaryColor,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

@@ -442,7 +442,7 @@ MediaItem _item([int index = 1]) {
     type: MediaType.anime,
     year: 2026,
     posterUrl: '',
-    backdropUrl: '',
+    backdropUrl: 'https://example.invalid/banner.png',
     rating: 8,
     genres: <String>[],
     sourceProvider: 'AniList',

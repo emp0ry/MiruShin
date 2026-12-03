@@ -127,7 +127,9 @@ class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
     );
 
     if (!settings.hasAniListSession) {
-      return cached ?? fallback;
+      return (cached ?? fallback).copyWith(
+        titleLanguage: fallback.titleLanguage,
+      );
     }
 
     try {

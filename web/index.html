@@ -16,6 +16,8 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="theme-color" content="#070a12" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f6fb" media="(prefers-color-scheme: light)">
   <meta name="description" content="A cross-platform media discovery and library command center.">
 
   <!-- iOS meta tags & icons -->
@@ -37,8 +39,11 @@
     body {
       margin: 0;
       min-height: 100%;
-      background-color: #0a0011;
-          background-size: 100% 100%;
+      background-color: #070a12;
+    }
+
+    @media (prefers-color-scheme: light) {
+      body { background-color: #f3f6fb; }
     }
 
     .center {

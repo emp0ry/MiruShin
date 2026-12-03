@@ -6,7 +6,7 @@ import '../../features/settings/application/settings_state.dart';
 import '../responsive/app_breakpoints.dart';
 
 class AdaptivePage extends ConsumerWidget {
-  const AdaptivePage({required this.child, this.maxWidth = 1480, super.key});
+  const AdaptivePage({required this.child, this.maxWidth = 1504, super.key});
 
   final Widget child;
   final double maxWidth;
@@ -33,12 +33,15 @@ class AdaptivePage extends ConsumerWidget {
     final EdgeInsets padding = switch (sizeClass) {
       WindowSizeClass.compact => EdgeInsets.fromLTRB(
         AppSpacing.lg,
-        hasBottomHomebar ? 0 : AppSpacing.lg,
+        hasBottomHomebar ? AppSpacing.sm : AppSpacing.lg,
         AppSpacing.lg,
         hasBottomHomebar ? 0 : AppSpacing.lg,
       ),
       WindowSizeClass.medium => const EdgeInsets.all(AppSpacing.lg),
-      WindowSizeClass.expanded => const EdgeInsets.all(AppSpacing.lg),
+      WindowSizeClass.expanded => EdgeInsets.symmetric(
+        horizontal: (16 + (width - 1100) * 0.035).clamp(16.0, 28.0),
+        vertical: 20,
+      ),
     };
 
     return Align(

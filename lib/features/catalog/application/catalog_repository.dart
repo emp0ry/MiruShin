@@ -254,57 +254,12 @@ class AniListCatalogRepository implements CatalogRepository {
       onOffline: onOffline,
       onOnline: onOnline,
       fetch: () => _withMalFallback<BoardRails>(() async {
-        // Use one cheap primary probe before starting the remaining Board
-        // requests. During an AniList outage this reaches MAL after one failed
-        // read instead of launching all nine AniList reads in parallel.
-        final List<MediaItem> trending = await client.getTrendingCatalog(
-          kind: 'anime',
-          perPage: _boardCacheItemLimit,
-        );
-        final List<List<MediaItem>> results = <List<MediaItem>>[
-          trending,
-          ...await Future.wait(<Future<List<MediaItem>>>[
-            client.getPopularCatalog(
-              kind: 'anime',
-              perPage: _boardCacheItemLimit,
-            ),
-            client.getFilteredCatalog(
-              kind: 'anime',
-              filter: 'Top Rated',
-              perPage: _boardCacheItemLimit,
-            ),
-            for (final String filter in _additionalAniListBoardFilters)
-              client.getFilteredCatalog(
-                kind: 'anime',
-                filter: filter,
-                perPage: _boardCacheItemLimit,
-              ),
-          ]),
-        ];
-        List<MediaItem> recentMovies = results[0];
-        if (recentMovies.isNotEmpty) {
-          final MediaItem enriched = await client.enrichHeroOverview(
-            recentMovies.first,
-          );
-          if (!identical(enriched, recentMovies.first)) {
-            recentMovies = <MediaItem>[enriched, ...recentMovies.skip(1)];
-          }
-        }
-        return _limitBoardRails(
-          BoardRails(
-            recentMovies: recentMovies,
-            recentSeries: results[1],
-            topAnime: results[2],
-            additionalSections: <String, List<MediaItem>>{
-              for (
-                int index = 0;
-                index < _additionalAniListBoardFilters.length;
-                index += 1
-              )
-                _additionalAniListBoardFilters[index]: results[index + 3],
-            },
-          ),
-        );
+        final head = await client.getBoardHead(perPage: _boardCacheItemLimit);
+        return _limitBoardRails(BoardRails(
+          recentMovies: head['Trending']!,
+          recentSeries: head['Popular']!,
+          topAnime: head['Top Rated']!,
+        ));
       }, _malBoardRails),
     );
   }
@@ -334,7 +289,8 @@ class AniListCatalogRepository implements CatalogRepository {
     final String requestedKind = (anilistKind?.trim().isNotEmpty ?? false)
         ? anilistKind!.trim()
         : 'anime';
-    final String kind = requestedKind;
+    final String kind = requestedKind.toLowerCase();
+    final bool manga = kind == 'manga';
     final String normalizedSearch = search.trim();
     final String key =
         '$cacheScope.discovery.v2.$kind.${_searchKey(normalizedSearch)}.$filter.$page.$pageSize';
@@ -376,16 +332,37 @@ class AniListCatalogRepository implements CatalogRepository {
             perPage: pageSize,
           );
         },
-        (MalApiClient mal) => normalizedSearch.isNotEmpty
-            ? mal.searchAnime(normalizedSearch, page: page, pageSize: pageSize)
-            : mal.fetchAnimeRanking(
-                rankingType: _malRankingType(filter),
-                page: page,
-                pageSize: pageSize,
-              ),
-        enabled: kind.toLowerCase() == 'anime',
+        (MalApiClient mal) async {
+          final items = normalizedSearch.isNotEmpty
+              ? await (manga
+                    ? mal.searchManga(
+                        normalizedSearch,
+                        page: page,
+                        pageSize: pageSize,
+                      )
+                    : mal.searchAnime(
+                        normalizedSearch,
+                        page: page,
+                        pageSize: pageSize,
+                      ))
+              : await (manga
+                    ? mal.fetchMangaRanking(
+                        rankingType: _malRankingType(filter, manga: true),
+                        page: page,
+                        pageSize: pageSize,
+                      )
+                    : mal.fetchAnimeRanking(
+                        rankingType: _malRankingType(filter),
+                        page: page,
+                        pageSize: pageSize,
+                      ));
+          return client.localizeCatalogTitles(_visibleMalItems(items));
+        },
+        enabled: kind == 'anime' || manga,
       ),
-      decode: _mediaListFromJson,
+      decode: (json) => _mediaListFromJson(
+        json,
+      ).where((item) => !_isMalItem(item) || _malItemVisible(item)).toList(),
       encode: _mediaListToJson,
     );
   }
@@ -479,14 +456,34 @@ class AniListCatalogRepository implements CatalogRepository {
       for (final String filter in _additionalAniListBoardFilters)
         _malRankingType(filter),
     ];
-    final List<List<MediaItem>> results = await Future.wait(
-      rankings.map(
-        (String ranking) => mal.fetchAnimeRanking(
+    final unique = rankings.toSet().toList();
+    final pages = await Future.wait(
+      unique.map(
+        (ranking) => mal.fetchAnimeRanking(
           rankingType: ranking,
           pageSize: _boardCacheItemLimit,
         ),
       ),
+      eagerError: true,
     );
+    final Map<String, List<MediaItem>> byRanking = {
+      for (int index = 0; index < unique.length; index++)
+        unique[index]: _visibleMalItems(pages[index]),
+    };
+    final Map<String, MediaItem> itemsById = {
+      for (final items in byRanking.values)
+        for (final item in items) item.id: item,
+    };
+    final localized = await client.localizeCatalogTitles(
+      itemsById.values.toList(),
+    );
+    final Map<String, MediaItem> byId = {
+      for (final item in localized) item.id: item,
+    };
+    final results = [
+      for (final ranking in rankings)
+        [for (final item in byRanking[ranking]!) byId[item.id] ?? item],
+    ];
     return _limitBoardRails(
       BoardRails(
         recentMovies: results[0],
@@ -504,22 +501,63 @@ class AniListCatalogRepository implements CatalogRepository {
     );
   }
 
+  List<MediaItem> _visibleMalItems(List<MediaItem> items) =>
+      items.where(_malItemVisible).toList(growable: false);
+
+  bool _malItemVisible(MediaItem item) {
+    final nsfw = item.externalIds['mal_nsfw']?.toLowerCase();
+    return client.showAdultContent || (nsfw != 'gray' && nsfw != 'black');
+  }
+
   Future<MediaItem?> _detailsWithFallback(String id) async {
+    final bool manga = _isMangaMediaId(id);
     final int? directMalId = _malIdFromMediaId(id);
+
+    Future<MediaItem?> readMal(MalApiClient mal, int malId) async {
+      final item = await (manga
+          ? mal.fetchMangaDetails(malId)
+          : mal.fetchAnimeDetails(malId));
+      if (item == null || !_malItemVisible(item)) return null;
+      return client.localizeCatalogDetails(item);
+    }
+
+    MediaItem withAniListId(MediaItem item) {
+      final anilistId = int.tryParse(id.split(':').last);
+      if (anilistId == null || !id.startsWith('anilist:')) return item;
+      return item.copyWith(
+        externalIds: {...item.externalIds, 'anilist': '$anilistId'},
+      );
+    }
+
+    final mal = malFallback;
     if (directMalId != null) {
-      return _isMangaMediaId(id)
-          ? malFallback?.fetchMangaDetails(directMalId)
-          : malFallback?.fetchAnimeDetails(directMalId);
+      return mal == null ? null : readMal(mal, directMalId);
+    }
+    if (mal == null) return _primaryRead(() => client.getCatalogDetails(id));
+    if (shouldTryPrimary != null && !await shouldTryPrimary!()) {
+      final mappedMalId = await resolveMalId?.call(id);
+      if (mappedMalId == null) {
+        throw StateError('AniList is temporarily unavailable.');
+      }
+      final item = await readMal(mal, mappedMalId);
+      if (item != null) {
+        onFallback?.call(
+          StateError('AniList is temporarily unavailable.'),
+          'MyAnimeList',
+        );
+      }
+      return item == null ? null : withAniListId(item);
     }
     try {
       return await _primaryRead(() => client.getCatalogDetails(id));
-    } catch (_) {
-      final MalApiClient? mal = malFallback;
-      final int? mappedMalId = await resolveMalId?.call(id);
-      if (mal == null || mappedMalId == null) rethrow;
-      return _isMangaMediaId(id)
-          ? mal.fetchMangaDetails(mappedMalId)
-          : mal.fetchAnimeDetails(mappedMalId);
+    } catch (error) {
+      CatalogRequestContext.current?.check();
+      final mappedMalId = await resolveMalId?.call(id);
+      if (mappedMalId == null) rethrow;
+      final item = await readMal(mal, mappedMalId);
+      if (item == null) rethrow;
+      onFallback?.call(error, 'MyAnimeList');
+      return withAniListId(item);
     }
   }
 }
@@ -533,15 +571,21 @@ const List<String> _additionalAniListBoardFilters = <String>[
   'Recently Updated',
 ];
 
-String _malRankingType(String filter) {
+String _malRankingType(String filter, {bool manga = false}) {
   return switch (filter) {
     'Popular' => 'bypopularity',
     'Favorites' => 'favorite',
-    'Airing' || 'Trending' || 'Recently Updated' => 'airing',
-    'Upcoming' => 'upcoming',
+    'Airing' ||
+    'Trending' ||
+    'Recently Updated' => manga ? 'bypopularity' : 'airing',
+    'Upcoming' => manga ? 'all' : 'upcoming',
     _ => 'all',
   };
 }
+
+const _malRefreshInterval = Duration(seconds: 30);
+
+bool _isMalItem(MediaItem item) => item.sourceProvider == 'MyAnimeList';
 
 int? _malIdFromMediaId(String id) {
   final List<String> parts = id.trim().toLowerCase().split(':');
@@ -588,9 +632,24 @@ Future<BoardRails> _cachedBoardThenRefreshForNextLaunch({
       final fetchedAt = DateTime.tryParse(
         '${cachedJson['fetchedAtUtc'] ?? ''}',
       );
+      final bool temporary = cached.hero?.sourceProvider == 'MyAnimeList';
       if (fetchedAt != null &&
-          DateTime.now().toUtc().difference(fetchedAt) < refreshInterval) {
+          DateTime.now().toUtc().difference(fetchedAt) <
+              (temporary ? _malRefreshInterval : refreshInterval)) {
         return cached;
+      }
+      if (temporary) {
+        return _networkFirst(
+          cache: cache,
+          key: key,
+          operation: 'board',
+          fallback: cached,
+          onOffline: onOffline,
+          onOnline: onOnline,
+          fetch: fetchOnce,
+          decode: _boardFromJson,
+          encode: _boardToJson,
+        );
       }
       unawaited(
         _refreshBoardCache(
@@ -673,7 +732,9 @@ Future<T> _cachedThenRefresh<T>({
           );
           if (fetchedAt != null &&
               DateTime.now().toUtc().difference(fetchedAt) <
-                  const Duration(minutes: 5)) {
+                  (cached is List<MediaItem> && cached.any(_isMalItem)
+                      ? _malRefreshInterval
+                      : const Duration(minutes: 5))) {
             return cached;
           }
           return _networkFirst(

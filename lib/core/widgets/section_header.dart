@@ -26,9 +26,12 @@ class SectionHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(
-                  context.t(title),
-                  style: Theme.of(context).textTheme.headlineMedium,
+                Semantics(
+                  header: true,
+                  child: Text(
+                    context.t(title),
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
                 ),
                 if (subtitle != null) ...<Widget>[
                   const SizedBox(height: AppSpacing.xs),

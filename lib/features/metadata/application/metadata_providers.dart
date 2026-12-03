@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/cache/metadata_cache_store.dart';
+import '../../../core/network/anilist_request_scheduler.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
@@ -80,6 +82,32 @@ final _animeEpisodeMetadataClientProvider =
       (Ref ref) => AnimeEpisodeMetadataClient(),
     );
 
+/// Public MAL reads can use an existing OAuth session or an app client ID.
+final malCatalogClientProvider = Provider<MalApiClient?>((ref) {
+  final (token, customId) = ref.watch(
+    settingsProvider.select(
+      (settings) => (
+        settings.hasMalSession ? settings.malAccessToken.trim() : '',
+        settings.effectiveMalClientId(
+          isMobile:
+              !kIsWeb &&
+              (defaultTargetPlatform == TargetPlatform.android ||
+                  defaultTargetPlatform == TargetPlatform.iOS),
+        ),
+      ),
+    ),
+  );
+  if (token.isEmpty && customId.isEmpty) return null;
+  return MalApiClient(
+    accessToken: token,
+    catalogClientId: token.isEmpty ? customId : '',
+    includeAdultCatalog: ref.watch(aniListEffectiveAdultContentProvider),
+    onRefreshToken: token.isEmpty
+        ? null
+        : ref.read(settingsProvider.notifier).refreshMalToken,
+  );
+});
+
 // Catalog Mode Routing
 
 final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMode>((
@@ -96,8 +124,6 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         settings.tmdbShowAdultContent,
         settings.anilistAccessToken,
         settings.anilistViewerId,
-        settings.malAccessToken,
-        settings.hasMalSession,
       ),
     ),
   );
@@ -108,14 +134,6 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
   final bool aniListAdultContent = ref.watch(
     aniListEffectiveAdultContentProvider,
   );
-  final String malToken = settings.malAccessToken.trim();
-  final MalApiClient? malFallback =
-      settings.hasMalSession && malToken.isNotEmpty
-      ? MalApiClient(
-          accessToken: malToken,
-          onRefreshToken: ref.read(settingsProvider.notifier).refreshMalToken,
-        )
-      : null;
   CatalogOfflineCallback offlineCallback(CatalogMode mode, String sourceName) {
     return (
       Object error, {
@@ -171,7 +189,7 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
       cacheScope:
           'anilist.$aniListTitleLanguage.${aniListAdultContent ? 'adult' : 'safe'}',
       tmdb: ref.watch(tmdbProviderProvider),
-      malFallback: malFallback,
+      malFallback: ref.watch(malCatalogClientProvider),
       resolveMalId: (String mediaId) async {
         final int? anilistId = int.tryParse(mediaId.split(':').last);
         if (anilistId == null || anilistId <= 0) return null;
@@ -179,7 +197,10 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
             .read(trackingSyncStoreProvider)
             .loadStates();
         for (final UserMediaState state in states) {
-          if (state.identity.anilistId == anilistId) {
+          final kind = mediaId.startsWith('anilist:manga:') ? 'manga' : 'anime';
+          if (state.identity.mediaKind == kind &&
+              state.identity.anilistId == anilistId &&
+              state.identity.malId != null) {
             return state.identity.malId;
           }
         }
@@ -214,6 +235,7 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         );
       },
       shouldTryPrimary: () async {
+        if (AniListRequestScheduler.shared.catalogRetryAt != null) return false;
         final Map<TrackerSource, TrackerProviderHealth> health = await ref
             .read(trackingSyncStoreProvider)
             .loadHealth();
@@ -249,11 +271,27 @@ final metadataRepositoryProvider = Provider<MetadataRepository>((Ref ref) {
 
 // Riverpod FutureProviders consumed by UI
 
-final boardRailsProvider = FutureProvider<BoardRails>((Ref ref) async {
-  final CatalogRepository? catalog = ref.watch(activeCatalogRepositoryProvider);
+final boardRailsProvider = FutureProvider.autoDispose<BoardRails>((
+  Ref ref,
+) async {
+  final catalog = ref.watch(activeCatalogRepositoryProvider);
   if (catalog == null) return BoardRails.empty();
   try {
-    return catalog.boardRails();
+    final rails = await catalog.boardRails();
+    if (ref.mounted &&
+        catalog.mode == CatalogMode.anilist &&
+        rails.hero?.sourceProvider == 'MyAnimeList') {
+      final retryAt = AniListRequestScheduler.shared.catalogRetryAt;
+      final remaining = retryAt?.difference(DateTime.now()) ?? Duration.zero;
+      final retry = Timer(
+        remaining > const Duration(minutes: 1)
+            ? remaining
+            : const Duration(minutes: 1),
+        ref.invalidateSelf,
+      );
+      ref.onDispose(retry.cancel);
+    }
+    return rails;
   } catch (_) {
     return BoardRails.empty();
   }
@@ -303,8 +341,7 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
   );
   final trackingStore = ref.watch(trackingSyncStoreProvider);
   final canonicalRepository = ref.watch(canonicalLibraryRepositoryProvider);
-  final SettingsState settings = ref.watch(settingsProvider);
-  final settingsController = ref.read(settingsProvider.notifier);
+  final MalApiClient? mal = ref.watch(malCatalogClientProvider);
   final List<UserMediaState> states = await trackingStore.loadStates();
   final MediaIdentity requested = MediaIdentity.fromExternalIds(
     const <String, String>{},
@@ -350,28 +387,21 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
         mediaId: result?.id ?? id,
       );
   final int? malId = fallbackIdentity.malId;
-  if (malId != null &&
-      settings.hasMalSession &&
-      !_hasCompleteOfflineDetails(result)) {
+  if (malId != null && mal != null && !_hasCompleteOfflineDetails(result)) {
     try {
-      final String? token = await settingsController.validMalAccessToken();
-      if (token != null && token.trim().isNotEmpty) {
-        final MalApiClient mal = MalApiClient(
-          accessToken: token,
-          onRefreshToken: settingsController.refreshMalToken,
+      final fallback = await repository?.details(
+        fallbackIdentity.mediaKind == 'manga'
+            ? 'mal:manga:$malId'
+            : 'mal:$malId',
+      );
+      if (fallback != null) {
+        result = await canonicalRepository.enrichPresentationMetadata(
+          identity: fallbackIdentity,
+          mediaItem: fallback,
         );
-        final MediaItem? fallback = fallbackIdentity.mediaKind == 'manga'
-            ? await mal.fetchMangaDetails(malId)
-            : await mal.fetchAnimeDetails(malId);
-        if (fallback != null) {
-          result = await canonicalRepository.enrichPresentationMetadata(
-            identity: fallbackIdentity,
-            mediaItem: fallback,
-          );
-        }
       }
     } catch (_) {
-      // Keep the canonical snapshot visible even if MAL is also unavailable.
+      // Keep the canonical snapshot visible if neither provider is available.
     }
   }
   return result;

@@ -329,7 +329,16 @@ void main() {
       expect(rails.topAnime, hasLength(24));
       expect(rails.topAnime.first.id, startsWith('mal:'));
       expect(rails.topAnime.first.sourceProvider, 'MyAnimeList');
-      expect(mal.requestedRankings, hasLength(9));
+      expect(
+        mal.requestedRankings,
+        unorderedEquals([
+          'airing',
+          'bypopularity',
+          'all',
+          'favorite',
+          'upcoming',
+        ]),
+      );
       expect(primaryFailures, hasLength(1));
       expect(aniList.callCount, 1);
     });
@@ -358,6 +367,43 @@ void main() {
         expect(details?.overview, isNotEmpty);
         expect(catalogModeForMediaId('mal:5114'), CatalogMode.anilist);
         expect(mediaIdBelongsToMode('mal:5114', CatalogMode.anilist), isTrue);
+      },
+    );
+
+    test(
+      'manga search, browse and details fail over without anime ID collisions',
+      () async {
+        final mal = _FallbackMalClient();
+        final primary = _FailingAniListClient();
+        final notices = <String>[];
+        final repository = AniListCatalogRepository(
+          client: primary,
+          malFallback: mal,
+          shouldTryPrimary: () async => false,
+          cache: _RecordingCacheStore(),
+          cacheScope: 'manga-fallback',
+          onFallback: (_, source) => notices.add(source),
+        );
+        final search = await repository.discover(
+          search: 'Berserk',
+          type: null,
+          filter: 'Popular',
+          page: 2,
+          anilistKind: 'manga',
+        );
+        final ranked = await repository.discover(
+          search: '',
+          type: null,
+          filter: 'Upcoming',
+          page: 1,
+          anilistKind: 'manga',
+        );
+        expect(search.single.id, 'mal:manga:2');
+        expect(ranked.single.id, 'mal:manga:2');
+        expect((await repository.details(ranked.single.id))?.id, 'mal:manga:2');
+        expect(mal.requestedRankings, ['manga:all']);
+        expect(primary.callCount, 0);
+        expect(notices, ['MyAnimeList', 'MyAnimeList']);
       },
     );
 
@@ -651,6 +697,33 @@ class _FallbackMalClient extends MalApiClient {
     int page = 1,
     int pageSize = 20,
   }) async => <MediaItem>[_malItem(5114, title: 'Fullmetal Alchemist')];
+
+  @override
+  Future<List<MediaItem>> searchManga(
+    String query, {
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    expect(page, 2);
+    return [(await fetchMangaDetails(2))!];
+  }
+
+  @override
+  Future<List<MediaItem>> fetchMangaRanking({
+    required String rankingType,
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    requestedRankings.add('manga:$rankingType');
+    return [(await fetchMangaDetails(2))!];
+  }
+
+  @override
+  Future<MediaItem?> fetchMangaDetails(int malId) async => MediaItem.fromJson({
+    ..._malItem(malId, title: 'Berserk').toJson(),
+    'id': 'mal:manga:$malId',
+    'type': 'manga',
+  });
 
   @override
   Future<MediaItem?> fetchAnimeDetails(int malId) async =>

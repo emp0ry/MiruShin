@@ -7,6 +7,7 @@ import '../shared/models/media_item.dart';
 abstract final class AppRoutes {
   static const String board = '/board';
   static const String discovery = '/discovery';
+  static const String discoverySearch = '/discovery?focus=search';
   static const String library = '/library';
   static const String calendar = '/calendar';
   static const String addons = '/addons';

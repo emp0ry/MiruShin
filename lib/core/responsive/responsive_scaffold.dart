@@ -9,7 +9,6 @@ import 'package:go_router/go_router.dart';
 import '../../app/app_routes.dart';
 import '../../app/theme/app_animations.dart';
 import '../../app/theme/app_spacing.dart';
-import '../../app/theme/app_theme_extension.dart';
 import '../../features/catalog/application/catalog_mode.dart';
 import '../navigation/edge_swipe_back.dart';
 import '../platform/tv_platform.dart';
@@ -40,6 +39,29 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
   // D-pad focus back to the navigation when LEFT is pressed at its left edge.
   final FocusNode _navFocusNode = FocusNode(debugLabel: 'TvSidebarFocus');
 
+  String _lastCatalogDestination = AppRoutes.discovery;
+
+  @override
+  void didUpdateWidget(covariant ResponsiveScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final String previous = oldWidget.currentLocation;
+    if (previous == AppRoutes.board ||
+        previous == AppRoutes.discovery ||
+        previous == AppRoutes.library ||
+        previous == AppRoutes.calendar) {
+      _lastCatalogDestination = previous;
+    }
+  }
+
+  String get _highlightedDestination {
+    final String location = widget.currentLocation;
+    if (location.startsWith('/downloads/')) return AppRoutes.library;
+    if (location.startsWith('/media/') || location.startsWith('/watch/')) {
+      return _lastCatalogDestination;
+    }
+    return location;
+  }
+
   @override
   void dispose() {
     _navFocusNode.dispose();
@@ -69,7 +91,6 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
     final String currentLocation = widget.currentLocation;
     final ValueChanged<String> onDestinationSelected =
         widget.onDestinationSelected;
-    final AppThemeExtension palette = AppThemeExtension.of(context);
     final CatalogMode catalogMode = ref.watch(catalogModeProvider);
     final bool isTv = ref.watch(isAndroidTvProvider);
     final List<AppNavigationItem> items = appNavigationItemsForMode(
@@ -145,7 +166,7 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
             if (sizeClass != WindowSizeClass.compact)
               AdaptiveNavigation(
                 items: items,
-                currentLocation: currentLocation,
+                currentLocation: _highlightedDestination,
                 onDestinationSelected: onDestinationSelected,
                 sizeClass: sizeClass,
                 catalogMode: catalogMode,
@@ -176,7 +197,9 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
             }
           },
           child: DecoratedBox(
-            decoration: BoxDecoration(gradient: palette.shellGradient),
+            decoration: BoxDecoration(
+              color: Theme.of(context).scaffoldBackgroundColor,
+            ),
             child: Scaffold(
               backgroundColor: Colors.transparent,
               body: SafeArea(
@@ -198,7 +221,7 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
               bottomNavigationBar: sizeClass == WindowSizeClass.compact
                   ? AdaptiveNavigation(
                       items: items,
-                      currentLocation: currentLocation,
+                      currentLocation: _highlightedDestination,
                       onDestinationSelected: onDestinationSelected,
                       sizeClass: sizeClass,
                       catalogMode: catalogMode,

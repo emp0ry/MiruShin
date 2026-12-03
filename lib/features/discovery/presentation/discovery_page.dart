@@ -12,11 +12,10 @@ import '../../../core/network/catalog_request_context.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
-import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
-import '../../../core/widgets/section_header.dart';
+import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
@@ -306,12 +305,14 @@ class DiscoveryPage extends ConsumerStatefulWidget {
     this.initialType,
     this.initialFilter,
     this.initialAniListKind,
+    this.focusSearch = false,
     super.key,
   });
 
   final MediaType? initialType;
   final String? initialFilter;
   final String? initialAniListKind;
+  final bool focusSearch;
 
   @override
   ConsumerState<DiscoveryPage> createState() => _DiscoveryPageState();
@@ -319,6 +320,8 @@ class DiscoveryPage extends ConsumerStatefulWidget {
 
 class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   late final ScrollController _scrollController;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'Discovery search');
   Timer? _searchDebounce;
   CatalogRequestContext? _activeRequest;
   MediaType? _selectedType;
@@ -351,12 +354,27 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         ? _defaultFilterForKind(_selectedAniListKind)
         : initialFilter;
     _scrollController = ScrollController()..addListener(_onScroll);
+    if (widget.focusSearch) _focusSearch();
+  }
+
+  @override
+  void didUpdateWidget(covariant DiscoveryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusSearch && !oldWidget.focusSearch) _focusSearch();
+  }
+
+  void _focusSearch() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
     _activeRequest?.cancel();
+    _searchController.dispose();
+    _searchFocus.dispose();
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -820,7 +838,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
             icon: const Icon(Icons.filter_list_off_rounded, size: 18),
             label: Text(context.t('Clear filters')),
           ),
-        OutlinedButton.icon(
+        TextButton.icon(
           key: const ValueKey<String>('discovery-filters-button'),
           onPressed: mode == CatalogMode.anilist
               ? _openFilterSheet
@@ -839,6 +857,34 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         ),
       ],
     );
+    final Widget search = TvTextFieldFocus(
+      releaseHorizontal: true,
+      child: TextField(
+        controller: _searchController,
+        focusNode: _searchFocus,
+        onChanged: _setQuery,
+        onSubmitted: (_) {
+          _searchDebounce?.cancel();
+          unawaited(_reload());
+        },
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: context.t('Search titles'),
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: context.t('Clear search'),
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () {
+                    _searchController.clear();
+                    _setQuery('');
+                    _searchFocus.requestFocus();
+                  },
+                ),
+        ),
+      ),
+    );
     final Widget page = AdaptivePage(
       child: CustomScrollView(
         key: const ValueKey<String>('discovery-page-scroll-view'),
@@ -847,101 +893,56 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         slivers: <Widget>[
           SliverToBoxAdapter(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 const CatalogOfflineBanner(),
-                SectionHeader(
-                  title: context.t('Discovery'),
-                  subtitle: context.t('Search media, genres, people, moods'),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                GlassCard(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      TvTextFieldFocus(
-                        releaseHorizontal: true,
-                        child: TextField(
-                          onChanged: _setQuery,
-                          textInputAction: TextInputAction.search,
-                          decoration: InputDecoration(
-                            hintText: context.t(
-                              'Search media, genres, people, moods',
-                            ),
-                            prefixIcon: const Icon(Icons.search_rounded),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      if (mode == CatalogMode.tmdb) ...<Widget>[
-                        _TypeTabs(
-                          mode: mode,
-                          selectedType: _selectedType,
-                          selectedAniListKind: _selectedAniListKind,
-                          onTypeChanged: _setType,
-                          onAniListKindChanged: _setAniListKind,
-                        ),
-                        const SizedBox(height: AppSpacing.md),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final heading = PageHeading(context.t('Discovery'));
+                    if (constraints.maxWidth < 680) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [heading, const SizedBox(height: 12), search],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: heading),
+                        SizedBox(width: 312, child: search),
                       ],
-                      _FilterBar(
-                        mode: mode,
-                        selected: _filter,
-                        onSelected: _setFilter,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      if (mode == CatalogMode.anilist)
-                        LayoutBuilder(
-                          key: const ValueKey<String>(
-                            'discovery-primary-controls',
-                          ),
-                          builder:
-                              (
-                                BuildContext context,
-                                BoxConstraints constraints,
-                              ) {
-                                final Widget typeTabs = _TypeTabs(
-                                  mode: mode,
-                                  selectedType: _selectedType,
-                                  selectedAniListKind: _selectedAniListKind,
-                                  onTypeChanged: _setType,
-                                  onAniListKindChanged: _setAniListKind,
-                                );
-                                final double minimumInlineWidth =
-                                    hasAdvancedFilters ? 480 : 420;
-                                if (constraints.maxWidth < minimumInlineWidth) {
-                                  return Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      typeTabs,
-                                      const SizedBox(height: AppSpacing.sm),
-                                      Align(
-                                        alignment: Alignment.centerRight,
-                                        child: advancedFilterActions,
-                                      ),
-                                    ],
-                                  );
-                                }
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: <Widget>[
-                                    typeTabs,
-                                    const Spacer(),
-                                    advancedFilterActions,
-                                  ],
-                                );
-                              },
-                        )
-                      else
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: advancedFilterActions,
-                        ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-                const SizedBox(height: AppSpacing.xl),
+                const SizedBox(height: 12),
+                OverflowBar(
+                  key: const ValueKey<String>('discovery-primary-controls'),
+                  alignment: MainAxisAlignment.spaceBetween,
+                  spacing: 8,
+                  overflowAlignment: OverflowBarAlignment.start,
+                  children: [
+                    _TypeTabs(
+                      mode: mode,
+                      selectedType: _selectedType,
+                      selectedAniListKind: _selectedAniListKind,
+                      onTypeChanged: _setType,
+                      onAniListKindChanged: _setAniListKind,
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _FilterBar(
+                          mode: mode,
+                          selected: _filter,
+                          onSelected: _setFilter,
+                        ),
+                        advancedFilterActions,
+                      ],
+                    ),
+                  ],
+                ),
+                const Divider(),
+                const SizedBox(height: 16),
               ],
             ),
           ),
@@ -979,9 +980,21 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                     icon: Icons.manage_search_rounded,
                     title: context.t('No Results Yet'),
                     message: context.t(
-                      'Configure a metadata source in Settings to browse content.',
+                      _query.trim().isEmpty
+                          ? 'Configure a metadata source in Settings to browse content.'
+                          : 'Try a different title or change your filters.',
                     ),
-                    height: 320,
+                    height: 296,
+                    action: _query.isEmpty
+                        ? null
+                        : TextButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              _setQuery('');
+                              _focusSearch();
+                            },
+                            child: Text(context.t('Clear search')),
+                          ),
                   ),
                 );
               }
@@ -993,7 +1006,12 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                       crossAxisCount: columns,
                       crossAxisSpacing: AppSpacing.lg,
                       mainAxisSpacing: AppSpacing.lg,
-                      childAspectRatio: 0.62,
+                      mainAxisExtent: MediaPosterCard.extentFor(
+                        context,
+                        (constraints.crossAxisExtent -
+                                (columns - 1) * AppSpacing.lg) /
+                            columns,
+                      ),
                     ),
                     delegate: SliverChildBuilderDelegate((
                       BuildContext context,
@@ -1287,42 +1305,67 @@ class _TypeTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (mode == CatalogMode.anilist) {
-      return Wrap(
-        spacing: AppSpacing.sm,
-        runSpacing: AppSpacing.sm,
-        children: _kVisibleAniListDiscoveryKinds
-            .map(
-              (_AniListDiscoveryKind kind) => ChoiceChip(
-                label: Text(context.t(kind.label)),
-                selected: selectedAniListKind == kind,
-                onSelected: (_) => onAniListKindChanged(kind),
+    final theme = Theme.of(context);
+    Widget tab(String label, bool active, VoidCallback select) {
+      return Semantics(
+        selected: active,
+        button: true,
+        child: InkWell(
+          onTap: select,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  width: 2,
+                  color: active
+                      ? theme.colorScheme.primary
+                      : Colors.transparent,
+                ),
               ),
-            )
-            .toList(),
+            ),
+            child: Align(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                context.t(label),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: active
+                      ? theme.colorScheme.onSurface
+                      : theme.colorScheme.onSurfaceVariant,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
+            ),
+          ),
+        ),
       );
     }
 
-    final List<({String label, MediaType? type})> tabs =
-        <({String label, MediaType? type})>[
-          (label: 'All', type: null),
-          (label: 'Movies', type: MediaType.movie),
-          (label: 'Series', type: MediaType.series),
-          (label: 'Anime', type: MediaType.anime),
-        ];
-
     return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: tabs
-          .map(
-            (({String label, MediaType? type}) tab) => ChoiceChip(
-              label: Text(context.t(tab.label)),
-              selected: selectedType == tab.type,
-              onSelected: (_) => onTypeChanged(tab.type),
+      children: [
+        if (mode == CatalogMode.anilist)
+          for (final kind in _kVisibleAniListDiscoveryKinds)
+            tab(
+              kind.label,
+              selectedAniListKind == kind,
+              () => onAniListKindChanged(kind),
+            )
+        else ...[
+          tab('All', selectedType == null, () => onTypeChanged(null)),
+          for (final entry in const {
+            'Movies': MediaType.movie,
+            'Series': MediaType.series,
+            'Anime': MediaType.anime,
+          }.entries)
+            tab(
+              entry.key,
+              selectedType == entry.value,
+              () => onTypeChanged(entry.value),
             ),
-          )
-          .toList(),
+        ],
+      ],
     );
   }
 }
@@ -1350,18 +1393,36 @@ class _FilterBar extends StatelessWidget {
             'Coming Soon',
           ];
 
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: filters
-          .map(
-            (String filter) => FilterChip(
-              label: Text(context.t(filter)),
-              selected: selected == filter,
-              onSelected: (_) => onSelected(filter),
+    return PopupMenuButton<String>(
+      key: const ValueKey('discovery-browse-menu'),
+      initialValue: selected,
+      tooltip: context.t('Browse by'),
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final filter in filters)
+          CheckedPopupMenuItem(
+            value: filter,
+            checked: selected == filter,
+            child: Text(context.t(filter)),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                context.t(selected),
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
             ),
-          )
-          .toList(),
+            const SizedBox(width: 4),
+            const Icon(Icons.expand_more_rounded, size: 16),
+          ],
+        ),
+      ),
     );
   }
 

@@ -7,6 +7,8 @@ import 'package:mirushin/app/app.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/core/widgets/metadata_chip.dart';
+import 'package:mirushin/features/calendar/application/calendar_items_provider.dart';
+import 'package:mirushin/features/calendar/presentation/calendar_page.dart';
 import 'package:mirushin/features/media_details/application/imdb_rating_provider.dart';
 import 'package:mirushin/features/media_details/application/watch_order_provider.dart';
 import 'package:mirushin/features/media_details/domain/watch_order.dart';
@@ -19,6 +21,7 @@ import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
 import 'package:mirushin/features/watch_party/presentation/join_room_screen.dart';
 import 'package:mirushin/features/watch_party/presentation/watch_party_screen.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
+import 'package:mirushin/shared/models/calendar_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -125,6 +128,104 @@ void main() {
     },
   );
 
+  testWidgets('Board search focuses the compact Discovery query', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const ProviderScope(child: MiruShinApp()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+
+    final Finder search = find.byType(EditableText);
+    expect(search, findsOneWidget);
+    expect(tester.widget<EditableText>(search).focusNode.hasFocus, isTrue);
+
+    await tester.enterText(search, 'Cowboy Bebop');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<EditableText>(search).controller.text, isEmpty);
+    expect(tester.widget<EditableText>(search).focusNode.hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Calendar shows the selected day in Week and Month and restores the full List',
+    (tester) async {
+      final today = DateUtils.dateOnly(DateTime.now());
+      final next = DateTime(today.year, today.month, today.day + 1);
+      const item = MediaItem(
+        id: 'tmdb:1',
+        statusLabel: 'Released',
+        title: 'Release',
+        originalTitle: 'Release',
+        overview: '',
+        type: MediaType.movie,
+        year: 2026,
+        posterUrl: '',
+        backdropUrl: '',
+        rating: 0,
+        genres: [],
+        sourceProvider: 'TMDB',
+        externalIds: {},
+      );
+      final events = [
+        for (final day in [today, next])
+          CalendarItem(
+            id: day.toIso8601String(),
+            mediaItem: item,
+            date: day,
+            title: day == today ? 'First release' : 'Second release',
+            description: '',
+            type: CalendarItemType.movieRelease,
+            isFromLibrary: false,
+          ),
+      ];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [calendarItemsProvider.overrideWith((_,range) async => events)],
+          child: const MiruShinApp(initialRoute: '/calendar'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Second release'), findsOneWidget);
+      await tester.tap(find.text('Week'));
+      await tester.pumpAndSettle();
+      expect(find.text('First release'), findsOneWidget);
+      expect(find.text('Second release'), findsNothing);
+      await tester.tap(find.text('Month'));
+      await tester.pumpAndSettle();
+      final local = MaterialLocalizations.of(
+        tester.element(find.byType(CalendarPage)),
+      );
+      if (next.month != today.month) {
+        await tester.tap(find.byTooltip(local.nextPageTooltip));
+        await tester.pumpAndSettle();
+      }
+      final day = find.bySemanticsLabel(
+        RegExp(RegExp.escape(local.formatFullDate(next))),
+      );
+      await tester.ensureVisible(day);
+      await tester.tap(day);
+      await tester.pumpAndSettle();
+      expect(find.text('Second release'), findsOneWidget);
+      expect(find.text('First release'), findsNothing);
+      await tester.ensureVisible(find.text('List'));
+      await tester.tap(find.text('List'));
+      await tester.pumpAndSettle();
+      expect(find.text('First release'), findsOneWidget);
+      expect(find.text('Second release'), findsOneWidget);
+    },
+  );
+
   testWidgets('TMDB settings hide sign-in and AniList-only controls', (
     WidgetTester tester,
   ) async {
@@ -142,6 +243,9 @@ void main() {
     expect(find.text('Default Library page'), findsNothing);
     expect(find.text('Score format'), findsNothing);
     expect(find.text('Show adult content'), findsNothing);
+    expect(find.text('Theme mode'), findsWidgets);
+    await tester.tap(find.text('Connections'));
+    await tester.pumpAndSettle();
     expect(find.text('Fanart.tv API key'), findsOneWidget);
     final Finder fanartField = find.byKey(
       const ValueKey<String>('Enter Fanart.tv API key:'),
@@ -157,8 +261,8 @@ void main() {
           .obscureText,
       isTrue,
     );
-    expect(find.text('Theme mode'), findsWidgets);
-    expect(find.text('Data & backup'), findsOneWidget);
+    await tester.tap(find.text('Data and storage'));
+    await tester.pumpAndSettle();
     expect(find.text('Export config'), findsOneWidget);
     expect(find.text('Import config'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -183,6 +287,20 @@ void main() {
     expect(find.text('App language'), findsWidgets);
     expect(find.text('Metadata language'), findsNothing);
     expect(find.text('Region / country preference'), findsNothing);
+    await tester.tap(find.text('Connections'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Fanart.tv API key'),
+      400,
+      scrollable: find
+          .descendant(
+            of: find.byKey(
+              const PageStorageKey<String>('settings-connections'),
+            ),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(find.text('Fanart.tv API key'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();

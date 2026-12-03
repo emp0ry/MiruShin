@@ -9,16 +9,15 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
+import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/media_poster_card.dart';
-import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
+import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
@@ -149,10 +148,24 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               .toList(growable: false)
         : const <MediaItem>[];
     if (loadingInitialBoard && continueWatching.isEmpty) {
-      const Widget emptyPage = AdaptivePage(child: SizedBox.shrink());
+      const Widget loadingPage = AdaptivePage(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _BoardHeading(),
+            SizedBox(height: AppSpacing.md),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: _BoardHeroSkeleton(),
+              ),
+            ),
+          ],
+        ),
+      );
       return TvPlatform.isAndroidTv
-          ? const TvDirectionalFocus(child: emptyPage)
-          : emptyPage;
+          ? const TvDirectionalFocus(child: loadingPage)
+          : loadingPage;
     }
     final Widget page = AdaptivePage(
       child: SingleChildScrollView(
@@ -161,17 +174,36 @@ class _BoardPageState extends ConsumerState<BoardPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
+            const _BoardHeading(),
+            const SizedBox(height: AppSpacing.md),
             const CatalogOfflineBanner(),
-            if (!loadingInitialBoard && hero == null)
+            if (loadingInitialBoard && hero == null)
+              const _BoardHeroSkeleton()
+            else if (hero == null)
               NeutralPlaceholder(
                 title: context.t('Could not load catalog'),
                 message: context.t(
                   'Configure a metadata source in Settings to populate the board.',
                 ),
-                height: 440,
+                height: 340,
                 icon: Icons.movie_filter_rounded,
+                action: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: <Widget>[
+                    FilledButton.tonal(
+                      onPressed: () => ref.invalidate(boardRailsProvider),
+                      child: Text(context.t('Retry')),
+                    ),
+                    TextButton(
+                      onPressed: () => context.go(AppRoutes.settings),
+                      child: Text(context.t('Settings')),
+                    ),
+                  ],
+                ),
               )
-            else if (hero != null)
+            else
               _HeroSection(item: hero, mode: mode),
             if (mode == CatalogMode.tmdb
                 ? rails.recentMovies.isNotEmpty
@@ -253,6 +285,64 @@ class _BoardPageState extends ConsumerState<BoardPage> {
       ),
     );
     return TvPlatform.isAndroidTv ? TvDirectionalFocus(child: page) : page;
+  }
+}
+
+class _BoardHeading extends StatelessWidget {
+  const _BoardHeading();
+
+  @override
+  Widget build(BuildContext context) {
+    final bool compact =
+        MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
+    void search() => context.go(AppRoutes.discoverySearch);
+    final Widget searchButton = compact
+        ? IconButton(
+            tooltip: context.t('Search'),
+            onPressed: search,
+            icon: const Icon(Icons.search_rounded),
+          )
+        : TextButton.icon(
+            onPressed: search,
+            icon: const Icon(Icons.search_rounded, size: 18),
+            label: Text(context.t('Search titles')),
+          );
+    if (compact) {
+      return Row(
+        children: <Widget>[
+          const Expanded(child: AppLogo()),
+          searchButton,
+        ],
+      );
+    }
+    return PageHeading(context.t('Board'), action: searchButton);
+  }
+}
+
+class _BoardHeroSkeleton extends StatelessWidget {
+  const _BoardHeroSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final bool compact =
+        MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
+    return Semantics(
+      label: context.t('Loading...'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          AspectRatio(
+            aspectRatio: compact ? 2.1 : 3.9,
+            child: const SkeletonBox(radius: 8),
+          ),
+          const SizedBox(height: 18),
+          const SkeletonBox(width: 85, height: 12, radius: 3),
+          const SizedBox(height: 10),
+          const SkeletonBox(width: 260, height: 32, radius: 4),
+        ],
+      ),
+    );
   }
 }
 
@@ -399,217 +489,235 @@ class _HeroSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AppThemeExtension palette = AppThemeExtension.of(context);
+    final theme = Theme.of(context);
+    final bool forceCompact = ref.watch(
+      settingsProvider.select((SettingsState settings) => settings.compactMode),
+    );
+    final String backdrop = item.backdropUrl.trim();
+    final String poster = item.posterUrl.trim();
+    final bool panoramic = backdrop.isNotEmpty && backdrop != poster;
+    void open() =>
+        context.push(AppRoutes.mediaDetailsPath(item.id), extra: item);
+
+    Widget image(String url, Widget fallback, {BoxFit fit = BoxFit.cover}) {
+      if (url.isEmpty) return fallback;
+      return CachedNetworkImage(
+        imageUrl: url,
+        fit: fit,
+        placeholder: (_, _) => const SizedBox.expand(),
+        errorWidget: (_, _, _) => fallback,
+      );
+    }
+
+    final Widget actions = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        FilledButton.icon(
+          onPressed: open,
+          iconAlignment: IconAlignment.end,
+          icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+          label: Text(context.t('Details')),
+        ),
+        if (mode == CatalogMode.tmdb)
+          TextButton.icon(
+            onPressed: () async {
+              await ref.read(localLibraryProvider.notifier).markWatched(item);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(context.t('Marked as watched'))),
+                );
+              }
+            },
+            icon: const Icon(Icons.check_rounded, size: 16),
+            label: Text(context.t('Mark as Watched')),
+          ),
+      ],
+    );
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool forceCompact = ref.watch(
-          settingsProvider.select(
-            (SettingsState settings) => settings.compactMode,
-          ),
-        );
-        final bool compact =
-            AppBreakpoints.classify(
-              constraints.maxWidth,
-              forceCompact: forceCompact,
-            ) ==
-            WindowSizeClass.compact;
-        return RepaintBoundary(
-          child: ClipRRect(
-            key: const ValueKey<String>('board-hero-clip'),
-            borderRadius: AppRadius.all(AppRadius.xxl),
-            clipBehavior: Clip.hardEdge,
-            child: SizedBox(
-              height: compact ? 380 : 540,
-              width: double.infinity,
-              child: Stack(
-                key: const ValueKey<String>('board-hero-stack'),
-                fit: StackFit.expand,
-                clipBehavior: Clip.hardEdge,
-                children: <Widget>[
-                  Positioned.fill(
-                    child: item.backdropUrl.isEmpty
-                        ? DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: palette.posterFallbackGradient,
-                            ),
-                          )
-                        : CachedNetworkImage(
-                            imageUrl: item.backdropUrl,
-                            fit: BoxFit.cover,
-                            placeholder: (BuildContext context, String url) =>
-                                const SkeletonBox(),
-                            errorWidget:
-                                (
-                                  BuildContext context,
-                                  String url,
-                                  Object error,
-                                ) => DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    gradient: palette.posterFallbackGradient,
-                                  ),
-                                ),
-                          ),
+        final bool compact = forceCompact || constraints.maxWidth < 650;
+        final bool portrait = !panoramic && poster.isNotEmpty;
+        final themeColors = theme.colorScheme;
+        final Widget heading = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Wrap(
+              spacing: 12,
+              runSpacing: 3,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                Text(
+                  context.t('Featured'),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: themeColors.primary,
+                    fontWeight: FontWeight.w600,
                   ),
-
-                  Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: palette.heroOverlayGradient,
-                      ),
-                    ),
+                ),
+                if (item.year > 0) _HeroFact(item.year.toString()),
+                if (mode != CatalogMode.anilist)
+                  _HeroFact(context.t(item.type.labelKey)),
+                if (item.runtimeMinutes != null || item.episodeCount != null)
+                  _HeroFact(item.durationLabel),
+                if (item.rating > 0)
+                  _HeroFact(
+                    item.rating.toStringAsFixed(1),
+                    icon: Icons.star_rounded,
                   ),
-
-                  Positioned(
-                    left: compact ? AppSpacing.lg : AppSpacing.xxl,
-                    right: compact ? AppSpacing.lg : AppSpacing.xxl,
-                    bottom: compact ? AppSpacing.xl : AppSpacing.xxl,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 760),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Wrap(
-                            spacing: AppSpacing.sm,
-                            runSpacing: AppSpacing.sm,
-                            children: <Widget>[
-                              MetadataChip(
-                                label: item.year.toString(),
-                                onImage: true,
-                              ),
-                              if (item.rating > 0)
-                                MetadataChip(
-                                  icon: Icons.star_rounded,
-                                  label: item.rating.toStringAsFixed(1),
-                                  color: AppColors.accentAmber,
-                                  onImage: true,
-                                ),
-                              if (mode != CatalogMode.anilist)
-                                MetadataChip(
-                                  label: context.t(item.type.labelKey),
-                                  onImage: true,
-                                ),
-                              MetadataChip(
-                                label: item.durationLabel,
-                                onImage: true,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.lg),
-                          Text(
-                            item.title,
-                            maxLines: compact ? 3 : 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: compact
-                                ? Theme.of(context).textTheme.headlineLarge
-                                      ?.copyWith(color: Colors.white)
-                                : Theme.of(context).textTheme.displayLarge
-                                      ?.copyWith(color: Colors.white),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Text(
-                            item.overview,
-                            maxLines: compact ? 4 : 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodyLarge
-                                ?.copyWith(color: Colors.white70),
-                          ),
-                          const SizedBox(height: AppSpacing.xl),
-                          Wrap(
-                            spacing: AppSpacing.md,
-                            runSpacing: AppSpacing.md,
-                            children: <Widget>[
-                              FilledButton.icon(
-                                style: _onImageFilledButtonStyle(context),
-                                onPressed: () => context.push(
-                                  AppRoutes.mediaDetailsPath(item.id),
-                                  extra: item,
-                                ),
-                                icon: const Icon(Icons.info_outline_rounded),
-                                label: Text(context.t('Details')),
-                              ),
-                              if (mode == CatalogMode.tmdb)
-                                OutlinedButton.icon(
-                                  style: _onImageOutlinedButtonStyle(),
-                                  onPressed: () async {
-                                    await ref
-                                        .read(localLibraryProvider.notifier)
-                                        .markWatched(item);
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            context.t('Marked as watched'),
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                  icon: const Icon(
-                                    Icons.check_circle_outline_rounded,
-                                  ),
-                                  label: Text(context.t('Mark as Watched')),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Covers the tiny scrolling hairline at the bottom edge.
-                  Positioned(
-                    key: const ValueKey<String>('board-hero-bottom-hairline'),
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 1,
-                    child: ColoredBox(
-                      color: Colors.black.withValues(alpha: 0.55),
-                    ),
-                  ),
-                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Semantics(
+              header: true,
+              child: Text(
+                item.title,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.displayLarge?.copyWith(
+                  fontSize: compact ? 30 : 42,
+                  letterSpacing: compact ? -0.9 : -1.5,
+                ),
               ),
             ),
+          ],
+        );
+        final Widget description = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (item.overview.trim().isNotEmpty) ...<Widget>[
+              Text(
+                item.overview,
+                maxLines: compact ? 2 : 3,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 10),
+            ],
+            actions,
+          ],
+        );
+        final Widget caption = !compact && !portrait
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(flex: 5, child: heading),
+                  const SizedBox(width: 38),
+                  Expanded(flex: 4, child: description),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  heading,
+                  const SizedBox(height: 10),
+                  description,
+                ],
+              );
+        final Widget artwork = RepaintBoundary(
+          child: ClipRRect(
+            key: const ValueKey<String>('board-hero-clip'),
+            borderRadius: BorderRadius.circular(8),
+            clipBehavior: Clip.hardEdge,
+            child: Stack(
+              key: const ValueKey<String>('board-hero-stack'),
+              fit: StackFit.expand,
+              clipBehavior: Clip.hardEdge,
+              children: <Widget>[
+                ColoredBox(color: themeColors.surfaceContainerHigh),
+                if (panoramic)
+                  image(
+                    backdrop,
+                    image(poster, const SizedBox.expand(), fit: BoxFit.contain),
+                  )
+                else
+                  image(poster, const SizedBox.expand()),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: open,
+                    excludeFromSemantics: true,
+                    canRequestFocus: false,
+                  ),
+                ),
+                const Positioned(
+                  key: ValueKey<String>('board-hero-bottom-hairline'),
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 1,
+                  child: ColoredBox(color: Color(0x26000000)),
+                ),
+              ],
+            ),
           ),
+        );
+        if (portrait) {
+          final double width = compact
+              ? constraints.maxWidth * 0.30
+              : (constraints.maxWidth * 0.23).clamp(130.0, 200.0);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              SizedBox(width: width, height: width * 1.5, child: artwork),
+              SizedBox(width: compact ? 16 : 32),
+              Expanded(child: caption),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (panoramic) ...<Widget>[
+              SizedBox(
+                height: (constraints.maxWidth / (compact ? 2.1 : 3.9)).clamp(
+                  compact ? 136.0 : 185.0,
+                  292.0,
+                ),
+                child: artwork,
+              ),
+              SizedBox(height: compact ? 13 : 19),
+            ],
+            caption,
+          ],
         );
       },
     );
   }
 }
 
-ButtonStyle _onImageFilledButtonStyle(BuildContext context) {
-  return FilledButton.styleFrom(
-    foregroundColor: Colors.white,
-    backgroundColor: Theme.of(context).colorScheme.primary,
-    disabledForegroundColor: Colors.white54,
-    disabledBackgroundColor: Colors.white.withValues(alpha: 0.12),
-    shadowColor: Colors.black.withValues(alpha: 0.32),
-    shape: RoundedRectangleBorder(borderRadius: AppRadius.all(AppRadius.md)),
-  );
-}
-
-ButtonStyle _onImageOutlinedButtonStyle() {
-  return OutlinedButton.styleFrom(
-    foregroundColor: Colors.white,
-    backgroundColor: Colors.black.withValues(alpha: 0.30),
-    disabledForegroundColor: Colors.white54,
-    side: BorderSide(color: Colors.white.withValues(alpha: 0.34)),
-    shape: RoundedRectangleBorder(borderRadius: AppRadius.all(AppRadius.md)),
-  ).copyWith(
-    overlayColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-      if (states.contains(WidgetState.pressed)) {
-        return Colors.white.withValues(alpha: 0.18);
-      }
-      if (states.contains(WidgetState.hovered) ||
-          states.contains(WidgetState.focused)) {
-        return Colors.white.withValues(alpha: 0.10);
-      }
-      return null;
-    }),
-  );
+class _HeroFact extends StatelessWidget {
+  const _HeroFact(this.label, {this.icon});
+  final String label;
+  final IconData? icon;
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (icon != null) ...<Widget>[
+          Icon(
+            icon,
+            size: 13,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? AppColors.accentAmber
+                : const Color(0xFF895D08),
+          ),
+          const SizedBox(width: 3),
+        ],
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _BoardLoadMoreQuery {
@@ -821,7 +929,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
             else ...<Widget>[
               if (compact)
                 SizedBox(
-                  height: 300,
+                  height: MediaPosterCard.extentFor(context, 156),
                   child: ClipRect(
                     key: const ValueKey<String>(
                       'media-section-horizontal-clip',
@@ -867,7 +975,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                               )
                             : null;
                         return SizedBox(
-                          width: 172,
+                          width: 156,
                           child: MediaPosterCard(
                             item: item,
                             compact: false,
@@ -890,6 +998,11 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                   itemCount: items.length,
                   maxColumns: 8,
                   maxColumnsForWidth: _boardMaxColumnsForWidth,
+                  mainAxisExtent: MediaPosterCard.extentFor(
+                    context,
+                    (constraints.maxWidth - (columns - 1) * AppSpacing.lg) /
+                        columns,
+                  ),
                   clipBehavior: Clip.none,
                   itemBuilder: (BuildContext context, int index) {
                     final MediaItem item = items[index];

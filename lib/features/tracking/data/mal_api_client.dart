@@ -9,11 +9,14 @@ import '../domain/tracker_models.dart';
 
 /// REST client for the MyAnimeList v2 API.
 ///
-/// Authenticated with a Bearer access token. When [onRefreshToken] is provided
+/// Uses a Bearer token, or the application client ID for public catalog reads.
+/// When [onRefreshToken] is provided
 /// and a request returns 401, the client refreshes the token once and retries.
 class MalApiClient {
   MalApiClient({
     required String accessToken,
+    String catalogClientId = '',
+    this.includeAdultCatalog = true,
     Future<String?> Function()? onRefreshToken,
     Dio? dio,
     this.cancelToken,
@@ -22,6 +25,7 @@ class MalApiClient {
     this.writeListStatusCache,
     this.priorityListStatusIds,
   }) : _accessToken = accessToken,
+       _catalogClientId = catalogClientId.trim(),
        _onRefreshToken = onRefreshToken,
        _dio =
            dio ??
@@ -37,6 +41,8 @@ class MalApiClient {
   final CancelToken? cancelToken;
   final RequestCancellationScope? cancellationScope;
   String _accessToken;
+  final String _catalogClientId;
+  final bool includeAdultCatalog;
   final Future<String?> Function()? _onRefreshToken;
   final Future<Map<String, dynamic>> Function(String kind)? readListStatusCache;
   final Future<void> Function(String kind, Map<String, dynamic> values)?
@@ -54,6 +60,11 @@ class MalApiClient {
       'start_date,end_date,mean,synopsis,genres,status,source,nsfw,'
       'average_episode_duration,pictures,num_chapters,num_volumes,'
       'rank,popularity,num_list_users,num_scoring_users';
+
+  static const String _mangaCatalogFields =
+      'num_chapters,num_volumes,media_type,main_picture,alternative_titles,'
+      'start_date,end_date,mean,synopsis,genres,status,nsfw,pictures,rank,'
+      'popularity,num_list_users,num_scoring_users';
 
   static String _statusSelection(bool manga, {bool details = false}) =>
       '${details ? 'my_list_status' : 'list_status'}{status,score,'
@@ -198,7 +209,7 @@ class MalApiClient {
   }
 
   /// Search/read endpoints used only when AniList reads are unavailable.
-  /// They never mutate MAL and require the already connected MAL session.
+  /// They never mutate MAL and can use the configured application client ID.
   Future<List<MediaItem>> searchAnime(
     String query, {
     int page = 1,
@@ -210,7 +221,10 @@ class MalApiClient {
       '/anime',
       page: page,
       pageSize: pageSize,
-      queryParameters: <String, dynamic>{'q': normalized, 'nsfw': true},
+      queryParameters: <String, dynamic>{
+        'q': normalized,
+        'nsfw': includeAdultCatalog,
+      },
     );
   }
 
@@ -225,15 +239,44 @@ class MalApiClient {
       pageSize: pageSize,
       queryParameters: <String, dynamic>{
         'ranking_type': rankingType,
-        'nsfw': true,
+        'nsfw': includeAdultCatalog,
       },
     );
   }
+
+  Future<List<MediaItem>> searchManga(
+    String query, {
+    int page = 1,
+    int pageSize = 20,
+  }) async {
+    final String normalized = query.trim();
+    if (normalized.isEmpty) return const <MediaItem>[];
+    return _fetchCatalogPage(
+      '/manga',
+      page: page,
+      pageSize: pageSize,
+      manga: true,
+      queryParameters: {'q': normalized, 'nsfw': includeAdultCatalog},
+    );
+  }
+
+  Future<List<MediaItem>> fetchMangaRanking({
+    required String rankingType,
+    int page = 1,
+    int pageSize = 20,
+  }) => _fetchCatalogPage(
+    '/manga/ranking',
+    page: page,
+    pageSize: pageSize,
+    manga: true,
+    queryParameters: {'ranking_type': rankingType, 'nsfw': includeAdultCatalog},
+  );
 
   Future<MediaItem?> fetchAnimeDetails(int malId) async {
     if (malId <= 0) return null;
     final Response<dynamic> response = await _get(
       '/anime/$malId',
+      publicCatalogRead: true,
       queryParameters: const <String, dynamic>{'fields': _catalogFields},
     );
     final Object? data = response.data;
@@ -245,11 +288,12 @@ class MalApiClient {
     if (malId <= 0) return null;
     final Response<dynamic> response = await _get(
       '/manga/$malId',
+      publicCatalogRead: true,
       queryParameters: const <String, dynamic>{
         'fields':
             'num_chapters,num_volumes,media_type,main_picture,'
             'alternative_titles,start_date,mean,synopsis,genres,status,'
-            'nsfw,pictures',
+            'nsfw,pictures,end_date,rank,popularity,num_list_users,num_scoring_users',
       },
     );
     final Object? data = response.data;
@@ -332,16 +376,18 @@ class MalApiClient {
     required int page,
     required int pageSize,
     required Map<String, dynamic> queryParameters,
+    bool manga = false,
   }) async {
     final int safePage = page < 1 ? 1 : page;
     final int safeSize = pageSize.clamp(1, 100);
     final Response<dynamic> response = await _get(
       path,
+      publicCatalogRead: true,
       queryParameters: <String, dynamic>{
         ...queryParameters,
         'limit': safeSize,
         'offset': (safePage - 1) * safeSize,
-        'fields': _catalogFields,
+        'fields': manga ? _mangaCatalogFields : _catalogFields,
       },
     );
     final Object? body = response.data;
@@ -354,6 +400,7 @@ class MalApiClient {
           _mediaFromNode(
             wrapper['node'] as Map<String, dynamic>,
             _int((wrapper['node'] as Map<String, dynamic>)['id']),
+            manga: manga,
           ),
     ].where((MediaItem item) => item.externalIds['mal'] != '0').toList();
   }
@@ -513,7 +560,15 @@ class MalApiClient {
         ),
     }.where((String value) => value.isNotEmpty).toList(growable: false);
     final Object? season = node['start_season'];
-    final int year = season is Map<String, dynamic> ? _int(season['year']) : 0;
+    final int seasonYear = season is Map<String, dynamic>
+        ? _int(season['year'])
+        : 0;
+    final String date = _string(node['start_date']);
+    final int year = seasonYear > 0
+        ? seasonYear
+        : date.length >= 4
+        ? _int(date.substring(0, 4))
+        : 0;
     final Object? pictures = node['pictures'];
     String backdrop = '';
     if (pictures is List<dynamic> && pictures.isNotEmpty) {
@@ -582,8 +637,14 @@ class MalApiClient {
   Future<Response<dynamic>> _get(
     String path, {
     Map<String, dynamic>? queryParameters,
+    bool publicCatalogRead = false,
   }) {
-    return _request('GET', path, queryParameters: queryParameters);
+    return _request(
+      'GET',
+      path,
+      queryParameters: queryParameters,
+      publicCatalogRead: publicCatalogRead,
+    );
   }
 
   Future<Response<dynamic>> _request(
@@ -593,6 +654,7 @@ class MalApiClient {
     Map<String, dynamic>? queryParameters,
     String? contentType,
     bool retried = false,
+    bool publicCatalogRead = false,
   }) async {
     try {
       Future<Response<dynamic>> send(CancelToken? token) =>
@@ -605,7 +667,10 @@ class MalApiClient {
               method: method,
               contentType: contentType,
               headers: <String, String>{
-                'Authorization': 'Bearer $_accessToken',
+                if (publicCatalogRead && _catalogClientId.isNotEmpty)
+                  'X-MAL-CLIENT-ID': _catalogClientId
+                else if (_accessToken.trim().isNotEmpty)
+                  'Authorization': 'Bearer $_accessToken',
               },
             ),
           );
@@ -622,6 +687,7 @@ class MalApiClient {
           : scope.run(send));
     } on DioException catch (error) {
       if (!retried &&
+          !(publicCatalogRead && _catalogClientId.isNotEmpty) &&
           error.response?.statusCode == 401 &&
           _onRefreshToken != null) {
         final String? fresh = await _onRefreshToken();
@@ -634,6 +700,7 @@ class MalApiClient {
             queryParameters: queryParameters,
             contentType: contentType,
             retried: true,
+            publicCatalogRead: publicCatalogRead,
           );
         }
       }

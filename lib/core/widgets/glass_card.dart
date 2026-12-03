@@ -28,28 +28,29 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
-    final Widget card = AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      padding: padding,
-      decoration: BoxDecoration(
-        color: palette.glassColor,
-        gradient: palette.cardGradient,
-        borderRadius: AppRadius.all(radius),
-        border: Border.all(color: borderColor ?? palette.borderColor),
-      ),
-      child: child,
+    final BorderRadius corners = AppRadius.all(radius);
+    final BoxDecoration decoration = BoxDecoration(
+      color: palette.surfaceColor,
+      borderRadius: corners,
+      border: Border.all(color: borderColor ?? palette.borderColor),
     );
-
+    final Widget content = Padding(padding: padding, child: child);
     if (onTap == null) {
-      return card;
+      return DecoratedBox(decoration: decoration, child: content);
     }
 
-    return InkWell(
-      borderRadius: AppRadius.all(radius),
-      onTap: onTap,
-      canRequestFocus: canRequestFocus,
-      child: card,
+    return Material(
+      color: Colors.transparent,
+      borderRadius: corners,
+      child: Ink(
+        decoration: decoration,
+        child: InkWell(
+          borderRadius: corners,
+          onTap: onTap,
+          canRequestFocus: canRequestFocus,
+          child: content,
+        ),
+      ),
     );
   }
 }

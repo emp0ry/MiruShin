@@ -6,18 +6,20 @@ import 'package:intl/intl.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
-import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/glass_card.dart';
-import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
+import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/calendar_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
+import '../../library/application/local_library_provider.dart';
+import '../../library/application/canonical_library_repository.dart';
+import '../../tracking/application/tracker_library_provider.dart';
 import '../application/calendar_items_provider.dart';
 
 class CalendarPage extends ConsumerStatefulWidget {
@@ -32,6 +34,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   final Set<MediaType> _filters = <MediaType>{};
   bool _libraryOnly = false;
   DateTime _selectedDate = DateTime.now();
+  CalendarRange? _previousRange;
+  String? _workspace;
   CatalogMode? _loadedCatalog;
   List<CalendarItem> _lastItems = const [];
 
@@ -47,33 +51,53 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
 
   @override
   Widget build(BuildContext context) {
-    final AsyncValue<List<CalendarItem>> asyncItems = ref.watch(
-      calendarItemsProvider,
-    );
+    final day = DateUtils.dateOnly(_selectedDate);
+    final firstWeekDay = MaterialLocalizations.of(context).firstDayOfWeekIndex;
+    final offset = (day.weekday % 7 - firstWeekDay + 7) % 7;
+    final start = _view == 'Month' ? DateTime(day.year,day.month) :
+        _view == 'Week' ? DateTime(day.year, day.month,day.day-offset) : day;
+    final end = _view == 'Month' ? DateTime(day.year,day.month+1) :
+        DateTime(start.year,start.month,start.day+7);
+    final request = calendarItemsProvider((from:start,to:end));
+    final asyncItems = ref.watch(request);
     final mode = ref.watch(catalogModeProvider);
-    if (_loadedCatalog != mode) _lastItems = const [];
+    final workspace = ref.watch(libraryWorkspaceScopeProvider).workspaceId;
+    if (_loadedCatalog != mode || _previousRange != (from:start,to:end) || _workspace != workspace) _lastItems = const [];
+    _previousRange = (from:start,to:end);
+    _workspace = workspace;
     _loadedCatalog = mode;
-    if (asyncItems case AsyncData(:final value) when !asyncItems.isLoading) {
-      _lastItems = value;
+    if (asyncItems case AsyncData(:final value) when !asyncItems.isLoading) _lastItems = value;
+    final local = ref.watch(localLibraryProvider).map((e)=>e.mediaItem);
+    final tracked = mode == CatalogMode.anilist ? ref.watch(trackerLocalAnimeLibraryProvider).asData?.value.folders : null;
+    Iterable<String> keys(MediaItem m) sync* {
+      yield m.id;
+      if(m.externalIds['anilist'] case final String id when id.isNotEmpty) yield 'anilist:$id';
+      if(m.externalIds['mal'] case final String id when id.isNotEmpty) yield 'mal:${m.externalIds['anilist_type'] == 'MANGA' || m.id.contains(':manga:') ? 'manga' : 'anime'}:$id';
     }
-    final items = _visibleItems(_lastItems);
+    final saved = {...local.expand(keys), if(tracked!=null) ...tracked.expand((f)=>f.entries).expand((e)=>keys(e.mediaItem))};
+    final items = _visibleItems([for(final item in _lastItems) item.withLibraryMembership(item.isFromLibrary || keys(item.mediaItem).any(saved.contains))]);
+    final agenda = _view == 'List'
+        ? items
+        : items
+              .where((item) => DateUtils.isSameDay(item.date, _selectedDate))
+              .toList();
+    void chooseDate(DateTime day) => setState(() {
+      _selectedDate = day;
+      if (_view == 'List') _view = 'Week';
+    });
     return AdaptivePage(
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             const CatalogOfflineBanner(),
-            SectionHeader(
-              title: context.t('Calendar'),
-              subtitle: context.t('Upcoming Episodes'),
-            ),
+            PageHeading(context.t('Calendar')),
             const SizedBox(height: AppSpacing.lg),
             _CalendarControls(
               selectedDate: _selectedDate,
               view: _view,
-              onToday: () => setState(() => _selectedDate = DateTime.now()),
-              onDateSelected: (DateTime value) =>
-                  setState(() => _selectedDate = value),
+              onToday: () => chooseDate(DateTime.now()),
+              onDateSelected: chooseDate,
               onViewChanged: (String value) => setState(() => _view = value),
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -93,13 +117,31 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                   setState(() => _libraryOnly = value),
             ),
             const SizedBox(height: AppSpacing.xl),
-            if (_view != 'List') _CalendarPlaceholder(view: _view),
+            if (_view == 'List')
+              Row(children:[
+                Expanded(child:Text('${MaterialLocalizations.of(context).formatShortDate(start)} – ${MaterialLocalizations.of(context).formatShortDate(DateTime(end.year,end.month,end.day-1))}')),
+                IconButton(tooltip:MaterialLocalizations.of(context).previousPageTooltip,icon:const Icon(Icons.chevron_left),onPressed:start.isAfter(DateUtils.dateOnly(DateTime.now())) ? () {
+                  final prev=DateTime(start.year,start.month,start.day-7);
+                  final today=DateUtils.dateOnly(DateTime.now());
+                  setState(()=>_selectedDate=prev.isBefore(today)?today:prev);
+                } : null),
+                IconButton(tooltip:MaterialLocalizations.of(context).nextPageTooltip,icon:const Icon(Icons.chevron_right),onPressed:end.isAfter(_calendarEnd(DateTime.now())) ? null : ()=>setState(()=>_selectedDate=end)),
+              ]),
+            if (_view != 'List')
+              _CalendarDates(
+                selected: _selectedDate,
+                month: _view == 'Month',
+                onSelected: (date) => setState(() => _selectedDate = date),
+                dates: {
+                  for (final item in items) DateUtils.dateOnly(item.date),
+                },
+              ),
             if (_view != 'List') const SizedBox(height: AppSpacing.xl),
             if (asyncItems.hasError)
               ListTile(
                 title: Text(context.t('Could not refresh the calendar.')),
                 trailing: TextButton(
-                  onPressed: () => ref.invalidate(calendarItemsProvider),
+                  onPressed: () => ref.invalidate(request),
                   child: Text(context.t('Retry')),
                 ),
               ),
@@ -110,17 +152,15 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                   child: Center(child: CircularProgressIndicator()),
                 ),
               )
-            else if (items.isEmpty && !asyncItems.hasError)
+            else if (agenda.isEmpty && !asyncItems.hasError)
               NeutralPlaceholder(
                 icon: Icons.event_busy_rounded,
-                title: context.t('Calendar Preview'),
-                message: context.t(
-                  'No metadata source is configured yet. Add your credentials in Settings.',
-                ),
+                title: context.t('No scheduled releases'),
+                message: context.t('Try another date or change your filters.'),
                 height: 260,
               )
-            else if (items.isNotEmpty)
-              _GroupedCalendarList(items: items),
+            else if (agenda.isNotEmpty)
+              _GroupedCalendarList(items: agenda),
           ],
         ),
       ),
@@ -153,7 +193,7 @@ class _CalendarControls extends StatelessWidget {
       runSpacing: AppSpacing.md,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
-        FilledButton.icon(
+        TextButton.icon(
           onPressed: onToday,
           icon: const Icon(Icons.today_rounded),
           label: Text(context.t('Today')),
@@ -162,9 +202,12 @@ class _CalendarControls extends StatelessWidget {
           onPressed: () async {
             final DateTime? picked = await showDatePicker(
               context: context,
-              initialDate: selectedDate,
-              firstDate: DateTime(2020),
-              lastDate: DateTime(2035),
+              initialDate:
+                  selectedDate.isBefore(DateUtils.dateOnly(DateTime.now()))
+                  ? DateTime.now()
+                  : selectedDate,
+              firstDate: DateUtils.dateOnly(DateTime.now()),
+              lastDate: _calendarEnd(DateTime.now()),
             );
             if (picked != null) {
               onDateSelected(picked);
@@ -174,21 +217,19 @@ class _CalendarControls extends StatelessWidget {
           label: Text(format.format(selectedDate)),
         ),
         SegmentedButton<String>(
+          showSelectedIcon: false,
           segments: <ButtonSegment<String>>[
             ButtonSegment<String>(
               value: 'Month',
               label: Text(context.t('Month')),
-              icon: const Icon(Icons.calendar_view_month_rounded),
             ),
             ButtonSegment<String>(
               value: 'Week',
               label: Text(context.t('Week')),
-              icon: const Icon(Icons.view_week_rounded),
             ),
             ButtonSegment<String>(
               value: 'List',
               label: Text(context.t('List')),
-              icon: const Icon(Icons.view_agenda_rounded),
             ),
           ],
           selected: <String>{view},
@@ -242,41 +283,185 @@ class _CalendarFilters extends StatelessWidget {
   }
 }
 
-class _CalendarPlaceholder extends StatelessWidget {
-  const _CalendarPlaceholder({required this.view});
+DateTime _calendarEnd(DateTime today) =>
+    DateTime(today.year, today.month + 3, today.day);
 
-  final String view;
+class _CalendarDates extends StatelessWidget {
+  const _CalendarDates({
+    required this.selected,
+    required this.month,
+    required this.dates,
+    required this.onSelected,
+  });
+  final DateTime selected;
+  final bool month;
+  final Set<DateTime> dates;
+  final ValueChanged<DateTime> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
-      child: SizedBox(
-        height: view == 'Month' ? 280 : 180,
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(
-                view == 'Month'
-                    ? Icons.calendar_view_month_rounded
-                    : Icons.view_week_rounded,
-                color: Theme.of(context).colorScheme.primary,
-                size: 42,
+    final local = MaterialLocalizations.of(context);
+    final theme = Theme.of(context);
+    final first = month
+        ? DateTime(selected.year, selected.month)
+        : DateUtils.dateOnly(selected);
+    final offset = (first.weekday % 7 - local.firstDayOfWeekIndex + 7) % 7;
+    final start = DateTime(first.year, first.month, first.day - offset);
+    final int weeks = month
+        ? ((offset + DateUtils.getDaysInMonth(first.year, first.month)) / 7)
+              .ceil()
+        : 1;
+    DateTime page(int delta) {
+      if (!month) {
+        return DateTime(
+          selected.year,
+          selected.month,
+          selected.day + 7 * delta,
+        );
+      }
+      final next = DateTime(selected.year, selected.month + delta);
+      return DateTime(
+        next.year,
+        next.month,
+        selected.day.clamp(1, DateUtils.getDaysInMonth(next.year, next.month)),
+      );
+    }
+
+    final now = DateUtils.dateOnly(DateTime.now());
+    final last = _calendarEnd(now);
+    bool available(DateTime day) => !day.isBefore(now) && !day.isAfter(last);
+    DateTime bounded(DateTime day) => day.isBefore(now)
+        ? now
+        : day.isAfter(last)
+        ? last
+        : day;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                local.formatMonthYear(selected),
+                style: theme.textTheme.titleLarge,
               ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                '${context.t(view)} ${context.t('Calendar Preview')}',
-                style: Theme.of(context).textTheme.titleLarge,
+            ),
+            IconButton(
+              tooltip: local.previousPageTooltip,
+              onPressed:
+                  selected.isAfter(now) && !DateUtils.isSameDay(selected, now)
+                  ? () => onSelected(bounded(page(-1)))
+                  : null,
+              icon: const Icon(Icons.chevron_left_rounded),
+            ),
+            IconButton(
+              tooltip: local.nextPageTooltip,
+              onPressed: selected.isBefore(last)
+                  ? () => onSelected(bounded(page(1)))
+                  : null,
+              icon: const Icon(Icons.chevron_right_rounded),
+            ),
+          ],
+        ),
+        const Divider(),
+        Row(
+          children: [
+            for (int i = 0; i < 7; i++)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Text(
+                    local.narrowWeekdays[(local.firstDayOfWeekIndex + i) % 7],
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                context.t('Calendar data appears here when available.'),
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
+          ],
+        ),
+        for (int week = 0; week < weeks; week++)
+          Row(
+            children: [
+              for (int i = 0; i < 7; i++)
+                Expanded(
+                  child: Builder(
+                    builder: (context) {
+                      final day = DateTime(
+                        start.year,
+                        start.month,
+                        start.day + week * 7 + i,
+                      );
+                      final bool active = DateUtils.isSameDay(day, selected);
+                      final bool today = DateUtils.isSameDay(day, now);
+                      final bool scheduled = dates.contains(day);
+                      final bool inMonth =
+                          !month || day.month == selected.month;
+                      final color = !available(day)
+                          ? theme.disabledColor
+                          : active
+                          ? theme.colorScheme.onPrimary
+                          : today
+                          ? theme.colorScheme.primary
+                          : inMonth
+                          ? theme.colorScheme.onSurface
+                          : theme.colorScheme.onSurfaceVariant;
+                      return Semantics(
+                        button: true,
+                        selected: active,
+                        label: local.formatFullDate(day),
+                        value: scheduled
+                            ? context.t('Scheduled releases')
+                            : null,
+                        child: InkWell(
+                          onTap: available(day) ? () => onSelected(day) : null,
+                          child: ExcludeSemantics(
+                            child: Container(
+                              alignment: Alignment.center,
+                              constraints: const BoxConstraints(minHeight: 46),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? theme.colorScheme.primary
+                                    : null,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    local.formatDecimal(day.day),
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: color,
+                                      fontWeight: active || today
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Container(
+                                    width: 4,
+                                    height: 4,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: scheduled
+                                          ? color
+                                          : Colors.transparent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
             ],
           ),
-        ),
-      ),
+        const Divider(),
+      ],
     );
   }
 }
@@ -330,79 +515,71 @@ class _CalendarDayGroup extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         SectionHeader(title: dayFormat.format(date)),
-        ...items.map(
-          (CalendarItem item) => Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: GlassCard(
-              onTap: () => context.push(
-                AppRoutes.mediaDetailsPath(item.mediaItem.id),
-                extra: item.mediaItem,
-              ),
+        for (final item in items) ...[
+          const Divider(),
+          InkWell(
+            onTap: () => context.push(
+              AppRoutes.mediaDetailsPath(item.mediaItem.id),
+              extra: item.mediaItem,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
+                children: [
                   ClipRRect(
-                    borderRadius: AppRadius.all(AppRadius.md),
-                    child: item.mediaItem.posterUrl.isEmpty
-                        ? Container(
-                            width: 58,
-                            height: 86,
-                            decoration: BoxDecoration(
-                              gradient: palette.posterFallbackGradient,
+                    borderRadius: BorderRadius.circular(4),
+                    child: SizedBox(
+                      width: 44,
+                      height: 63,
+                      child: item.mediaItem.posterUrl.isEmpty
+                          ? ColoredBox(color: palette.surfaceSoftColor)
+                          : CachedNetworkImage(
+                              imageUrl: item.mediaItem.posterUrl,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, _, _) =>
+                                  ColoredBox(color: palette.surfaceSoftColor),
                             ),
-                          )
-                        : CachedNetworkImage(
-                            imageUrl: item.mediaItem.posterUrl,
-                            width: 58,
-                            height: 86,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, _, _) => Container(
-                              width: 58,
-                              height: 86,
-                              decoration: BoxDecoration(
-                                gradient: palette.posterFallbackGradient,
-                              ),
-                            ),
-                          ),
+                    ),
                   ),
-                  const SizedBox(width: AppSpacing.lg),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
+                      children: [
                         Text(
                           item.title,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        const SizedBox(height: AppSpacing.xs),
+                        if (item.description.isNotEmpty)
+                          Text(
+                            item.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        const SizedBox(height: 3),
                         Text(
-                          item.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Wrap(
-                          spacing: AppSpacing.xs,
-                          runSpacing: AppSpacing.xs,
-                          children: <Widget>[
-                            MetadataChip(label: context.t(item.type.label)),
+                          [
+                            context.t(item.type.label),
                             if (mode != CatalogMode.anilist)
-                              MetadataChip(
-                                label: context.t(item.mediaItem.type.labelKey),
-                              ),
-                            if (item.isFromLibrary)
-                              MetadataChip(label: context.t('Library Only')),
-                          ],
+                              context.t(item.mediaItem.type.labelKey),
+                            if (item.isFromLibrary) context.t('Library Only'),
+                          ].join(' · '),
+                          style: Theme.of(context).textTheme.labelMedium,
                         ),
                       ],
                     ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 17,
+                    color: palette.textMutedColor,
                   ),
                 ],
               ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }

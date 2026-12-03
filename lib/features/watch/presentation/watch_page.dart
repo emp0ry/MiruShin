@@ -23,9 +23,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/glass_card.dart';
-import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
-import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
@@ -1834,7 +1832,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 if (loading)
-                  const SkeletonBox(height: 360, radius: AppRadius.xxl)
+                  const SkeletonBox(height: 144, radius: 12)
                 else if (item == null)
                   NeutralPlaceholder(
                     title: context.t('Watch unavailable'),
@@ -1850,8 +1848,8 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                     ),
                   )
                 else ...<Widget>[
-                  _WatchHero(item: _heroDisplayItem(item, session)),
-                  const SizedBox(height: AppSpacing.xxl),
+                  _WatchHeader(item: _heroDisplayItem(item, session)),
+                  const SizedBox(height: AppSpacing.xl),
                   if (session != null) ...<Widget>[
                     // Step 1: season picker for series with multiple seasons.
                     if (session.step == WatchStep.pickSeason)
@@ -1988,10 +1986,8 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   }
 }
 
-// Hero
-
-class _WatchHero extends ConsumerWidget {
-  const _WatchHero({required this.item});
+class _WatchHeader extends ConsumerWidget {
+  const _WatchHeader({required this.item});
 
   final MediaItem item;
 
@@ -1999,127 +1995,73 @@ class _WatchHero extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final CatalogMode mode = ref.watch(catalogModeProvider);
     final AppThemeExtension palette = AppThemeExtension.of(context);
-    return ClipRRect(
-      borderRadius: AppRadius.all(AppRadius.xxl),
-      child: SizedBox(
-        height: 360,
-        width: double.infinity,
-        child: Stack(
-          fit: StackFit.expand,
+    final TextTheme type = Theme.of(context).textTheme;
+    final List<String> facts = <String>[
+      if (mode != CatalogMode.anilist) context.t(item.type.labelKey),
+      if (item.year > 0) item.year.toString(),
+      if (item.episodeCount != null || item.runtimeMinutes != null)
+        item.durationLabel,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            if (item.backdropUrl.isEmpty)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: palette.posterFallbackGradient,
+            BackButton(
+              onPressed: () =>
+                  goBackOrGo(context, AppRoutes.mediaDetailsPath(item.id)),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            if (item.posterUrl.isNotEmpty) ...<Widget>[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 68,
+                  height: 102,
+                  child: CachedNetworkImage(
+                    imageUrl: item.posterUrl,
+                    fit: BoxFit.cover,
+                    memCacheWidth: (68 * MediaQuery.devicePixelRatioOf(context))
+                        .ceil(),
+                    errorWidget: (_, _, _) =>
+                        ColoredBox(color: palette.surfaceSoftColor),
+                  ),
                 ),
-              )
-            else
-              CachedNetworkImage(
-                imageUrl: item.backdropUrl,
-                fit: BoxFit.cover,
-                placeholder: (BuildContext context, String url) =>
-                    const SkeletonBox(),
-                errorWidget: (BuildContext context, String url, Object error) =>
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: palette.posterFallbackGradient,
+              ),
+              const SizedBox(width: AppSpacing.lg),
+            ],
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        item.title,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: type.headlineMedium,
                       ),
                     ),
-              ),
-            const DecoratedBox(
-              decoration: BoxDecoration(color: Colors.black54),
-            ),
-            Positioned(
-              top: AppSpacing.md,
-              left: AppSpacing.md,
-              child: PageBackButton(
-                onPressed: () => _goBackFromWatch(context, item),
-              ),
-            ),
-            Positioned(
-              left: AppSpacing.xl,
-              right: AppSpacing.xl,
-              bottom: AppSpacing.xl,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: <Widget>[
-                  _WatchPoster(item: item),
-                  const SizedBox(width: AppSpacing.xl),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Wrap(
-                          spacing: AppSpacing.xs,
-                          runSpacing: AppSpacing.xs,
-                          children: <Widget>[
-                            if (mode != CatalogMode.anilist)
-                              MetadataChip(
-                                label: context.t(item.type.labelKey),
-                                onImage: true,
-                              ),
-                            MetadataChip(
-                              label: item.year.toString(),
-                              onImage: true,
-                            ),
-                            MetadataChip(
-                              label: item.durationLabel,
-                              onImage: true,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.headlineLarge
-                              ?.copyWith(color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+                    if (facts.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(facts.join(' · '), style: type.bodyMedium),
+                    ],
+                  ],
+                ),
               ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: AppSpacing.lg),
+        const Divider(),
+      ],
     );
   }
 }
-
-void _goBackFromWatch(BuildContext context, MediaItem item) {
-  goBackOrGo(context, AppRoutes.mediaDetailsPath(item.id));
-}
-
-class _WatchPoster extends StatelessWidget {
-  const _WatchPoster({required this.item});
-
-  final MediaItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    return ClipRRect(
-      borderRadius: AppRadius.all(AppRadius.lg),
-      child: SizedBox(
-        width: 116,
-        height: 174,
-        child: item.posterUrl.isEmpty
-            ? DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: palette.posterFallbackGradient,
-                ),
-              )
-            : CachedNetworkImage(imageUrl: item.posterUrl, fit: BoxFit.cover),
-      ),
-    );
-  }
-}
-
-// Watch tab bar
 
 class _WatchTabBar extends StatelessWidget {
   const _WatchTabBar({
@@ -2134,83 +2076,25 @@ class _WatchTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
       children: <Widget>[
-        _WatchTab(
-          label: context.t('Find Sources'),
-          icon: Icons.search_rounded,
+        ChoiceChip(
+          label: Text(context.t('Find Sources')),
+          avatar: const Icon(Icons.search_rounded, size: 18),
+          showCheckmark: false,
           selected: selectedTab == 0,
-          onTap: () => onTabSelected(0),
+          onSelected: (_) => onTabSelected(0),
         ),
-        const SizedBox(width: AppSpacing.sm),
-        _WatchTab(
-          label: context.t('Choose Episode'),
-          icon: Icons.list_rounded,
+        ChoiceChip(
+          label: Text(context.t('Choose Episode')),
+          avatar: const Icon(Icons.list_rounded, size: 18),
+          showCheckmark: false,
           selected: selectedTab == 1,
-          enabled: hasEpisodes,
-          onTap: hasEpisodes ? () => onTabSelected(1) : null,
+          onSelected: hasEpisodes ? (_) => onTabSelected(1) : null,
         ),
       ],
-    );
-  }
-}
-
-class _WatchTab extends StatelessWidget {
-  const _WatchTab({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    this.enabled = true,
-    this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final bool enabled;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Color fgColor = selected
-        ? scheme.primary
-        : enabled
-        ? scheme.onSurface.withValues(alpha: 0.65)
-        : scheme.onSurface.withValues(alpha: 0.3);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.all(AppRadius.lg),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.primary.withValues(alpha: 0.12)
-              : Colors.transparent,
-          borderRadius: AppRadius.all(AppRadius.lg),
-          border: Border.all(
-            color: selected ? scheme.primary : AppColors.border,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(icon, size: 16, color: fgColor),
-            const SizedBox(width: AppSpacing.xs),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: fgColor,
-                fontWeight: selected ? FontWeight.w700 : null,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -1,6 +1,8 @@
 import 'dart:ui';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +22,13 @@ import 'features/settings/application/settings_state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    for (final font in ['Rubik', 'SourceSerif4']) {
+      yield LicenseEntryWithLineBreaks([
+        font,
+      ], await rootBundle.loadString('assets/fonts/$font-OFL.txt'));
+    }
+  });
   // MiruShin intentionally opens one Drift database per AniList workspace.
   // They use separate files and are shared through providers by database name.
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;

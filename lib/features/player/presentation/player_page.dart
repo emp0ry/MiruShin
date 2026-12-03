@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/theme/editorial_theme.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/utils/app_wakelock.dart';
 import '../../../core/widgets/tv_focusable.dart';
@@ -5293,32 +5294,53 @@ Future<void> _showMenuSheet(
   String title,
   List<Widget> children,
 ) {
-  Widget sheet = SafeArea(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 560),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-        children: <Widget>[
-          Text(
-            context.t(title),
-            style: Theme.of(
-              context,
-            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          ...children,
-        ],
-      ),
-    ),
-  );
-  if (TvPlatform.isAndroidTv) {
-    sheet = _TvMenuSheetFocus(child: sheet);
-  }
+  final ThemeData theme = EditorialTheme.fromLegacy(Theme.of(context));
+  final BottomSheetThemeData sheetTheme = theme.bottomSheetTheme;
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: Theme.of(context).colorScheme.surface,
+    backgroundColor: sheetTheme.backgroundColor,
+    shape: sheetTheme.shape,
+    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 600),
     showDragHandle: true,
-    builder: (BuildContext context) => sheet,
+    builder: (BuildContext sheetContext) {
+      Widget content = SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      sheetContext.t(title),
+                      style: theme.textTheme.headlineMedium,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: MaterialLocalizations.of(
+                    sheetContext,
+                  ).closeButtonTooltip,
+                  onPressed: () => Navigator.of(sheetContext).pop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Divider(),
+            const SizedBox(height: 8),
+            ...children,
+          ],
+        ),
+      );
+      if (TvPlatform.isAndroidTv) {
+        content = _TvMenuSheetFocus(child: content);
+      }
+      return Theme(data: theme, child: content);
+    },
   );
 }
 

@@ -26,6 +26,7 @@ import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
+import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
@@ -74,79 +75,57 @@ class _AddonHero extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return GlassCard(
-      padding: const EdgeInsets.all(AppSpacing.xxl),
-      radius: AppRadius.xxl,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: <Widget>[
-              MetadataChip(label: context.t('Sora module runtime')),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(
-            context.t('Sora Addons'),
-            style: Theme.of(context).textTheme.headlineLarge,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            context.t(
-              'Install Sora-compatible JSON modules by URL. MiruShin keeps a local working copy, updates safely, and lets media pages search enabled addons as sources.',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        PageHeading(context.t('Sora Addons')),
+        const SizedBox(height: AppSpacing.lg),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: <Widget>[
+            FilledButton.icon(
+              onPressed: state.previewing || state.updating
+                  ? null
+                  : () => _showAddAddonDialog(context),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(context.t('Add Addon')),
             ),
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.md,
-            children: <Widget>[
-              FilledButton.icon(
-                onPressed: state.previewing || state.updating
-                    ? null
-                    : () => _showAddAddonDialog(context),
-                icon: const Icon(Icons.add_rounded),
-                label: Text(context.t('Add Addon')),
+            OutlinedButton.icon(
+              onPressed: () => context.push(AppRoutes.addonsSources),
+              icon: const Icon(Icons.travel_explore_rounded),
+              label: Text(context.t('Sources')),
+            ),
+            OutlinedButton.icon(
+              onPressed: state.installed.isEmpty || state.updating
+                  ? null
+                  : () => ref.read(soraAddonsProvider.notifier).updateAll(),
+              icon: const Icon(Icons.update_rounded),
+              label: Text(
+                state.updating
+                    ? context.t('Updating...')
+                    : context.t('Update All'),
               ),
-              OutlinedButton.icon(
-                onPressed: () => context.push(AppRoutes.addonsSources),
-                icon: const Icon(Icons.travel_explore_rounded),
-                label: Text(context.t('Sources')),
-              ),
-              OutlinedButton.icon(
-                onPressed: state.installed.isEmpty || state.updating
-                    ? null
-                    : () => ref.read(soraAddonsProvider.notifier).updateAll(),
-                icon: const Icon(Icons.update_rounded),
-                label: Text(
-                  state.updating
-                      ? context.t('Updating...')
-                      : context.t('Update All'),
-                ),
-              ),
-              OutlinedButton.icon(
-                onPressed: state.installed.isEmpty || state.updating
-                    ? null
-                    : () => _exportAddons(context, ref),
-                icon: const Icon(Icons.file_upload_outlined),
-                label: Text(context.t('Export')),
-              ),
-              OutlinedButton.icon(
-                onPressed: state.updating || state.previewing
-                    ? null
-                    : () => _importAddons(context, ref),
-                icon: const Icon(Icons.file_download_outlined),
-                label: Text(context.t('Import')),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          _TrustWarning(error: state.error),
-        ],
-      ),
+            ),
+            OutlinedButton.icon(
+              onPressed: state.installed.isEmpty || state.updating
+                  ? null
+                  : () => _exportAddons(context, ref),
+              icon: const Icon(Icons.file_upload_outlined),
+              label: Text(context.t('Export')),
+            ),
+            OutlinedButton.icon(
+              onPressed: state.updating || state.previewing
+                  ? null
+                  : () => _importAddons(context, ref),
+              icon: const Icon(Icons.file_download_outlined),
+              label: Text(context.t('Import')),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        _TrustWarning(error: state.error),
+      ],
     );
   }
 }

@@ -15,6 +15,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
+import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
@@ -373,9 +374,17 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
           .watch(localLibraryProvider)
           .where((LibraryItem item) => item.mediaItem.id.startsWith('tmdb:'))
           .toList(growable: false);
-      return _LocalLibraryView(
-        key: ValueKey<String>('local-library:$workspaceId'),
-        items: localLibrary,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const _LibraryHeading(),
+          Expanded(
+            child: _LocalLibraryView(
+              key: ValueKey<String>('local-library:$workspaceId'),
+              items: localLibrary,
+            ),
+          ),
+        ],
       );
     }
 
@@ -390,61 +399,75 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     // controller and otherwise throws as soon as any folder is scrolled.
     // The library header is static, so independent folder scroll views are the
     // correct ownership model here and retain native desktop scrollbars.
+    return Column(
+      key: const ValueKey<String>('library-page-scroll-view'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const _LibraryHeading(),
+        CatalogOfflineBanner(
+          horizontalInset: AppSpacing.lg,
+          noticeProvider: libraryOfflineNoticeProvider,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            0,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
+          child: TabBar(
+            controller: _mainTab,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            dividerColor: Theme.of(context).dividerColor,
+            tabs: <Widget>[
+              Tab(text: context.t('Anime')),
+              Tab(text: context.t('Manga')),
+            ],
+          ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _mainTab,
+            children: <Widget>[
+              _refreshable(
+                'anime',
+                _AniListDataTab(
+                  key: ValueKey<String>('anime-library:$workspaceId'),
+                  connected: animeConnected,
+                  mediaType: 'ANIME',
+                  defaultPage: settings.anilistLibraryDefaultPage,
+                  emptyMessage:
+                      'Add anime to your MiruShin Library to see it here.',
+                ),
+              ),
+              _refreshable(
+                'manga',
+                _AniListDataTab(
+                  key: ValueKey<String>('manga-library:$workspaceId'),
+                  connected: mangaConnected,
+                  mediaType: 'MANGA',
+                  defaultPage: settings.anilistLibraryDefaultPage,
+                  emptyMessage:
+                      'Add manga to your MiruShin Library to see it here.',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LibraryHeading extends StatelessWidget {
+  const _LibraryHeading();
+
+  @override
+  Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.lg),
-      child: Column(
-        key: const ValueKey<String>('library-page-scroll-view'),
-        children: <Widget>[
-          CatalogOfflineBanner(
-            horizontalInset: AppSpacing.lg,
-            noticeProvider: libraryOfflineNoticeProvider,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              0,
-              AppSpacing.lg,
-              AppSpacing.sm,
-            ),
-            child: TabBar(
-              controller: _mainTab,
-              tabs: <Widget>[
-                Tab(text: context.t('Anime')),
-                Tab(text: context.t('Manga')),
-              ],
-            ),
-          ),
-          Expanded(
-            child: TabBarView(
-              controller: _mainTab,
-              children: <Widget>[
-                _refreshable(
-                  'anime',
-                  _AniListDataTab(
-                    key: ValueKey<String>('anime-library:$workspaceId'),
-                    connected: animeConnected,
-                    mediaType: 'ANIME',
-                    defaultPage: settings.anilistLibraryDefaultPage,
-                    emptyMessage:
-                        'Add anime to your MiruShin Library to see it here.',
-                  ),
-                ),
-                _refreshable(
-                  'manga',
-                  _AniListDataTab(
-                    key: ValueKey<String>('manga-library:$workspaceId'),
-                    connected: mangaConnected,
-                    mediaType: 'MANGA',
-                    defaultPage: settings.anilistLibraryDefaultPage,
-                    emptyMessage:
-                        'Add manga to your MiruShin Library to see it here.',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+      child: PageHeading(context.t('Library')),
     );
   }
 }
@@ -998,13 +1021,29 @@ class _AniListTabContent extends StatelessWidget {
         CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: NeutralPlaceholder(
-                title: 'Library is empty',
-                message: emptyMessage,
-                icon: Icons.video_library_rounded,
-                height: 300,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.sm,
+                AppSpacing.lg,
+                AppSpacing.xl,
+              ),
+              sliver: SliverToBoxAdapter(
+                child: NeutralPlaceholder(
+                  title: 'Library is empty',
+                  message: emptyMessage,
+                  icon: Icons.video_library_outlined,
+                  height: 300,
+                  action: FilledButton.tonalIcon(
+                    onPressed: () => context.go(
+                      AppRoutes.discoveryPath(
+                        anilistKind: mediaType.toLowerCase(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.explore_outlined),
+                    label: Text(context.t('Discovery')),
+                  ),
+                ),
               ),
             ),
           ],
@@ -5084,12 +5123,22 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
     final bool hasDownloads = downloadCount > 0;
 
     if (widget.items.isEmpty && !hasDownloads) {
-      return NeutralPlaceholder(
-        title: 'Library is empty',
-        message:
-            'Browse titles and add them here, or connect AniList in Settings.',
-        icon: Icons.video_library_rounded,
-        height: 300,
+      return Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: NeutralPlaceholder(
+            title: 'Library is empty',
+            message: 'Browse titles and add them here.',
+            icon: Icons.video_library_outlined,
+            height: 300,
+            action: FilledButton.tonalIcon(
+              onPressed: () => context.go(AppRoutes.discovery),
+              icon: const Icon(Icons.explore_outlined),
+              label: Text(context.t('Discovery')),
+            ),
+          ),
+        ),
       );
     }
 
@@ -5120,11 +5169,12 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                       onChanged: (_) => setState(() {}),
                       textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
-                        hintText: 'Search library…',
+                        hintText: context.t('Search library…'),
                         prefixIcon: const Icon(Icons.search_rounded, size: 20),
                         suffixIcon: _search.text.isNotEmpty
                             ? IconButton(
                                 icon: const Icon(Icons.clear_rounded, size: 18),
+                                tooltip: context.t('Clear search'),
                                 onPressed: () {
                                   _search.clear();
                                   setState(() {});

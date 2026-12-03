@@ -1643,5 +1643,20 @@
   "Library refresh is paused until Google Drive is ready.": "Google Driveの準備ができるまでライブラリの更新を一時停止しています。",
   "Saved playback differences": "再生位置の差分",
   "Playback positions are kept for review. Library sync continues automatically.": "再生位置は確認用に保存されます。ライブラリは自動で同期されます。",
-  "Choose a position if you want to change where playback resumes.": "再開位置を変更する場合は、位置を選んでください。"
+  "Choose a position if you want to change where playback resumes.": "再開位置を変更する場合は、位置を選んでください。",
+  "Search": "検索",
+  "Featured": "注目作品",
+  "Search titles": "作品を検索",
+  "Clear search": "検索をクリア",
+  "Try a different title or change your filters.": "別の作品名で検索するか、フィルターを変更してください。",
+  "Preferences": "表示と言語",
+  "Playback": "再生",
+  "Data and storage": "データとストレージ",
+  "App information": "アプリ情報",
+  "Browse titles and add them here.": "作品を探してライブラリに追加しましょう。",
+  "Browse by": "表示順",
+  "Sign in with AniList to see your profile and activity.": "AniList にログインすると、プロフィールとアクティビティを表示できます。",
+  "No scheduled releases": "リリース予定はありません",
+  "Try another date or change your filters.": "別の日付を選ぶか、フィルターを変更してください。",
+  "Scheduled releases": "リリース予定"
 }

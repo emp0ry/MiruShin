@@ -32,6 +32,7 @@ class ResponsiveGrid extends StatelessWidget {
     this.maxColumnsForWidth,
     this.spacing = AppSpacing.lg,
     this.childAspectRatio = 0.62,
+    this.mainAxisExtent,
     this.physics = const NeverScrollableScrollPhysics(),
     this.shrinkWrap = true,
     this.clipBehavior = Clip.hardEdge,
@@ -45,6 +46,7 @@ class ResponsiveGrid extends StatelessWidget {
   final int Function(double availableWidth)? maxColumnsForWidth;
   final double spacing;
   final double childAspectRatio;
+  final double? mainAxisExtent;
   final ScrollPhysics physics;
   final bool shrinkWrap;
   final Clip clipBehavior;
@@ -71,6 +73,7 @@ class ResponsiveGrid extends StatelessWidget {
             crossAxisSpacing: spacing,
             mainAxisSpacing: spacing,
             childAspectRatio: childAspectRatio,
+            mainAxisExtent: mainAxisExtent,
           ),
           itemBuilder: itemBuilder,
         );

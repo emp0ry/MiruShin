@@ -155,10 +155,13 @@ class AniListApiClient {
       _ =>
         trimmed.isEmpty
             ? getPopularCatalog(kind: kind, page: page, perPage: perPage)
-            : (mediaType == 'ANIME' &&
-                      shikimori != null &&
-                      _hasCyrillic(trimmed)
-                  ? _searchByCyrillic(trimmed, page, perPage: perPage)
+            : (shikimori != null && _hasCyrillic(trimmed)
+                  ? _searchByCyrillic(
+                      trimmed,
+                      page,
+                      perPage: perPage,
+                      isManga: mediaType == 'MANGA',
+                    )
                   : _mediaSearchPage(
                       mediaType,
                       trimmed,
@@ -199,6 +202,30 @@ class AniListApiClient {
       ),
     };
   }
+
+  Future<Map<String,List<MediaItem>>> getBoardHead({required int perPage}) async {
+    const sorts = {'Trending':'TRENDING_DESC','Popular':'POPULARITY_DESC','Top Rated':'SCORE_DESC'};
+    final sections = sorts.entries.indexed.map((entry) {
+      final visuals = entry.$2.key == 'Top Rated' ? 'bannerImage description(asHtml:false)' : '';
+      return 's${entry.$1}: Page(page:1,perPage:\$count) { media(type:ANIME,sort:${entry.$2.value}$_isAdultClause) { $_posterFields $visuals } }';
+    }).join('\n');
+    final data = await _post('query BoardHead(\$count:Int!) { $sections }', {'count':perPage});
+    final lists = <String,List<MediaItem>>{};
+    for(final (i,name) in sorts.keys.indexed) {
+      final raw = (data['s$i'] as Map?)?['media'];
+      if(raw is! List) throw const FormatException('Incomplete AniList Board');
+      lists[name] = raw.whereType<Map<String,dynamic>>().map(_mediaFromJson).toList();
+    }
+    if(!_wantsRussian) return lists;
+    final translated = await localizeCatalogTitles(lists.values.expand((list)=>list).toList());
+    final titles = {for(final item in translated) item.id:item.title};
+    return lists.map((name,items)=>MapEntry(name,[for(final item in items) item.copyWith(title:titles[item.id])]));
+  }
+
+  static const _posterFields = '''
+    id idMal type title { romaji english native } coverImage { extraLarge }
+    averageScore genres episodes chapters duration startDate { year } status isAdult
+  ''';
 
   Future<List<MediaItem>> getTrendingCatalog({
     required String kind,
@@ -590,26 +617,35 @@ class AniListApiClient {
 
   static bool _hasCyrillic(String text) => RegExp(r'[а-яёА-ЯЁ]').hasMatch(text);
 
-  Future<List<MediaItem>> _enrichWithRussian(List<MediaItem> items) async {
+  Future<List<MediaItem>> _enrichWithRussian(
+    List<MediaItem> items, {
+    bool resolveMissingTitles = true,
+  }) async {
     if (items.isEmpty) return items;
-    // The batch endpoint is anime-only; manga entries skip it and resolve
-    // through the per-item (manga-aware) fallback below.
-    final List<int> malIds = items
-        .where((MediaItem i) => !_itemIsManga(i))
-        .map((MediaItem i) => int.tryParse(i.externalIds['mal'] ?? ''))
-        .whereType<int>()
-        .toList();
-    final Map<int, String> russianTitles = malIds.isEmpty
-        ? const <int, String>{}
-        : await shikimori!.batchRussianTitles(malIds);
+    final animeIds = <int>[];
+    final mangaIds = <int>[];
+    for (final item in items) {
+      final id = _malIdForItem(item);
+      if (id != null) (_itemIsManga(item) ? mangaIds : animeIds).add(id);
+    }
+    final titles = await Future.wait([
+      if (animeIds.isEmpty)
+        Future.value(const <int, String>{})
+      else
+        shikimori!.batchRussianTitles(animeIds),
+      if (mangaIds.isEmpty)
+        Future.value(const <int, String>{})
+      else
+        shikimori!.batchRussianMangaTitles(mangaIds),
+    ]);
     final Map<int, String?> resolvedTitlesByIndex = <int, String?>{};
     final List<int> fallbackIndexes = <int>[];
     for (int index = 0; index < items.length; index += 1) {
       final MediaItem item = items[index];
       final int? malId = int.tryParse(item.externalIds['mal'] ?? '');
-      final String? ruTitle = malId != null ? russianTitles[malId] : null;
+      final String? ruTitle = titles[_itemIsManga(item) ? 1 : 0][malId];
       if (ruTitle == null || ruTitle.isEmpty) {
-        fallbackIndexes.add(index);
+        if (resolveMissingTitles) fallbackIndexes.add(index);
       } else {
         resolvedTitlesByIndex[index] = ruTitle;
       }
@@ -645,13 +681,29 @@ class AniListApiClient {
 
   Future<List<MediaItem>> _catalogRussianTitles(List<MediaItem> items) async {
     final context = CatalogRequestContext.current;
-    if (context == null) return _enrichWithRussian(items);
+    if (context == null) {
+      // Board and other public reads are usable before optional RU metadata.
+      final translation = CatalogRequestContext(
+        timeout: const Duration(seconds: 3),
+        priority: CatalogRequestPriority.background,
+      );
+      try {
+        return await translation.run(
+          () => _enrichWithRussian(items, resolveMissingTitles: false),
+        );
+      } on CatalogRequestTimeout {
+        return items;
+      }
+    }
     final cached = items
         .map((item) {
           final malId = int.tryParse(item.externalIds['mal'] ?? '');
-          final title = malId == null || _itemIsManga(item)
+          final title = malId == null
               ? null
-              : shikimori?.cachedRussianTitle(malId);
+              : shikimori?.cachedRussianTitle(
+                  malId,
+                  isManga: _itemIsManga(item),
+                );
           return title == null ? item : item.copyWith(title: title);
         })
         .toList(growable: false);
@@ -713,58 +765,54 @@ class AniListApiClient {
     String query,
     int page, {
     int perPage = 20,
+    bool isManga = false,
   }) async {
-    final List<ShikimoriSearchHit> hits = await shikimori!.searchByQuery(
+    final mediaType = isManga ? 'MANGA' : 'ANIME';
+    final hits = await shikimori!.searchByQuery(
       query,
       limit: perPage,
+      page: page,
+      isManga: isManga,
     );
-    if (hits.isEmpty) {
-      // Preserve the AniList text-search fallback when Shikimori has no results.
-      return _animePage(
-        '''
-        query SearchAnime(\$search: String, \$page: Int, \$perPage: Int) {
-          Page(page: \$page, perPage: \$perPage) {
-            media(type: ANIME, search: \$search, sort: POPULARITY_DESC) {
-              $_mediaFields
-            }
-          }
-        }
-        ''',
-        <String, dynamic>{'search': query, 'page': page, 'perPage': perPage},
-      );
+    CatalogRequestContext.current?.check();
+    final byId = <int, ShikimoriSearchHit>{};
+    for (final hit in hits) {
+      if (hit.malId > 0) byId.putIfAbsent(hit.malId, () => hit);
     }
-    final List<int> malIds = hits
-        .map((ShikimoriSearchHit h) => h.malId)
-        .toList();
-    final List<MediaItem> items = await _fetchByMalIds(malIds, page: page);
-    if (!_wantsRussian) return items;
-    final Map<int, String> russianMap = <int, String>{
-      for (final ShikimoriSearchHit h in hits)
-        if (h.russian.isNotEmpty) h.malId: h.russian,
-    };
-    return items.map((MediaItem item) {
-      final int? malId = int.tryParse(item.externalIds['mal'] ?? '');
-      final String? ruTitle = malId != null ? russianMap[malId] : null;
-      return ruTitle != null ? item.copyWith(title: ruTitle) : item;
-    }).toList();
+    if (byId.isEmpty) {
+      return _mediaSearchPage(mediaType, query, page, perPage: perPage);
+    }
+    final items = await _fetchByMalIds(
+      byId.keys.toList(),
+      mediaType: mediaType,
+    );
+    final byMalId = {for (final item in items) _malIdForItem(item): item};
+    // Shikimori already selected the requested page and ranked those matches.
+    return [
+      for (final id in byId.keys)
+        if (byMalId[id] case final item?)
+          _wantsRussian && byId[id]!.russian.isNotEmpty
+              ? item.copyWith(title: byId[id]!.russian)
+              : item,
+    ];
   }
 
   Future<List<MediaItem>> _fetchByMalIds(
     List<int> malIds, {
-    int page = 1,
-  }) async {
-    if (malIds.isEmpty) return const <MediaItem>[];
+    String mediaType = 'ANIME',
+  }) {
+    if (malIds.isEmpty) return Future.value(const <MediaItem>[]);
     return _mediaPage(
-      '''
-      query MediaByMalIds(\$ids: [Int], \$page: Int) {
-        Page(page: \$page, perPage: 20) {
-          media(type: ANIME, idMal_in: \$ids, sort: POPULARITY_DESC$_isAdultClause) {
+      """
+      query MediaByMalIds(\$ids: [Int], \$count: Int, \$type: MediaType) {
+        Page(page: 1, perPage: \$count) {
+          media(type: \$type, idMal_in: \$ids$_isAdultClause) {
             $_mediaFields
           }
         }
       }
-      ''',
-      <String, dynamic>{'ids': malIds, 'page': page},
+      """,
+      {'ids': malIds, 'count': malIds.length.clamp(1, 50), 'type': mediaType},
     );
   }
 
@@ -1860,10 +1908,13 @@ class AniListApiClient {
     required DateTime to,
     int page = 1,
   }) async {
+    final events = <String, CalendarItem>{};
+    while (true) {
     final Map<String, dynamic> data = await _post(
       r'''
       query Airing($page: Int, $from: Int, $to: Int) {
         Page(page: $page, perPage: 50) {
+          pageInfo { hasNextPage }
           airingSchedules(
             airingAt_greater: $from,
             airingAt_lesser: $to,
@@ -1882,19 +1933,20 @@ class AniListApiClient {
       ''',
       <String, dynamic>{
         'page': page,
-        'from': from.millisecondsSinceEpoch ~/ 1000,
+        'from': from.millisecondsSinceEpoch ~/ 1000 - 1,
         'to': to.millisecondsSinceEpoch ~/ 1000,
       },
     );
     final Object? pageData = data['Page'];
-    if (pageData is! Map<String, dynamic>) return const <CalendarItem>[];
+    if (pageData is! Map<String, dynamic>) throw const FormatException("Incomplete airing schedule");
     final Object? schedules = pageData['airingSchedules'];
-    if (schedules is! List<dynamic>) return const <CalendarItem>[];
-    return schedules
+    if (schedules is! List<dynamic>) throw const FormatException("Incomplete airing schedule");
+    final entries = schedules
         .whereType<Map<String, dynamic>>()
         .map((Map<String, dynamic> json) {
           final Object? mediaJson = json['media'];
           if (mediaJson is! Map<String, dynamic>) return null;
+          if (!showAdultContent && mediaJson['isAdult'] == true) return null;
           final MediaItem media = _mediaFromJson(mediaJson);
           final DateTime? date = _epochToDateTime(_int(json['airingAt']));
           if (date == null) return null;
@@ -1910,7 +1962,12 @@ class AniListApiClient {
           );
         })
         .whereType<CalendarItem>()
-        .toList(growable: false);
+        ;
+      for (final entry in entries) { events[entry.id] = entry; }
+      if ((pageData['pageInfo'] as Map?)?['hasNextPage'] != true || schedules.isEmpty) break;
+      page++;
+    }
+    return events.values.toList();
   }
 
   Future<List<CalendarItem>> getAiringAnime({
@@ -1925,6 +1982,20 @@ class AniListApiClient {
       _wantsRussian
       ? _enrichWithRussian(items)
       : Future<List<MediaItem>>.value(items);
+
+  Future<List<MediaItem>> localizeCatalogTitles(List<MediaItem> items) =>
+      _wantsRussian ? _catalogRussianTitles(items) : Future.value(items);
+
+  Future<MediaItem> localizeCatalogDetails(MediaItem item) async {
+    if (!_wantsRussian) return item;
+    final details = await _russianDetailsForItem(item);
+    if (details == null) return item;
+    return item.copyWith(
+      title: details.title.isEmpty ? null : details.title,
+      overview: details.description.isEmpty ? null : details.description,
+      trailer: _russianTrailerFromDetails(details),
+    );
+  }
 
   Future<MediaItem> enrichHeroOverview(MediaItem item) async {
     MediaItem result = item;
@@ -1957,23 +2028,7 @@ class AniListApiClient {
       }
     }
 
-    if (_wantsRussian) {
-      final ShikimoriRussianDetails? details = await _russianDetailsForItem(
-        result,
-      );
-      if (details != null) {
-        final MediaTrailer? russianTrailer = _russianTrailerFromDetails(
-          details,
-        );
-        result = result.copyWith(
-          title: details.title.isNotEmpty ? details.title : null,
-          overview: details.description.isNotEmpty ? details.description : null,
-          trailer: russianTrailer,
-        );
-      }
-    }
-
-    return result;
+    return localizeCatalogDetails(result);
   }
 
   Future<({String banner, String description})?> _fetchHeroVisuals(

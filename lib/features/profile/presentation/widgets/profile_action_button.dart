@@ -28,7 +28,7 @@ class ProfileActionButton extends StatelessWidget {
       button: true,
       child: GlassCard(
         onTap: onTap,
-        radius: AppRadius.xl,
+        radius: 12,
         padding: compact
             ? const EdgeInsets.symmetric(
                 horizontal: AppSpacing.md,
@@ -112,7 +112,7 @@ class _ActionCopy extends StatelessWidget {
   Widget build(BuildContext context) {
     final Widget subtitleText = Text(
       context.t(subtitle),
-      maxLines: compact ? 1 : 2,
+      maxLines: 2,
       overflow: TextOverflow.ellipsis,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
         color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.62),

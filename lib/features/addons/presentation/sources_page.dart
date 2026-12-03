@@ -16,6 +16,7 @@ import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
+import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
@@ -43,14 +44,7 @@ class SourcesPage extends ConsumerWidget {
                   onPressed: () => goBackOrGo(context, AppRoutes.addons),
                 ),
                 const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: SectionHeader(
-                    title: context.t('Sources'),
-                    subtitle: context.t(
-                      'Add module catalogs, then browse and install addons.',
-                    ),
-                  ),
-                ),
+                Expanded(child: PageHeading(context.t('Sources'))),
               ],
             ),
             const SizedBox(height: AppSpacing.xl),

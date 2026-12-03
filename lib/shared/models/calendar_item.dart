@@ -31,4 +31,8 @@ class CalendarItem {
   final String description;
   final CalendarItemType type;
   final bool isFromLibrary;
+
+  CalendarItem withLibraryMembership(bool saved) => saved == isFromLibrary ? this : CalendarItem(
+    id:id,mediaItem:mediaItem,date:date,title:title,description:description,type:type,isFromLibrary:saved,
+  );
 }

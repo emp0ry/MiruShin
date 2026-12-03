@@ -22,7 +22,7 @@ import '../../../core/platform/tv_platform.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/glass_card.dart';
-import '../../../core/widgets/section_header.dart';
+import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -65,77 +65,196 @@ import 'widgets/library_sync_source_row.dart';
 import 'widgets/settings_widgets.dart';
 import 'widgets/support_mirushin_card.dart';
 
-class SettingsPage extends ConsumerWidget {
+enum _SettingsGroup {
+  preferences('Preferences', Icons.tune_rounded),
+  connections('Connections', Icons.link_rounded),
+  playback('Playback', Icons.play_circle_outline_rounded),
+  data('Data and storage', Icons.storage_rounded),
+  app('App information', Icons.info_outline_rounded);
+
+  const _SettingsGroup(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  _SettingsGroup _selected = _SettingsGroup.preferences;
+  final Set<_SettingsGroup> _visited = {_SettingsGroup.preferences};
+
+  void _showGroup(_SettingsGroup group) {
+    setState(() {
+      _selected = group;
+      _visited.add(group);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final SettingsState settings = ref.watch(settingsProvider);
     final SettingsController controller = ref.read(settingsProvider.notifier);
     final CatalogMode catalogMode = ref.watch(catalogModeProvider);
-    final bool showAniListSettings = catalogMode == CatalogMode.anilist;
-    final Widget content = SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SectionHeader(title: context.t('Settings')),
-          const SizedBox(height: AppSpacing.lg),
-          const _UpdateSection(),
-          if (!showAniListSettings) ...<Widget>[
-            const SupportMiruShinCard(),
-            const SizedBox(height: AppSpacing.lg),
+    final bool aniList = catalogMode == CatalogMode.anilist;
+    final Map<_SettingsGroup, List<Widget>> groups =
+        <_SettingsGroup, List<Widget>>{
+          _SettingsGroup.preferences: <Widget>[
+            _AppearanceSection(settings: settings, controller: controller),
+            _LanguageSection(
+              settings: settings,
+              controller: controller,
+              showMetadataLanguage: !aniList,
+            ),
+            if (aniList && settings.hasAniListSession)
+              const _AniListSettingsShortcutSection(),
           ],
-          if (showAniListSettings) ...<Widget>[
-            const _AccountSection(),
-            const SizedBox(height: AppSpacing.lg),
-            const SupportMiruShinCard(),
-            const SizedBox(height: AppSpacing.lg),
+          _SettingsGroup.connections: <Widget>[
+            if (aniList) const _AccountSection(),
+            if (aniList) const _TrackerConnectionsSection(),
+            const _GoogleDriveSyncSection(),
+            _ApiConnectionsSection(settings: settings, controller: controller),
+            if (DiscordRpcService.isSupported)
+              _DiscordRpcSection(settings: settings, controller: controller),
           ],
-          if (showAniListSettings && settings.hasAniListSession) ...<Widget>[
-            const _AniListSettingsShortcutSection(),
-            const SizedBox(height: AppSpacing.lg),
+          _SettingsGroup.playback: const <Widget>[
+            _PlayerEngineSection(),
+            _DownloadsSection(),
+            _WatchPartySection(),
           ],
-          const _GoogleDriveSyncSection(),
-          const SizedBox(height: AppSpacing.lg),
-          if (showAniListSettings) ...<Widget>[
-            const _TrackerConnectionsSection(),
-            const SizedBox(height: AppSpacing.lg),
+          _SettingsGroup.data: <Widget>[
+            const _LibrarySyncSection(),
+            const LibraryExportSection(),
+            const _BackupSection(),
+            const _LibraryDiagnosticsSection(),
+            _CacheSection(settings: settings, controller: controller),
           ],
-          const _LibrarySyncSection(),
-          const SizedBox(height: AppSpacing.lg),
-          const LibraryExportSection(),
-          const SizedBox(height: AppSpacing.lg),
-          _AppearanceSection(settings: settings, controller: controller),
-          const SizedBox(height: AppSpacing.lg),
-          const _WatchPartySection(),
-          const SizedBox(height: AppSpacing.lg),
-          const _PlayerEngineSection(),
-          const SizedBox(height: AppSpacing.lg),
-          _LanguageSection(
-            settings: settings,
-            controller: controller,
-            showMetadataLanguage: catalogMode == CatalogMode.tmdb,
+          _SettingsGroup.app: const <Widget>[
+            _UpdateSection(),
+            _AboutSection(),
+            SupportMiruShinCard(),
+          ],
+        };
+    final theme = Theme.of(context);
+    final Widget panes = IndexedStack(
+      index: _selected.index,
+      sizing: StackFit.expand,
+      children: <Widget>[
+        for (final group in _SettingsGroup.values)
+          if (_visited.contains(group))
+            ExcludeFocus(
+              excluding: group != _selected,
+              child: ListView(
+                key: PageStorageKey<String>('settings-${group.name}'),
+                primary: false,
+                padding: const EdgeInsets.only(bottom: 32),
+                children: [
+                  for (final section in groups[group]!)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 20),
+                      child: section,
+                    ),
+                ],
+              ),
+            )
+          else
+            const SizedBox.shrink(),
+      ],
+    );
+    final Widget content = LayoutBuilder(
+      builder: (context, constraints) {
+        final bool wide = constraints.maxWidth >= 790;
+        final Widget menu = PopupMenuButton<_SettingsGroup>(
+          tooltip: context.t('Settings'),
+          initialValue: _selected,
+          onSelected: _showGroup,
+          itemBuilder: (_) => [
+            for (final group in _SettingsGroup.values)
+              CheckedPopupMenuItem(
+                value: group,
+                checked: group == _selected,
+                child: Text(context.t(group.label)),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    context.t(_selected.label),
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+                const Icon(Icons.expand_more_rounded, size: 18),
+              ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.lg),
-          if (DiscordRpcService.isSupported) ...<Widget>[
-            _DiscordRpcSection(settings: settings, controller: controller),
-            const SizedBox(height: AppSpacing.lg),
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (wide)
+              PageHeading(context.t('Settings'))
+            else
+              OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                children: [PageHeading(context.t('Settings')), menu],
+              ),
+            const SizedBox(height: 12),
+            const Divider(),
+            Expanded(
+              child: wide
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 174,
+                          child: ListView(
+                            primary: false,
+                            padding: const EdgeInsets.only(top: 12),
+                            children: [
+                              for (final group in _SettingsGroup.values)
+                                Semantics(
+                                  selected: _selected == group,
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding:
+                                        const EdgeInsetsDirectional.only(
+                                          start: 2,
+                                          end: 6,
+                                        ),
+                                    leading: Icon(group.icon, size: 17),
+                                    minLeadingWidth: 17,
+                                    horizontalTitleGap: 10,
+                                    title: Text(context.t(group.label)),
+                                    selected: _selected == group,
+                                    selectedColor: theme.colorScheme.primary,
+                                    onTap: () => _showGroup(group),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const VerticalDivider(width: 1),
+                        const SizedBox(width: 28),
+                        Expanded(child: panes),
+                      ],
+                    )
+                  : panes,
+            ),
           ],
-          _ApiConnectionsSection(settings: settings, controller: controller),
-          const SizedBox(height: AppSpacing.lg),
-          const _DownloadsSection(),
-          const SizedBox(height: AppSpacing.lg),
-          const _BackupSection(),
-          const SizedBox(height: AppSpacing.lg),
-          const _LibraryDiagnosticsSection(),
-          const SizedBox(height: AppSpacing.lg),
-          _CacheSection(settings: settings, controller: controller),
-          const SizedBox(height: AppSpacing.lg),
-          const _AboutSection(),
-        ],
-      ),
+        );
+      },
     );
     return AdaptivePage(
+      maxWidth: 1080,
       child: TvPlatform.isAndroidTv
           ? TvDirectionalFocus(child: content)
           : content,
@@ -1601,8 +1720,11 @@ class _AppearanceSection extends StatelessWidget {
         ),
         SettingsRow(
           title: context.t('Startup page'),
+          stackBreakpoint: 330,
           trailing: DropdownButton<AppStartupPage>(
             value: settings.startupPage,
+            underline: const SizedBox.shrink(),
+            isExpanded: true,
             items: AppStartupPage.values
                 .map(
                   (AppStartupPage page) => DropdownMenuItem<AppStartupPage>(
@@ -2270,95 +2392,18 @@ class _ThemeModeSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color accent = Theme.of(context).colorScheme.primary;
-    return SizedBox(
-      height: 48,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: AppThemeMode.values
-              .map(
-                (AppThemeMode mode) => Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.sm),
-                  child: _ThemeModeOption(
-                    mode: mode,
-                    selected: value == mode,
-                    accent: accent,
-                    onTap: () => onChanged(mode),
-                  ),
-                ),
-              )
-              .toList(),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemeModeOption extends StatelessWidget {
-  const _ThemeModeOption({
-    required this.mode,
-    required this.selected,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final AppThemeMode mode;
-  final bool selected;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: context.t(mode.labelKey),
-      child: InkWell(
-        borderRadius: AppRadius.all(AppRadius.md),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          constraints: const BoxConstraints(minWidth: 104),
-          height: 46,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: 0.22)
-                : Theme.of(context).cardColor.withValues(alpha: 0.12),
-            borderRadius: AppRadius.all(AppRadius.md),
-            border: Border.all(
-              color: selected
-                  ? accent.withValues(alpha: 0.72)
-                  : Theme.of(context).dividerColor,
-            ),
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: [
+        for (final mode in AppThemeMode.values)
+          ChoiceChip(
+            label: Text(context.t(mode.labelKey)),
+            showCheckmark: false,
+            selected: value == mode,
+            onSelected: (_) => onChanged(mode),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(
-                mode.icon,
-                size: 18,
-                color: selected
-                    ? accent
-                    : Theme.of(context).textTheme.labelMedium?.color,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Text(
-                context.t(mode.labelKey),
-                overflow: TextOverflow.ellipsis,
-                maxLines: 1,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: selected
-                      ? accent
-                      : Theme.of(context).textTheme.labelLarge?.color,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      ],
     );
   }
 }
@@ -2475,11 +2520,45 @@ class _LanguageSection extends StatelessWidget {
       children: <Widget>[
         SettingsRow(
           title: context.t('App language'),
+          stackBreakpoint: 330,
           trailing: _LanguageDropdown(
             value: settings.appLocale,
             onChanged: controller.setAppLocale,
           ),
         ),
+        if (!showMetadataLanguage && !settings.hasAniListSession)
+          SettingsRow(
+            title: context.t('Title language'),
+            stackBreakpoint: 330,
+            trailing: DropdownButton<String>(
+              value: switch (settings.anilistTitleLanguage) {
+                'ENGLISH' ||
+                'NATIVE' ||
+                'RUSSIAN' => settings.anilistTitleLanguage,
+                _ => 'ROMAJI',
+              },
+              isExpanded: true,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final (value, label) in const [
+                  ('ROMAJI', 'Romaji'),
+                  ('ENGLISH', 'English'),
+                  ('NATIVE', 'Native'),
+                  ('RUSSIAN', 'Russian (Shikimori)'),
+                ])
+                  DropdownMenuItem(
+                    value: value,
+                    child: Text(
+                      context.t(label),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) controller.setAniListTitleLanguage(value);
+              },
+            ),
+          ),
         if (showMetadataLanguage) ...<Widget>[
           SettingsRow(
             title: context.t('Metadata language'),
@@ -2504,6 +2583,8 @@ class _LanguageDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DropdownButton<Locale?>(
+      underline: const SizedBox.shrink(),
+      isExpanded: true,
       value: value,
       hint: Text(context.t('System')),
       items: <DropdownMenuItem<Locale?>>[
@@ -2516,6 +2597,8 @@ class _LanguageDropdown extends StatelessWidget {
             value: language.locale,
             child: Text(
               '${context.t(language.labelKey)} · ${language.nativeName}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ),

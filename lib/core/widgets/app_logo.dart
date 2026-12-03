@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../app/localization/app_localizations.dart';
-import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
 
@@ -19,23 +18,23 @@ class AppLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color accent = Theme.of(context).colorScheme.primary;
+    final ColorScheme colors = Theme.of(context).colorScheme;
     final Widget logo = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Container(
-          width: 48,
-          height: 48,
+          width: 38,
+          height: 38,
           decoration: BoxDecoration(
-            gradient: AppGradients.accent(accent),
-            borderRadius: AppRadius.all(AppRadius.md),
+            color: colors.primary.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(6),
           ),
           child: Center(
             child: Text(
               '新',
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: Colors.white,
-                fontSize: 28,
+                color: colors.primary,
+                fontSize: 24,
                 fontWeight: FontWeight.w600,
                 height: 1,
               ),
@@ -52,17 +51,33 @@ class AppLogo extends StatelessWidget {
                 Text(
                   context.t('app_name'),
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleLarge,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.65,
+                  ),
                 ),
-                Text(
-                  taglineOverride ?? context.t('app_tagline'),
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
+                if (taglineOverride != null)
+                  Text(
+                    taglineOverride!,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w400,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
               ],
             ),
           ),
         ],
+        if (!compact && taglineOverride != null && onPressed != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 6),
+            child: Icon(
+              Icons.unfold_more_rounded,
+              color: colors.onSurfaceVariant,
+              size: 15,
+            ),
+          ),
       ],
     );
     if (onPressed == null) return logo;

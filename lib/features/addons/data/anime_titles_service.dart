@@ -34,7 +34,6 @@ class AnimeTitles {
 /// Provider IDs are verified; title-only enrichment never creates a binding.
 class AnimeTitlesService {
   static const String _anilistEndpoint = 'https://graphql.anilist.co';
-  static const String _jikanBase = 'https://api.jikan.moe/v4';
   static const String _shikimoriEndpoint = 'https://shikimori.one/api/graphql';
 
   // Persistent cache TTL: 7 days (Russian titles rarely change).
@@ -74,7 +73,7 @@ class AnimeTitlesService {
   }
 
   /// Each provider publishes independently. Russian enrichment never awaits
-  /// AniList/Jikan, and cancelling a consumer cancels all of its HTTP requests.
+  /// AniList, and cancelling a consumer cancels all of its HTTP requests.
   static Stream<AnimeTitles> watch({
     String? anilistId,
     String? malId,
@@ -127,27 +126,23 @@ class AnimeTitlesService {
       return AnimeTitles(
         english: field((t) => t.english, [
           'anilist',
-          'jikan',
           'shiki',
           'cache',
         ]),
         japanese: field((t) => t.japanese, [
           'anilist',
-          'jikan',
           'shiki',
           'cache',
         ]),
-        romaji: field((t) => t.romaji, ['anilist', 'jikan', 'shiki', 'cache']),
+        romaji: field((t) => t.romaji, ['anilist', 'shiki', 'cache']),
         russian: field((t) => t.russian, ['shiki', 'cache']),
         settledProviders: Set.unmodifiable(settled),
       );
     }
 
     final jobs = <String, Future<AnimeTitles> Function()>{
-      if ((anilistId ?? '').isNotEmpty && languageCodes.any((c) => c != 'ru'))
-        'anilist': () => _fromAniList(client, anilistId!),
-      if ((malId ?? '').isNotEmpty && languageCodes.any((c) => c != 'ru'))
-        'jikan': () => _fromJikan(client, malId!),
+      if ((int.tryParse(anilistId ?? '') ?? int.tryParse(malId ?? '') ?? 0) > 0 && languageCodes.any((c) => c != 'ru'))
+        'anilist': () => _fromAniList(client, int.tryParse(anilistId ?? '') ?? int.parse(malId!), byMal: int.tryParse(anilistId ?? '') == null),
       'shiki': () async {
         final exact = await _withRetry429(
           () => _fromShikimori(client, malId, shikimoriId, candidates),
@@ -242,10 +237,10 @@ class AnimeTitlesService {
 
   // AniList
 
-  static Future<AnimeTitles> _fromAniList(Dio dio, String anilistId) async {
-    const String query = r'''
-query ($id: Int) {
-  Media(id: $id, type: ANIME) {
+  static Future<AnimeTitles> _fromAniList(Dio dio, int id, {required bool byMal}) async {
+    final String query = '''
+query (\$id: Int) {
+  Media(${byMal ? 'idMal' : 'id'}: \$id, type: ANIME) {
     title { english romaji native }
   }
 }''';
@@ -253,7 +248,7 @@ query ($id: Int) {
       _anilistEndpoint,
       data: <String, dynamic>{
         'query': query,
-        'variables': <String, dynamic>{'id': int.parse(anilistId)},
+        'variables': <String, dynamic>{'id': id},
       },
       options: Options(
         headers: <String, String>{'Content-Type': 'application/json'},
@@ -268,41 +263,6 @@ query ($id: Int) {
       romaji: _str(title['romaji']),
       japanese: _str(title['native']),
     );
-  }
-
-  // Jikan (unofficial MAL REST)
-
-  static Future<AnimeTitles> _fromJikan(Dio dio, String malId) async {
-    final Response<dynamic> response = await dio.get<dynamic>(
-      '$_jikanBase/anime/$malId',
-    );
-    final Object? data = response.data;
-    if (data is! Map) return const AnimeTitles();
-    final Object? d = data['data'];
-    if (d is! Map) return const AnimeTitles();
-
-    String english = _str(d['title_english']);
-    String japanese = _str(d['title_japanese']);
-    // `title` field is usually the romanized/default title
-    String romaji = _str(d['title']);
-
-    final Object? titles = d['titles'];
-    if (titles is List) {
-      for (final Object? t in titles) {
-        if (t is! Map) continue;
-        final String type = _str(t['type']).toLowerCase();
-        final String ttl = _str(t['title']);
-        if (ttl.isEmpty) continue;
-        if (type == 'english' && english.isEmpty) english = ttl;
-        if ((type == 'japanese' || type == 'ja') && japanese.isEmpty) {
-          japanese = ttl;
-        }
-        if ((type == 'default' || type == 'romaji') && romaji.isEmpty) {
-          romaji = ttl;
-        }
-      }
-    }
-    return AnimeTitles(english: english, japanese: japanese, romaji: romaji);
   }
 
   // Shikimori GraphQL

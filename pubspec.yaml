@@ -132,3 +132,12 @@ flutter:
   uses-material-design: true
   assets:
     - lib/l10n/
+    - assets/fonts/Rubik-OFL.txt
+    - assets/fonts/SourceSerif4-OFL.txt
+  fonts:
+    - family: Rubik
+      fonts:
+        - asset: assets/fonts/Rubik.ttf
+    - family: Source Serif 4
+      fonts:
+        - asset: assets/fonts/SourceSerif4.ttf

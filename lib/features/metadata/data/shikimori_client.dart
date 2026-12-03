@@ -170,8 +170,11 @@ class ShikimoriClient {
     );
   }
 
-  String? cachedRussianTitle(int malId) {
-    final cached = _cache['mal:$malId'];
+  String _titleCacheKey(int id, {required bool isManga}) =>
+      isManga ? 'mal:manga:$id' : 'mal:$id';
+
+  String? cachedRussianTitle(int malId, {bool isManga = false}) {
+    final cached = _cache[_titleCacheKey(malId, isManga: isManga)];
     return cached != null && cached.expiry.isAfter(DateTime.now())
         ? cached.value
         : null;
@@ -269,6 +272,7 @@ class ShikimoriClient {
   Future<List<ShikimoriSearchHit>> searchByQuery(
     String query, {
     int limit = 20,
+    int page = 1,
     bool isManga = false,
   }) async {
     final String trimmed = query.trim();
@@ -279,7 +283,8 @@ class ShikimoriClient {
         isManga ? _mangasUrl : _restUrl,
         queryParameters: <String, String>{
           'search': trimmed,
-          'limit': limit.toString(),
+          'limit': limit.clamp(1, 50).toString(),
+          'page': page.toString(),
           'censored': 'false',
         },
         options: Options(
@@ -318,7 +323,16 @@ class ShikimoriClient {
   }
 
   // Batch-fetch Russian titles for a list of MAL IDs via REST.
-  Future<Map<int, String>> batchRussianTitles(List<int> ids) async {
+  Future<Map<int, String>> batchRussianTitles(List<int> ids) =>
+      _batchRussianTitles(ids, isManga: false);
+
+  Future<Map<int, String>> batchRussianMangaTitles(List<int> ids) =>
+      _batchRussianTitles(ids, isManga: true);
+
+  Future<Map<int, String>> _batchRussianTitles(
+    List<int> ids, {
+    required bool isManga,
+  }) async {
     if (ids.isEmpty) return const <int, String>{};
 
     final List<int> uniqueIds = ids
@@ -331,7 +345,7 @@ class ShikimoriClient {
     final Map<int, String> result = <int, String>{};
     final List<int> pendingIds = <int>[];
     for (final int id in uniqueIds) {
-      final String cacheKey = 'mal:$id';
+      final String cacheKey = _titleCacheKey(id, isManga: isManga);
       final _CacheEntry? cached = _cache[cacheKey];
       if (cached != null && cached.expiry.isAfter(now)) {
         final String? value = cached.value;
@@ -346,19 +360,27 @@ class ShikimoriClient {
 
     for (int i = 0; i < pendingIds.length; i += 50) {
       final int end = i + 50 < pendingIds.length ? i + 50 : pendingIds.length;
-      result.addAll(await _fetchRussianTitleBatch(pendingIds.sublist(i, end)));
+      result.addAll(
+        await _fetchRussianTitleBatch(
+          pendingIds.sublist(i, end),
+          isManga: isManga,
+        ),
+      );
     }
 
     return result;
   }
 
-  Future<Map<int, String>> _fetchRussianTitleBatch(List<int> ids) async {
+  Future<Map<int, String>> _fetchRussianTitleBatch(
+    List<int> ids, {
+    required bool isManga,
+  }) async {
     if (ids.isEmpty) return const <int, String>{};
     final String joined = ids.join(',');
     try {
       final Response<dynamic> response = await catalogGet<dynamic>(
         _dio,
-        _restUrl,
+        isManga ? _mangasUrl : _restUrl,
         queryParameters: <String, String>{
           'ids': joined,
           'limit': ids.length.clamp(1, 50).toString(),
@@ -382,12 +404,12 @@ class ShikimoriClient {
         final String? russian = item['russian']?.toString().trim();
         if (russian != null && russian.isNotEmpty) {
           result[malId] = russian;
-          _putCache('mal:$malId', russian);
+          _putCache(_titleCacheKey(malId, isManga: isManga), russian);
         }
       }
       for (final int id in ids) {
         if (!result.containsKey(id)) {
-          _putCache('mal:$id', null);
+          _putCache(_titleCacheKey(id, isManga: isManga), null);
         }
       }
       return result;
@@ -467,34 +489,36 @@ class ShikimoriClient {
         isManga: isManga,
       );
       if (hits.isEmpty) continue;
-      final ShikimoriSearchHit hit = _bestHit(hits, malId);
-      final bool exactMalMatch =
-          malId == null || malId <= 0 || hit.malId == malId;
-      final int detailId = hit.id > 0 ? hit.id : hit.malId;
+      final bool hasMalId = malId != null && malId > 0;
+      ShikimoriSearchHit? match;
+      for (final hit in hits) {
+        if (hasMalId
+            ? hit.malId == malId
+            : _titleKey(hit.name) == _titleKey(query) ||
+                  _titleKey(hit.russian) == _titleKey(query)) {
+          match = hit;
+          break;
+        }
+      }
+      if (match == null) continue;
+      final int detailId = match.id > 0 ? match.id : match.malId;
       final ShikimoriRussianDetails? details = await getRussianDetails(
         detailId,
-        expectedMalId: malId != null && malId > 0 ? malId : null,
+        expectedMalId: hasMalId ? malId : null,
         isManga: isManga,
       );
       if (_hasDetails(details)) return details;
-      if (exactMalMatch && hit.russian.isNotEmpty) {
-        return (title: hit.russian, description: '', youtubeTrailerUrl: '');
+      if (match.russian.isNotEmpty) {
+        return (title: match.russian, description: '', youtubeTrailerUrl: '');
       }
     }
-
     return null;
   }
 
-  static ShikimoriSearchHit _bestHit(
-    List<ShikimoriSearchHit> hits,
-    int? malId,
-  ) {
-    if (malId == null || malId <= 0) return hits.first;
-    for (final ShikimoriSearchHit hit in hits) {
-      if (hit.malId == malId) return hit;
-    }
-    return hits.first;
-  }
+  static String _titleKey(String title) => title.toLowerCase().replaceAll(
+    RegExp(r'[^a-z0-9а-яё\p{L}]', unicode: true),
+    '',
+  );
 
   static bool _hasDetails(ShikimoriRussianDetails? details) {
     return details != null &&

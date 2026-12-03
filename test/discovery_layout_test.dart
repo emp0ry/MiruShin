@@ -124,30 +124,32 @@ void main() {
     );
   });
 
-  testWidgets('Anime and Manga sit left of Filters on the lower filter row', (
-    WidgetTester tester,
-  ) async {
-    await _pumpDiscovery(tester, const Size(1600, 1000));
-
-    final Rect controls = tester.getRect(
-      find.byKey(const ValueKey<String>('discovery-primary-controls')),
-    );
-    final Rect anime = tester.getRect(find.widgetWithText(ChoiceChip, 'Anime'));
-    final Rect manga = tester.getRect(find.widgetWithText(ChoiceChip, 'Manga'));
-    final Rect trending = tester.getRect(
-      find.widgetWithText(FilterChip, 'Trending'),
-    );
-    final Rect filters = tester.getRect(
-      find.byKey(const ValueKey<String>('discovery-filters-button')),
-    );
-
-    expect(filters.center.dy, closeTo(manga.center.dy, 0.1));
-    expect(anime.left, closeTo(controls.left, 0.1));
-    expect(filters.right, closeTo(controls.right, 0.1));
-    expect(filters.left - manga.right, greaterThan(100));
-    expect(anime.top, greaterThan(trending.bottom));
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'Discovery keeps media tabs and browse actions together on desktop',
+    (tester) async {
+      await _pumpDiscovery(tester, const Size(1600, 1000));
+      final Rect anime = tester.getRect(find.text('Anime').first);
+      final Rect manga = tester.getRect(find.text('Manga').first);
+      final Finder menu = find.byKey(const ValueKey('discovery-browse-menu'));
+      final Rect filters = tester.getRect(
+        find.byKey(const ValueKey('discovery-filters-button')),
+      );
+      expect(manga.left, greaterThan(anime.right));
+      expect(tester.getRect(menu).left, greaterThan(manga.right));
+      expect(filters.center.dy, closeTo(manga.center.dy, 2));
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'Popular'),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: menu, matching: find.text('Popular')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _pumpDiscovery(

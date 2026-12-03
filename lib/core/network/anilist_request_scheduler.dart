@@ -32,6 +32,25 @@ class AniListRequestScheduler {
   DateTime? _lastStart;
   int? _serverLimit;
 
+  /// Server cooldown or exhausted local request budget, independent of UI or
+  /// tracker sessions. Short spacing and concurrency waits are handled normally.
+  DateTime? get catalogRetryAt {
+    final now = _now().toUtc();
+    final limit = (_serverLimit ?? requestLimit).clamp(1, requestLimit);
+    final cutoff = now.subtract(window);
+    final active = _starts.where((start) => start.isAfter(cutoff)).toList();
+    final local = active.length < limit
+        ? null
+        : active[active.length - limit].add(window);
+    final server = _blockedUntil;
+    if (server != null &&
+        server.isAfter(now) &&
+        (local == null || server.isAfter(local))) {
+      return server;
+    }
+    return local;
+  }
+
   void install(Dio dio) {
     if (dio.interceptors.any((value) => value is _AniListBudgetInterceptor)) {
       return;

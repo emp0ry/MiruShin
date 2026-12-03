@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../app/localization/app_localizations.dart';
-import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
 
@@ -24,14 +23,9 @@ class NeutralPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
-    return Container(
+    return SizedBox(
       height: height,
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: palette.surfaceSoftColor.withValues(alpha: 0.68),
-        borderRadius: AppRadius.all(AppRadius.xl),
-        border: Border.all(color: palette.borderColor),
-      ),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final EdgeInsets padding = EdgeInsets.all(
@@ -51,7 +45,11 @@ class NeutralPlaceholder extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Icon(icon, color: palette.textMutedColor, size: 42),
+                      Icon(
+                        icon,
+                        color: Theme.of(context).colorScheme.primary,
+                        size: 32,
+                      ),
                       const SizedBox(height: AppSpacing.md),
                       Text(
                         context.t(title),

@@ -66,6 +66,42 @@ void main() {
     },
   );
 
+  test('rejects similar titles when the MAL ID is known', () async {
+    final adapter = _FakeShikimoriAdapter()
+      ..searchResults['Real Title'] = [
+        {
+          'id': 222,
+          'id_mal': 222,
+          'name': 'Real Title',
+          'russian': 'Другая работа',
+        },
+      ]
+      ..detailsById[222] = {
+        'id': 222,
+        'russian': 'Другая работа',
+        'description': 'Не наш тайтл',
+      };
+    final client = ShikimoriClient(dio: Dio()..httpClientAdapter = adapter);
+    expect(
+      await client.getRussianDetailsForMedia(
+        malId: 999,
+        queries: ['Real Title'],
+      ),
+      isNull,
+    );
+  });
+
+  test('manga batch titles have their own route and cache', () async {
+    final adapter = _FakeShikimoriAdapter();
+    final client = ShikimoriClient(dio: Dio()..httpClientAdapter = adapter);
+    final anime = await client.batchRussianTitles([2]);
+    final manga = await client.batchRussianMangaTitles([2]);
+    expect(anime[2], 'Русское название 2');
+    expect(manga[2], 'Манга 2');
+    expect(client.cachedRussianTitle(2, isManga: true), 'Манга 2');
+    expect(client.cachedRussianTitle(2), 'Русское название 2');
+  });
+
   test('details lookup extracts russian YouTube trailer from videos', () async {
     final _FakeShikimoriAdapter adapter = _FakeShikimoriAdapter()
       ..detailsById[10] = <String, Object>{
@@ -396,7 +432,7 @@ class _FakeShikimoriAdapter implements HttpClientAdapter {
     }
 
     final RegExpMatch? detailMatch = RegExp(
-      r'/api/animes/(\d+)$',
+      r'/api/(?:animes|mangas)/(\d+)$',
     ).firstMatch(options.uri.path);
     if (detailMatch != null) {
       final int id = int.parse(detailMatch.group(1)!);
@@ -423,7 +459,9 @@ class _FakeShikimoriAdapter implements HttpClientAdapter {
           .map(
             (int id) => <String, Object>{
               'id_mal': id,
-              'russian': 'Русское название $id',
+              'russian': options.uri.path == '/api/mangas'
+                  ? 'Манга $id'
+                  : 'Русское название $id',
             },
           )
           .toList(growable: false),

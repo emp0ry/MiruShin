@@ -12,12 +12,14 @@ import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
+import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -69,18 +71,25 @@ class ProfilePage extends ConsumerWidget {
 
     if (!settings.hasAniListSession) {
       return AdaptivePage(
-        child: NeutralPlaceholder(
-          title: context.t('AniList not connected'),
-          message: context.t(
-            'Sign in to open your AnimeShin-style AniList profile, social pages, exports, and content settings.',
-          ),
-          icon: Icons.login_rounded,
-          height: 360,
-          action: FilledButton.icon(
-            onPressed: () => loginAniList(context, ref),
-            icon: const Icon(Icons.login_rounded),
-            label: Text(context.t('Sign in')),
-          ),
+        maxWidth: 1040,
+        child: ListView(
+          children: <Widget>[
+            PageHeading(context.t('Profile')),
+            const SizedBox(height: AppSpacing.lg),
+            NeutralPlaceholder(
+              title: context.t('AniList not connected'),
+              message: context.t(
+                'Sign in with AniList to see your profile and activity.',
+              ),
+              icon: Icons.person_outline_rounded,
+              height: 320,
+              action: FilledButton.icon(
+                onPressed: () => loginAniList(context, ref),
+                icon: const Icon(Icons.login_rounded),
+                label: Text(context.t('Sign in')),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -99,10 +108,13 @@ class ProfilePage extends ConsumerWidget {
         WindowSizeClass.compact;
 
     return AdaptivePage(
+      maxWidth: 1120,
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
+            PageHeading(context.t('Profile')),
+            const SizedBox(height: AppSpacing.lg),
             _ProfileHero(
               profile: profile,
               fallbackName: displayName,
@@ -116,12 +128,6 @@ class ProfilePage extends ConsumerWidget {
               },
             ),
             const SizedBox(height: AppSpacing.xl),
-            SectionHeader(
-              title: context.t('Profile'),
-              subtitle:
-                  'Activities, favourites, social, statistics, exports, and AniList content settings.',
-            ),
-            const SizedBox(height: AppSpacing.lg),
             if (compactProfileActions)
               Column(
                 children: <Widget>[
@@ -145,9 +151,9 @@ class ProfilePage extends ConsumerWidget {
             else
               ResponsiveGrid(
                 itemCount: _profileActions.length,
-                minItemWidth: 180,
-                maxColumns: 5,
-                childAspectRatio: 1.15,
+                minItemWidth: 218,
+                maxColumns: 4,
+                childAspectRatio: 1.46,
                 itemBuilder: (BuildContext context, int index) {
                   final _ProfileAction action = _profileActions[index];
                   return ProfileActionButton(
@@ -1950,36 +1956,33 @@ class _ProfileHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String? bannerUrl = profile?.bannerUrl;
+    final String bannerUrl = profile?.bannerUrl ?? '';
+    final bool hasBanner = bannerUrl.isNotEmpty;
+    final AppThemeExtension palette = AppThemeExtension.of(context);
+    final Color foreground = hasBanner
+        ? Colors.white
+        : palette.textPrimaryColor;
+    final Color muted = hasBanner ? Colors.white70 : palette.textSecondaryColor;
     final String? resolvedAvatarUrl = profile?.avatarUrl ?? avatarUrl;
-    final int animeCount = profile?.animeStats.count ?? 0;
-    final int mangaCount = profile?.mangaStats.count ?? 0;
-
     return ClipRRect(
-      borderRadius: AppRadius.all(AppRadius.xxl),
+      borderRadius: BorderRadius.circular(14),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(AppSpacing.xl),
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: <Color>[
-              AppColors.accentAqua.withValues(alpha: 0.32),
-              AppColors.surface,
-              AppColors.accentPurple.withValues(alpha: 0.18),
-            ],
-          ),
-          image: bannerUrl == null || bannerUrl.isEmpty
-              ? null
-              : DecorationImage(
+          color: palette.surfaceColor,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: palette.borderColor),
+          image: hasBanner
+              ? DecorationImage(
                   image: CachedNetworkImageProvider(bannerUrl),
                   fit: BoxFit.cover,
-                  colorFilter: ColorFilter.mode(
-                    Colors.black.withValues(alpha: 0.42),
-                    BlendMode.darken,
+                  colorFilter: const ColorFilter.mode(
+                    Color(0xAA0D0B13),
+                    BlendMode.srcOver,
                   ),
-                ),
+                )
+              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1989,7 +1992,7 @@ class _ProfileHero extends StatelessWidget {
               children: <Widget>[
                 CircleAvatar(
                   radius: 38,
-                  backgroundColor: Colors.white.withValues(alpha: 0.14),
+                  backgroundColor: palette.surfaceSoftColor,
                   backgroundImage: resolvedAvatarUrl == null
                       ? null
                       : CachedNetworkImageProvider(resolvedAvatarUrl),
@@ -2005,21 +2008,22 @@ class _ProfileHero extends StatelessWidget {
                       Text(
                         fallbackName,
                         style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                            ?.copyWith(
+                              color: foreground,
+                              fontWeight: FontWeight.w800,
+                            ),
                       ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        profile?.about.isNotEmpty == true
-                            ? profile!.about
-                            : context.t(
-                                'Your AniList profile hub inside MiruShin.',
-                              ),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.8),
+                      if (profile?.about.trim().isNotEmpty == true) ...<Widget>[
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          profile!.about,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodyMedium?.copyWith(color: muted),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
@@ -2030,22 +2034,41 @@ class _ProfileHero extends StatelessWidget {
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               children: <Widget>[
-                _HeroChip(
-                  icon: Icons.live_tv_rounded,
-                  label: _countLabel(context, 'Anime', animeCount),
-                ),
-                _HeroChip(
-                  icon: Icons.menu_book_rounded,
-                  label: _countLabel(context, 'Manga', mangaCount),
-                ),
+                if (profile != null) ...<Widget>[
+                  _HeroChip(
+                    icon: Icons.live_tv_rounded,
+                    label: _countLabel(
+                      context,
+                      'Anime',
+                      profile!.animeStats.count,
+                    ),
+                    onImage: hasBanner,
+                  ),
+                  _HeroChip(
+                    icon: Icons.menu_book_rounded,
+                    label: _countLabel(
+                      context,
+                      'Manga',
+                      profile!.mangaStats.count,
+                    ),
+                    onImage: hasBanner,
+                  ),
+                ],
                 if (profile?.isFollowing == true)
                   _HeroChip(
                     icon: Icons.favorite_rounded,
                     label: context.t('Following'),
+                    onImage: hasBanner,
                   ),
                 if (onOpenSite != null)
                   OutlinedButton.icon(
                     onPressed: onOpenSite,
+                    style: hasBanner
+                        ? OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white54),
+                          )
+                        : null,
                     icon: const Icon(Icons.open_in_new_rounded),
                     label: Text(context.t('Open AniList')),
                   ),
@@ -2054,9 +2077,7 @@ class _ProfileHero extends StatelessWidget {
                     onPressed: onSignOut,
                     icon: const Icon(Icons.logout_rounded),
                     label: Text(context.t('Sign out')),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white70,
-                    ),
+                    style: TextButton.styleFrom(foregroundColor: muted),
                   ),
               ],
             ),
@@ -2068,28 +2089,35 @@ class _ProfileHero extends StatelessWidget {
 }
 
 class _HeroChip extends StatelessWidget {
-  const _HeroChip({required this.icon, required this.label});
+  const _HeroChip({
+    required this.icon,
+    required this.label,
+    required this.onImage,
+  });
 
   final IconData icon;
   final String label;
+  final bool onImage;
 
   @override
   Widget build(BuildContext context) {
+    final AppThemeExtension palette = AppThemeExtension.of(context);
+    final Color color = onImage ? Colors.white : palette.textPrimaryColor;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
-        borderRadius: AppRadius.all(AppRadius.lg),
+        color: onImage ? Colors.black45 : palette.surfaceSoftColor,
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(icon, size: 16),
+          Icon(icon, size: 16, color: color),
           const SizedBox(width: AppSpacing.xs),
-          Text(label),
+          Text(label, style: TextStyle(color: color)),
         ],
       ),
     );

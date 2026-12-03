@@ -32,6 +32,7 @@ import 'deep_links/mirushin_deep_link_service.dart';
 import 'localization/app_localizations.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
+import 'theme/editorial_theme.dart';
 
 class MiruShinApp extends ConsumerStatefulWidget {
   const MiruShinApp({super.key, this.initialRoute = AppRoutes.board});
@@ -210,10 +211,14 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp> {
         }
         return content;
       },
-      theme: AppTheme.light(accent: settings.accentColor),
-      darkTheme: settings.themeMode == AppThemeMode.oled
-          ? AppTheme.oled(accent: settings.accentColor)
-          : AppTheme.dark(accent: settings.accentColor),
+      theme: EditorialTheme.fromLegacy(
+        AppTheme.light(accent: settings.accentColor),
+      ),
+      darkTheme: EditorialTheme.fromLegacy(
+        settings.themeMode == AppThemeMode.oled
+            ? AppTheme.oled(accent: settings.accentColor)
+            : AppTheme.dark(accent: settings.accentColor),
+      ),
       themeMode: settings.themeMode.materialThemeMode,
       locale: settings.appLocale,
       supportedLocales: AppLocalizations.supportedLocales,

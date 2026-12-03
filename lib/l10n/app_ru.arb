@@ -1648,5 +1648,20 @@
   "Library refresh is paused until Google Drive is ready.": "Обновление библиотеки приостановлено до готовности Google Drive.",
   "Saved playback differences": "Различия позиций плеера",
   "Playback positions are kept for review. Library sync continues automatically.": "Позиции сохранены для просмотра. Библиотека синхронизируется автоматически.",
-  "Choose a position if you want to change where playback resumes.": "Выберите позицию, если хотите изменить точку возобновления просмотра."
+  "Choose a position if you want to change where playback resumes.": "Выберите позицию, если хотите изменить точку возобновления просмотра.",
+  "Search": "Поиск",
+  "Featured": "Избранное из каталога",
+  "Search titles": "Поиск по названию",
+  "Clear search": "Очистить поиск",
+  "Try a different title or change your filters.": "Попробуйте другой запрос или измените фильтры.",
+  "Preferences": "Настройки интерфейса",
+  "Playback": "Воспроизведение",
+  "Data and storage": "Данные и хранилище",
+  "App information": "Информация о приложении",
+  "Browse titles and add them here.": "Найдите интересные тайтлы и добавьте их сюда.",
+  "Browse by": "Подборка",
+  "Sign in with AniList to see your profile and activity.": "Войдите в AniList, чтобы увидеть свой профиль и активность.",
+  "No scheduled releases": "Нет запланированных релизов",
+  "Try another date or change your filters.": "Выберите другую дату или измените фильтры.",
+  "Scheduled releases": "Запланированные релизы"
 }

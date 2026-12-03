@@ -1643,5 +1643,20 @@
   "Library refresh is paused until Google Drive is ready.": "Library refresh is paused until Google Drive is ready.",
   "Saved playback differences": "Saved playback differences",
   "Playback positions are kept for review. Library sync continues automatically.": "Playback positions are kept for review. Library sync continues automatically.",
-  "Choose a position if you want to change where playback resumes.": "Choose a position if you want to change where playback resumes."
+  "Choose a position if you want to change where playback resumes.": "Choose a position if you want to change where playback resumes.",
+  "Search": "Search",
+  "Featured": "Featured",
+  "Search titles": "Search titles",
+  "Clear search": "Clear search",
+  "Try a different title or change your filters.": "Try a different title or change your filters.",
+  "Preferences": "Preferences",
+  "Playback": "Playback",
+  "Data and storage": "Data and storage",
+  "App information": "App information",
+  "Browse titles and add them here.": "Browse titles and add them here.",
+  "Browse by": "Browse by",
+  "Sign in with AniList to see your profile and activity.": "Sign in with AniList to see your profile and activity.",
+  "No scheduled releases": "No scheduled releases",
+  "Try another date or change your filters.": "Try another date or change your filters.",
+  "Scheduled releases": "Scheduled releases"
 }

@@ -83,7 +83,10 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
       data: (MediaItem? item) => item,
       orElse: () => null,
     );
-    final MediaItem? item = _withStickyTrailer(details ?? widget.initialItem);
+    final MediaItem? baseItem = details ?? widget.initialItem;
+    final MediaItem? item = _withStickyTrailer(
+      baseItem == null ? null : _localizedItem(ref, baseItem),
+    );
     final Widget pageState;
     if (item == null && asyncDetails.isLoading) {
       pageState = const SkeletonBox(
@@ -450,16 +453,8 @@ class _OverviewPanel extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SectionHeader(
-            title: context.t('Overview'),
-            subtitle: context.t(
-              'Metadata, progress, and library actions only.',
-            ),
-          ),
-          Text(
-            _localizedOverview(ref, item),
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
+          SectionHeader(title: context.t('Overview')),
+          Text(item.overview, style: Theme.of(context).textTheme.bodyLarge),
           if (chips.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.lg),
             Wrap(
@@ -905,6 +900,8 @@ class _DetailsHero extends ConsumerWidget {
         final double compactTextWidth = item.posterUrl.isEmpty
             ? compactCopyWidth
             : compactCopyWidth - compactPosterWidth - AppSpacing.md;
+        final double textScale =
+            MediaQuery.textScalerOf(context).scale(16) / 16;
         final double compactTextScale =
             0.75 +
             (((compactTextWidth - 160) / 200).clamp(0.0, 1.0).toDouble() *
@@ -939,15 +936,16 @@ class _DetailsHero extends ConsumerWidget {
         return RepaintBoundary(
           key: const ValueKey<String>('details-hero'),
           child: ClipRRect(
-            borderRadius: AppRadius.all(AppRadius.xxl),
+            borderRadius: BorderRadius.circular(14),
             clipBehavior: Clip.hardEdge,
             child: ColoredBox(
-              color:
-                  palette.surfaceColor, // use your page/background color here
+              color: palette.surfaceColor,
               child: SizedBox(
-                height: compact
-                    ? _kCompactDetailsHeroHeight
-                    : _kDetailsHeroHeight,
+                height:
+                    (compact
+                        ? _kCompactDetailsHeroHeight
+                        : _kDetailsHeroHeight) +
+                    (textScale - 1).clamp(0, 3) * 200,
                 width: double.infinity,
                 child: Stack(
                   fit: StackFit.expand,
@@ -1142,12 +1140,12 @@ class _HeroCopy extends ConsumerWidget {
         .maybeWhen(data: (double? value) => value, orElse: () => null);
     final TextTheme textTheme = Theme.of(context).textTheme;
     final TextStyle? baseTitleStyle = compact
-        ? textTheme.headlineLarge
+        ? textTheme.displayLarge?.copyWith(fontSize: 32, letterSpacing: -0.8)
         : textTheme.displayLarge;
     final TextStyle? baseOverviewStyle = textTheme.bodyLarge;
     final double overviewTextScale = 1 - ((1 - compactTextScale) * 0.5);
     final double? titleFontSize = compact
-        ? (baseTitleStyle?.fontSize ?? 32) * compactTextScale
+        ? (baseTitleStyle?.fontSize ?? 32).clamp(0.0, 32.0) * compactTextScale
         : null;
     final double? overviewFontSize = compact
         ? (baseOverviewStyle?.fontSize ?? 16) * overviewTextScale
@@ -1190,7 +1188,7 @@ class _HeroCopy extends ConsumerWidget {
       // ],
       const SizedBox(height: AppSpacing.md),
       Text(
-        _localizedOverview(ref, item),
+        item.overview,
         maxLines: compact ? 4 : 5,
         overflow: TextOverflow.ellipsis,
         style: baseOverviewStyle?.copyWith(
@@ -1452,7 +1450,8 @@ class _ActionPanel extends ConsumerWidget {
         ),
     ];
 
-    return GlassCard(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final int primaryIndex = actions.indexWhere(
@@ -1546,7 +1545,7 @@ class _ActionPanel extends ConsumerWidget {
 
 enum _DetailsActionStyle { primary, trailer, utility }
 
-class _DetailsActionButton extends StatefulWidget {
+class _DetailsActionButton extends StatelessWidget {
   const _DetailsActionButton({
     required this.icon,
     required this.label,
@@ -1561,218 +1560,28 @@ class _DetailsActionButton extends StatefulWidget {
   final _DetailsActionStyle style;
 
   @override
-  State<_DetailsActionButton> createState() => _DetailsActionButtonState();
-}
-
-class _DetailsActionButtonState extends State<_DetailsActionButton> {
-  bool _hovered = false;
-  bool _focused = false;
-  bool _pressed = false;
-
-  bool get _enabled => widget.onPressed != null;
-
-  @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme scheme = theme.colorScheme;
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    final bool highlighted = _enabled && (_hovered || _focused);
-    final Duration duration = AppAnimations.duration(
-      context,
-      AppAnimations.quick,
+    final Text caption = Text(
+      label,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
     );
-
-    final Color foreground;
-    final Color iconColor;
-    final Color iconSurface;
-    final Color borderColor;
-    final Color baseColor;
-    final Gradient gradient;
-    final List<BoxShadow> shadows;
-
-    switch (widget.style) {
-      case _DetailsActionStyle.primary:
-        foreground = scheme.onPrimary;
-        iconColor = scheme.onPrimary;
-        iconSurface = scheme.onPrimary.withValues(
-          alpha: highlighted ? 0.22 : 0.15,
-        );
-        borderColor = scheme.onPrimary.withValues(alpha: 0.18);
-        baseColor = scheme.primary;
-        gradient = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            Color.lerp(scheme.primary, Colors.white, highlighted ? 0.12 : 0)!,
-            Color.lerp(scheme.primary, scheme.secondary, 0.72)!,
-          ],
-        );
-        shadows = <BoxShadow>[
-          BoxShadow(
-            color: scheme.primary.withValues(alpha: highlighted ? 0.34 : 0.22),
-            blurRadius: highlighted ? 24 : 16,
-            offset: const Offset(0, 7),
-          ),
-        ];
-        break;
-      case _DetailsActionStyle.trailer:
-        foreground = palette.textPrimaryColor;
-        iconColor = AppColors.accentRose;
-        iconSurface = AppColors.accentRose.withValues(
-          alpha: highlighted ? 0.24 : 0.16,
-        );
-        borderColor = AppColors.accentRose.withValues(
-          alpha: highlighted ? 0.58 : 0.34,
-        );
-        baseColor = palette.glassStrongColor;
-        gradient = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            AppColors.accentRose.withValues(alpha: highlighted ? 0.21 : 0.14),
-            scheme.secondary.withValues(alpha: highlighted ? 0.18 : 0.10),
-          ],
-        );
-        shadows = highlighted
-            ? <BoxShadow>[
-                BoxShadow(
-                  color: AppColors.accentRose.withValues(alpha: 0.16),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
-                ),
-              ]
-            : const <BoxShadow>[];
-        break;
-      case _DetailsActionStyle.utility:
-        foreground = palette.textSecondaryColor;
-        iconColor = highlighted ? scheme.primary : palette.textSecondaryColor;
-        iconSurface = highlighted
-            ? scheme.primary.withValues(alpha: 0.15)
-            : palette.textSecondaryColor.withValues(alpha: 0.10);
-        borderColor = highlighted ? scheme.primary : palette.borderColor;
-        baseColor = palette.glassStrongColor;
-        gradient = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            highlighted
-                ? scheme.primary.withValues(alpha: 0.11)
-                : palette.surfaceSoftColor.withValues(alpha: 0.72),
-            palette.glassStrongColor.withValues(alpha: 0.76),
-          ],
-        );
-        shadows = const <BoxShadow>[];
-        break;
+    final Icon symbol = Icon(icon, size: 20);
+    if (style == _DetailsActionStyle.primary) {
+      return FilledButton.icon(
+        onPressed: onPressed,
+        icon: symbol,
+        label: caption,
+      );
     }
-
-    final double scale = _pressed ? 0.975 : (highlighted ? 1.015 : 1);
-    final BorderRadius radius = AppRadius.all(AppRadius.md);
-
-    return Semantics(
-      button: true,
-      enabled: _enabled,
-      label: widget.label,
-      child: MouseRegion(
-        cursor: _enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.forbidden,
-        child: AnimatedScale(
-          scale: scale,
-          duration: duration,
-          curve: AppAnimations.emphasized,
-          child: AnimatedOpacity(
-            opacity: _enabled ? 1 : 0.46,
-            duration: duration,
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: radius,
-              child: Ink(
-                decoration: BoxDecoration(
-                  color: baseColor,
-                  gradient: gradient,
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: borderColor,
-                    width: _focused ? 1.8 : 1,
-                  ),
-                  boxShadow: shadows,
-                ),
-                child: InkWell(
-                  onTap: widget.onPressed,
-                  canRequestFocus: _enabled,
-                  borderRadius: radius,
-                  focusColor: Colors.transparent,
-                  hoverColor: Colors.transparent,
-                  highlightColor: Colors.transparent,
-                  splashColor: foreground.withValues(alpha: 0.13),
-                  onHover: (bool value) {
-                    if (_enabled && value != _hovered) {
-                      setState(() => _hovered = value);
-                    }
-                  },
-                  onFocusChange: (bool value) {
-                    if (value != _focused) setState(() => _focused = value);
-                  },
-                  onHighlightChanged: (bool value) {
-                    if (_enabled && value != _pressed) {
-                      setState(() => _pressed = value);
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        AnimatedContainer(
-                          duration: duration,
-                          curve: AppAnimations.standard,
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: iconSurface,
-                            borderRadius: AppRadius.all(AppRadius.sm),
-                          ),
-                          child: Icon(widget.icon, color: iconColor, size: 23),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Text(
-                            widget.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: foreground,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.15,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        AnimatedSlide(
-                          offset: highlighted
-                              ? Offset.zero
-                              : const Offset(-0.12, 0),
-                          duration: duration,
-                          curve: AppAnimations.emphasized,
-                          child: Icon(
-                            widget.style == _DetailsActionStyle.utility
-                                ? Icons.arrow_outward_rounded
-                                : Icons.arrow_forward_rounded,
-                            size: 18,
-                            color: foreground.withValues(alpha: 0.72),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
       ),
+      onPressed: onPressed,
+      icon: symbol,
+      label: caption,
     );
   }
 }
@@ -1893,70 +1702,65 @@ MediaItem _seasonAsItem(MediaItem parent, MediaSeason season) {
   );
 }
 
-final _shikimoriForDetailsProvider = Provider<ShikimoriClient>(
-  (Ref ref) => ShikimoriClient(),
-);
-
 final _shikimoriRussianTitleProvider = FutureProvider.autoDispose
     .family<String?, int>((Ref ref, int malId) {
-      return ref
-          .watch(_shikimoriForDetailsProvider)
-          .findRussianTitleByMalId(malId);
+      return ref.watch(shikimoriClientProvider).findRussianTitleByMalId(malId);
     });
 
 // Query candidates are joined with a unit-separator so the family key stays a
 // value type (records don't give List<String> structural equality).
 const String _querySeparator = '';
 
-final _shikimoriRussianDescriptionProvider = FutureProvider.autoDispose
-    .family<String?, ({int malId, String queryBlob, bool isManga})>((
-      Ref ref,
-      ({int malId, String queryBlob, bool isManga}) key,
-    ) async {
+final _shikimoriRussianDetailsProvider = FutureProvider.autoDispose
+    .family<
+      ShikimoriRussianDetails?,
+      ({int malId, String queryBlob, bool isManga})
+    >((Ref ref, ({int malId, String queryBlob, bool isManga}) key) async {
       final List<String> queries = key.queryBlob
           .split(_querySeparator)
           .where((String q) => q.isNotEmpty)
           .toList(growable: false);
       if (key.malId <= 0 && queries.isEmpty) return null;
-      final ShikimoriRussianDetails? details = await ref
-          .watch(_shikimoriForDetailsProvider)
+      return ref
+          .watch(shikimoriClientProvider)
           .getRussianDetailsForMedia(
             malId: key.malId > 0 ? key.malId : null,
             queries: queries,
             isManga: key.isManga,
           );
-      final String description = details?.description.trim() ?? '';
-      return description.isEmpty ? null : description;
     });
 
-/// The media synopsis localized for the chosen AniList title language: when the
-/// user picked "Russian (Shikimori)", pull the Russian description from
-/// Shikimori by MAL ID, with original, Romaji, and alias title fallbacks. This
-/// matches the Russian title lookup and falls back to the original overview while
-/// it loads or when Shikimori has none.
-String _localizedOverview(WidgetRef ref, MediaItem item) {
+MediaItem _localizedItem(WidgetRef ref, MediaItem item) {
   final bool wantsRussian =
       (catalogModeForMediaId(item.id) ?? ref.watch(catalogModeProvider)) ==
           CatalogMode.anilist &&
       ref.watch(aniListEffectiveTitleLanguageProvider) == 'RUSSIAN';
-  if (!wantsRussian) return item.overview;
+  if (!wantsRussian) return item;
   final int malId = int.tryParse(item.externalIds['mal'] ?? '') ?? 0;
+  // Prefer stable source aliases so accepting the translated item does not
+  // trigger another request for its newly translated display title.
   final List<String> queries = <String>{
     item.originalTitle.trim(),
-    item.title.trim(),
-    ...item.aliases.map((String a) => a.trim()),
-  }.where((String q) => q.isNotEmpty).toList(growable: false);
-  if (malId <= 0 && queries.isEmpty) return item.overview;
-  final String? russian = ref
+    ...item.aliases.map((alias) => alias.trim()),
+  }.where((query) => query.isNotEmpty).toList();
+  if (queries.isEmpty && item.title.trim().isNotEmpty) {
+    queries.add(item.title.trim());
+  }
+  if (malId <= 0 && queries.isEmpty) return item;
+  final russian = ref
       .watch(
-        _shikimoriRussianDescriptionProvider((
+        _shikimoriRussianDetailsProvider((
           malId: malId,
           queryBlob: queries.join(_querySeparator),
           isManga: _isAniListManga(item),
         )),
       )
-      .maybeWhen(data: (String? value) => value, orElse: () => null);
-  return (russian != null && russian.isNotEmpty) ? russian : item.overview;
+      .value;
+  if (russian == null) return item;
+  return item.copyWith(
+    title: russian.title.isEmpty ? null : russian.title,
+    overview: russian.description.isEmpty ? null : russian.description,
+  );
 }
 
 class _AnimeThemesPanel extends ConsumerStatefulWidget {
@@ -2375,10 +2179,7 @@ class _SeasonsPanel extends ConsumerWidget {
         );
 
     final bool showRussian =
-        settings.metadataLocale?.languageCode == 'ru' ||
-        (settings.metadataLocale == null &&
-            WidgetsBinding.instance.platformDispatcher.locale.languageCode ==
-                'ru');
+        ref.watch(aniListEffectiveTitleLanguageProvider) == 'RUSSIAN';
 
     final List<MediaSeason> sorted = _buildWatchOrder(
       item.seasons

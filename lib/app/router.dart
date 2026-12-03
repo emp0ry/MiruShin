@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/responsive/responsive_scaffold.dart';
@@ -14,6 +15,7 @@ import '../features/media_details/presentation/media_details_page.dart';
 import '../features/player/domain/player_models.dart';
 import '../features/player/presentation/player_page.dart';
 import '../features/profile/presentation/profile_page.dart';
+import '../features/settings/application/settings_state.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/settings/presentation/startup_update_popup.dart';
 import '../features/watch/domain/normalized_models.dart';
@@ -26,6 +28,7 @@ import '../shared/models/media_item.dart';
 import 'app_routes.dart';
 import 'navigation/app_page_transition.dart';
 import 'theme/app_animations.dart';
+import 'theme/app_theme.dart';
 
 /// Root navigator key, so context-less services (e.g. the Cloudflare challenge
 /// solver) can push full-screen pages over the whole app.
@@ -102,6 +105,7 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
                 state.uri.queryParameters['type'],
               ),
               initialFilter: state.uri.queryParameters['filter'],
+              focusSearch: state.uri.queryParameters['focus'] == 'search',
               initialAniListKind: state.uri.queryParameters['kind'],
             ),
             motion: AppPageMotion.fadeThrough,
@@ -279,7 +283,12 @@ CustomTransitionPage<void> _playerPage(
     return _appPage(
       context,
       state,
-      PlayerPage(item: args.item, startInFullscreen: args.startInFullscreen),
+      _PlaybackTheme(
+        child: PlayerPage(
+          item: args.item,
+          startInFullscreen: args.startInFullscreen,
+        ),
+      ),
       motion: AppPageMotion.immersiveFade,
     );
   }
@@ -287,7 +296,9 @@ CustomTransitionPage<void> _playerPage(
     return _appPage(
       context,
       state,
-      PlayerPage(item: state.extra! as MediaPlaybackItem),
+      _PlaybackTheme(
+        child: PlayerPage(item: state.extra! as MediaPlaybackItem),
+      ),
       motion: AppPageMotion.immersiveFade,
     );
   }
@@ -315,14 +326,37 @@ CustomTransitionPage<void> _playerPage(
   return _appPage(
     context,
     state,
-    PlayerPage(
-      item: item,
-      startInFullscreen: args.startInFullscreen,
-      onPrepareNextEpisode: args.onPrepareNextEpisode,
-      preferredPlaybackRoute: args.preferredPlaybackRoute,
+    _PlaybackTheme(
+      child: PlayerPage(
+        item: item,
+        startInFullscreen: args.startInFullscreen,
+        onPrepareNextEpisode: args.onPrepareNextEpisode,
+        preferredPlaybackRoute: args.preferredPlaybackRoute,
+      ),
     ),
     motion: AppPageMotion.immersiveFade,
   );
+}
+
+class _PlaybackTheme extends ConsumerWidget {
+  const _PlaybackTheme({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (AppThemeMode mode, Color accent) = ref.watch(
+      settingsProvider.select(
+        (SettingsState settings) => (settings.themeMode, settings.accentColor),
+      ),
+    );
+    final ThemeData theme = switch ((Theme.brightnessOf(context), mode)) {
+      (Brightness.light, _) => AppTheme.light(accent: accent),
+      (_, AppThemeMode.oled) => AppTheme.oled(accent: accent),
+      _ => AppTheme.dark(accent: accent),
+    };
+    return Theme(data: theme, child: child);
+  }
 }
 
 MediaType? _mediaTypeFromQuery(String? value) {

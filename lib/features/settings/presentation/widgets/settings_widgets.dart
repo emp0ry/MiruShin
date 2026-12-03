@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_spacing.dart';
-import '../../../../core/widgets/glass_card.dart';
 
 class SettingsSection extends StatelessWidget {
   const SettingsSection({
@@ -18,24 +17,29 @@ class SettingsSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Row(
-            children: <Widget>[
-              Icon(icon, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(width: AppSpacing.md),
+            children: [
+              Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 9),
               Expanded(
-                child: Text(
-                  context.t(title),
-                  style: Theme.of(context).textTheme.titleLarge,
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    context.t(title),
+                    style: theme.textTheme.titleLarge,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.lg),
-          ...children,
+          const SizedBox(height: 10),
+          for (final child in children) ...[const Divider(), child],
         ],
       ),
     );
@@ -73,7 +77,9 @@ class SettingsRow extends StatelessWidget {
             children: <Widget>[
               Text(
                 context.t(title),
-                style: Theme.of(context).textTheme.titleMedium,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
               ),
               if (subtitle != null) ...<Widget>[
                 const SizedBox(height: AppSpacing.xs),
@@ -89,6 +95,15 @@ class SettingsRow extends StatelessWidget {
             return label;
           }
 
+          if (trailing is Switch && !fullWidthTrailing) {
+            return Row(
+              children: [
+                Expanded(child: label),
+                const SizedBox(width: 12),
+                trailing!,
+              ],
+            );
+          }
           if (fullWidthTrailing || constraints.maxWidth < stackBreakpoint) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -52,6 +52,34 @@ void main() {
     },
   );
 
+  test(
+    'Cyrillic manga search paginates on Shikimori, then resolves manga IDs once',
+    () async {
+      final shikimori = _MangaSearchClient();
+      final adapter = _CatalogAdapter(mediaType: 'MANGA');
+      final client = AniListApiClient(
+        dio: Dio()..httpClientAdapter = adapter,
+        titleLanguage: 'RUSSIAN',
+        shikimori: shikimori,
+      );
+      final result = await client.searchCatalog(
+        kind: 'manga',
+        query: 'Берсерк',
+        page: 2,
+        perPage: 24,
+      );
+      expect(shikimori.lastSearch, (page: 2, limit: 24, isManga: true));
+      expect(adapter.lastPayload?['variables'], {
+        'ids': [101],
+        'count': 1,
+        'type': 'MANGA',
+      });
+      expect(adapter.lastPayload?['query'], contains('Page(page: 1'));
+      expect(result.single.id, 'anilist:manga:1');
+      expect(result.single.title, 'Берсерк');
+    },
+  );
+
   test('Russian enrichment cannot hold initial catalog results', () async {
     final shikimori = _TranslationClient();
     final dio = Dio()..httpClientAdapter = _CatalogAdapter();
@@ -126,6 +154,23 @@ class _SearchClient extends AniListApiClient {
   }
 }
 
+class _MangaSearchClient extends ShikimoriClient {
+  ({int page, int limit, bool isManga})? lastSearch;
+
+  @override
+  Future<List<ShikimoriSearchHit>> searchByQuery(
+    String query, {
+    int limit = 20,
+    int page = 1,
+    bool isManga = false,
+  }) async {
+    lastSearch = (page: page, limit: limit, isManga: isManga);
+    return [
+      const ShikimoriSearchHit(malId: 101, russian: 'Берсерк', name: 'Berserk'),
+    ];
+  }
+}
+
 class _TranslationClient extends ShikimoriClient {
   final gate = Completer<Map<int, String>>();
   @override
@@ -133,7 +178,9 @@ class _TranslationClient extends ShikimoriClient {
 }
 
 class _CatalogAdapter implements HttpClientAdapter {
-  _CatalogAdapter({this.stall = false});
+  _CatalogAdapter({this.stall = false, this.mediaType = 'ANIME'});
+  final String mediaType;
+  Map? lastPayload;
   final bool stall;
   final entered = Completer<void>();
   final aborted = Completer<void>();
@@ -145,6 +192,7 @@ class _CatalogAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     calls++;
+    lastPayload = options.data as Map?;
     if (!entered.isCompleted) entered.complete();
     if (stall) {
       await cancelFuture;
@@ -162,6 +210,7 @@ class _CatalogAdapter implements HttpClientAdapter {
               {
                 'id': 1,
                 'idMal': 101,
+                'type': mediaType,
                 'title': {'english': 'Base', 'romaji': 'Base'},
                 'coverImage': {},
                 'format': 'TV',
