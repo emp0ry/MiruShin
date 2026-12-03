@@ -14,6 +14,7 @@ import '../features/library/presentation/library_sync_page.dart';
 import '../features/media_details/presentation/media_details_page.dart';
 import '../features/player/domain/player_models.dart';
 import '../features/player/presentation/player_page.dart';
+import '../features/profile/presentation/notification_inbox.dart';
 import '../features/profile/presentation/profile_page.dart';
 import '../features/settings/application/settings_state.dart';
 import '../features/settings/presentation/settings_page.dart';
@@ -173,6 +174,11 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
             const ProfilePage(),
             motion: AppPageMotion.fadeThrough,
           ),
+        ),
+        GoRoute(
+          path: AppRoutes.notifications,
+          pageBuilder: (context, state) =>
+              _appPage(context, state, const NotificationInbox()),
         ),
         GoRoute(
           path: AppRoutes.profileActivities,

@@ -191,7 +191,9 @@ void main() {
       ];
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [calendarItemsProvider.overrideWith((_,range) async => events)],
+          overrides: [
+            calendarItemsProvider.overrideWith((_, range) async => events),
+          ],
           child: const MiruShinApp(initialRoute: '/calendar'),
         ),
       );
@@ -481,7 +483,7 @@ void main() {
       );
       expect(
         tester.getSize(detailsHero).height,
-        expectCompactPoster ? 380 : 420,
+        expectCompactPoster ? 310 : 330,
       );
       final Finder heroOverview = find.descendant(
         of: detailsHero,
@@ -491,7 +493,8 @@ void main() {
         find.descendant(of: detailsHero, matching: posterButton),
         findsOneWidget,
       );
-      expect(heroOverview, findsOneWidget);
+      expect(heroOverview, findsNothing);
+      expect(find.text(item.overview), findsOneWidget);
       expect(
         find.ancestor(of: posterButton, matching: find.byType(Tooltip)),
         findsNothing,
@@ -532,19 +535,16 @@ void main() {
       final Rect posterRect = tester.getRect(posterButton);
       final Finder heroTitle = find.text(item.title);
       final Rect titleRect = tester.getRect(heroTitle);
-      final Rect overviewRect = tester.getRect(heroOverview);
-      expect(watchSize.height, 58);
+      expect(watchSize.height, 48);
       expect(watchSize.width, greaterThan(trailerSize.width));
       if (expectCompactPoster) {
         expect(posterRect.width, lessThan(188));
         expect(posterRect.right, lessThan(titleRect.left));
-        expect(posterRect.right, lessThan(overviewRect.left));
       }
       if (size.width < 600) {
         expect(tester.widget<Text>(heroTitle).style?.fontSize, lessThan(32));
-        expect(tester.widget<Text>(heroOverview).style?.fontSize, lessThan(16));
-        expect(trailerSize.height, 54);
-        expect(editSize.height, 54);
+        expect(trailerSize.height, 46);
+        expect(editSize.height, 46);
         expect(trailerSize.width, closeTo(editSize.width, 0.01));
       } else {
         expect(trailerSize.width, greaterThan(editSize.width));

@@ -2515,17 +2515,12 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
     // Load each enabled addon independently in its configured order.
     final List<SoraInstalledAddon> enabledAddons = addonsState.enabledOrdered;
 
-    return GlassCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SectionHeader(
-            title: context.t('Find Sources'),
-            subtitle: context.t(
-              'Results grouped by addon, sorted by title match.',
-            ),
-          ),
+          SectionHeader(title: context.t('Find Sources')),
 
           // Language priority row
           _LanguagePriorityRow(
@@ -3567,8 +3562,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
       episode: episode,
     );
 
-    return GlassCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -3578,7 +3573,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                 : context.t('Choose Episode'),
             subtitle: _downloadMode
                 ? context.t('Select episodes to download.')
-                : context.t('Tap to resolve stream.'),
+                : null,
             trailing: IconButton(
               tooltip: _downloadBusy
                   ? context.t('Loading...')

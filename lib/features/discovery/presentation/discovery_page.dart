@@ -950,7 +950,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
             builder: (BuildContext context, SliverConstraints constraints) {
               final int columns = responsiveGridColumnCount(
                 availableWidth: constraints.crossAxisExtent,
-                minItemWidth: 168,
+                minItemWidth: constraints.crossAxisExtent < 350 ? 126 : 168,
                 maxColumns: 8,
                 maxColumnsForWidth: _discoveryMaxColumnsForWidth,
               );
@@ -1449,6 +1449,7 @@ class _DiscoverySkeletonGrid extends StatelessWidget {
     return ResponsiveGrid(
       key: const ValueKey<String>('discovery-skeleton-grid'),
       itemCount: 8,
+      minItemWidth: MediaQuery.sizeOf(context).width < 380 ? 126 : 168,
       maxColumns: 8,
       maxColumnsForWidth: _discoveryMaxColumnsForWidth,
       itemBuilder: (BuildContext context, int index) =>

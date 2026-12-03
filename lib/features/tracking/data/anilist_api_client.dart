@@ -203,23 +203,146 @@ class AniListApiClient {
     };
   }
 
-  Future<Map<String,List<MediaItem>>> getBoardHead({required int perPage}) async {
-    const sorts = {'Trending':'TRENDING_DESC','Popular':'POPULARITY_DESC','Top Rated':'SCORE_DESC'};
-    final sections = sorts.entries.indexed.map((entry) {
-      final visuals = entry.$2.key == 'Top Rated' ? 'bannerImage description(asHtml:false)' : '';
-      return 's${entry.$1}: Page(page:1,perPage:\$count) { media(type:ANIME,sort:${entry.$2.value}$_isAdultClause) { $_posterFields $visuals } }';
-    }).join('\n');
-    final data = await _post('query BoardHead(\$count:Int!) { $sections }', {'count':perPage});
-    final lists = <String,List<MediaItem>>{};
-    for(final (i,name) in sorts.keys.indexed) {
-      final raw = (data['s$i'] as Map?)?['media'];
-      if(raw is! List) throw const FormatException('Incomplete AniList Board');
-      lists[name] = raw.whereType<Map<String,dynamic>>().map(_mediaFromJson).toList();
+  Future<int> unreadNotifications() async {
+    final data = await _post(
+      'query InboxCount { Viewer { unreadNotificationCount } }',
+      {},
+      authenticated: true,
+    );
+    return _int((data['Viewer'] as Map?)?['unreadNotificationCount']);
+  }
+
+  Future<({List<Map<String, dynamic>> items, bool more})> notifications(
+    int page, {
+    bool markRead = false,
+  }) async {
+    const media = 'media { id type title { userPreferred } }';
+    const user = 'user { id name } context';
+    const fields = {
+      'Airing': 'episode $media',
+      'RelatedMediaAddition': 'context $media',
+      'MediaDataChange': 'context reason $media',
+      'MediaMerge': 'context reason deletedMediaTitles $media',
+      'MediaDeletion': 'deletedMediaTitle context reason',
+      'Following': user,
+      'FollowRequest': user,
+      'FollowRequestAccepted': user,
+    };
+    final fragments =
+        {
+              ...fields,
+              for (final kind in [
+                'ActivityMessage',
+                'ActivityMention',
+                'ActivityReply',
+                'ActivityReplySubscribed',
+                'ActivityLike',
+                'ActivityReplyLike',
+              ])
+                kind: '$user activityId',
+              for (final kind in [
+                'ThreadCommentMention',
+                'ThreadCommentReply',
+                'ThreadCommentSubscribed',
+                'ThreadCommentLike',
+                'ThreadLike',
+              ])
+                kind: '$user thread { id title }',
+              'MediaSubmissionUpdate': 'submittedTitle status',
+              'CharacterSubmissionUpdate': 'status',
+              'StaffSubmissionUpdate': 'status',
+            }.entries
+            .map(
+              (e) =>
+                  '... on ${e.key}Notification { id type createdAt ${e.value} }',
+            )
+            .join('\n');
+    final data = await _post(
+      'query Inbox(\$page:Int!,\$read:Boolean!) { Page(page:\$page,perPage:25) { pageInfo { hasNextPage } notifications(resetNotificationCount:\$read) { __typename $fragments } } }',
+      {'page': page, 'read': markRead},
+      authenticated: true,
+    );
+    final result = data['Page'] as Map;
+    return (
+      items: (result['notifications'] as List)
+          .whereType<Map<String, dynamic>>()
+          .toList(),
+      more: (result['pageInfo'] as Map)['hasNextPage'] == true,
+    );
+  }
+
+  Future<({List<MediaItem> titles, Map<String, Uri> links})> relatedCatalog(
+    int id,
+  ) async {
+    final data = await _post(
+      'query TitleExtras(\$id:Int!) { Media(id:\$id$_isAdultClause) { recommendations(sort:RATING_DESC,perPage:12) { nodes { mediaRecommendation { $_posterFields } } } externalLinks { site url type } streamingEpisodes { site url } } }',
+      {'id': id},
+    );
+    final media = data['Media'] as Map?;
+    final nodes = (media?['recommendations'] as Map?)?['nodes'] as List? ?? [];
+    final titles = [
+      for (final n in nodes.whereType<Map>())
+        if (n['mediaRecommendation'] case final Map<String, dynamic> m
+            when showAdultContent || m['isAdult'] != true)
+          _mediaFromJson(m),
+    ];
+    final links = <String, Uri>{};
+    for (final raw in [
+      ...(media?['externalLinks'] as List? ?? []).whereType<Map>().where(
+        (e) => e['type'] == 'STREAMING',
+      ),
+      ...(media?['streamingEpisodes'] as List? ?? []).whereType<Map>(),
+    ]) {
+      final uri = Uri.tryParse(_string(raw['url']));
+      final site = _string(raw['site']).trim();
+      if (site.isNotEmpty &&
+          uri != null &&
+          uri.scheme == 'https' &&
+          uri.host.isNotEmpty) {
+        links.putIfAbsent(site, () => uri);
+      }
     }
-    if(!_wantsRussian) return lists;
-    final translated = await localizeCatalogTitles(lists.values.expand((list)=>list).toList());
-    final titles = {for(final item in translated) item.id:item.title};
-    return lists.map((name,items)=>MapEntry(name,[for(final item in items) item.copyWith(title:titles[item.id])]));
+    return (titles: await localizeCatalogTitles(titles), links: links);
+  }
+
+  Future<Map<String, List<MediaItem>>> getBoardHead({
+    required int perPage,
+  }) async {
+    const sorts = {
+      'Trending': 'TRENDING_DESC',
+      'Popular': 'POPULARITY_DESC',
+      'Top Rated': 'SCORE_DESC',
+    };
+    final sections = sorts.entries.indexed
+        .map((entry) {
+          final visuals = entry.$2.key == 'Top Rated'
+              ? 'bannerImage description(asHtml:false)'
+              : '';
+          return 's${entry.$1}: Page(page:1,perPage:\$count) { media(type:ANIME,sort:${entry.$2.value}$_isAdultClause) { $_posterFields $visuals } }';
+        })
+        .join('\n');
+    final data = await _post('query BoardHead(\$count:Int!) { $sections }', {
+      'count': perPage,
+    });
+    final lists = <String, List<MediaItem>>{};
+    for (final (i, name) in sorts.keys.indexed) {
+      final raw = (data['s$i'] as Map?)?['media'];
+      if (raw is! List) throw const FormatException('Incomplete AniList Board');
+      lists[name] = raw
+          .whereType<Map<String, dynamic>>()
+          .map(_mediaFromJson)
+          .toList();
+    }
+    if (!_wantsRussian) return lists;
+    final translated = await localizeCatalogTitles(
+      lists.values.expand((list) => list).toList(),
+    );
+    final titles = {for (final item in translated) item.id: item.title};
+    return lists.map(
+      (name, items) => MapEntry(name, [
+        for (final item in items) item.copyWith(title: titles[item.id]),
+      ]),
+    );
   }
 
   static const _posterFields = '''
@@ -1910,8 +2033,8 @@ class AniListApiClient {
   }) async {
     final events = <String, CalendarItem>{};
     while (true) {
-    final Map<String, dynamic> data = await _post(
-      r'''
+      final Map<String, dynamic> data = await _post(
+        r'''
       query Airing($page: Int, $from: Int, $to: Int) {
         Page(page: $page, perPage: 50) {
           pageInfo { hasNextPage }
@@ -1924,47 +2047,54 @@ class AniListApiClient {
             episode
             media {
               ''' +
-          _mediaFields +
-          r'''
+            _mediaFields +
+            r'''
             }
           }
         }
       }
       ''',
-      <String, dynamic>{
-        'page': page,
-        'from': from.millisecondsSinceEpoch ~/ 1000 - 1,
-        'to': to.millisecondsSinceEpoch ~/ 1000,
-      },
-    );
-    final Object? pageData = data['Page'];
-    if (pageData is! Map<String, dynamic>) throw const FormatException("Incomplete airing schedule");
-    final Object? schedules = pageData['airingSchedules'];
-    if (schedules is! List<dynamic>) throw const FormatException("Incomplete airing schedule");
-    final entries = schedules
-        .whereType<Map<String, dynamic>>()
-        .map((Map<String, dynamic> json) {
-          final Object? mediaJson = json['media'];
-          if (mediaJson is! Map<String, dynamic>) return null;
-          if (!showAdultContent && mediaJson['isAdult'] == true) return null;
-          final MediaItem media = _mediaFromJson(mediaJson);
-          final DateTime? date = _epochToDateTime(_int(json['airingAt']));
-          if (date == null) return null;
-          final int episode = _int(json['episode']);
-          return CalendarItem(
-            id: 'anilist-calendar:${media.externalIds['anilist']}:$episode',
-            mediaItem: media,
-            date: date,
-            title: 'Episode $episode · ${media.title}',
-            description: media.overview,
-            type: CalendarItemType.animeAiring,
-            isFromLibrary: false,
-          );
-        })
-        .whereType<CalendarItem>()
-        ;
-      for (final entry in entries) { events[entry.id] = entry; }
-      if ((pageData['pageInfo'] as Map?)?['hasNextPage'] != true || schedules.isEmpty) break;
+        <String, dynamic>{
+          'page': page,
+          'from': from.millisecondsSinceEpoch ~/ 1000 - 1,
+          'to': to.millisecondsSinceEpoch ~/ 1000,
+        },
+      );
+      final Object? pageData = data['Page'];
+      if (pageData is! Map<String, dynamic>) {
+        throw const FormatException("Incomplete airing schedule");
+      }
+      final Object? schedules = pageData['airingSchedules'];
+      if (schedules is! List<dynamic>) {
+        throw const FormatException("Incomplete airing schedule");
+      }
+      final entries = schedules.whereType<Map<String, dynamic>>().map((
+        Map<String, dynamic> json,
+      ) {
+        final Object? mediaJson = json['media'];
+        if (mediaJson is! Map<String, dynamic>) return null;
+        if (!showAdultContent && mediaJson['isAdult'] == true) return null;
+        final MediaItem media = _mediaFromJson(mediaJson);
+        final DateTime? date = _epochToDateTime(_int(json['airingAt']));
+        if (date == null) return null;
+        final int episode = _int(json['episode']);
+        return CalendarItem(
+          id: 'anilist-calendar:${media.externalIds['anilist']}:$episode',
+          mediaItem: media,
+          date: date,
+          title: 'Episode $episode · ${media.title}',
+          description: media.overview,
+          type: CalendarItemType.animeAiring,
+          isFromLibrary: false,
+        );
+      }).whereType<CalendarItem>();
+      for (final entry in entries) {
+        events[entry.id] = entry;
+      }
+      if ((pageData['pageInfo'] as Map?)?['hasNextPage'] != true ||
+          schedules.isEmpty) {
+        break;
+      }
       page++;
     }
     return events.values.toList();

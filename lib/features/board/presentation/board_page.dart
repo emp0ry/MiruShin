@@ -147,7 +147,19 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               .map((LibraryItem item) => item.mediaItem)
               .toList(growable: false)
         : const <MediaItem>[];
-    if (loadingInitialBoard && continueWatching.isEmpty) {
+    final reading = mode == CatalogMode.anilist
+        ? [
+            ...?ref
+                .watch(trackerLocalMangaLibraryProvider)
+                .asData
+                ?.value
+                .folders
+                .where((f) => f.status == AniListListStatus.current)
+                .expand((f) => f.entries),
+          ]
+        : <AniListAnimeListEntry>[];
+    reading.sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
+    if (loadingInitialBoard && continueWatching.isEmpty && reading.isEmpty) {
       const Widget loadingPage = AdaptivePage(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -221,7 +233,14 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 progressMap: mode == CatalogMode.tmdb
                     ? const <String, double>{}
                     : continueWatchingProgress,
-                statusBadgeMap: statusBadges,
+                statusBadgeMap: {
+                  if (mode == CatalogMode.anilist)
+                    for (final e in watchingEntries)
+                      if (e.progress > 0)
+                        e.mediaItem.id: context.tf('Episode {n}', {
+                          'n': e.progress,
+                        }),
+                },
                 anilistEntryMap: anilistEntryMap,
                 enableAniListEditing: mode == CatalogMode.anilist,
                 loadMoreQuery: mode == CatalogMode.tmdb
@@ -233,6 +252,20 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               ),
             ],
             if (mode == CatalogMode.anilist) ...<Widget>[
+              if (reading.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.xl),
+                _MediaSection(
+                  title: context.t('Continue Reading'),
+                  items: [for (final e in reading.take(12)) e.mediaItem],
+                  statusBadgeMap: {
+                    for (final e in reading.take(12))
+                      if (e.progress > 0)
+                        e.mediaItem.id: context.tf('Chapter {n}', {
+                          'n': e.progress,
+                        }),
+                  },
+                ),
+              ],
               for (final String filter in _anilistBoardFilters)
                 if (_anilistBoardItems(rails, filter).isNotEmpty) ...<Widget>[
                   const SizedBox(height: AppSpacing.xxl),
@@ -248,6 +281,15 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                     enableAniListEditing: true,
                   ),
                 ],
+              if (hero != null)
+                for (final filter in _anilistBoardFilters.skip(3))
+                  if (!rails.additionalSections.containsKey(filter))
+                    _DeferredShelf(
+                      key: ValueKey(filter),
+                      filter: filter,
+                      badges: statusBadges,
+                      entries: anilistEntryMap,
+                    ),
             ] else ...<Widget>[
               if (rails.recentSeries.isNotEmpty) ...<Widget>[
                 const SizedBox(height: AppSpacing.xxl),
@@ -285,6 +327,81 @@ class _BoardPageState extends ConsumerState<BoardPage> {
       ),
     );
     return TvPlatform.isAndroidTv ? TvDirectionalFocus(child: page) : page;
+  }
+}
+
+class _DeferredShelf extends ConsumerStatefulWidget {
+  const _DeferredShelf({
+    super.key,
+    required this.filter,
+    required this.badges,
+    required this.entries,
+  });
+  final String filter;
+  final Map<String, String> badges;
+  final Map<String, AniListAnimeListEntry> entries;
+  @override
+  ConsumerState<_DeferredShelf> createState() => _DeferredShelfState();
+}
+
+final _deferredShelfProvider = FutureProvider.autoDispose
+    .family<List<MediaItem>, String>((ref, filter) async {
+      final repository = ref.watch(activeCatalogRepositoryProvider);
+      if (repository == null) return [];
+      return repository.discover(
+        search: '',
+        type: null,
+        filter: filter,
+        page: 1,
+        pageSize: 24,
+        anilistKind: 'anime',
+      );
+    });
+
+class _DeferredShelfState extends ConsumerState<_DeferredShelf> {
+  bool opened = false;
+  @override
+  Widget build(BuildContext context) {
+    final request = _deferredShelfProvider(widget.filter);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: opened
+          ? ref
+                .watch(request)
+                .when(
+                  loading: () => const LinearProgressIndicator(),
+                  error: (_, _) => TextButton(
+                    onPressed: () => ref.invalidate(request),
+                    child: Text(context.t('Retry')),
+                  ),
+                  data: (items) => items.isEmpty
+                      ? ListTile(
+                          title: Text(context.t(widget.filter)),
+                          trailing: IconButton(
+                            tooltip: context.t('Retry'),
+                            icon: const Icon(Icons.refresh),
+                            onPressed: () => ref.invalidate(request),
+                          ),
+                        )
+                      : _MediaSection(
+                          title: context.t(widget.filter),
+                          items: items,
+                          statusBadgeMap: widget.badges,
+                          anilistEntryMap: widget.entries,
+                          enableAniListEditing: true,
+                          loadMoreQuery: _BoardLoadMoreQuery(
+                            filter: widget.filter,
+                            anilistKind: 'anime',
+                          ),
+                        ),
+                )
+          : ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.t(widget.filter)),
+              trailing: const Icon(Icons.expand_more),
+              onTap: () => setState(() => opened = true),
+            ),
+    );
   }
 }
 
@@ -655,6 +772,25 @@ class _HeroSection extends ConsumerWidget {
             ),
           ),
         );
+        if (panoramic && !compact) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                flex: 5,
+                child: AspectRatio(aspectRatio: 2.25, child: artwork),
+              ),
+              const SizedBox(width: 28),
+              Expanded(
+                flex: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [heading, const SizedBox(height: 10), description],
+                ),
+              ),
+            ],
+          );
+        }
         if (portrait) {
           final double width = compact
               ? constraints.maxWidth * 0.30

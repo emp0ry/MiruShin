@@ -45,7 +45,7 @@ import 'local_library_editor.dart';
 
 // Constants
 
-const double _kTileHeight = 156.0;
+const double _kTileHeight = 138.0;
 const double _kCoverAspect = 1.45; // H:W ratio (same as AnimeShin)
 const double _kCoverWidth = _kTileHeight / _kCoverAspect;
 const Duration _kSlowFullListThreshold = Duration(seconds: 4);

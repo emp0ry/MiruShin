@@ -17,8 +17,8 @@ import '../../../shared/models/calendar_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
-import '../../library/application/local_library_provider.dart';
 import '../../library/application/canonical_library_repository.dart';
+import '../../library/application/local_library_provider.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../application/calendar_items_provider.dart';
 
@@ -54,28 +54,54 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
     final day = DateUtils.dateOnly(_selectedDate);
     final firstWeekDay = MaterialLocalizations.of(context).firstDayOfWeekIndex;
     final offset = (day.weekday % 7 - firstWeekDay + 7) % 7;
-    final start = _view == 'Month' ? DateTime(day.year,day.month) :
-        _view == 'Week' ? DateTime(day.year, day.month,day.day-offset) : day;
-    final end = _view == 'Month' ? DateTime(day.year,day.month+1) :
-        DateTime(start.year,start.month,start.day+7);
-    final request = calendarItemsProvider((from:start,to:end));
+    final start = _view == 'Month'
+        ? DateTime(day.year, day.month)
+        : _view == 'Week'
+        ? DateTime(day.year, day.month, day.day - offset)
+        : day;
+    final end = _view == 'Month'
+        ? DateTime(day.year, day.month + 1)
+        : DateTime(start.year, start.month, start.day + 7);
+    final request = calendarItemsProvider((from: start, to: end));
     final asyncItems = ref.watch(request);
     final mode = ref.watch(catalogModeProvider);
     final workspace = ref.watch(libraryWorkspaceScopeProvider).workspaceId;
-    if (_loadedCatalog != mode || _previousRange != (from:start,to:end) || _workspace != workspace) _lastItems = const [];
-    _previousRange = (from:start,to:end);
+    if (_loadedCatalog != mode ||
+        _previousRange != (from: start, to: end) ||
+        _workspace != workspace) {
+      _lastItems = const [];
+    }
+    _previousRange = (from: start, to: end);
     _workspace = workspace;
     _loadedCatalog = mode;
-    if (asyncItems case AsyncData(:final value) when !asyncItems.isLoading) _lastItems = value;
-    final local = ref.watch(localLibraryProvider).map((e)=>e.mediaItem);
-    final tracked = mode == CatalogMode.anilist ? ref.watch(trackerLocalAnimeLibraryProvider).asData?.value.folders : null;
+    if (asyncItems case AsyncData(:final value) when !asyncItems.isLoading) {
+      _lastItems = value;
+    }
+    final local = ref.watch(localLibraryProvider).map((e) => e.mediaItem);
+    final tracked = mode == CatalogMode.anilist
+        ? ref.watch(trackerLocalAnimeLibraryProvider).asData?.value.folders
+        : null;
     Iterable<String> keys(MediaItem m) sync* {
       yield m.id;
-      if(m.externalIds['anilist'] case final String id when id.isNotEmpty) yield 'anilist:$id';
-      if(m.externalIds['mal'] case final String id when id.isNotEmpty) yield 'mal:${m.externalIds['anilist_type'] == 'MANGA' || m.id.contains(':manga:') ? 'manga' : 'anime'}:$id';
+      if (m.externalIds['anilist'] case final String id when id.isNotEmpty) {
+        yield 'anilist:$id';
+      }
+      if (m.externalIds['mal'] case final String id when id.isNotEmpty) {
+        yield 'mal:${m.externalIds['anilist_type'] == 'MANGA' || m.id.contains(':manga:') ? 'manga' : 'anime'}:$id';
+      }
     }
-    final saved = {...local.expand(keys), if(tracked!=null) ...tracked.expand((f)=>f.entries).expand((e)=>keys(e.mediaItem))};
-    final items = _visibleItems([for(final item in _lastItems) item.withLibraryMembership(item.isFromLibrary || keys(item.mediaItem).any(saved.contains))]);
+
+    final saved = {
+      ...local.expand(keys),
+      if (tracked != null)
+        ...tracked.expand((f) => f.entries).expand((e) => keys(e.mediaItem)),
+    };
+    final items = _visibleItems([
+      for (final item in _lastItems)
+        item.withLibraryMembership(
+          item.isFromLibrary || keys(item.mediaItem).any(saved.contains),
+        ),
+    ]);
     final agenda = _view == 'List'
         ? items
         : items
@@ -98,7 +124,12 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
               view: _view,
               onToday: () => chooseDate(DateTime.now()),
               onDateSelected: chooseDate,
-              onViewChanged: (String value) => setState(() => _view = value),
+              onViewChanged: (String value) => setState(() {
+                _view = value;
+                if (value == 'List') {
+                  _selectedDate = DateUtils.dateOnly(DateTime.now());
+                }
+              }),
             ),
             const SizedBox(height: AppSpacing.lg),
             _CalendarFilters(
@@ -118,15 +149,43 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
             ),
             const SizedBox(height: AppSpacing.xl),
             if (_view == 'List')
-              Row(children:[
-                Expanded(child:Text('${MaterialLocalizations.of(context).formatShortDate(start)} – ${MaterialLocalizations.of(context).formatShortDate(DateTime(end.year,end.month,end.day-1))}')),
-                IconButton(tooltip:MaterialLocalizations.of(context).previousPageTooltip,icon:const Icon(Icons.chevron_left),onPressed:start.isAfter(DateUtils.dateOnly(DateTime.now())) ? () {
-                  final prev=DateTime(start.year,start.month,start.day-7);
-                  final today=DateUtils.dateOnly(DateTime.now());
-                  setState(()=>_selectedDate=prev.isBefore(today)?today:prev);
-                } : null),
-                IconButton(tooltip:MaterialLocalizations.of(context).nextPageTooltip,icon:const Icon(Icons.chevron_right),onPressed:end.isAfter(_calendarEnd(DateTime.now())) ? null : ()=>setState(()=>_selectedDate=end)),
-              ]),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${MaterialLocalizations.of(context).formatShortDate(start)} – ${MaterialLocalizations.of(context).formatShortDate(DateTime(end.year, end.month, end.day - 1))}',
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).previousPageTooltip,
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed: start.isAfter(DateUtils.dateOnly(DateTime.now()))
+                        ? () {
+                            final prev = DateTime(
+                              start.year,
+                              start.month,
+                              start.day - 7,
+                            );
+                            final today = DateUtils.dateOnly(DateTime.now());
+                            setState(
+                              () => _selectedDate = prev.isBefore(today)
+                                  ? today
+                                  : prev,
+                            );
+                          }
+                        : null,
+                  ),
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(context).nextPageTooltip,
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed: end.isAfter(_calendarEnd(DateTime.now()))
+                        ? null
+                        : () => setState(() => _selectedDate = end),
+                  ),
+                ],
+              ),
             if (_view != 'List')
               _CalendarDates(
                 selected: _selectedDate,

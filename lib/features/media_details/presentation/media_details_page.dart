@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -16,6 +17,7 @@ import '../../../core/platform/url_opener.dart';
 import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/glass_card.dart';
+import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
@@ -48,8 +50,8 @@ import 'media_links_dialog.dart';
 import 'poster_fullscreen_viewer.dart';
 import 'watch_order_section.dart';
 
-const double _kDetailsHeroHeight = 420;
-const double _kCompactDetailsHeroHeight = 380;
+const double _kDetailsHeroHeight = 330;
+const double _kCompactDetailsHeroHeight = 310;
 
 class MediaDetailsPage extends ConsumerStatefulWidget {
   const MediaDetailsPage({required this.id, this.initialItem, super.key});
@@ -215,6 +217,8 @@ class _DetailsBody extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xxl),
           _AnimeThemesPanel(item: item),
         ],
+        if (int.tryParse(item.externalIds['anilist'] ?? '') case final int id)
+          _RelatedCatalog(key: ValueKey(id), id: id),
         WatchOrderSection(item: item),
         if (mode == CatalogMode.tmdb && item.seasons.isNotEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.xxl),
@@ -430,6 +434,100 @@ String _episodeCountLabel(MediaItem item) {
   final int? count = item.episodeCount;
   if (count == null || count <= 0) return '';
   return '$count';
+}
+
+final _relatedProvider = FutureProvider.autoDispose
+    .family<({List<MediaItem> titles, Map<String, Uri> links}), int>(
+      (ref, id) => ref.watch(anilistApiClientProvider).relatedCatalog(id),
+    );
+
+class _RelatedCatalog extends ConsumerStatefulWidget {
+  const _RelatedCatalog({required this.id, super.key});
+  final int id;
+  @override
+  ConsumerState<_RelatedCatalog> createState() => _RelatedCatalogState();
+}
+
+class _RelatedCatalogState extends ConsumerState<_RelatedCatalog> {
+  bool expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.id;
+    if (!expanded) {
+      return ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(context.t('Recommendations and official services')),
+        trailing: const Icon(Icons.expand_more),
+        onTap: () => setState(() => expanded = true),
+      );
+    }
+    final result = ref.watch(_relatedProvider(id));
+    return result.when(
+      loading: () => const LinearProgressIndicator(),
+      error: (_, _) => TextButton.icon(
+        onPressed: () => ref.invalidate(_relatedProvider(id)),
+        icon: const Icon(Icons.refresh),
+        label: Text(context.t('Reload recommendations')),
+      ),
+      data: (data) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (data.links.isEmpty && data.titles.isEmpty)
+            Text(context.t('No recommendations or links yet.')),
+          if (data.links.isNotEmpty) ...[
+            SectionHeader(title: context.t('Official services')),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final link in data.links.entries)
+                  TextButton.icon(
+                    onPressed: () async {
+                      if (!await launchUrl(
+                            link.value,
+                            mode: LaunchMode.externalApplication,
+                          ) &&
+                          context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(context.t('Could not open link')),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    label: Text(link.key),
+                  ),
+              ],
+            ),
+          ],
+          if (data.titles.isNotEmpty) ...[
+            SectionHeader(title: context.t('Recommended titles')),
+            SizedBox(
+              height: MediaPosterCard.extentFor(context, 128),
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: data.titles.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, i) {
+                  final item = data.titles[i];
+                  return SizedBox(
+                    width: 128,
+                    child: MediaPosterCard(
+                      item: item,
+                      onTap: () => context.push(
+                        AppRoutes.mediaDetailsPath(item.id),
+                        extra: item,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 class _OverviewPanel extends ConsumerWidget {
@@ -1142,21 +1240,9 @@ class _HeroCopy extends ConsumerWidget {
     final TextStyle? baseTitleStyle = compact
         ? textTheme.displayLarge?.copyWith(fontSize: 32, letterSpacing: -0.8)
         : textTheme.displayLarge;
-    final TextStyle? baseOverviewStyle = textTheme.bodyLarge;
-    final double overviewTextScale = 1 - ((1 - compactTextScale) * 0.5);
     final double? titleFontSize = compact
         ? (baseTitleStyle?.fontSize ?? 32).clamp(0.0, 32.0) * compactTextScale
         : null;
-    final double? overviewFontSize = compact
-        ? (baseOverviewStyle?.fontSize ?? 16) * overviewTextScale
-        : null;
-    // final String aniListTitleLanguage = ref.watch(
-    //   aniListEffectiveTitleLanguageProvider,
-    // );
-    // final String? secondaryTitle = _secondaryHeroTitle(
-    //   item,
-    //   aniListTitleLanguage: aniListTitleLanguage,
-    // );
     final List<Widget> titleAndOverview = <Widget>[
       GestureDetector(
         onTap: () {
@@ -1173,27 +1259,6 @@ class _HeroCopy extends ConsumerWidget {
             color: Colors.white,
             fontSize: titleFontSize,
           ),
-        ),
-      ),
-      // if (secondaryTitle != null) ...<Widget>[
-      //   const SizedBox(height: AppSpacing.sm),
-      //   Text(
-      //     secondaryTitle,
-      //     maxLines: 1,
-      //     overflow: TextOverflow.ellipsis,
-      //     style: Theme.of(
-      //       context,
-      //     ).textTheme.titleMedium?.copyWith(color: Colors.white70),
-      //   ),
-      // ],
-      const SizedBox(height: AppSpacing.md),
-      Text(
-        item.overview,
-        maxLines: compact ? 4 : 5,
-        overflow: TextOverflow.ellipsis,
-        style: baseOverviewStyle?.copyWith(
-          color: Colors.white70,
-          fontSize: overviewFontSize,
         ),
       ),
     ];
@@ -1472,7 +1537,7 @@ class _ActionPanel extends ConsumerWidget {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                if (primary != null) SizedBox(height: 58, child: primary),
+                if (primary != null) SizedBox(height: 48, child: primary),
                 if (primary != null && secondary.isNotEmpty)
                   const SizedBox(height: AppSpacing.md),
                 if (secondary.length == 1)
@@ -1482,7 +1547,7 @@ class _ActionPanel extends ConsumerWidget {
                       width: constraints.maxWidth > 420
                           ? 210
                           : (constraints.maxWidth - AppSpacing.md) / 2,
-                      height: 54,
+                      height: 46,
                       child: secondary.first,
                     ),
                   )
@@ -1496,7 +1561,7 @@ class _ActionPanel extends ConsumerWidget {
                       ) ...<Widget>[
                         if (index > 0) const SizedBox(width: AppSpacing.md),
                         Expanded(
-                          child: SizedBox(height: 54, child: secondary[index]),
+                          child: SizedBox(height: 46, child: secondary[index]),
                         ),
                       ],
                     ],
@@ -1530,7 +1595,7 @@ class _ActionPanel extends ConsumerWidget {
                         _DetailsActionStyle.trailer => 4,
                         _DetailsActionStyle.utility => 3,
                       },
-                      child: SizedBox(height: 58, child: actions[index]),
+                      child: SizedBox(height: 48, child: actions[index]),
                     ),
                   ],
                 ],

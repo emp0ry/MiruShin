@@ -124,16 +124,8 @@ class AnimeTitlesService {
       }
 
       return AnimeTitles(
-        english: field((t) => t.english, [
-          'anilist',
-          'shiki',
-          'cache',
-        ]),
-        japanese: field((t) => t.japanese, [
-          'anilist',
-          'shiki',
-          'cache',
-        ]),
+        english: field((t) => t.english, ['anilist', 'shiki', 'cache']),
+        japanese: field((t) => t.japanese, ['anilist', 'shiki', 'cache']),
         romaji: field((t) => t.romaji, ['anilist', 'shiki', 'cache']),
         russian: field((t) => t.russian, ['shiki', 'cache']),
         settledProviders: Set.unmodifiable(settled),
@@ -141,8 +133,14 @@ class AnimeTitlesService {
     }
 
     final jobs = <String, Future<AnimeTitles> Function()>{
-      if ((int.tryParse(anilistId ?? '') ?? int.tryParse(malId ?? '') ?? 0) > 0 && languageCodes.any((c) => c != 'ru'))
-        'anilist': () => _fromAniList(client, int.tryParse(anilistId ?? '') ?? int.parse(malId!), byMal: int.tryParse(anilistId ?? '') == null),
+      if ((int.tryParse(anilistId ?? '') ?? int.tryParse(malId ?? '') ?? 0) >
+              0 &&
+          languageCodes.any((c) => c != 'ru'))
+        'anilist': () => _fromAniList(
+          client,
+          int.tryParse(anilistId ?? '') ?? int.parse(malId!),
+          byMal: int.tryParse(anilistId ?? '') == null,
+        ),
       'shiki': () async {
         final exact = await _withRetry429(
           () => _fromShikimori(client, malId, shikimoriId, candidates),
@@ -237,8 +235,13 @@ class AnimeTitlesService {
 
   // AniList
 
-  static Future<AnimeTitles> _fromAniList(Dio dio, int id, {required bool byMal}) async {
-    final String query = '''
+  static Future<AnimeTitles> _fromAniList(
+    Dio dio,
+    int id, {
+    required bool byMal,
+  }) async {
+    final String query =
+        '''
 query (\$id: Int) {
   Media(${byMal ? 'idMal' : 'id'}: \$id, type: ANIME) {
     title { english romaji native }

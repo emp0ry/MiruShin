@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
@@ -11,9 +12,16 @@ abstract final class EditorialTheme {
     final AppThemeExtension original =
         legacy.extension<AppThemeExtension>() ??
         (dark ? AppThemeExtension.dark() : AppThemeExtension.light());
-    final Color background = legacy.scaffoldBackgroundColor;
-    final Color surface = original.surfaceColor;
-    final Color raised = original.surfaceSoftColor;
+    final neutralDark = dark && legacy.scaffoldBackgroundColor != Colors.black;
+    final Color background = neutralDark
+        ? const Color(0xFF101114)
+        : legacy.scaffoldBackgroundColor;
+    final Color surface = neutralDark
+        ? const Color(0xFF1A1C20)
+        : original.surfaceColor;
+    final Color raised = neutralDark
+        ? const Color(0xFF23252A)
+        : original.surfaceSoftColor;
     final Color line = Color.alphaBlend(
       original.textPrimaryColor.withValues(alpha: dark ? 0.11 : 0.14),
       surface,
@@ -43,6 +51,9 @@ abstract final class EditorialTheme {
           outlineVariant: line,
         );
     final AppThemeExtension palette = original.copyWith(
+      surfaceColor: surface,
+      surfaceSoftColor: raised,
+      shellGradient: LinearGradient(colors: [background, background]),
       borderColor: line,
       textMutedColor: subtle,
       heroOverlayGradient: const LinearGradient(
@@ -79,7 +90,7 @@ abstract final class EditorialTheme {
       extensions: <ThemeExtension<dynamic>>[palette],
       textTheme: type.copyWith(
         displayLarge: type.displayLarge?.copyWith(
-          fontFamily: 'Source Serif 4',
+          fontFamily: 'Rubik',
           fontSize: 46,
           letterSpacing: -1.6,
           fontWeight: FontWeight.w600,
@@ -97,11 +108,17 @@ abstract final class EditorialTheme {
           fontWeight: FontWeight.w600,
           height: 1.18,
         ),
-        titleLarge: type.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+        titleLarge: type.titleLarge?.copyWith(fontWeight: FontWeight.w500),
         titleMedium: type.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-        bodyLarge: type.bodyLarge?.copyWith(height: 1.5),
+        bodyLarge: type.bodyLarge?.copyWith(
+          height: 1.5,
+          color: ink,
+          fontWeight: FontWeight.w400,
+          fontVariations: const [FontVariation.weight(400)],
+        ),
         bodyMedium: type.bodyMedium?.copyWith(
           color: muted,
+          fontVariations: const [FontVariation.weight(400)],
           fontWeight: FontWeight.w400,
           height: 1.45,
         ),
@@ -162,16 +179,16 @@ abstract final class EditorialTheme {
         style: FilledButton.styleFrom(
           backgroundColor: accent,
           foregroundColor: onAccent,
-          minimumSize: const Size(48, 48),
+          minimumSize: const Size(44, 40),
           shape: shape,
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(fontWeight: FontWeight.w500),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style:
             OutlinedButton.styleFrom(
               foregroundColor: ink,
-              minimumSize: const Size(48, 48),
+              minimumSize: const Size(44, 40),
               side: BorderSide(color: line),
               shape: shape,
               textStyle: const TextStyle(fontWeight: FontWeight.w600),
@@ -220,7 +237,7 @@ abstract final class EditorialTheme {
         unselectedIconTheme: IconThemeData(color: muted),
         selectedLabelTextStyle: TextStyle(
           color: accent,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w500,
         ),
         unselectedLabelTextStyle: TextStyle(
           color: muted,

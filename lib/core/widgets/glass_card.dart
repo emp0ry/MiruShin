@@ -32,7 +32,7 @@ class GlassCard extends StatelessWidget {
     final BoxDecoration decoration = BoxDecoration(
       color: palette.surfaceColor,
       borderRadius: corners,
-      border: Border.all(color: borderColor ?? palette.borderColor),
+      border: borderColor == null ? null : Border.all(color: borderColor!),
     );
     final Widget content = Padding(padding: padding, child: child);
     if (onTap == null) {

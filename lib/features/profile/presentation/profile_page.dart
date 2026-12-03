@@ -13,7 +13,6 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
-import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/glass_card.dart';
@@ -39,6 +38,7 @@ import '../../tracking/presentation/anilist_login_flow.dart';
 import '../application/anilist_profile_provider.dart';
 import '../application/anilist_user_settings_provider.dart';
 import '../domain/anilist_profile_models.dart';
+import 'notification_inbox.dart';
 import 'widgets/profile_action_button.dart';
 
 class ProfilePage extends ConsumerWidget {
@@ -100,20 +100,13 @@ class ProfilePage extends ConsumerWidget {
     );
     final String displayName =
         profile?.name ?? settings.anilistViewerName ?? 'AniList User';
-    final bool compactProfileActions =
-        AppBreakpoints.classify(
-          MediaQuery.sizeOf(context).width,
-          forceCompact: settings.compactMode,
-        ) ==
-        WindowSizeClass.compact;
-
     return AdaptivePage(
       maxWidth: 1120,
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            PageHeading(context.t('Profile')),
+            PageHeading(context.t('Profile'), action: const InboxButton()),
             const SizedBox(height: AppSpacing.lg),
             _ProfileHero(
               profile: profile,
@@ -128,42 +121,27 @@ class ProfilePage extends ConsumerWidget {
               },
             ),
             const SizedBox(height: AppSpacing.xl),
-            if (compactProfileActions)
-              Column(
-                children: <Widget>[
-                  for (int index = 0; index < _profileActions.length; index++)
-                    Padding(
-                      padding: EdgeInsets.only(
-                        bottom: index == _profileActions.length - 1
-                            ? 0
-                            : AppSpacing.sm,
+            LayoutBuilder(
+              builder: (context, box) {
+                final columns = box.maxWidth >= 720 ? 2 : 1;
+                return Wrap(
+                  spacing: 24,
+                  children: [
+                    for (final action in _profileActions)
+                      SizedBox(
+                        width: (box.maxWidth - 24 * (columns - 1)) / columns,
+                        child: ProfileActionButton(
+                          title: action.title,
+                          subtitle: action.subtitle,
+                          icon: action.icon,
+                          compact: true,
+                          onTap: () => context.push(action.route),
+                        ),
                       ),
-                      child: ProfileActionButton(
-                        title: _profileActions[index].title,
-                        subtitle: _profileActions[index].subtitle,
-                        icon: _profileActions[index].icon,
-                        compact: true,
-                        onTap: () => context.push(_profileActions[index].route),
-                      ),
-                    ),
-                ],
-              )
-            else
-              ResponsiveGrid(
-                itemCount: _profileActions.length,
-                minItemWidth: 218,
-                maxColumns: 4,
-                childAspectRatio: 1.46,
-                itemBuilder: (BuildContext context, int index) {
-                  final _ProfileAction action = _profileActions[index];
-                  return ProfileActionButton(
-                    title: action.title,
-                    subtitle: action.subtitle,
-                    icon: action.icon,
-                    onTap: () => context.push(action.route),
-                  );
-                },
-              ),
+                  ],
+                );
+              },
+            ),
           ],
         ),
       ),

@@ -114,18 +114,7 @@ void main() {
       expect(initial.recentSeries, hasLength(24));
       expect(initial.topAnime, hasLength(24));
       expect(initial.topAnime.first.title, 'cached-top 0');
-      expect(
-        initial.additionalSections.keys,
-        containsAll(<String>[
-          'Favorites',
-          'Airing',
-          'Upcoming',
-          'Finished',
-          'Newest',
-          'Recently Updated',
-        ]),
-      );
-      expect(initial.additionalSections.values, everyElement(hasLength(24)));
+      expect(initial.additionalSections, isEmpty);
 
       final _BlockingAniListClient refreshClient = _BlockingAniListClient();
       cache._values['test.anilist.board.public']!['fetchedAtUtc'] =
@@ -143,16 +132,7 @@ void main() {
 
       refreshClient.complete('fresh');
       await refreshWritten.timeout(const Duration(seconds: 1));
-      expect(refreshClient.callCount, 9);
-      expect(refreshClient.requestedFilters, <String>[
-        'Top Rated',
-        'Favorites',
-        'Airing',
-        'Upcoming',
-        'Finished',
-        'Newest',
-        'Recently Updated',
-      ]);
+      expect(refreshClient.callCount, 1);
 
       final Map<String, dynamic>? stored = await cache.read(
         'test.anilist.board.public',
@@ -161,8 +141,7 @@ void main() {
       expect(storedAnime, hasLength(24));
       final Map<String, dynamic> storedSections =
           stored['additionalSections'] as Map<String, dynamic>;
-      expect(storedSections, hasLength(6));
-      expect(storedSections['Favorites'], hasLength(24));
+      expect(storedSections, isEmpty);
       expect(
         (storedAnime.first as Map<String, dynamic>)['title'],
         'fresh-top 0',
@@ -203,7 +182,7 @@ void main() {
       expect(client.callCount, 1);
       client.complete('fresh');
       final shown = await Future.wait([first, second]);
-      expect(client.callCount, 9);
+      expect(client.callCount, 1);
       expect(
         shown.every((board) => board.topAnime.first.title == 'fresh-top 0'),
         isTrue,
@@ -530,83 +509,27 @@ class _ImmediateAniListClient extends AniListApiClient {
   final String prefix;
 
   @override
-  Future<List<MediaItem>> getTrendingCatalog({
-    required String kind,
-    int page = 1,
-    int perPage = 20,
-  }) async => _items('$prefix-trending', MediaType.anime);
-
-  @override
-  Future<List<MediaItem>> getPopularCatalog({
-    required String kind,
-    int page = 1,
-    int perPage = 20,
-  }) async => _items('$prefix-popular', MediaType.anime);
-
-  @override
-  Future<List<MediaItem>> getFilteredCatalog({
-    required String kind,
-    required String filter,
-    int page = 1,
-    int perPage = 20,
-  }) async => _items('$prefix-top', MediaType.anime);
-
-  @override
-  Future<MediaItem> enrichHeroOverview(MediaItem item) async => item;
+  Future<Map<String, List<MediaItem>>> getBoardHead({
+    required int perPage,
+  }) async => {
+    'Trending': _items('$prefix-trending', MediaType.anime),
+    'Popular': _items('$prefix-popular', MediaType.anime),
+    'Top Rated': _items('$prefix-top', MediaType.anime),
+  };
 }
 
 class _BlockingAniListClient extends AniListApiClient {
-  final Map<String, Completer<List<MediaItem>>> _requests =
-      <String, Completer<List<MediaItem>>>{
-        'trending': Completer<List<MediaItem>>(),
-        'popular': Completer<List<MediaItem>>(),
-        'top': Completer<List<MediaItem>>(),
-      };
+  final _response = Completer<Map<String, List<MediaItem>>>();
   int callCount = 0;
-  final List<String> requestedFilters = <String>[];
-
   @override
-  Future<List<MediaItem>> getTrendingCatalog({
-    required String kind,
-    int page = 1,
-    int perPage = 20,
-  }) {
-    callCount += 1;
-    return _requests['trending']!.future;
+  Future<Map<String, List<MediaItem>>> getBoardHead({required int perPage}) {
+    callCount++;
+    return _response.future;
   }
 
-  @override
-  Future<List<MediaItem>> getPopularCatalog({
-    required String kind,
-    int page = 1,
-    int perPage = 20,
-  }) {
-    callCount += 1;
-    return _requests['popular']!.future;
-  }
-
-  @override
-  Future<List<MediaItem>> getFilteredCatalog({
-    required String kind,
-    required String filter,
-    int page = 1,
-    int perPage = 20,
-  }) {
-    callCount += 1;
-    requestedFilters.add(filter);
-    return _requests['top']!.future;
-  }
-
-  @override
-  Future<MediaItem> enrichHeroOverview(MediaItem item) async => item;
-
-  void complete(String prefix) {
-    _requests['trending']!.complete(
-      _items('$prefix-trending', MediaType.anime),
-    );
-    _requests['popular']!.complete(_items('$prefix-popular', MediaType.anime));
-    _requests['top']!.complete(_items('$prefix-top', MediaType.anime));
-  }
+  void complete(String prefix) => _response.complete(
+    _ImmediateAniListClient(prefix).getBoardHead(perPage: 24),
+  );
 }
 
 class _ImmediateDetailsAniListClient extends AniListApiClient {
@@ -638,6 +561,9 @@ class _FailingAniListClient extends AniListApiClient {
     return Future<T>.error(StateError('AniList outage'));
   }
 
+  @override
+  Future<Map<String, List<MediaItem>>> getBoardHead({required int perPage}) =>
+      _failure();
   @override
   Future<List<MediaItem>> getTrendingCatalog({
     required String kind,

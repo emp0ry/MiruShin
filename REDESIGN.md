@@ -2,9 +2,9 @@
 
 ## Working copy
 
-The independent `redesign` branch starts at `ec3c3fb`, the newest local original revision available when the copy was made. Source changes are local and uncommitted. The original Projects/Flutter checkout is a read-only reference.
+The independent `redesign` branch starts at `ec3c3fb`, the newest local original revision available when the copy was made. The first redesign checkpoint was published on the redesign branch at 3a418ef. The original Projects/Flutter checkout is a read-only reference.
 
-## Design decisions
+## First redesign pass
 
 Compared the original built Board with the first redesign at desktop and phone sizes. The original blue-black canvas, slate surfaces, violet accent, and quiet secondary text gave the catalog a recognizable identity. The first redesign obscured artwork under text and metadata badges and gave navigation, filters, and settings shortcuts similar visual weight. Retained its direct search entry, compact catalog access, independent Library scroll positions, retry states, and separate playback theme.
 
@@ -37,12 +37,23 @@ The separate macOS preview lives in `build/redesign-preview/MiruShin Redesign.ap
 - Russian (Shikimori) uses public Shikimori metadata. Settings → Preferences → Language exposes the title choice while signed out. Signed-in users keep the AniList profile setting. Anime and manga have separate Shikimori routes and title caches. Cyrillic Discovery searches Shikimori and resolves the current result page back to AniList through MAL IDs. Media Details uses localized titles and descriptions for saved as well as fresh items, retaining the source text on a miss.
 - Live public checks returned Russian titles and descriptions for anime MAL 5114 and manga MAL 2. The batch manga endpoint returned the same title for MAL 2, and AniList returned manga ID 30002 for MAL 2. MAL public access without either credential returned Forbidden. OAuth sessions and live failover with a configured MAL client ID were not used in the isolated verification. Flutter analysis passed, all 1,065 executed tests passed (8 skipped), and Web release and macOS debug builds succeeded.
 
-### Remaining API opportunities
+## Reassessment and catalog implementation
 
-1. Calendar currently fetches a single page of up to 50 airing events, and the AniList mapper sets every release's Library flag to false. Load only the visible date range with real pagination and derive Library membership from local saved IDs.
-2. Combine initial Board rankings into one lean GraphQL query with aliases where possible. Keep lazy fetching for secondary shelves and heavy fields. Board currently probes once and can issue eight more AniList collection reads.
-3. Add a paginated notifications inbox with the unread count, airing and new-related-title events, and merge/deletion notices that can help users repair old links.
-4. Put per-title recommendations and official watch links on the title page. The current recommendations query is global and not surfaced there, and episode enrichment uses the AniList title and thumbnail fields.
-5. Replace the dormant public Jikan dependency in the addon title resolver. The official MAL integration remains the supported catalog fallback.
+The redesign base matches upstream revision ec3c3fb. Rechecked GitHub and confirmed that the older local original checkout is its ancestor. All changes and app builds were made in this independent checkout.
+
+- Calendar requests the selected week or month. The list pages by seven days. AniList pages are read until the API reports the end, duplicate episodes are removed and the Library filter joins release identities with the local account's saved entries. Range and account changes clear the previous screen snapshot.
+- Board fetches Trending, Popular and Top Rated with one aliased query. Opening a secondary shelf loads its first page. Existing cached shelves and MAL rankings remain visible. Continue Watching shows the last logged episode and Continue Reading uses the current manga list already present in the local library.
+- Signed-in Profile opens the paginated AniList inbox. Opening a page preserves the remote unread count. Mark all as read is explicit. Merge events link to the surviving title and deletion events lead to Library for review. The client does not automatically rewrite user bindings.
+- Title Details offers recommendations and official services on demand. Returned platform links prefer the title page and use episode links as a fallback. Recommendations obey the adult-content setting. The addon title resolver now uses AniList's MAL-ID lookup and Shikimori, removing its Jikan HTTP dependency.
+- Reworked the wide Board feature into adjacent artwork and copy. Compact screens keep the title below panoramic artwork. Removed the repeated hero synopsis, reduced action heights, simplified source and episode sections, compressed library rows and replaced profile dashboard tiles with a responsive directory.
+- Switched display text to Rubik and used a neutral charcoal surface family for standard Dark. OLED preserves black and Light keeps its own surfaces. Thin type, spacing and artwork carry the hierarchy. Narrow Discovery fits two covers at 320 logical pixels.
+
+### Verification and remaining manual checks
+
+Flutter analysis passed and 1,068 tests passed with 8 skipped. Web release and arm64 macOS debug builds succeeded. The refreshed isolated macOS preview was launched.
+
+Review captures and logs are under build/design-review/reassessment-*. The public Board query returned 24 items for each of its three aliases. Cowboy Bebop returned 12 recommendations and four official services. The inbox query reached AniList authentication and correctly returned 401 anonymously. Fixture tests exercise token use, explicit mark-as-read, pagination and duplicate airing events, mature recommendations and URL filtering.
+
+Compared the prior and revised desktop Board and reviewed running web layouts at 320, 390, 780, 960, 980 and 1250 logical pixels. Followed the Watch action from Cowboy Bebop to the source picker. The isolated account has no installed addon. The preview uses its own macOS bundle identity. Live account notifications, playback with a real addon, library sync with real credentials, and native mobile/TV input still require device/account validation. The protected player controls and engine have no changes from this pass.
 
 Primary API references: [AniList media](https://docs.anilist.co/reference/object/media), [AniList notification union](https://docs.anilist.co/reference/union/notificationunion), [AniList rate limits](https://docs.anilist.co/guide/rate-limiting), [Jikan shutdown](https://github.com/jikan-me/jikan-rest/issues/613).

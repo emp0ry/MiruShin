@@ -34,6 +34,10 @@ class CatalogOfflineBanner extends ConsumerWidget {
 
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final AppThemeExtension palette = AppThemeExtension.of(context);
+    final hasCatalog = notice.usingCache || notice.fallbackSourceName != null;
+    final foreground = hasCatalog
+        ? colorScheme.onSurface
+        : colorScheme.onErrorContainer;
     return Padding(
       key: const ValueKey<String>('catalog-offline-banner-padding'),
       padding: EdgeInsets.only(
@@ -43,9 +47,15 @@ class CatalogOfflineBanner extends ConsumerWidget {
       ),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: colorScheme.errorContainer.withValues(alpha: 0.64),
+          color: hasCatalog
+              ? palette.surfaceSoftColor
+              : colorScheme.errorContainer.withValues(alpha: 0.64),
           borderRadius: AppRadius.all(AppRadius.lg),
-          border: Border.all(color: colorScheme.error.withValues(alpha: 0.26)),
+          border: Border.all(
+            color: hasCatalog
+                ? palette.borderColor
+                : colorScheme.error.withValues(alpha: 0.26),
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -57,7 +67,7 @@ class CatalogOfflineBanner extends ConsumerWidget {
                 onPressed: () => ref.read(provider.notifier).dismiss(notice),
                 icon: const Icon(Icons.close_rounded, size: 18),
                 tooltip: 'Dismiss',
-                color: colorScheme.onErrorContainer,
+                color: foreground,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints.tightFor(
                   width: 24,
@@ -71,7 +81,7 @@ class CatalogOfflineBanner extends ConsumerWidget {
                     : notice.usingCache || notice.fallbackSourceName != null
                     ? Icons.cloud_sync_rounded
                     : Icons.cloud_off_rounded,
-                color: colorScheme.onErrorContainer,
+                color: foreground,
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -82,8 +92,8 @@ class CatalogOfflineBanner extends ConsumerWidget {
                     Text(
                       notice.title,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: colorScheme.onErrorContainer,
-                        fontWeight: FontWeight.w800,
+                        color: foreground,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -114,7 +124,7 @@ class CatalogOfflineBanner extends ConsumerWidget {
                           icon: const Icon(Icons.open_in_new_rounded, size: 16),
                           label: const Text('AniList Discord'),
                           style: TextButton.styleFrom(
-                            foregroundColor: colorScheme.onErrorContainer,
+                            foregroundColor: foreground,
                             padding: const EdgeInsets.symmetric(
                               horizontal: AppSpacing.sm,
                               vertical: AppSpacing.xs,
