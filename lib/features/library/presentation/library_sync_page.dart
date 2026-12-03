@@ -140,61 +140,30 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               const SizedBox(height: AppSpacing.md),
             ],
           ),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: DropdownButton<LibraryOriginKind?>(
-              value: _origin,
-              hint: Text(context.t('All sources')),
-              items: <DropdownMenuItem<LibraryOriginKind?>>[
-                DropdownMenuItem<LibraryOriginKind?>(
-                  value: null,
-                  child: Text(context.t('All sources')),
-                ),
-                ...LibraryOriginKind.values.map(
-                  (LibraryOriginKind value) =>
-                      DropdownMenuItem<LibraryOriginKind?>(
-                        value: value,
-                        child: Text(context.t(_originLabel(value))),
-                      ),
-                ),
-              ],
-              onChanged: (LibraryOriginKind? value) {
-                setState(() => _origin = value);
-              },
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: Theme.of(
-                context,
-              ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
+          if (_origin != null || activity.value?.isNotEmpty == true)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: DropdownButton<LibraryOriginKind?>(
+                value: _origin,
+                hint: Text(context.t('All sources')),
+                items: <DropdownMenuItem<LibraryOriginKind?>>[
+                  DropdownMenuItem<LibraryOriginKind?>(
+                    value: null,
+                    child: Text(context.t('All sources')),
+                  ),
+                  ...LibraryOriginKind.values.map(
+                    (LibraryOriginKind value) =>
+                        DropdownMenuItem<LibraryOriginKind?>(
+                          value: value,
+                          child: Text(context.t(_originLabel(value))),
+                        ),
+                  ),
+                ],
+                onChanged: (LibraryOriginKind? value) {
+                  setState(() => _origin = value);
+                },
               ),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Icon(
-                  Icons.route_outlined,
-                  size: 20,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    context.t(
-                      'Each entry shows where a change came from, what changed locally, and whether it reached your connected services.',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
           ...activity.when(
             data: (List<LibraryActivityEvent> values) {
               final List<LibraryActivityEvent> filtered = values
@@ -205,12 +174,34 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                   .toList(growable: false);
               if (filtered.isEmpty) {
                 return <Widget>[
-                  GlassCard(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: Text(context.t('No library changes yet.')),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.lg,
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.history_rounded),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Text(
+                            context.t(
+                              _origin == null
+                                  ? 'No library changes yet.'
+                                  : 'No changes from this source.',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  if (_origin != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: () => setState(() => _origin = null),
+                        child: Text(context.t('Clear filters')),
+                      ),
+                    ),
                 ];
               }
               return filtered.map(_activityCard).toList(growable: false);

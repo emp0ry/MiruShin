@@ -1347,6 +1347,7 @@ class _OfflineHero extends StatelessWidget {
               top: AppSpacing.md,
               left: AppSpacing.md,
               child: PageBackButton(
+                onArtwork: true,
                 onPressed: () => goBackOrGo(context, AppRoutes.library),
               ),
             ),

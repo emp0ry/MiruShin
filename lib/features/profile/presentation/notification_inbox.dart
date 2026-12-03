@@ -119,7 +119,7 @@ class _InboxState extends ConsumerState<NotificationInbox> {
                   : ListView.separated(
                       key: ValueKey(page),
                       itemCount: result.items.length,
-                      separatorBuilder: (_, _) => const Divider(),
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
                       itemBuilder: (context, i) {
                         final n = result.items[i],
                             media = n['media'] as Map?,

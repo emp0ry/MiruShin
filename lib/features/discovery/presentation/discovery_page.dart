@@ -941,7 +941,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                     ),
                   ],
                 ),
-                const Divider(),
+                const SizedBox(height: 4),
                 const SizedBox(height: 16),
               ],
             ),

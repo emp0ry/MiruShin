@@ -144,10 +144,7 @@ class _BottomNavigation extends StatelessWidget {
         ? visibleIndex
         : visibleItems.length;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.surfaceColor,
-        border: Border(top: BorderSide(color: palette.borderColor)),
-      ),
+      decoration: BoxDecoration(color: palette.surfaceColor),
       child: NavigationBar(
         backgroundColor: palette.surfaceColor,
         selectedIndex: selectedIndex,
@@ -406,12 +403,7 @@ class _NavigationRail extends StatelessWidget {
 
         return Container(
           width: 76,
-          decoration: BoxDecoration(
-            color: palette.surfaceColor,
-            border: BorderDirectional(
-              end: BorderSide(color: palette.borderColor),
-            ),
-          ),
+          decoration: BoxDecoration(color: palette.surfaceColor),
           child: NavigationRail(
             scrollable: true,
             leading: Padding(
@@ -536,9 +528,6 @@ class _SidebarNavigation extends StatelessWidget {
               palette.surfaceColor,
               0.55,
             ),
-            border: BorderDirectional(
-              end: BorderSide(color: palette.borderColor),
-            ),
           ),
           child: CustomScrollView(
             slivers: <Widget>[
@@ -580,7 +569,6 @@ class _SidebarNavigation extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        const Divider(),
                         const SizedBox(height: 8),
                         for (final item in utilities) destination(item),
                       ],

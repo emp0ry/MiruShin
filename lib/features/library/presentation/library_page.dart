@@ -45,9 +45,6 @@ import 'local_library_editor.dart';
 
 // Constants
 
-const double _kTileHeight = 138.0;
-const double _kCoverAspect = 1.45; // H:W ratio (same as AnimeShin)
-const double _kCoverWidth = _kTileHeight / _kCoverAspect;
 const Duration _kSlowFullListThreshold = Duration(seconds: 4);
 
 const List<AniListListStatus> _kStatusOrder = <AniListListStatus>[
@@ -3326,7 +3323,6 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
   @override
   Widget build(BuildContext context) {
     final media = widget.entry.mediaItem;
-    const bool canWatch = true;
     final String actionLabel = _isAniListMangaItem(media) ? 'Read' : 'Watch';
     final int? total = _total;
     final double? score = _score;
@@ -3348,7 +3344,9 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
         statusLabel != 'FINISHED') {
       railItems[_humanizeMediaStatus(statusLabel)] = false;
     }
-    if (media.genres.isNotEmpty) railItems[media.genres.first] = false;
+    if (media.genres.isNotEmpty) {
+      railItems[context.t(media.genres.first)] = false;
+    }
     if (_repeat > 0) {
       railItems['↩ $_repeat×'] = true;
     }
@@ -3367,10 +3365,33 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
     final int? avgScore = widget.entry.avgScore;
     final String notes = _notes;
 
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    final TextTheme tt = Theme.of(context).textTheme;
-
+    final fmt = ref.watch(aniListEffectiveScoreFormatProvider);
+    final statusInfo = <Widget>[
+      if (score != null && score > 0)
+        if (fmt == 'SMILEY' || fmt == 'POINT_3')
+          Icon(aniListSmileyScoreIcon(score), size: 16)
+        else
+          Tooltip(
+            message: context.t('Score'),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.star_half_rounded, size: 15),
+                const SizedBox(width: 3),
+                Text(formatAniListScore(score, fmt)),
+              ],
+            ),
+          ),
+      if (avgScore != null && avgScore > 0) Text('$avgScore%'),
+      if (notes.isNotEmpty)
+        Tooltip(
+          message: notes,
+          child: const Icon(Icons.sticky_note_2_outlined, size: 15),
+        ),
+      if (behindCount != null)
+        Text(context.tf('{count} ep behind', {'count': behindCount})),
+      if (airingLabel != null) _AiringBadge(label: airingLabel),
+    ];
     return Dismissible(
       key: ValueKey<String>(
         MediaIdentity.fromExternalIds(
@@ -3404,254 +3425,19 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: AppSpacing.xl),
       ),
-      child: SizedBox(
-        height: _kTileHeight,
-        child: Card(
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          color: palette.surfaceSoftColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: AppRadius.all(AppRadius.md),
-          ),
-          child: InkWell(
-            onTap: () => context.push(
-              AppRoutes.mediaDetailsPath(media.id),
-              extra: media,
-            ),
-            onLongPress: _openEditSheet,
-            onSecondaryTap: _openEditSheet,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                // Cover
-                SizedBox(
-                  width: _kCoverWidth,
-                  height: _kTileHeight,
-                  child: media.posterUrl.isNotEmpty
-                      ? PosterImage(
-                          imageUrl: media.posterUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, _, _) => _CoverFallback(media.title),
-                        )
-                      : _CoverFallback(media.title),
-                ),
-                // Content
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        // Title row + Watch button
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                media.title,
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 2,
-                                style: tt.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            // const SizedBox(width: AppSpacing.xs),
-                            // IconButton(
-                            //   tooltip: 'Edit AniList entry',
-                            //   style: IconButton.styleFrom(
-                            //     minimumSize: const Size(32, 32),
-                            //     padding: EdgeInsets.zero,
-                            //     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            //   ),
-                            //   icon: const Icon(Icons.tune_rounded, size: 17),
-                            //   onPressed: _openEditSheet,
-                            // ),
-                            if (canWatch) ...<Widget>[
-                              const SizedBox(width: AppSpacing.sm),
-                              FilledButton(
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 4,
-                                  ),
-                                  minimumSize: const Size(72, 32),
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                  textStyle: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                onPressed: () => context.push(
-                                  AppRoutes.watchPath(media.id),
-                                  extra: media,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    const Icon(
-                                      Icons.play_arrow_rounded,
-                                      size: 16,
-                                    ),
-                                    const SizedBox(width: 2),
-                                    Text(context.t(actionLabel)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        if (airingLabel != null) ...<Widget>[
-                          const SizedBox(height: AppSpacing.xs),
-                          _AiringBadge(label: airingLabel),
-                        ],
-                        // Text rail: status, genre, and runtime.
-                        if (railItems.isNotEmpty)
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.bottomLeft,
-                              child: _TextRail(railItems),
-                            ),
-                          ),
-                        // Progress bar (AnimeShin gradient style)
-                        Container(
-                          height: 5,
-                          margin: const EdgeInsets.symmetric(vertical: 3),
-                          decoration: BoxDecoration(
-                            borderRadius: AppRadius.all(AppRadius.sm),
-                            gradient: LinearGradient(
-                              colors: <Color>[
-                                cs.onSurfaceVariant,
-                                cs.onSurfaceVariant,
-                                cs.surface,
-                                cs.surface,
-                              ],
-                              stops: <double>[0, frac, frac, 1.0],
-                            ),
-                          ),
-                        ),
-                        // Score / avgScore / notes + progress counter
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: <Widget>[
-                            // Left: user score + community score + notes icon
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                if (score != null && score > 0) ...<Widget>[
-                                  Builder(
-                                    builder: (BuildContext ctx) {
-                                      final String fmt = ref.watch(
-                                        aniListEffectiveScoreFormatProvider,
-                                      );
-                                      return Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: <Widget>[
-                                          if (fmt == 'SMILEY' ||
-                                              fmt == 'POINT_3')
-                                            Icon(
-                                              aniListSmileyScoreIcon(score),
-                                              size: 14,
-                                            )
-                                          else if (!isSmileyAniListFormat(fmt))
-                                            const Icon(
-                                              Icons.star_half_rounded,
-                                              size: 14,
-                                            ),
-                                          if (!isSmileyAniListFormat(fmt) &&
-                                              fmt != 'POINT_3')
-                                            const SizedBox(width: 2),
-                                          if (fmt != 'SMILEY' &&
-                                              fmt != 'POINT_3')
-                                            Text(
-                                              formatAniListScore(score, fmt),
-                                              style: tt.labelSmall,
-                                            ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ],
-                                if (avgScore != null &&
-                                    avgScore > 0) ...<Widget>[
-                                  if (score != null && score > 0)
-                                    const SizedBox(width: 6),
-                                  Icon(
-                                    Icons.people_alt_rounded,
-                                    size: 13,
-                                    color: palette.textMutedColor,
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    '$avgScore%',
-                                    style: tt.labelSmall?.copyWith(
-                                      color: palette.textMutedColor,
-                                    ),
-                                  ),
-                                ],
-                                if (notes.isNotEmpty) ...<Widget>[
-                                  const SizedBox(width: 6),
-                                  Tooltip(
-                                    message: notes,
-                                    child: Icon(
-                                      Icons.sticky_note_2_rounded,
-                                      size: 13,
-                                      color: palette.textMutedColor,
-                                    ),
-                                  ),
-                                ],
-                                if (behindCount != null) ...<Widget>[
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    context.tf('{count} ep behind', {
-                                      'count': behindCount,
-                                    }),
-                                    style: tt.labelSmall?.copyWith(
-                                      color: AppColors.danger,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            // Right: sync + progress counter
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                if (_syncing) ...<Widget>[
-                                  SizedBox(
-                                    width: 10,
-                                    height: 10,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 1.5,
-                                      color: palette.textMutedColor,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                ],
-                                Text(
-                                  _progress == total
-                                      ? '$_progress'
-                                      : '$_progress / ${total ?? "?"}',
-                                  style: tt.labelSmall?.copyWith(
-                                    color: behindCount != null
-                                        ? AppColors.danger
-                                        : palette.textMutedColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      child: _LibraryLine(
+        media: media,
+        metadata: railItems,
+        progress: total == null ? null : frac,
+        progressText: _progress == total
+            ? '$_progress'
+            : '$_progress / ${total ?? "?"}',
+        statusInfo: statusInfo,
+        actionLabel: actionLabel,
+        onEdit: _openEditSheet,
+        onIncrement: _canInc && !_syncing ? () => _adjust(1) : null,
+        tracking: true,
+        syncing: _syncing,
       ),
     );
   }
@@ -4278,6 +4064,165 @@ class _GridCell extends ConsumerWidget {
 
 // TextRail (mirrors AnimeShin's TextRail widget)
 
+class _LibraryLine extends StatelessWidget {
+  const _LibraryLine({
+    required this.media,
+    required this.metadata,
+    required this.progress,
+    required this.progressText,
+    required this.statusInfo,
+    required this.actionLabel,
+    required this.onEdit,
+    this.onIncrement,
+    this.tracking = false,
+    this.syncing = false,
+  });
+  final MediaItem media;
+  final Map<String, bool> metadata;
+  final double? progress;
+  final String progressText, actionLabel;
+  final List<Widget> statusInfo;
+  final VoidCallback onEdit;
+  final VoidCallback? onIncrement;
+  final bool tracking, syncing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final icon = actionLabel == 'Read'
+        ? Icons.menu_book_rounded
+        : Icons.play_arrow_rounded;
+    final progressControl = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(progressText, style: theme.textTheme.labelLarge),
+            if (progress != null) ...[
+              const SizedBox(height: 4),
+              SizedBox(
+                width: 64,
+                child: LinearProgressIndicator(
+                  minHeight: 3,
+                  value: progress,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (tracking)
+          IconButton(
+            tooltip: context.t('Increase progress'),
+            onPressed: onIncrement,
+            icon: syncing
+                ? const SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add_rounded, size: 18),
+          ),
+      ],
+    );
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () =>
+            context.push(AppRoutes.mediaDetailsPath(media.id), extra: media),
+        onLongPress: onEdit,
+        onSecondaryTap: onEdit,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final narrow =
+                box.maxWidth < 590 ||
+                MediaQuery.textScalerOf(context).scale(14) > 21;
+            final facts = <String, bool>{
+              if (media.year > 0) media.year.toString(): false,
+              ...metadata,
+            };
+            final copy = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  media.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (facts.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  _TextRail(facts),
+                ],
+                if (statusInfo.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  DefaultTextStyle(
+                    style: theme.textTheme.labelSmall!.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: statusInfo,
+                    ),
+                  ),
+                ],
+                if (narrow) progressControl,
+              ],
+            );
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: SizedBox(
+                      width: 48,
+                      height: 68,
+                      child: media.posterUrl.isEmpty
+                          ? _CoverFallback(media.title)
+                          : PosterImage(
+                              imageUrl: media.posterUrl,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, _, _) =>
+                                  _CoverFallback(media.title),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: copy),
+                  const SizedBox(width: 4),
+                  if (!narrow) ...[progressControl, const SizedBox(width: 12)],
+                  IconButton(
+                    tooltip: context.t(actionLabel),
+                    icon: Icon(icon),
+                    onPressed: () => context.push(
+                      AppRoutes.watchPath(media.id),
+                      extra: media,
+                    ),
+                  ),
+                  if (!narrow)
+                    IconButton(
+                      tooltip: context.t('Edit'),
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      onPressed: onEdit,
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 class _TextRail extends StatelessWidget {
   const _TextRail(this.items);
   final Map<String, bool> items;
@@ -4359,7 +4304,7 @@ class _CoverFallback extends StatelessWidget {
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
       alignment: Alignment.center,
       child: Text(
-        title.isNotEmpty ? title[0].toUpperCase() : '?',
+        title.isNotEmpty ? title.characters.first.toUpperCase() : '?',
         style: Theme.of(
           context,
         ).textTheme.headlineMedium?.copyWith(color: palette.textMutedColor),
@@ -5355,9 +5300,6 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
   @override
   Widget build(BuildContext context) {
     final MediaItem media = widget.item.mediaItem;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    final TextTheme tt = Theme.of(context).textTheme;
     final double frac = widget.item.progress.clamp(0.0, 1.0);
 
     final Map<String, bool> rail = <String, bool>{};
@@ -5401,137 +5343,14 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: AppSpacing.xl),
       ),
-      child: SizedBox(
-        height: _kTileHeight,
-        child: Card(
-          margin: EdgeInsets.zero,
-          clipBehavior: Clip.antiAlias,
-          color: palette.surfaceSoftColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: AppRadius.all(AppRadius.md),
-          ),
-          child: InkWell(
-            onTap: () => context.push(
-              AppRoutes.mediaDetailsPath(media.id),
-              extra: media,
-            ),
-            onLongPress: _openEditor,
-            onSecondaryTap: _openEditor,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                // Cover
-                SizedBox(
-                  width: _kCoverWidth,
-                  height: _kTileHeight,
-                  child: media.posterUrl.isNotEmpty
-                      ? PosterImage(
-                          imageUrl: media.posterUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, _, _) => _CoverFallback(media.title),
-                        )
-                      : _CoverFallback(media.title),
-                ),
-                // Content
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                media.title,
-                                overflow: TextOverflow.ellipsis,
-                                maxLines: 2,
-                                style: tt.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            FilledButton(
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 4,
-                                ),
-                                minimumSize: const Size(72, 32),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                textStyle: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              onPressed: () => context.push(
-                                AppRoutes.watchPath(media.id),
-                                extra: media,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  const Icon(
-                                    Icons.play_arrow_rounded,
-                                    size: 16,
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(context.t('Watch')),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.bottomLeft,
-                            child: _TextRail(rail),
-                          ),
-                        ),
-                        Container(
-                          height: 5,
-                          margin: const EdgeInsets.symmetric(vertical: 3),
-                          decoration: BoxDecoration(
-                            borderRadius: AppRadius.all(AppRadius.sm),
-                            gradient: LinearGradient(
-                              colors: <Color>[
-                                cs.onSurfaceVariant,
-                                cs.onSurfaceVariant,
-                                cs.surface,
-                                cs.surface,
-                              ],
-                              stops: <double>[0, frac, frac, 1.0],
-                            ),
-                          ),
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: <Widget>[
-                            Text(
-                              context.t(widget.item.status.label),
-                              style: tt.labelSmall?.copyWith(
-                                color: palette.textMutedColor,
-                              ),
-                            ),
-                            Text(
-                              '${(frac * 100).round()}%',
-                              style: tt.labelSmall?.copyWith(
-                                color: palette.textMutedColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      child: _LibraryLine(
+        media: media,
+        metadata: rail,
+        progress: frac,
+        progressText: '${(frac * 100).round()}%',
+        statusInfo: [Text(context.t(widget.item.status.label))],
+        actionLabel: 'Watch',
+        onEdit: _openEditor,
       ),
     );
   }

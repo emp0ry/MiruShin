@@ -84,36 +84,39 @@ class _AddonHero extends ConsumerWidget {
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
           children: <Widget>[
-            FilledButton.icon(
-              onPressed: state.previewing || state.updating
-                  ? null
-                  : () => _showAddAddonDialog(context),
-              icon: const Icon(Icons.add_rounded),
-              label: Text(context.t('Add Addon')),
-            ),
+            if (state.installed.isNotEmpty)
+              FilledButton.icon(
+                onPressed: state.previewing || state.updating
+                    ? null
+                    : () => _showAddAddonDialog(context),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(context.t('Add Addon')),
+              ),
             OutlinedButton.icon(
               onPressed: () => context.push(AppRoutes.addonsSources),
               icon: const Icon(Icons.travel_explore_rounded),
               label: Text(context.t('Sources')),
             ),
-            OutlinedButton.icon(
-              onPressed: state.installed.isEmpty || state.updating
-                  ? null
-                  : () => ref.read(soraAddonsProvider.notifier).updateAll(),
-              icon: const Icon(Icons.update_rounded),
-              label: Text(
-                state.updating
-                    ? context.t('Updating...')
-                    : context.t('Update All'),
+            if (state.installed.isNotEmpty)
+              OutlinedButton.icon(
+                onPressed: state.installed.isEmpty || state.updating
+                    ? null
+                    : () => ref.read(soraAddonsProvider.notifier).updateAll(),
+                icon: const Icon(Icons.update_rounded),
+                label: Text(
+                  state.updating
+                      ? context.t('Updating...')
+                      : context.t('Update All'),
+                ),
               ),
-            ),
-            OutlinedButton.icon(
-              onPressed: state.installed.isEmpty || state.updating
-                  ? null
-                  : () => _exportAddons(context, ref),
-              icon: const Icon(Icons.file_upload_outlined),
-              label: Text(context.t('Export')),
-            ),
+            if (state.installed.isNotEmpty)
+              OutlinedButton.icon(
+                onPressed: state.installed.isEmpty || state.updating
+                    ? null
+                    : () => _exportAddons(context, ref),
+                icon: const Icon(Icons.file_upload_outlined),
+                label: Text(context.t('Export')),
+              ),
             OutlinedButton.icon(
               onPressed: state.updating || state.previewing
                   ? null
@@ -187,7 +190,7 @@ class _InstalledAddons extends ConsumerWidget {
       return NeutralPlaceholder(
         title: context.t('No Sora addons installed'),
         message: context.t(
-          'Paste a Sora manifest URL or an addon ID (like Ag9V) to preview the module before adding it.',
+          'Add a source to find episodes. You can preview it before installing.',
         ),
         height: 340,
         icon: Icons.extension_off_rounded,

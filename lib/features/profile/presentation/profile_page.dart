@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_routes.dart';
@@ -76,17 +77,42 @@ class ProfilePage extends ConsumerWidget {
           children: <Widget>[
             PageHeading(context.t('Profile')),
             const SizedBox(height: AppSpacing.lg),
-            NeutralPlaceholder(
-              title: context.t('AniList not connected'),
-              message: context.t(
-                'Sign in with AniList to see your profile and activity.',
-              ),
-              icon: Icons.person_outline_rounded,
-              height: 320,
-              action: FilledButton.icon(
-                onPressed: () => loginAniList(context, ref),
-                icon: const Icon(Icons.login_rounded),
-                label: Text(context.t('Sign in')),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const CircleAvatar(
+                    radius: 26,
+                    child: Icon(Icons.person_outline_rounded),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(
+                    context.t('AniList not connected'),
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    context.t(
+                      'Sign in with AniList to see your profile and activity.',
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () => loginAniList(context, ref),
+                        icon: const Icon(Icons.login_rounded),
+                        label: Text(context.t('Sign in')),
+                      ),
+                      TextButton(
+                        onPressed: () => context.go(AppRoutes.library),
+                        child: Text(context.t('Library')),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -121,6 +147,17 @@ class ProfilePage extends ConsumerWidget {
               },
             ),
             const SizedBox(height: AppSpacing.xl),
+            if (profile == null && profileAsync.hasError)
+              TextButton.icon(
+                onPressed: () => ref.invalidate(aniListViewerProfileProvider),
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(context.t('Retry')),
+              ),
+            if (profile != null) ...[
+              _ProfileTotals(profile: profile),
+              const SizedBox(height: 28),
+            ],
+            if (profile != null) const _ViewerListActivity(),
             LayoutBuilder(
               builder: (context, box) {
                 final columns = box.maxWidth >= 720 ? 2 : 1;
@@ -144,6 +181,57 @@ class ProfilePage extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ViewerListActivity extends ConsumerWidget {
+  const _ViewerListActivity();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activity = ref.watch(viewerListActivityProvider);
+    final rows =
+        activity.asData?.value.where((item) => item.media != null).toList() ??
+        [];
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final locale = MaterialLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(title: 'Recent Activity'),
+          for (final row in rows)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                row.type == 'MANGA_LIST'
+                    ? Icons.menu_book_rounded
+                    : Icons.live_tv_rounded,
+              ),
+              title: Text(
+                row.media!.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                [
+                  if (row.statusLabel?.isNotEmpty == true)
+                    context.t(mediaStatusOrFallback(row.statusLabel!)),
+                  if (row.progressLabel?.isNotEmpty == true) row.progressLabel!,
+                  if (row.createdAt != null)
+                    locale.formatShortDate(row.createdAt!.toLocal()),
+                ].join(' · '),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+              onTap: () => context.push(
+                AppRoutes.mediaDetailsPath(row.media!.id),
+                extra: row.media,
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -194,7 +282,7 @@ class ProfileUserPage extends ConsumerWidget {
                     : () => _openExternal(profile.siteUrl!),
               ),
               const SizedBox(height: AppSpacing.xl),
-              _StatisticsSummaryCards(profile: profile),
+              _ProfileTotals(profile: profile),
               const SizedBox(height: AppSpacing.xl),
               SectionHeader(
                 title: 'Recent Activity',
@@ -1014,8 +1102,6 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _StatisticsSummaryCards(profile: profile),
-              const SizedBox(height: AppSpacing.xl),
               SegmentedButton<bool>(
                 segments: <ButtonSegment<bool>>[
                   ButtonSegment<bool>(
@@ -1035,37 +1121,70 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
                 },
               ),
               const SizedBox(height: AppSpacing.xl),
-              _StatisticsDetailGrid(stats: stats, anime: _anime),
+              _MediaTypeTotals(stats: stats, anime: _anime),
               const SizedBox(height: AppSpacing.xl),
-              _StatisticBarSection(
-                title: _anime ? 'Score Distribution' : 'Score Distribution',
-                values: stats.scores,
-                valueLabel: _anime ? 'Titles' : 'Titles',
+              LayoutBuilder(
+                builder: (context, box) {
+                  final charts = [
+                    if (stats.scores.any((v) => v.count > 0))
+                      _StatisticBarSection(
+                        title: 'Score Distribution',
+                        values: stats.scores,
+                        valueLabel: 'Titles',
+                      ),
+                    if (stats.lengths.any((v) => v.count > 0))
+                      _StatisticBarSection(
+                        title: _anime ? 'Episode count' : 'Chapters',
+                        values: stats.lengths,
+                        valueLabel: 'Titles',
+                      ),
+                  ];
+                  if (charts.isEmpty) return const SizedBox.shrink();
+                  final paired = box.maxWidth >= 720 && charts.length > 1;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: Wrap(
+                      spacing: 36,
+                      runSpacing: 20,
+                      children: [
+                        for (final chart in charts)
+                          SizedBox(
+                            width: paired
+                                ? (box.maxWidth - 36) / 2
+                                : box.maxWidth,
+                            child: chart,
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
-              const SizedBox(height: AppSpacing.xl),
-              _StatisticBarSection(
-                title: _anime ? 'Episodes / Chapters' : 'Chapters',
-                values: stats.lengths,
-                valueLabel: _anime ? 'Minutes' : 'Chapters',
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              ResponsiveGrid(
-                itemCount: 3,
-                minItemWidth: 260,
-                maxColumns: 3,
-                childAspectRatio: 1.5,
-                itemBuilder: (BuildContext context, int index) {
-                  return _StatisticListSection(
-                    title: switch (index) {
-                      0 => 'Formats',
-                      1 => 'Statuses',
-                      _ => 'Countries',
-                    },
-                    values: switch (index) {
-                      0 => stats.formats,
-                      1 => stats.statuses,
-                      _ => stats.countries,
-                    },
+              LayoutBuilder(
+                builder: (context, box) {
+                  final sections = {
+                    'Formats': stats.formats,
+                    'Statuses': stats.statuses,
+                    'Countries': stats.countries,
+                  }..removeWhere((k, v) => v.isEmpty);
+                  if (sections.isEmpty) return const SizedBox.shrink();
+                  final columns = (box.maxWidth ~/ 270).clamp(
+                    1,
+                    sections.length,
+                  );
+                  return Wrap(
+                    spacing: 24,
+                    runSpacing: 20,
+                    children: [
+                      for (final e in sections.entries)
+                        SizedBox(
+                          width: ((box.maxWidth - (columns - 1) * 24) / columns)
+                              .clamp(0.0, 540.0),
+                          child: _StatisticListSection(
+                            title: e.key,
+                            values: e.value,
+                          ),
+                        ),
+                    ],
                   );
                 },
               ),
@@ -1941,126 +2060,124 @@ class _ProfileHero extends StatelessWidget {
         ? Colors.white
         : palette.textPrimaryColor;
     final Color muted = hasBanner ? Colors.white70 : palette.textSecondaryColor;
-    final String? resolvedAvatarUrl = profile?.avatarUrl ?? avatarUrl;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        decoration: BoxDecoration(
-          color: palette.surfaceColor,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: palette.borderColor),
-          image: hasBanner
-              ? DecorationImage(
-                  image: CachedNetworkImageProvider(bannerUrl),
-                  fit: BoxFit.cover,
-                  colorFilter: const ColorFilter.mode(
-                    Color(0xAA0D0B13),
-                    BlendMode.srcOver,
-                  ),
-                )
+    final rawAvatar = (profile?.avatarUrl ?? avatarUrl)?.trim();
+    final resolvedAvatarUrl = rawAvatar == null || rawAvatar.isEmpty
+        ? null
+        : rawAvatar;
+    final identity = Row(
+      children: [
+        CircleAvatar(
+          radius: hasBanner ? 32 : 27,
+          backgroundColor: palette.surfaceSoftColor,
+          backgroundImage: resolvedAvatarUrl == null
+              ? null
+              : CachedNetworkImageProvider(resolvedAvatarUrl),
+          child: resolvedAvatarUrl == null
+              ? const Icon(Icons.person_rounded, size: 29)
               : null,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                CircleAvatar(
-                  radius: 38,
-                  backgroundColor: palette.surfaceSoftColor,
-                  backgroundImage: resolvedAvatarUrl == null
-                      ? null
-                      : CachedNetworkImageProvider(resolvedAvatarUrl),
-                  child: resolvedAvatarUrl == null
-                      ? const Icon(Icons.person_rounded, size: 34)
-                      : null,
-                ),
-                const SizedBox(width: AppSpacing.lg),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        fallbackName,
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(
-                              color: foreground,
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      if (profile?.about.trim().isNotEmpty == true) ...<Widget>[
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          profile!.about,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.bodyMedium?.copyWith(color: muted),
-                        ),
-                      ],
-                    ],
-                  ),
+        const SizedBox(width: AppSpacing.lg),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                fallbackName,
+                style: Theme.of(
+                  context,
+                ).textTheme.headlineSmall?.copyWith(color: foreground),
+              ),
+              if (profile?.about.trim().isNotEmpty == true) ...[
+                const SizedBox(height: 4),
+                Text(
+                  profile!.about,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(color: muted),
                 ),
               ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: <Widget>[
-                if (profile != null) ...<Widget>[
-                  _HeroChip(
-                    icon: Icons.live_tv_rounded,
-                    label: _countLabel(
-                      context,
-                      'Anime',
-                      profile!.animeStats.count,
-                    ),
-                    onImage: hasBanner,
-                  ),
-                  _HeroChip(
-                    icon: Icons.menu_book_rounded,
-                    label: _countLabel(
-                      context,
-                      'Manga',
-                      profile!.mangaStats.count,
-                    ),
-                    onImage: hasBanner,
-                  ),
-                ],
-                if (profile?.isFollowing == true)
-                  _HeroChip(
-                    icon: Icons.favorite_rounded,
-                    label: context.t('Following'),
-                    onImage: hasBanner,
-                  ),
-                if (onOpenSite != null)
-                  OutlinedButton.icon(
-                    onPressed: onOpenSite,
-                    style: hasBanner
-                        ? OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(color: Colors.white54),
-                          )
-                        : null,
-                    icon: const Icon(Icons.open_in_new_rounded),
-                    label: Text(context.t('Open AniList')),
-                  ),
-                if (onSignOut != null)
-                  TextButton.icon(
-                    onPressed: onSignOut,
-                    icon: const Icon(Icons.logout_rounded),
-                    label: Text(context.t('Sign out')),
-                    style: TextButton.styleFrom(foregroundColor: muted),
-                  ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: AppSpacing.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (profile?.isFollowing == true)
+          _HeroChip(
+            icon: Icons.favorite_rounded,
+            label: context.t('Following'),
+            onImage: hasBanner,
+          ),
+        if (onOpenSite != null)
+          TextButton.icon(
+            onPressed: onOpenSite,
+            style: TextButton.styleFrom(foregroundColor: foreground),
+            icon: const Icon(Icons.open_in_new_rounded, size: 17),
+            label: Text(context.t('Open AniList')),
+          ),
+        if (onSignOut != null)
+          TextButton.icon(
+            onPressed: onSignOut,
+            style: TextButton.styleFrom(foregroundColor: muted),
+            icon: const Icon(Icons.logout_rounded, size: 17),
+            label: Text(context.t('Sign out')),
+          ),
+      ],
+    );
+    final hasActions =
+        profile?.isFollowing == true || onOpenSite != null || onSignOut != null;
+    return Container(
+      width: double.infinity,
+      padding: hasBanner
+          ? const EdgeInsets.all(AppSpacing.xl)
+          : const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      decoration: hasBanner
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              color: palette.surfaceColor,
+              image: DecorationImage(
+                image: CachedNetworkImageProvider(bannerUrl),
+                fit: BoxFit.cover,
+                colorFilter: const ColorFilter.mode(
+                  Color(0xBB101015),
+                  BlendMode.srcOver,
+                ),
+              ),
+            )
+          : null,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (!hasActions) return identity;
+          if (box.maxWidth >=
+              700 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+            return Row(
+              children: [
+                Expanded(flex: 3, child: identity),
+                const SizedBox(width: 16),
+                Flexible(
+                  flex: 2,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: actions,
+                  ),
+                ),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              identity,
+              const SizedBox(height: AppSpacing.sm),
+              actions,
+            ],
+          );
+        },
       ),
     );
   }
@@ -2905,158 +3022,92 @@ class _ForumCommentTile extends StatelessWidget {
   }
 }
 
-class _StatisticsSummaryCards extends StatelessWidget {
-  const _StatisticsSummaryCards({required this.profile});
-
+class _ProfileTotals extends StatelessWidget {
+  const _ProfileTotals({required this.profile});
   final AniListUserProfile profile;
+  @override
+  Widget build(BuildContext context) => _StatTotals(
+    values: {
+      'Anime count': '${profile.animeStats.count}',
+      'Minutes watched': '${profile.animeStats.minutesWatched}',
+      'Manga count': '${profile.mangaStats.count}',
+      'Chapters read': '${profile.mangaStats.chaptersRead}',
+    },
+  );
+}
 
+class _MediaTypeTotals extends StatelessWidget {
+  const _MediaTypeTotals({required this.stats, required this.anime});
+  final AniListUserStatistics stats;
+  final bool anime;
   @override
   Widget build(BuildContext context) {
-    final List<({IconData icon, String label, String value})> items =
-        <({IconData icon, String label, String value})>[
-          (
-            icon: Icons.live_tv_rounded,
-            label: 'Anime count',
-            value: profile.animeStats.count.toString(),
-          ),
-          (
-            icon: Icons.timer_rounded,
-            label: 'Minutes watched',
-            value: profile.animeStats.minutesWatched.toString(),
-          ),
-          (
-            icon: Icons.menu_book_rounded,
-            label: 'Manga count',
-            value: profile.mangaStats.count.toString(),
-          ),
-          (
-            icon: Icons.auto_stories_rounded,
-            label: 'Chapters read',
-            value: profile.mangaStats.chaptersRead.toString(),
-          ),
-        ];
-    return ResponsiveGrid(
-      itemCount: items.length,
-      minItemWidth: 160,
-      maxColumns: 4,
-      childAspectRatio: 2.35,
-      itemBuilder: (BuildContext context, int index) {
-        final item = items[index];
-        return GlassCard(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            children: <Widget>[
-              Icon(item.icon, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      item.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      context.t(item.label),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
+    final decimal = NumberFormat(
+      '0.0',
+      Localizations.localeOf(context).toString(),
+    );
+    return _StatTotals(
+      values: {
+        (anime ? 'Total Anime' : 'Total Manga'): '${stats.count}',
+        (anime ? 'Episodes Watched' : 'Chapters Read'):
+            '${anime ? stats.episodesWatched : stats.chaptersRead}',
+        (anime ? 'Days Watched' : 'Volumes Read'): anime
+            ? decimal.format(stats.minutesWatched / 1440)
+            : '${stats.volumesRead}',
+        if (stats.meanScore > 0) ...{
+          'Mean Score': decimal.format(stats.meanScore),
+          'Standard Deviation': decimal.format(stats.standardDeviation),
+        },
       },
     );
   }
 }
 
-class _StatisticsDetailGrid extends StatelessWidget {
-  const _StatisticsDetailGrid({required this.stats, required this.anime});
-
-  final AniListUserStatistics stats;
-  final bool anime;
-
+class _StatTotals extends StatelessWidget {
+  const _StatTotals({required this.values});
+  final Map<String, String> values;
   @override
   Widget build(BuildContext context) {
-    final List<({IconData icon, String label, String value})> details =
-        <({IconData icon, String label, String value})>[
-          (
-            icon: anime ? Icons.live_tv_rounded : Icons.menu_book_rounded,
-            label: anime ? 'Total Anime' : 'Total Manga',
-            value: stats.count.toString(),
-          ),
-          (
-            icon: anime ? Icons.play_circle_outline : Icons.auto_stories,
-            label: anime ? 'Episodes Watched' : 'Chapters Read',
-            value: anime
-                ? stats.episodesWatched.toString()
-                : stats.chaptersRead.toString(),
-          ),
-          (
-            icon: anime ? Icons.calendar_month_outlined : Icons.bookmark_border,
-            label: anime ? 'Days Watched' : 'Volumes Read',
-            value: anime
-                ? (stats.minutesWatched / 1440).toStringAsFixed(1)
-                : stats.volumesRead.toString(),
-          ),
-          (
-            icon: Icons.star_half_rounded,
-            label: 'Mean Score',
-            value: stats.meanScore.toStringAsFixed(1),
-          ),
-          (
-            icon: Icons.calculate_outlined,
-            label: 'Standard Deviation',
-            value: stats.standardDeviation.toStringAsFixed(1),
-          ),
-        ];
-    return ResponsiveGrid(
-      itemCount: details.length,
-      minItemWidth: 180,
-      maxColumns: 5,
-      childAspectRatio: 3.2,
-      itemBuilder: (BuildContext context, int index) {
-        final item = details[index];
-        return GlassCard(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
-          child: Row(
-            children: <Widget>[
-              Icon(item.icon, color: AppColors.textMuted),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      context.t(item.label),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.textMuted,
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final columns =
+            (box.maxWidth /
+                    (128 * MediaQuery.textScalerOf(context).scale(14) / 14))
+                .floor()
+                .clamp(1, values.length);
+        return Wrap(
+          spacing: 16,
+          runSpacing: 18,
+          children: [
+            for (final item in values.entries)
+              SizedBox(
+                width: (box.maxWidth - 16 * (columns - 1)) / columns,
+                child: Semantics(
+                  container: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        item.value,
+                        style: theme.textTheme.headlineLarge?.copyWith(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    Text(
-                      item.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ],
+                      const SizedBox(height: 3),
+                      Text(
+                        context.t(item.key),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ],
-          ),
+          ],
         );
       },
     );
@@ -3086,11 +3137,28 @@ class _StatisticBarSection extends StatelessWidget {
     final int maxCount = visible
         .map((AniListStatisticValue value) => value.count)
         .fold<int>(1, (int a, int b) => a > b ? a : b);
-    return GlassCard(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SectionHeader(title: title, subtitle: valueLabel),
+          LayoutBuilder(
+            builder: (context, box) {
+              final stacked =
+                  box.maxWidth <
+                  350 * MediaQuery.textScalerOf(context).scale(14) / 14;
+              return SectionHeader(
+                title: title,
+                subtitle: stacked ? valueLabel : null,
+                trailing: stacked
+                    ? null
+                    : Text(
+                        context.t(valueLabel),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+              );
+            },
+          ),
           const SizedBox(height: AppSpacing.md),
           ...visible.map((AniListStatisticValue value) {
             final double fraction = value.count / maxCount;
@@ -3111,8 +3179,8 @@ class _StatisticBarSection extends StatelessWidget {
                     child: ClipRRect(
                       borderRadius: AppRadius.all(AppRadius.sm),
                       child: LinearProgressIndicator(
-                        minHeight: 10,
-                        value: fraction.clamp(0.04, 1.0),
+                        minHeight: 5,
+                        value: fraction,
                       ),
                     ),
                   ),
@@ -3145,12 +3213,18 @@ class _StatisticListSection extends StatelessWidget {
     final List<AniListStatisticValue> visible = values
         .take(8)
         .toList(growable: false);
-    return GlassCard(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          SectionHeader(title: title),
-          const SizedBox(height: AppSpacing.md),
+          SectionHeader(
+            title: title,
+            trailing: Text(
+              context.t('Titles'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
           if (visible.isEmpty)
             Text(context.t('No data available yet.'))
           else
@@ -3158,22 +3232,16 @@ class _StatisticListSection extends StatelessWidget {
               (AniListStatisticValue value) => Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                 child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        value.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  children: [
+                    Expanded(child: Text(context.t(value.label))),
+                    if (value.meanScore > 0) ...[
+                      Text(
+                        '${context.t('Mean Score')} ${value.meanScore.toStringAsFixed(1)}',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Text(
-                      value.meanScore > 0
-                          ? value.meanScore.toStringAsFixed(1)
-                          : value.value > 0
-                          ? value.value.toString()
-                          : value.count.toString(),
-                    ),
+                      const SizedBox(width: 16),
+                    ],
+                    Text('${value.count}'),
                   ],
                 ),
               ),
@@ -3363,19 +3431,11 @@ const List<_ProfileAction> _profileActions = <_ProfileAction>[
   ),
   _ProfileAction(
     title: 'AniList Settings',
-    subtitle: 'AnimeShin content and list preferences.',
+    subtitle: 'Content and list preferences.',
     icon: Icons.tune_rounded,
     route: AppRoutes.profileSettings,
   ),
 ];
-
-String _countLabel(BuildContext context, String label, int count) {
-  final String translated = context.t(label);
-  return switch (Localizations.localeOf(context).languageCode) {
-    'ja' => '$translated: $count',
-    _ => '$translated: $count',
-  };
-}
 
 String _activityTitle(BuildContext context, AniListActivity item) {
   final String name = item.primaryUser.name;

@@ -422,7 +422,7 @@ class _CalendarDates extends StatelessWidget {
             ),
           ],
         ),
-        const Divider(),
+        const SizedBox(height: 4),
         Row(
           children: [
             for (int i = 0; i < 7; i++)
@@ -519,7 +519,7 @@ class _CalendarDates extends StatelessWidget {
                 ),
             ],
           ),
-        const Divider(),
+        const SizedBox(height: 4),
       ],
     );
   }
@@ -575,7 +575,6 @@ class _CalendarDayGroup extends ConsumerWidget {
       children: <Widget>[
         SectionHeader(title: dayFormat.format(date)),
         for (final item in items) ...[
-          const Divider(),
           InkWell(
             onTap: () => context.push(
               AppRoutes.mediaDetailsPath(item.mediaItem.id),
@@ -609,20 +608,20 @@ class _CalendarDayGroup extends ConsumerWidget {
                           item.title,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        if (item.description.isNotEmpty)
-                          Text(
-                            item.description,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
                         const SizedBox(height: 3),
                         Text(
                           [
-                            context.t(item.type.label),
+                            if (item.type == CalendarItemType.animeAiring)
+                              MaterialLocalizations.of(context).formatTimeOfDay(
+                                TimeOfDay.fromDateTime(item.date.toLocal()),
+                                alwaysUse24HourFormat:
+                                    MediaQuery.alwaysUse24HourFormatOf(context),
+                              )
+                            else
+                              context.t(item.type.label),
                             if (mode != CatalogMode.anilist)
                               context.t(item.mediaItem.type.labelKey),
-                            if (item.isFromLibrary) context.t('Library Only'),
+                            if (item.isFromLibrary) context.t('Library'),
                           ].join(' · '),
                           style: Theme.of(context).textTheme.labelMedium,
                         ),

@@ -195,7 +195,9 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               NeutralPlaceholder(
                 title: context.t('Could not load catalog'),
                 message: context.t(
-                  'Configure a metadata source in Settings to populate the board.',
+                  mode == CatalogMode.anilist
+                      ? 'Try again to load the latest titles.'
+                      : 'Configure a metadata source in Settings to populate the board.',
                 ),
                 height: 340,
                 icon: Icons.movie_filter_rounded,
@@ -208,15 +210,16 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                       onPressed: () => ref.invalidate(boardRailsProvider),
                       child: Text(context.t('Retry')),
                     ),
-                    TextButton(
-                      onPressed: () => context.go(AppRoutes.settings),
-                      child: Text(context.t('Settings')),
-                    ),
+                    if (mode == CatalogMode.tmdb)
+                      TextButton(
+                        onPressed: () => context.go(AppRoutes.settings),
+                        child: Text(context.t('Settings')),
+                      ),
                   ],
                 ),
               )
             else
-              _HeroSection(item: hero, mode: mode),
+              _HeroSection(item: localizedCatalogItem(ref, hero), mode: mode),
             if (mode == CatalogMode.tmdb
                 ? rails.recentMovies.isNotEmpty
                 : continueWatching.isNotEmpty) ...<Widget>[
@@ -436,28 +439,59 @@ class _BoardHeading extends StatelessWidget {
   }
 }
 
-class _BoardHeroSkeleton extends StatelessWidget {
+class _BoardHeroSkeleton extends ConsumerWidget {
   const _BoardHeroSkeleton();
 
   @override
-  Widget build(BuildContext context) {
-    final bool compact =
-        MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final compactMode = ref.watch(
+      settingsProvider.select((s) => s.compactMode),
+    );
+    const lines = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SkeletonBox(width: 85, height: 12, radius: 3),
+        SizedBox(height: 12),
+        SkeletonBox(width: 230, height: 28, radius: 4),
+        SizedBox(height: 16),
+        SkeletonBox(width: 185, height: 12, radius: 3),
+      ],
+    );
     return Semantics(
       label: context.t('Loading...'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          AspectRatio(
-            aspectRatio: compact ? 2.1 : 3.9,
-            child: const SkeletonBox(radius: 8),
-          ),
-          const SizedBox(height: 18),
-          const SkeletonBox(width: 85, height: 12, radius: 3),
-          const SizedBox(height: 10),
-          const SkeletonBox(width: 260, height: 32, radius: 4),
-        ],
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth < 650 || compactMode) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const AspectRatio(
+                  aspectRatio: 2.1,
+                  child: SkeletonBox(radius: 8),
+                ),
+                const SizedBox(height: 16),
+                lines,
+              ],
+            );
+          }
+          return SizedBox(
+            height: 205,
+            child: Row(
+              children: [
+                const Expanded(
+                  flex: 4,
+                  child: Padding(padding: EdgeInsets.all(24), child: lines),
+                ),
+                const Expanded(
+                  flex: 5,
+                  child: SkeletonBox(height: 205, radius: 10),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -631,7 +665,7 @@ class _HeroSection extends ConsumerWidget {
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
-        FilledButton.icon(
+        FilledButton.tonalIcon(
           onPressed: open,
           iconAlignment: IconAlignment.end,
           icon: const Icon(Icons.arrow_forward_rounded, size: 16),
@@ -669,7 +703,7 @@ class _HeroSection extends ConsumerWidget {
                 Text(
                   context.t('Featured'),
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: themeColors.primary,
+                    color: themeColors.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -693,7 +727,7 @@ class _HeroSection extends ConsumerWidget {
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.displayLarge?.copyWith(
-                  fontSize: compact ? 30 : 42,
+                  fontSize: compact ? 27 : 36,
                   letterSpacing: compact ? -0.9 : -1.5,
                 ),
               ),
@@ -773,22 +807,43 @@ class _HeroSection extends ConsumerWidget {
           ),
         );
         if (panoramic && !compact) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                flex: 5,
-                child: AspectRatio(aspectRatio: 2.25, child: artwork),
-              ),
-              const SizedBox(width: 28),
-              Expanded(
-                flex: 4,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [heading, const SizedBox(height: 10), description],
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: ColoredBox(
+              color: themeColors.surface,
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 4,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: constraints.maxWidth < 840 ? 18 : 32,
+                          vertical: 24,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            heading,
+                            const SizedBox(height: 12),
+                            description,
+                          ],
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 5,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 196),
+                        child: artwork,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           );
         }
         if (portrait) {
@@ -1059,7 +1114,61 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            SectionHeader(title: widget.title),
+            SectionHeader(
+              title: widget.title,
+              trailing: compact && constraints.maxWidth >= 540
+                  ? ListenableBuilder(
+                      listenable: _compactScrollController,
+                      builder: (context, _) {
+                        final pos = _compactScrollController.hasClients
+                            ? _compactScrollController.position
+                            : null;
+                        void move(int direction) {
+                          if (!_compactScrollController.hasClients) return;
+                          final current = _compactScrollController.position;
+                          _compactScrollController.animateTo(
+                            (current.pixels +
+                                    direction * current.viewportDimension * .85)
+                                .clamp(0, current.maxScrollExtent)
+                                .toDouble(),
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                          );
+                        }
+
+                        return Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: MaterialLocalizations.of(
+                                context,
+                              ).previousPageTooltip,
+                              onPressed:
+                                  pos != null &&
+                                      pos.hasContentDimensions &&
+                                      pos.extentBefore > 0
+                                  ? () => move(-1)
+                                  : null,
+                              icon: const Icon(Icons.chevron_left_rounded),
+                            ),
+                            IconButton(
+                              tooltip: MaterialLocalizations.of(
+                                context,
+                              ).nextPageTooltip,
+                              onPressed:
+                                  pos == null ||
+                                      !pos.hasContentDimensions ||
+                                      pos.extentAfter > 0
+                                  ? () => move(1)
+                                  : null,
+                              icon: const Icon(Icons.chevron_right_rounded),
+                            ),
+                          ],
+                        );
+                      },
+                    )
+                  : null,
+            ),
             if (items.isEmpty)
               const _BoardLoadingAnimation(height: 240)
             else ...<Widget>[

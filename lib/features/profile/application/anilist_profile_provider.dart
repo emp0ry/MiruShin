@@ -49,6 +49,20 @@ final aniListViewerProfileProvider = FutureProvider<AniListUserProfile?>((
       .fetchUserProfile(userId: viewerId);
 });
 
+final viewerListActivityProvider =
+    FutureProvider.autoDispose<List<AniListActivity>>((ref) async {
+      final id = ref.watch(aniListViewerIdProvider);
+      if (id == null || !ref.watch(aniListSignedInProvider)) return const [];
+      final page = await ref
+          .watch(aniListProfileClientProvider)
+          .fetchActivities(
+            userId: id,
+            perPage: 3,
+            typeIn: const ['ANIME_LIST', 'MANGA_LIST'],
+          );
+      return page.items;
+    });
+
 final aniListUserProfileProvider =
     FutureProvider.family<AniListUserProfile?, int>((
       Ref ref,

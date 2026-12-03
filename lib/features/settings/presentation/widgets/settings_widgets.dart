@@ -25,7 +25,7 @@ class SettingsSection extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+              Icon(icon, size: 17, color: theme.colorScheme.onSurfaceVariant),
               const SizedBox(width: 9),
               Expanded(
                 child: Semantics(
@@ -39,7 +39,19 @@ class SettingsSection extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          for (final child in children) ...[const Divider(), child],
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
+          ),
         ],
       ),
     );

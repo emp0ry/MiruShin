@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 
 class PageBackButton extends StatelessWidget {
-  const PageBackButton({required this.onPressed, super.key});
+  const PageBackButton({
+    required this.onPressed,
+    this.onArtwork = false,
+    super.key,
+  });
 
   final VoidCallback onPressed;
+  final bool onArtwork;
 
   @override
   Widget build(BuildContext context) {
@@ -11,18 +16,12 @@ class PageBackButton extends StatelessWidget {
       tooltip: MaterialLocalizations.of(context).backButtonTooltip,
       onPressed: onPressed,
       style: IconButton.styleFrom(
-        foregroundColor: Colors.white,
-        backgroundColor: Colors.transparent,
-        hoverColor: Colors.white.withValues(alpha: .08),
-        focusColor: Colors.white.withValues(alpha: .08),
-        highlightColor: Colors.white.withValues(alpha: .10),
+        foregroundColor: onArtwork
+            ? Colors.white
+            : Theme.of(context).colorScheme.onSurface,
+        backgroundColor: onArtwork ? Colors.black45 : Colors.transparent,
       ),
-      icon: const Icon(
-        Icons.arrow_back_rounded,
-        shadows: <Shadow>[
-          Shadow(color: Colors.black54, offset: Offset(0, 1), blurRadius: 6),
-        ],
-      ),
+      icon: const Icon(Icons.arrow_back_rounded),
     );
   }
 }

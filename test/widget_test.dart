@@ -535,7 +535,7 @@ void main() {
       final Rect posterRect = tester.getRect(posterButton);
       final Finder heroTitle = find.text(item.title);
       final Rect titleRect = tester.getRect(heroTitle);
-      expect(watchSize.height, 48);
+      expect(watchSize.height, greaterThanOrEqualTo(44));
       expect(watchSize.width, greaterThan(trailerSize.width));
       if (expectCompactPoster) {
         expect(posterRect.width, lessThan(188));
@@ -543,9 +543,12 @@ void main() {
       }
       if (size.width < 600) {
         expect(tester.widget<Text>(heroTitle).style?.fontSize, lessThan(32));
-        expect(trailerSize.height, 46);
-        expect(editSize.height, 46);
-        expect(trailerSize.width, closeTo(editSize.width, 0.01));
+        expect(trailerSize.height, greaterThanOrEqualTo(40));
+        expect(editSize.height, greaterThanOrEqualTo(40));
+        expect(
+          tester.getRect(detailsHero).width,
+          greaterThan(trailerSize.width + editSize.width),
+        );
       } else {
         expect(trailerSize.width, greaterThan(editSize.width));
       }

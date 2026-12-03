@@ -48,8 +48,10 @@ class SourcesPage extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: AppSpacing.xl),
-            _SourcesHero(state: state),
-            const SizedBox(height: AppSpacing.xxl),
+            if (state.sources.isNotEmpty) ...[
+              const _SourceActions(),
+              const SizedBox(height: AppSpacing.lg),
+            ],
             _SourcesList(state: state),
           ],
         ),
@@ -58,53 +60,26 @@ class SourcesPage extends ConsumerWidget {
   }
 }
 
-class _SourcesHero extends ConsumerWidget {
-  const _SourcesHero({required this.state});
-
-  final AddonSourcesState state;
+class _SourceActions extends ConsumerWidget {
+  const _SourceActions();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return GlassCard(
-      padding: const EdgeInsets.all(AppSpacing.xxl),
-      radius: AppRadius.xxl,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            context.t('Addon sources'),
-            style: Theme.of(context).textTheme.headlineSmall,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            context.t(
-              'A source is a catalog URL that lists modules you can browse '
-              'and install. There are no built-in sources, so add your own '
-              'to get started.',
-            ),
-            style: Theme.of(context).textTheme.bodyLarge,
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.md,
-            children: <Widget>[
-              FilledButton.icon(
-                onPressed: () => _showAddSourceDialog(context),
-                icon: const Icon(Icons.add_link_rounded),
-                label: Text(context.t('Add Source')),
-              ),
-              OutlinedButton.icon(
-                onPressed: state.isEmpty
-                    ? null
-                    : () => ref.read(addonSourcesProvider.notifier).refresh(),
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(context.t('Refresh All')),
-              ),
-            ],
-          ),
-        ],
-      ),
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      children: [
+        FilledButton.icon(
+          onPressed: () => _showAddSourceDialog(context),
+          icon: const Icon(Icons.add_link_rounded),
+          label: Text(context.t('Add Source')),
+        ),
+        TextButton.icon(
+          onPressed: () => ref.read(addonSourcesProvider.notifier).refresh(),
+          icon: const Icon(Icons.refresh_rounded),
+          label: Text(context.t('Refresh All')),
+        ),
+      ],
     );
   }
 }

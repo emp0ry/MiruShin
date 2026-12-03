@@ -26,30 +26,26 @@ class CatalogOfflineNotice {
 
   bool get isAniList => sourceName == 'AniList';
 
-  String get title => isLocalFailure
+  String get titleKey => isLocalFailure
       ? 'Library sync needs attention'
-      : isAniList
-      ? 'AniList is temporarily unavailable'
-      : '$sourceName is temporarily unavailable';
+      : '{source} is temporarily unavailable';
 
-  String get message {
+  String get messageKey {
     if (isLocalFailure) {
-      return 'A local sync error prevented this update. Your saved library is still available. This does not mean the catalog is down.';
+      return 'Your saved library is available. The latest changes could not sync.';
     }
-    if (isAniList) {
-      if (fallbackSourceName != null) {
-        return 'MiruShin is temporarily using $fallbackSourceName while AniList is unavailable.';
-      }
-      if (usingCache) {
-        return 'MiruShin is using your saved anime data while AniList is down. You can keep browsing cached pages and try again later.';
-      }
-      return 'MiruShin cannot load this page yet because there is no saved AniList data. Please try again later, or check AniList Discord announcements for outage updates.';
+    if (fallbackSourceName != null) {
+      return 'MiruShin is temporarily using {fallback} while {source} is unavailable.';
     }
-    if (usingCache) {
-      return 'MiruShin is showing saved $operation data while $sourceName is down.';
-    }
-    return 'MiruShin cannot load this $operation page yet because there is no saved $sourceName data.';
+    return usingCache
+        ? 'Showing your saved data. Try again later for updates.'
+        : 'There is no saved copy of this page yet. Try again later.';
   }
+
+  String get title => titleKey.replaceAll('{source}', sourceName);
+  String get message => messageKey
+      .replaceAll('{fallback}', fallbackSourceName ?? '')
+      .replaceAll('{source}', sourceName);
 }
 
 final catalogOfflineNoticeProvider =

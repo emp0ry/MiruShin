@@ -33,7 +33,6 @@ import '../../library/application/local_library_provider.dart';
 import '../../library/presentation/anilist_progress_sync_notice.dart';
 import '../../library/presentation/local_library_editor.dart';
 import '../../metadata/application/metadata_providers.dart';
-import '../../metadata/data/shikimori_client.dart';
 import '../../player/data/youtube_trailer_resolver.dart';
 import '../../player/domain/player_models.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
@@ -87,7 +86,7 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
     );
     final MediaItem? baseItem = details ?? widget.initialItem;
     final MediaItem? item = _withStickyTrailer(
-      baseItem == null ? null : _localizedItem(ref, baseItem),
+      baseItem == null ? null : localizedCatalogItem(ref, baseItem),
     );
     final Widget pageState;
     if (item == null && asyncDetails.isLoading) {
@@ -101,14 +100,25 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
         key: const ValueKey<String>('details-unavailable'),
         title: context.t('Details unavailable'),
         message: context.t(
-          'Metadata details could not be loaded. Check your settings.',
+          'Try loading this title again or return to Discovery.',
         ),
         height: 420,
         icon: Icons.info_outline_rounded,
-        action: OutlinedButton.icon(
-          onPressed: () => context.go(AppRoutes.discovery),
-          icon: const Icon(Icons.explore_rounded),
-          label: Text(context.t('Discovery')),
+        action: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: AppSpacing.sm,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => ref.invalidate(mediaDetailsProvider(widget.id)),
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(context.t('Retry')),
+            ),
+            TextButton.icon(
+              onPressed: () => context.go(AppRoutes.discovery),
+              icon: const Icon(Icons.explore_rounded),
+              label: Text(context.t('Discovery')),
+            ),
+          ],
         ),
       );
     } else {
@@ -117,7 +127,7 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           _DetailsHero(item: item),
-          const SizedBox(height: AppSpacing.xxl),
+          const SizedBox(height: AppSpacing.lg),
           _DetailsBody(item: item),
         ],
       );
@@ -204,9 +214,9 @@ class _DetailsBody extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         _ActionPanel(item: item),
-        if (mode == CatalogMode.anilist && !_isAniListManga(item))
+        if (mode == CatalogMode.anilist && !isAniListManga(item))
           AniListProgressSyncNotice(mediaId: item.id),
-        const SizedBox(height: AppSpacing.xxl),
+        const SizedBox(height: AppSpacing.xl),
         _OverviewPanel(item: item),
         if (hasAniListInfo) ...<Widget>[
           const SizedBox(height: AppSpacing.xxl),
@@ -236,7 +246,7 @@ AniListAnimeListEntry? _findAniListEntry(WidgetRef ref, MediaItem item) {
   );
   if (!identity.hasProviderId) return null;
 
-  final bool isManga = _isAniListManga(item);
+  final bool isManga = isAniListManga(item);
   final bool useTrackerSource = ref.watch(
     settingsProvider.select(
       (SettingsState settings) => !settings.hasAniListSession,
@@ -327,13 +337,8 @@ AniListAnimeListEntry? _findAniListEntryInFolders(
   return null;
 }
 
-bool _isAniListManga(MediaItem item) {
-  return item.externalIds['anilist_type'] == 'MANGA' ||
-      item.id.toLowerCase().startsWith('anilist:manga:');
-}
-
 bool _isAniListAnime(MediaItem item) {
-  if (_isAniListManga(item) || item.type != MediaType.anime) return false;
+  if (isAniListManga(item) || item.type != MediaType.anime) return false;
   return item.externalIds['anilist_type'] == 'ANIME' ||
       RegExp(r'^(anilist|mal|shikimori):\d+$').hasMatch(item.id) ||
       item.externalIds['anilist'] != null ||
@@ -342,7 +347,7 @@ bool _isAniListAnime(MediaItem item) {
 }
 
 String _aniListStatusLabel(AniListListStatus status, MediaItem item) {
-  final bool isManga = _isAniListManga(item);
+  final bool isManga = isAniListManga(item);
   return switch (status) {
     AniListListStatus.current => isManga ? 'Reading' : 'Watching',
     AniListListStatus.planning => 'Planning',
@@ -547,7 +552,8 @@ class _OverviewPanel extends ConsumerWidget {
       if (mode != CatalogMode.anilist)
         MetadataChip(label: context.t(item.type.labelKey)),
     ];
-    return GlassCard(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 780),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -665,7 +671,7 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
           if (episodeLabel.isNotEmpty)
             (
               icon: Icons.format_list_numbered_rounded,
-              label: _isAniListManga(widget.item) ? 'Chapters' : 'Episodes',
+              label: isAniListManga(widget.item) ? 'Chapters' : 'Episodes',
               value: episodeLabel,
             ),
           if (_ext['anilist_country'] != null)
@@ -1090,6 +1096,7 @@ class _DetailsHero extends ConsumerWidget {
                       top: AppSpacing.md,
                       left: AppSpacing.md,
                       child: PageBackButton(
+                        onArtwork: true,
                         onPressed: () => _goBackFromDetails(context),
                       ),
                     ),
@@ -1100,7 +1107,6 @@ class _DetailsHero extends ConsumerWidget {
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.34),
                           borderRadius: AppRadius.all(AppRadius.lg),
-                          border: Border.all(color: Colors.white24),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1277,7 +1283,8 @@ class _HeroCopy extends ConsumerWidget {
                   label: context.t(item.type.labelKey),
                   onImage: true,
                 ),
-              MetadataChip(label: item.year.toString(), onImage: true),
+              if (item.year > 0)
+                MetadataChip(label: item.year.toString(), onImage: true),
               if (item.rating > 0 && item.rating <= 10)
                 MetadataChip(
                   icon: Icons.star_rounded,
@@ -1311,7 +1318,7 @@ class _HeroCopy extends ConsumerWidget {
             ...titleAndOverview
           else
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: <Widget>[
                 leading!,
                 const SizedBox(width: AppSpacing.md),
@@ -1457,7 +1464,7 @@ class _ActionPanel extends ConsumerWidget {
           onPressed: () =>
               context.push(AppRoutes.watchPath(item.id), extra: item),
           icon: Icons.play_arrow_rounded,
-          label: context.t(_isAniListManga(item) ? 'Read' : 'Watch'),
+          label: context.t(isAniListManga(item) ? 'Read' : 'Watch'),
           style: _DetailsActionStyle.primary,
         ),
       if (canPlayTrailer)
@@ -1533,74 +1540,21 @@ class _ActionPanel extends ConsumerWidget {
               )
               .toList(growable: false);
 
-          if (constraints.maxWidth < 600) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                if (primary != null) SizedBox(height: 48, child: primary),
-                if (primary != null && secondary.isNotEmpty)
-                  const SizedBox(height: AppSpacing.md),
-                if (secondary.length == 1)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width: constraints.maxWidth > 420
-                          ? 210
-                          : (constraints.maxWidth - AppSpacing.md) / 2,
-                      height: 46,
-                      child: secondary.first,
-                    ),
-                  )
-                else if (secondary.isNotEmpty)
-                  Row(
-                    children: <Widget>[
-                      for (
-                        int index = 0;
-                        index < secondary.length;
-                        index++
-                      ) ...<Widget>[
-                        if (index > 0) const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: SizedBox(height: 46, child: secondary[index]),
-                        ),
-                      ],
-                    ],
+          return Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (primary != null)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 118,
+                    minHeight: 46,
                   ),
-              ],
-            );
-          }
-
-          final double rowWidth = switch (actions.length) {
-            1 => 280,
-            2 => 560,
-            _ => 860,
-          };
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: rowWidth.clamp(0.0, constraints.maxWidth).toDouble(),
-              ),
-              child: Row(
-                children: <Widget>[
-                  for (
-                    int index = 0;
-                    index < actions.length;
-                    index++
-                  ) ...<Widget>[
-                    if (index > 0) const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      flex: switch (actions[index].style) {
-                        _DetailsActionStyle.primary => 5,
-                        _DetailsActionStyle.trailer => 4,
-                        _DetailsActionStyle.utility => 3,
-                      },
-                      child: SizedBox(height: 48, child: actions[index]),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+                  child: primary,
+                ),
+              ...secondary,
+            ],
           );
         },
       ),
@@ -1640,8 +1594,8 @@ class _DetailsActionButton extends StatelessWidget {
         label: caption,
       );
     }
-    return OutlinedButton.icon(
-      style: OutlinedButton.styleFrom(
+    return TextButton.icon(
+      style: TextButton.styleFrom(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
       ),
       onPressed: onPressed,
@@ -1771,62 +1725,6 @@ final _shikimoriRussianTitleProvider = FutureProvider.autoDispose
     .family<String?, int>((Ref ref, int malId) {
       return ref.watch(shikimoriClientProvider).findRussianTitleByMalId(malId);
     });
-
-// Query candidates are joined with a unit-separator so the family key stays a
-// value type (records don't give List<String> structural equality).
-const String _querySeparator = '';
-
-final _shikimoriRussianDetailsProvider = FutureProvider.autoDispose
-    .family<
-      ShikimoriRussianDetails?,
-      ({int malId, String queryBlob, bool isManga})
-    >((Ref ref, ({int malId, String queryBlob, bool isManga}) key) async {
-      final List<String> queries = key.queryBlob
-          .split(_querySeparator)
-          .where((String q) => q.isNotEmpty)
-          .toList(growable: false);
-      if (key.malId <= 0 && queries.isEmpty) return null;
-      return ref
-          .watch(shikimoriClientProvider)
-          .getRussianDetailsForMedia(
-            malId: key.malId > 0 ? key.malId : null,
-            queries: queries,
-            isManga: key.isManga,
-          );
-    });
-
-MediaItem _localizedItem(WidgetRef ref, MediaItem item) {
-  final bool wantsRussian =
-      (catalogModeForMediaId(item.id) ?? ref.watch(catalogModeProvider)) ==
-          CatalogMode.anilist &&
-      ref.watch(aniListEffectiveTitleLanguageProvider) == 'RUSSIAN';
-  if (!wantsRussian) return item;
-  final int malId = int.tryParse(item.externalIds['mal'] ?? '') ?? 0;
-  // Prefer stable source aliases so accepting the translated item does not
-  // trigger another request for its newly translated display title.
-  final List<String> queries = <String>{
-    item.originalTitle.trim(),
-    ...item.aliases.map((alias) => alias.trim()),
-  }.where((query) => query.isNotEmpty).toList();
-  if (queries.isEmpty && item.title.trim().isNotEmpty) {
-    queries.add(item.title.trim());
-  }
-  if (malId <= 0 && queries.isEmpty) return item;
-  final russian = ref
-      .watch(
-        _shikimoriRussianDetailsProvider((
-          malId: malId,
-          queryBlob: queries.join(_querySeparator),
-          isManga: _isAniListManga(item),
-        )),
-      )
-      .value;
-  if (russian == null) return item;
-  return item.copyWith(
-    title: russian.title.isEmpty ? null : russian.title,
-    overview: russian.description.isEmpty ? null : russian.description,
-  );
-}
 
 class _AnimeThemesPanel extends ConsumerStatefulWidget {
   const _AnimeThemesPanel({required this.item});

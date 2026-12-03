@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
@@ -72,13 +71,13 @@ abstract final class EditorialTheme {
       bodyColor: ink,
       displayColor: ink,
     );
-    final BorderRadius corners = BorderRadius.circular(7);
+    final BorderRadius corners = BorderRadius.circular(10);
     final RoundedRectangleBorder shape = RoundedRectangleBorder(
       borderRadius: corners,
     );
     final OutlineInputBorder inputBorder = OutlineInputBorder(
       borderRadius: corners,
-      borderSide: BorderSide(color: line),
+      borderSide: BorderSide.none,
     );
     return legacy.copyWith(
       colorScheme: scheme,
@@ -124,8 +123,29 @@ abstract final class EditorialTheme {
         ),
         labelLarge: type.labelLarge?.copyWith(fontWeight: FontWeight.w600),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          side: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.focused)
+                ? BorderSide(color: accent, width: 2)
+                : BorderSide.none,
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? Color.alphaBlend(accent.withValues(alpha: .18), raised)
+                : raised,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? ink : muted,
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+          ),
+        ),
+      ),
       tabBarTheme: TabBarThemeData(
-        dividerColor: line,
+        dividerColor: Colors.transparent,
         indicatorSize: TabBarIndicatorSize.label,
         indicator: UnderlineTabIndicator(
           borderSide: BorderSide(width: 2, color: accent),
@@ -138,10 +158,7 @@ abstract final class EditorialTheme {
         ),
       ),
       appBarTheme: legacy.appBarTheme.copyWith(foregroundColor: ink),
-      cardTheme: legacy.cardTheme.copyWith(
-        color: surface,
-        shape: shape.copyWith(side: BorderSide(color: line)),
-      ),
+      cardTheme: legacy.cardTheme.copyWith(color: surface, shape: shape),
       dividerTheme: DividerThemeData(color: line, thickness: 1, space: 1),
       bottomSheetTheme: legacy.bottomSheetTheme.copyWith(
         backgroundColor: surface,
@@ -149,24 +166,21 @@ abstract final class EditorialTheme {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-          side: BorderSide(color: line),
         ),
       ),
       dialogTheme: legacy.dialogTheme.copyWith(
         backgroundColor: surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: line),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: surface,
         surfaceTintColor: Colors.transparent,
-        shape: shape.copyWith(side: BorderSide(color: line)),
+        shape: shape,
         elevation: 5,
       ),
       inputDecorationTheme: legacy.inputDecorationTheme.copyWith(
-        fillColor: surface,
+        filled: true,
+        fillColor: raised,
         hintStyle: TextStyle(color: subtle),
         prefixIconColor: muted,
         border: inputBorder,
@@ -187,9 +201,10 @@ abstract final class EditorialTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style:
             OutlinedButton.styleFrom(
+              backgroundColor: raised,
               foregroundColor: ink,
               minimumSize: const Size(44, 40),
-              side: BorderSide(color: line),
+              side: BorderSide.none,
               shape: shape,
               textStyle: const TextStyle(fontWeight: FontWeight.w600),
             ).copyWith(
@@ -197,7 +212,7 @@ abstract final class EditorialTheme {
                 (Set<WidgetState> states) =>
                     states.contains(WidgetState.focused)
                     ? BorderSide(color: accent, width: 2)
-                    : BorderSide(color: line),
+                    : BorderSide.none,
               ),
             ),
       ),
@@ -212,7 +227,7 @@ abstract final class EditorialTheme {
       chipTheme: legacy.chipTheme.copyWith(
         backgroundColor: surface,
         selectedColor: accent.withValues(alpha: 0.13),
-        side: BorderSide(color: line),
+        side: BorderSide.none,
         shape: shape,
         labelStyle: TextStyle(color: ink, fontWeight: FontWeight.w600),
       ),
@@ -257,14 +272,14 @@ abstract final class EditorialTheme {
         }),
         trackColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
           if (states.contains(WidgetState.disabled)) return raised;
-          return states.contains(WidgetState.selected) ? accent : surface;
+          return states.contains(WidgetState.selected)
+              ? accent
+              : Color.alphaBlend(muted.withValues(alpha: .25), raised);
         }),
         trackOutlineColor: WidgetStateProperty.resolveWith((
           Set<WidgetState> states,
         ) {
-          return states.contains(WidgetState.selected)
-              ? Colors.transparent
-              : subtle;
+          return Colors.transparent;
         }),
       ),
       sliderTheme: legacy.sliderTheme.copyWith(

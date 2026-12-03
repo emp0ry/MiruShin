@@ -1207,6 +1207,7 @@ class AniListApiClient {
     bool? hasRepliesOrText,
     List<String>? typeIn,
     int page = 1,
+    int perPage = 50,
     bool authenticated = true,
   }) async {
     final Map<String, dynamic> data = await _post(
@@ -1215,11 +1216,12 @@ class AniListApiClient {
         \$userId: Int,
         \$userIdNot: Int,
         \$page: Int,
+        \$perPage: Int,
         \$isFollowing: Boolean,
         \$hasRepliesOrText: Boolean,
         \$typeIn: [ActivityType]
       ) {
-        Page(page: \$page) {
+        Page(page: \$page, perPage: \$perPage) {
           pageInfo { hasNextPage total }
           activities(
             userId: \$userId,
@@ -1281,6 +1283,7 @@ class AniListApiClient {
         'userId': userId,
         'userIdNot': userIdNot,
         'page': page,
+        'perPage': perPage,
         'isFollowing': isFollowing,
         'hasRepliesOrText': hasRepliesOrText,
         'typeIn': typeIn,

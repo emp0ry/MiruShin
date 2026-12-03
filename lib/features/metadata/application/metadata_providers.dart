@@ -55,6 +55,67 @@ final tmdbProviderProvider = Provider<TmdbMetadataProvider?>((Ref ref) {
 
 // Shikimori
 
+bool isAniListManga(MediaItem item) {
+  return item.externalIds['anilist_type'] == 'MANGA' ||
+      item.id.toLowerCase().startsWith('anilist:manga:');
+}
+
+// Query candidates are joined with a unit-separator so the family key stays a
+// value type (records don't give List<String> structural equality).
+const String _querySeparator = '\u0001';
+
+final _shikimoriRussianDetailsProvider = FutureProvider.autoDispose
+    .family<
+      ShikimoriRussianDetails?,
+      ({int malId, String queryBlob, bool isManga})
+    >((Ref ref, ({int malId, String queryBlob, bool isManga}) key) async {
+      final List<String> queries = key.queryBlob
+          .split(_querySeparator)
+          .where((String q) => q.isNotEmpty)
+          .toList(growable: false);
+      if (key.malId <= 0 && queries.isEmpty) return null;
+      return ref
+          .watch(shikimoriClientProvider)
+          .getRussianDetailsForMedia(
+            malId: key.malId > 0 ? key.malId : null,
+            queries: queries,
+            isManga: key.isManga,
+          );
+    });
+
+MediaItem localizedCatalogItem(WidgetRef ref, MediaItem item) {
+  final bool wantsRussian =
+      (catalogModeForMediaId(item.id) ?? ref.watch(catalogModeProvider)) ==
+          CatalogMode.anilist &&
+      ref.watch(aniListEffectiveTitleLanguageProvider) == 'RUSSIAN';
+  if (!wantsRussian) return item;
+  final int malId = int.tryParse(item.externalIds['mal'] ?? '') ?? 0;
+  // Prefer stable source aliases so accepting the translated item does not
+  // trigger another request for its newly translated display title.
+  final List<String> queries = <String>{
+    item.originalTitle.trim(),
+    ...item.aliases.map((alias) => alias.trim()),
+  }.where((query) => query.isNotEmpty).toList();
+  if (queries.isEmpty && item.title.trim().isNotEmpty) {
+    queries.add(item.title.trim());
+  }
+  if (malId <= 0 && queries.isEmpty) return item;
+  final russian = ref
+      .watch(
+        _shikimoriRussianDetailsProvider((
+          malId: malId,
+          queryBlob: queries.join(_querySeparator),
+          isManga: isAniListManga(item),
+        )),
+      )
+      .value;
+  if (russian == null) return item;
+  return item.copyWith(
+    title: russian.title.isEmpty ? null : russian.title,
+    overview: russian.description.isEmpty ? null : russian.description,
+  );
+}
+
 final shikimoriClientProvider = Provider<ShikimoriClient>(
   (Ref ref) => ShikimoriClient(),
 );

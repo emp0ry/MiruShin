@@ -208,7 +208,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 children: [PageHeading(context.t('Settings')), menu],
               ),
             const SizedBox(height: 12),
-            const Divider(),
             Expanded(
               child: wide
                   ? Row(
@@ -225,9 +224,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                   selected: _selected == group,
                                   child: ListTile(
                                     dense: true,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    selectedTileColor:
+                                        theme.colorScheme.surfaceContainerHigh,
                                     contentPadding:
                                         const EdgeInsetsDirectional.only(
-                                          start: 2,
+                                          start: 10,
                                           end: 6,
                                         ),
                                     leading: Icon(group.icon, size: 17),
@@ -242,7 +246,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             ],
                           ),
                         ),
-                        const VerticalDivider(width: 1),
+
                         const SizedBox(width: 28),
                         Expanded(child: panes),
                       ],
@@ -1150,7 +1154,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
             onChanged: controller.setFanartTvApiKey,
           ),
         ),
-        const Divider(height: AppSpacing.xxl),
+        const SizedBox(height: AppSpacing.xxl),
         if (showTmdb) ...<Widget>[
           SettingsRow(
             title: context.t('Use custom API key'),
@@ -1224,7 +1228,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
           ),
         ],
         if (kIsWeb) ...<Widget>[
-          if (showTmdb) const Divider(height: AppSpacing.xxl),
+          if (showTmdb) const SizedBox(height: AppSpacing.xxl),
           SettingsRow(
             title: context.t('Sora web proxy URL'),
             subtitle: context.t(
@@ -1238,7 +1242,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
           ),
         ],
         if (showAniList) ...<Widget>[
-          if (kIsWeb) const Divider(height: AppSpacing.xxl),
+          if (kIsWeb) const SizedBox(height: AppSpacing.xxl),
           SettingsRow(
             title: context.t('AniList mobile client ID'),
             subtitle:
@@ -1371,7 +1375,7 @@ class _TrackerConnectionsSection extends ConsumerWidget {
             'MAL and Shikimori connections belong to this AniList account and switch with it.',
           ),
         ),
-        const Divider(height: AppSpacing.xl),
+        const SizedBox(height: AppSpacing.xl),
         // MyAnimeList
         SettingsRow(
           title: 'MyAnimeList',
@@ -1418,7 +1422,7 @@ class _TrackerConnectionsSection extends ConsumerWidget {
             ),
           ),
         ],
-        const Divider(height: AppSpacing.xl),
+        const SizedBox(height: AppSpacing.xl),
         // Shikimori
         SettingsRow(
           title: 'Shikimori',
@@ -1534,7 +1538,7 @@ class _AccountSection extends ConsumerWidget {
         ),
         // Saved accounts
         for (final AniListSavedAccount account in saved) ...<Widget>[
-          const Divider(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.xl),
           _AccountCard(
             name: account.viewerName,
             avatarUrl: account.avatarUrl,
@@ -1669,15 +1673,11 @@ class _AppearanceSection extends StatelessWidget {
       title: context.t('Appearance'),
       icon: Icons.palette_rounded,
       children: <Widget>[
-        SettingsRow(
-          title: context.t('Theme mode'),
-          trailingFlex: 3,
-          stackBreakpoint: 620,
-          trailing: _ThemeModeSelector(
-            value: settings.themeMode,
-            onChanged: controller.setThemeMode,
-          ),
+        _ThemeModeSelector(
+          value: settings.themeMode,
+          onChanged: controller.setThemeMode,
         ),
+        const SizedBox(height: 14),
         SettingsRow(
           title: context.t('Accent color'),
           trailing: Wrap(
@@ -2392,18 +2392,171 @@ class _ThemeModeSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 4,
-      runSpacing: 4,
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final mode in AppThemeMode.values)
-          ChoiceChip(
-            label: Text(context.t(mode.labelKey)),
-            showCheckmark: false,
-            selected: value == mode,
-            onSelected: (_) => onChanged(mode),
-          ),
+        Text(context.t('Theme mode'), style: theme.textTheme.bodyLarge),
+        const SizedBox(height: 9),
+        LayoutBuilder(
+          builder: (context, box) {
+            final columns =
+                box.maxWidth >= 288 &&
+                    MediaQuery.textScalerOf(context).scale(14) < 20
+                ? 4
+                : 2;
+            final width = (box.maxWidth - (columns - 1) * 8) / columns;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final mode in AppThemeMode.values)
+                  SizedBox(
+                    width: width,
+                    child: Semantics(
+                      button: true,
+                      selected: mode == value,
+                      child: Material(
+                        color: mode == value
+                            ? theme.colorScheme.surfaceContainerHigh
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(11),
+                        child: InkWell(
+                          onTap: () => onChanged(mode),
+                          borderRadius: BorderRadius.circular(11),
+                          child: Padding(
+                            padding: const EdgeInsets.all(5),
+                            child: Column(
+                              children: [
+                                _AppearancePreview(mode: mode),
+                                const SizedBox(height: 6),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    if (mode == value) ...[
+                                      Icon(
+                                        Icons.check_rounded,
+                                        size: 13,
+                                        color: theme.colorScheme.primary,
+                                      ),
+                                      const SizedBox(width: 2),
+                                    ],
+                                    Flexible(
+                                      child: Text(
+                                        context.t(mode.labelKey),
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                              fontWeight: mode == value
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ],
+    );
+  }
+}
+
+class _AppearancePreview extends StatelessWidget {
+  const _AppearancePreview({required this.mode});
+  final AppThemeMode mode;
+  @override
+  Widget build(BuildContext context) {
+    Widget sample(bool light, bool oled) {
+      final base = light
+          ? const Color(0xFFE4E6EB)
+          : oled
+          ? Colors.black
+          : const Color(0xFF282A30);
+      final pane = light
+          ? Colors.white
+          : oled
+          ? const Color(0xFF171719)
+          : const Color(0xFF393C43);
+      final ink = light ? const Color(0xFF9299A4) : const Color(0xFF969AA3);
+      return ColoredBox(
+        color: base,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(7, 7, 0, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: 6,
+                decoration: BoxDecoration(
+                  color: pane,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FractionallySizedBox(
+                      widthFactor: .52,
+                      child: Container(height: 3, color: ink),
+                    ),
+                    const SizedBox(height: 5),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          for (int i = 0; i < 3; i++)
+                            Expanded(
+                              child: Container(
+                                margin: const EdgeInsets.only(right: 3),
+                                decoration: BoxDecoration(
+                                  color: pane,
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(2),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          height: 39,
+          child: mode == AppThemeMode.system
+              ? Row(
+                  children: [
+                    Expanded(child: sample(true, false)),
+                    Expanded(child: sample(false, false)),
+                  ],
+                )
+              : sample(mode == AppThemeMode.light, mode == AppThemeMode.oled),
+        ),
+      ),
     );
   }
 }

@@ -2057,7 +2057,7 @@ class _WatchHeader extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
-        const Divider(),
+        const SizedBox(height: 4),
       ],
     );
   }
