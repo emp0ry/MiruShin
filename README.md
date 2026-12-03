@@ -35,7 +35,7 @@ MiruShin lets you browse trending titles, build your library, keep your progress
 <div align="center">
 
 <img src="https://mirushin.emp0ry.com/assets/imgs/board.png?v=3.0.0" alt="MiruShin discovery board" width="49%">
-<img src="https://mirushin.emp0ry.com/assets/imgs/player.png?v=3.0.0" alt="MiruShin player" width="49%">
+<img src="https://mirushin.emp0ry.com/assets/imgs/player.png" alt="MiruShin player" width="49%">
 
 </div>
 
@@ -45,13 +45,11 @@ MiruShin lets you browse trending titles, build your library, keep your progress
 
 <img src="https://mirushin.emp0ry.com/assets/imgs/mobile_tmdb.png?v=3.0.0" alt="Mobile discovery" width="30%">
 <img src="https://mirushin.emp0ry.com/assets/imgs/mobile_detail.png?v=3.0.0" alt="Mobile title detail" width="30%">
-<img src="https://mirushin.emp0ry.com/assets/imgs/mobile_player.png?v=3.0.0" alt="Mobile player" width="30%">
+<img src="https://mirushin.emp0ry.com/assets/imgs/mobile_player.png" alt="Mobile player" width="30%">
 
 </div>
 
 </details>
-
-Player screenshots feature *Sintel*. © copyright Blender Foundation | [www.sintel.org](https://www.sintel.org/) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)).
 
 ## What You Can Do
 

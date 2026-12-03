@@ -111,9 +111,9 @@ jobs:
           VERSION="${{ steps.ver.outputs.version }}"
           OUT_DIR="build/linux/x64/release/bundle"
 
-          curl -L -o linuxdeploy-x86_64.AppImage \
+          curl --fail --location --retry 5 --retry-max-time 120 -o linuxdeploy-x86_64.AppImage \
             https://github.com/linuxdeploy/linuxdeploy/releases/latest/download/linuxdeploy-x86_64.AppImage
-          curl -L -o linuxdeploy-plugin-gtk.sh \
+          curl --fail --location --retry 5 --retry-max-time 120 -o linuxdeploy-plugin-gtk.sh \
             https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh
 
           chmod +x linuxdeploy-x86_64.AppImage
@@ -193,7 +193,7 @@ jobs:
 
           # Phase 3: package the AppDir verbatim. appimagetool copies the tree
           # as-is, so the dlopen-only libs we just placed cannot be stripped.
-          curl -L -o appimagetool-x86_64.AppImage \
+          curl --fail --location --retry 5 --retry-max-time 120 -o appimagetool-x86_64.AppImage \
             https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
           FINAL="${APP_NAME}-linux-v${VERSION}.AppImage"
