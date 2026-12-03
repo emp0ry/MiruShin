@@ -36,6 +36,7 @@ MiruShin lets you browse trending titles, build your library, keep your progress
 
 <img src="https://mirushin.emp0ry.com/assets/imgs/board.png?v=3.0.0" alt="MiruShin discovery board" width="49%">
 <img src="https://mirushin.emp0ry.com/assets/imgs/player.png" alt="MiruShin player" width="49%">
+<img src="https://mirushin.emp0ry.com/assets/imgs/board-wide.png" alt="MiruShin wide desktop Board with labeled sidebar navigation" width="100%">
 
 </div>
 
