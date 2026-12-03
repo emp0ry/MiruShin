@@ -30,6 +30,7 @@ import '../../../shared/models/media_item.dart';
 import '../../library/application/episode_progress_provider.dart';
 import '../../library/application/local_library_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
+import '../../player/application/playback_controller.dart';
 import '../../player/domain/player_models.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../application/download_episode_availability.dart';
@@ -981,7 +982,44 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
           reason: enabled ? 'cancelled' : 'disabled',
         );
       }
-      final EpisodeProgress? progress = _localProgress(episode);
+      // Route teardown can time out while the final checkpoint is still being
+      // saved. Query the checkpoint itself because the UI stream can lag it.
+      await ref
+          .read(playbackControllerProvider.notifier)
+          .waitForFinalProgressSave();
+      if (!mounted) {
+        return const _OfflineDeleteResult(
+          enabled: true,
+          deleted: false,
+          reason: 'cancelled',
+        );
+      }
+      final LocalLibraryController library = ref.read(
+        localLibraryProvider.notifier,
+      );
+      EpisodeProgress? progress = await library.loadEpisodeProgress(
+        episode.mediaId,
+        episode.seasonNumber,
+        episode.episodeNumber,
+      );
+      final String? legacyMediaId = soraEpisodeProgressMediaId(
+        addonId: episode.addonId,
+        episodeHref: episode.episodeHref,
+      );
+      if (progress == null && legacyMediaId != null && mounted) {
+        progress = await library.loadEpisodeProgress(
+          legacyMediaId,
+          episode.seasonNumber,
+          episode.episodeNumber,
+        );
+      }
+      if (!mounted) {
+        return const _OfflineDeleteResult(
+          enabled: true,
+          deleted: false,
+          reason: 'cancelled',
+        );
+      }
       if (!shouldAutoDeleteWatchedEpisode(
         enabled: enabled,
         isWatched: progress?.isWatched == true,

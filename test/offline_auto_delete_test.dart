@@ -1,0 +1,222 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mirushin/app/app_routes.dart';
+import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/features/downloads/application/download_settings.dart';
+import 'package:mirushin/features/downloads/application/downloads_provider.dart';
+import 'package:mirushin/features/downloads/domain/download_models.dart';
+import 'package:mirushin/features/downloads/presentation/offline_title_page.dart';
+import 'package:mirushin/features/library/application/episode_progress_provider.dart';
+import 'package:mirushin/features/library/application/local_library_provider.dart';
+import 'package:mirushin/features/metadata/application/metadata_providers.dart';
+import 'package:mirushin/features/player/application/playback_controller.dart';
+import 'package:mirushin/features/player/domain/player_models.dart';
+import 'package:mirushin/features/watch/domain/normalized_models.dart';
+import 'package:mirushin/shared/models/library_item.dart';
+import 'package:mirushin/shared/models/media_item.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _media = MediaItem(
+  id: 'anilist:123',
+  title: 'Offline test',
+  originalTitle: '',
+  overview: '',
+  type: MediaType.anime,
+  year: 2026,
+  posterUrl: '',
+  backdropUrl: '',
+  rating: 0,
+  genres: [],
+  sourceProvider: 'AniList',
+  statusLabel: 'FINISHED',
+  externalIds: {'anilist': '123'},
+  episodeCount: 3,
+);
+
+class _Downloads extends DownloadController {
+  @override
+  String get rootPath => '/downloads';
+
+  @override
+  List<DownloadedEpisode> build() => [
+    for (var number = 1; number <= 3; number++)
+      DownloadedEpisode(
+        id: 'download-$number',
+        mediaId: _media.id,
+        media: _media,
+        addonId: 'fixture',
+        addonName: 'Source',
+        episodeHref: '/episodes/$number',
+        episodeNumber: number.toDouble(),
+        seasonNumber: 1,
+        episodeTitle: 'Offline part $number',
+        episodeImage: '',
+        qualityLabel: '720p',
+        kind: DownloadKind.mp4,
+        relDir: 'episode-$number',
+        videoFileName: 'video.mp4',
+        status: DownloadStatus.completed,
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+  ];
+
+  @override
+  Future<bool> verifyForPlayback(DownloadedEpisode episode) async => true;
+
+  @override
+  Future<void> delete(String id) async {
+    state = state.where((episode) => episode.id != id).toList();
+  }
+}
+
+class _Playback extends PlaybackController {
+  final finalCheckpoint = Completer<void>();
+
+  @override
+  PlaybackState build() => const PlaybackState();
+
+  @override
+  Future<void> waitForFinalProgressSave() => finalCheckpoint.future;
+}
+
+class _Library extends LocalLibraryController {
+  final saved = <double, EpisodeProgress>{};
+
+  @override
+  List<LibraryItem> build() => [];
+
+  @override
+  Future<EpisodeProgress?> loadEpisodeProgress(
+    String mediaId,
+    int season,
+    double episode,
+  ) async => mediaId == _media.id && season == 1 ? saved[episode] : null;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => AppLocalizations.load(const Locale('en')));
+
+  for (final (enabled, next, watched) in [
+    (true, false, true),
+    (true, true, true),
+    (true, false, false),
+    (false, false, true),
+  ]) {
+    testWidgets(
+      'manually played download: auto-delete=$enabled next=$next watched=$watched',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          DownloadSettingsController.autoDeleteWatchedEpisodesKey: enabled,
+        });
+        tester.view.physicalSize = const Size(1280, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final library = _Library();
+        final playback = _Playback();
+        final container = ProviderContainer(
+          overrides: [
+            downloadsProvider.overrideWith(_Downloads.new),
+            localLibraryProvider.overrideWith(() => library),
+            playbackControllerProvider.overrideWith(() => playback),
+            mediaDetailsProvider.overrideWith((ref, id) async => _media),
+            // The reactive SQLite query still shows the earlier checkpoint.
+            mediaEpisodeProgressProvider.overrideWith(
+              (ref, id) => Stream.value({
+                (1, 1.0): EpisodeProgress(
+                  updatedAt: DateTime.utc(2026),
+                  positionSeconds: 30,
+                  durationSeconds: 100,
+                ),
+              }),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) =>
+                  Scaffold(body: OfflineTitlePage(mediaId: _media.id)),
+            ),
+            GoRoute(
+              path: AppRoutes.watchPlay,
+              builder: (context, state) {
+                final item = (state.extra! as DirectPlayerRouteArgs).item;
+                return Scaffold(
+                  body: TextButton(
+                    onPressed: () => context.pop(
+                      next && item.episodeNumber == 1
+                          ? const PlayerNextEpisodeResult()
+                          : null,
+                    ),
+                    child: Text('Close player ${item.episodeNumber.round()}'),
+                  ),
+                );
+              },
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: const [AppLocalizations.delegate],
+              theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Episode 1'));
+        await tester.pumpAndSettle();
+        expect(find.text('Close player 1'), findsOneWidget);
+
+        await tester.tap(find.text('Close player 1'));
+        await tester.pumpAndSettle();
+        expect(container.read(downloadsProvider), hasLength(3));
+        if (next) expect(find.text('Close player 2'), findsNothing);
+
+        library.saved[1] = EpisodeProgress(
+          updatedAt: DateTime.utc(2026, 2),
+          positionSeconds: watched ? 0 : 55,
+          durationSeconds: 100,
+          completed: watched,
+        );
+        playback.finalCheckpoint.complete();
+        await tester.pumpAndSettle();
+        expect(
+          container.read(downloadsProvider).map((episode) => episode.id),
+          orderedEquals([
+            if (!enabled || !watched) 'download-1',
+            'download-2',
+            'download-3',
+          ]),
+        );
+
+        if (next) {
+          expect(find.text('Close player 2'), findsOneWidget);
+          library.saved[2] = EpisodeProgress(
+            updatedAt: DateTime.utc(2026, 2),
+            positionSeconds: 0,
+            completed: true,
+          );
+          await tester.tap(find.text('Close player 2'));
+          await tester.pumpAndSettle();
+          expect(container.read(downloadsProvider).single.id, 'download-3');
+        }
+      },
+    );
+  }
+}

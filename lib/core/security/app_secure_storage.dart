@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AppSecureStorage {
@@ -35,6 +36,21 @@ class AppSecureStorage {
       'googleDrive.accountProfile';
   static const String _fallbackPrefix = 'secureStorageFallback.';
   static final Map<String, String> _sessionValues = {};
+  static const int _missingKeychainEntitlement = -34018;
+
+  static bool get _canUseMacLoginKeychain =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  static bool _isMissingKeychainEntitlement(PlatformException error) =>
+      _canUseMacLoginKeychain && error.details == _missingKeychainEntitlement;
+
+  static Future<MacOsOptions> _macLoginKeychainOptions() async {
+    final info = await PackageInfo.fromPlatform();
+    return MacOsOptions(
+      accountName: '${info.packageName}.credentials',
+      usesDataProtectionKeychain: false,
+    );
+  }
 
   /// Every secret that belongs in a portable MiruShin backup. Keep this list
   /// explicit so a backup cannot read or restore unrelated platform secrets.
@@ -261,12 +277,38 @@ class AppSecureStorage {
     return _write(key, trimmed);
   }
 
+  Future<String?> _readPlatformValue(String key) async {
+    try {
+      final value = await _storage.read(key: key);
+      if (value != null && value.isNotEmpty) return value;
+    } on PlatformException catch (error) {
+      if (!_isMissingKeychainEntitlement(error)) rethrow;
+    }
+    if (!_canUseMacLoginKeychain) return null;
+    return _storage.read(key: key, mOptions: await _macLoginKeychainOptions());
+  }
+
+  Future<void> _writePlatformValue(String key, String value) async {
+    try {
+      await _storage.write(key: key, value: value);
+    } on PlatformException catch (error) {
+      if (!_isMissingKeychainEntitlement(error)) rethrow;
+      // GitHub's ad-hoc-signed app can use the login Keychain. Scope entries
+      // to this app so an independent preview has its own credentials.
+      await _storage.write(
+        key: key,
+        value: value,
+        mOptions: await _macLoginKeychainOptions(),
+      );
+    }
+  }
+
   Future<String?> _read(String key) async {
     if (_sessionValues.containsKey(key)) return _sessionValues[key];
     final preferences = await SharedPreferences.getInstance();
     final fallbackKey = '$_fallbackPrefix$key';
     try {
-      final value = await _storage.read(key: key);
+      final value = await _readPlatformValue(key);
       if (value != null && value.isNotEmpty) {
         if (preferences.containsKey(fallbackKey)) {
           await preferences.remove(fallbackKey);
@@ -275,7 +317,7 @@ class AppSecureStorage {
       }
       final legacy = preferences.getString(fallbackKey);
       if (legacy != null && legacy.isNotEmpty && kReleaseMode) {
-        await _storage.write(key: key, value: legacy);
+        await _writePlatformValue(key, legacy);
         await preferences.remove(fallbackKey);
       }
       return legacy;
@@ -288,7 +330,7 @@ class AppSecureStorage {
     final preferences = await SharedPreferences.getInstance();
     final fallbackKey = '$_fallbackPrefix$key';
     try {
-      await _storage.write(key: key, value: value);
+      await _writePlatformValue(key, value);
       _sessionValues.remove(key);
       await preferences.remove(fallbackKey);
     } on Object {
@@ -309,10 +351,18 @@ class AppSecureStorage {
     await preferences.remove('$_fallbackPrefix$key');
     try {
       await _storage.delete(key: key);
-    } on PlatformException {
-      // Fallback copy is already removed.
     } catch (_) {
-      // Fallback copy is already removed.
+      // The local fallback was already removed.
+    }
+    if (_canUseMacLoginKeychain) {
+      try {
+        await _storage.delete(
+          key: key,
+          mOptions: await _macLoginKeychainOptions(),
+        );
+      } catch (_) {
+        // The login Keychain can be unavailable when it is locked.
+      }
     }
   }
 }

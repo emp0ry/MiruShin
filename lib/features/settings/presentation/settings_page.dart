@@ -1522,10 +1522,13 @@ class _AccountSection extends ConsumerWidget {
       children: <Widget>[
         // Active account
         _AccountCard(
-          name: connected ? name : 'AniList',
+          name: name,
           avatarUrl: avatarUrl,
           isActive: true,
           isConnected: connected,
+          isExpired:
+              settings.anilistAccessToken.trim().isNotEmpty &&
+              (settings.anilistExpiresAt?.isAfter(DateTime.now()) == false),
           onSync: connected
               ? () {
                   invalidateAniListLibraryProviders(ref.invalidate);
@@ -1547,6 +1550,9 @@ class _AccountSection extends ConsumerWidget {
             avatarUrl: account.avatarUrl,
             isActive: false,
             isConnected: account.isValid,
+            isExpired:
+                account.accessToken.trim().isNotEmpty &&
+                !account.expiresAt.isAfter(DateTime.now()),
             onSwitch: () async {
               await controller.switchAniListAccount(account);
               invalidateAniListLibraryProviders(ref.invalidate);
@@ -1571,6 +1577,7 @@ class _AccountCard extends StatelessWidget {
     required this.avatarUrl,
     required this.isActive,
     required this.isConnected,
+    required this.isExpired,
     this.onSync,
     this.onSignIn,
     this.onSignOut,
@@ -1582,6 +1589,7 @@ class _AccountCard extends StatelessWidget {
   final String? avatarUrl;
   final bool isActive;
   final bool isConnected;
+  final bool isExpired;
   final VoidCallback? onSync;
   final VoidCallback? onSignIn;
   final VoidCallback? onSignOut;
@@ -1617,7 +1625,7 @@ class _AccountCard extends StatelessWidget {
               Text(
                 isConnected
                     ? context.t(isActive ? 'Connected' : 'Saved')
-                    : context.t('Expired'),
+                    : context.t(isExpired ? 'Expired' : 'Not connected'),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: isConnected ? AppColors.success : AppColors.textMuted,
                 ),

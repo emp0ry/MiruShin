@@ -1,7 +1,7 @@
 name: mirushin
 description: "New way to watch and discover media."
 publish_to: 'none'
-version: 3.0.0+113
+version: 3.0.1+114
 
 environment:
   sdk: ^3.11.4
@@ -87,6 +87,9 @@ dependency_overrides:
   flutter_inappwebview_web: 1.1.2
   flutter_inappwebview_windows:
     path: third_party/flutter_inappwebview_windows
+  # Keep the existing cross-platform storage package while picking up the
+  # macOS login Keychain fixes and legacy-item compatibility on Apple platforms.
+  flutter_secure_storage_darwin: 0.4.3
 
 dev_dependencies:
   build_runner: ^2.15.0

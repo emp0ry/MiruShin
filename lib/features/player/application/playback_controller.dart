@@ -926,7 +926,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     debugPrint(
       '[DEBUG] load: S${item.seasonNumber}E${item.episodeNumber} ignoreProgress=${item.ignoreProgress}',
     );
-    await _waitForFinalProgressSaveBarrier();
+    await waitForFinalProgressSave();
     // Invalidate listeners and EOF recovery immediately when a new item starts
     // loading. Resolution/progress lookup can await before _open creates the
     // replacement engine, so waiting until _open would leave a stale recovery
@@ -1011,7 +1011,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     _broadcastSourceChanged(userInitiated: false);
   }
 
-  Future<void> _waitForFinalProgressSaveBarrier() async {
+  /// Waits for the outgoing playback checkpoint even if route cleanup timed out.
+  Future<void> waitForFinalProgressSave() async {
     final Future<void>? pending = _finalProgressSaveBarrier;
     if (pending == null) return;
     try {

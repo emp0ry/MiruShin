@@ -1,0 +1,127 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/security/app_secure_storage.dart';
+import 'package:mirushin/features/settings/application/settings_state.dart';
+import 'package:mirushin/shared/models/anilist_models.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+  const bundleId = 'com.emp0ry.mirushin.test';
+  final protected = <String, String>{};
+  final login = <String, String>{};
+  var hasEntitlement = false;
+
+  setUp(() {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    PackageInfo.setMockInitialValues(
+      appName: 'MiruShin',
+      packageName: bundleId,
+      version: '3.0.0',
+      buildNumber: '113',
+      buildSignature: '',
+    );
+    SharedPreferences.setMockInitialValues({});
+    protected.clear();
+    login.clear();
+    hasEntitlement = false;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      final args = call.arguments as Map;
+      final options = args['options'] as Map;
+      final key = args['key'] as String;
+      final fallback = options['usesDataProtectionKeychain'] == 'false';
+      if (!fallback && !hasEntitlement) {
+        throw PlatformException(
+          code: 'Unexpected security result code',
+          details: -34018,
+        );
+      }
+      if (fallback) expect(options['accountName'], '$bundleId.credentials');
+      final values = fallback ? login : protected;
+      switch (call.method) {
+        case 'read':
+          return values[key];
+        case 'write':
+          values[key] = args['value'] as String;
+          return null;
+        case 'delete':
+          values.remove(key);
+          return null;
+        default:
+          throw StateError('Unexpected storage action: ${call.method}');
+      }
+    });
+  });
+
+  tearDown(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('ad-hoc macOS restores AniList from the login Keychain', () async {
+    final expiresAt = DateTime.utc(2100);
+    final first = ProviderContainer();
+    final initial = first.read(settingsProvider.notifier);
+    await initial.ready;
+    await initial.connectAniList(
+      oauth: AniListOAuthResult(
+        accessToken: 'test-token',
+        expiresAt: expiresAt,
+      ),
+      viewer: const AniListViewer(id: 25, name: 'Test viewer'),
+    );
+    first.dispose();
+
+    expect(login[AppSecureStorage.anilistAccessTokenKey], 'test-token');
+    expect(
+      login[AppSecureStorage.anilistExpiresAtKey],
+      expiresAt.toIso8601String(),
+    );
+    expect(
+      (await SharedPreferences.getInstance()).getKeys().where(
+        (key) => key.startsWith('secureStorageFallback.'),
+      ),
+      isEmpty,
+    );
+
+    final restarted = ProviderContainer();
+    addTearDown(restarted.dispose);
+    final controller = restarted.read(settingsProvider.notifier);
+    await controller.ready;
+    final settings = restarted.read(settingsProvider);
+    expect(settings.hasAniListSession, isTrue);
+    expect(settings.anilistViewerId, 25);
+    expect(settings.anilistExpiresAt, expiresAt);
+
+    await controller.disconnectAniList();
+    expect(login[AppSecureStorage.anilistAccessTokenKey], isNull);
+    expect(login[AppSecureStorage.anilistExpiresAtKey], isNull);
+    expect(restarted.read(settingsProvider).hasAniListSession, isFalse);
+  });
+
+  test(
+    'existing protected credentials still work and sign-out clears both stores',
+    () async {
+      hasEntitlement = true;
+      const storage = AppSecureStorage();
+      protected[AppSecureStorage.anilistAccessTokenKey] = 'existing-token';
+      login[AppSecureStorage.anilistAccessTokenKey] = 'old-fallback';
+      expect(await storage.readAniListAccessToken(), 'existing-token');
+
+      await storage.writeAniListAccessToken('updated-token');
+      expect(
+        protected[AppSecureStorage.anilistAccessTokenKey],
+        'updated-token',
+      );
+      await storage.clearAniListSession();
+      expect(await storage.readAniListAccessToken(), isNull);
+      expect(login, isEmpty);
+    },
+  );
+}
