@@ -14,7 +14,6 @@ import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/widgets/adaptive_page.dart';
@@ -105,19 +104,19 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
           'Try loading this title again or return to Discovery.',
         ),
         height: 420,
-        icon: MingCuteIcons.information,
+        icon: Icons.info_outline_rounded,
         action: Wrap(
           alignment: WrapAlignment.center,
           spacing: AppSpacing.sm,
           children: [
             FilledButton.tonalIcon(
               onPressed: () => ref.invalidate(mediaDetailsProvider(widget.id)),
-              icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
+              icon: const Icon(Icons.refresh_rounded),
               label: Text(context.t('Retry')),
             ),
             TextButton.icon(
               onPressed: () => context.go(AppRoutes.discovery),
-              icon: const Icon(MingCuteIcons.compass),
+              icon: const Icon(Icons.explore_rounded),
               label: Text(context.t('Discovery')),
             ),
           ],
@@ -464,7 +463,7 @@ class _RelatedCatalogState extends ConsumerState<_RelatedCatalog> {
       return ListTile(
         contentPadding: EdgeInsets.zero,
         title: Text(context.t('Recommendations and official services')),
-        trailing: const Icon(MingCuteIcons.down),
+        trailing: const Icon(Icons.expand_more),
         onTap: () => setState(() => expanded = true),
       );
     }
@@ -473,7 +472,7 @@ class _RelatedCatalogState extends ConsumerState<_RelatedCatalog> {
       loading: () => const LinearProgressIndicator(),
       error: (_, _) => TextButton.icon(
         onPressed: () => ref.invalidate(_relatedProvider(id)),
-        icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
+        icon: const Icon(Icons.refresh),
         label: Text(context.t('Reload recommendations')),
       ),
       data: (data) => Column(
@@ -501,7 +500,7 @@ class _RelatedCatalogState extends ConsumerState<_RelatedCatalog> {
                         );
                       }
                     },
-                    icon: const Icon(MingCuteIcons.externalLink, size: 16),
+                    icon: const Icon(Icons.open_in_new, size: 16),
                     label: Text(link.key),
                   ),
               ],
@@ -672,25 +671,25 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
         <({IconData icon, String label, String value})>[
           if (episodeLabel.isNotEmpty)
             (
-              icon: MingCuteIcons.alignJustify,
+              icon: Icons.format_list_numbered_rounded,
               label: isAniListManga(widget.item) ? 'Chapters' : 'Episodes',
               value: episodeLabel,
             ),
           if (_ext['anilist_country'] != null)
             (
-              icon: MingCuteIcons.flag1,
+              icon: Icons.flag_outlined,
               label: 'Origin',
               value: _fmtCountry(_ext['anilist_country']!),
             ),
           if (source != null)
             (
-              icon: MingCuteIcons.bookOpenText,
+              icon: Icons.auto_stories_outlined,
               label: 'Source',
               value: _fmtSource(source),
             ),
           if (_ext['anilist_season'] != null)
             (
-              icon: MingCuteIcons.sun,
+              icon: Icons.wb_sunny_outlined,
               label: 'Season',
               value: [
                 context.t(_fmtSeason(_ext['anilist_season']!)),
@@ -701,19 +700,19 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
           if (widget.item.statusLabel.isNotEmpty &&
               widget.item.statusLabel != 'AniList')
             (
-              icon: MingCuteIcons.tv1,
+              icon: Icons.live_tv_outlined,
               label: 'Status',
               value: _fmtStatus(widget.item.statusLabel),
             ),
           if (startDate != null)
             (
-              icon: MingCuteIcons.calendarMonth,
+              icon: Icons.calendar_month_outlined,
               label: 'Released',
               value: startDate,
             ),
           if (endDate != null)
             (
-              icon: MingCuteIcons.calendarCheck2,
+              icon: Icons.event_available_outlined,
               label: 'Ended',
               value: endDate,
             ),
@@ -788,14 +787,14 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
               children: <Widget>[
                 if (popularity != null)
                   _AniListStat(
-                    MingCuteIcons.group,
+                    Icons.people_outline_rounded,
                     iconColor: cs.primary,
                     value: _fmtNum(popularity),
                     label: context.t('watching'),
                   ),
                 if (_ext['anilist_favourites'] != null)
                   _AniListStat(
-                    MingCuteIcons.heart,
+                    Icons.favorite_outline_rounded,
                     iconColor: cs.error,
                     value: _fmtNum(_ext['anilist_favourites']!),
                     label: context.t('favorites'),
@@ -881,7 +880,7 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
                       : <Widget>[
                           ActionChip(
                             avatar: Icon(
-                              MingCuteIcons.eyeOff,
+                              Icons.visibility_off_outlined,
                               size: 14,
                               color: spoilerTextColor,
                             ),
@@ -909,7 +908,10 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
               children: animationStudios
                   .map(
                     (s) => Chip(
-                      avatar: const Icon(MingCuteIcons.clapperboard, size: 14),
+                      avatar: const Icon(
+                        Icons.movie_creation_outlined,
+                        size: 14,
+                      ),
                       label: Text(s),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -1291,7 +1293,7 @@ class _HeroCopy extends ConsumerWidget {
                 MetadataChip(label: item.year.toString(), onImage: true),
               if (item.rating > 0 && item.rating <= 10)
                 MetadataChip(
-                  icon: MingCuteIcons.starFill,
+                  icon: Icons.star_rounded,
                   label: item.rating.toStringAsFixed(1),
                   color: AppColors.accentAmber,
                   onImage: true,
@@ -1299,7 +1301,7 @@ class _HeroCopy extends ConsumerWidget {
               if (imdbRating != null && imdbRating > 0 && imdbRating <= 10)
                 MetadataChip(
                   key: const ValueKey<String>('details-imdb-rating'),
-                  icon: MingCuteIcons.starFill,
+                  icon: Icons.star_rounded,
                   label: 'IMDB ${imdbRating.toStringAsFixed(1)}',
                   color: AppColors.accentAmber,
                   onImage: true,
@@ -1467,7 +1469,7 @@ class _ActionPanel extends ConsumerWidget {
           key: const ValueKey<String>('details-watch-action'),
           onPressed: () =>
               context.push(AppRoutes.watchPath(item.id), extra: item),
-          icon: MingCuteIcons.playFill,
+          icon: Icons.play_arrow_rounded,
           label: context.t(isAniListManga(item) ? 'Read' : 'Watch'),
           style: _DetailsActionStyle.primary,
         ),
@@ -1475,7 +1477,7 @@ class _ActionPanel extends ConsumerWidget {
         _DetailsActionButton(
           key: const ValueKey<String>('details-trailer-action'),
           onPressed: () => _playTrailer(context, ref, item),
-          icon: MingCuteIcons.clapperboard,
+          icon: Icons.smart_display_rounded,
           label: context.t('Trailer'),
           style: _DetailsActionStyle.trailer,
         ),
@@ -1490,7 +1492,7 @@ class _ActionPanel extends ConsumerWidget {
                   item: item,
                 )
               : null,
-          icon: MingCuteIcons.pencil,
+          icon: Icons.tune_rounded,
           label: context.t('Edit'),
           style: _DetailsActionStyle.utility,
         ),
@@ -1520,7 +1522,7 @@ class _ActionPanel extends ConsumerWidget {
               }
             }
           },
-          icon: MingCuteIcons.pencil,
+          icon: Icons.tune_rounded,
           label: context.t('Edit'),
           style: _DetailsActionStyle.utility,
         ),
@@ -1766,14 +1768,14 @@ class _AnimeThemesPanelState extends ConsumerState<_AnimeThemesPanel> {
                 ) {
                   if (snapshot.connectionState != ConnectionState.done) {
                     return const _AnimeThemesStatusRow(
-                      icon: MingCuteIcons.music2,
+                      icon: Icons.music_note_rounded,
                       label: 'Loading themes...',
                       showProgress: true,
                     );
                   }
                   if (snapshot.hasError) {
                     return const _AnimeThemesStatusRow(
-                      icon: MingCuteIcons.cloudOff,
+                      icon: Icons.cloud_off_rounded,
                       label: 'Anime Themes unavailable',
                     );
                   }
@@ -1781,7 +1783,7 @@ class _AnimeThemesPanelState extends ConsumerState<_AnimeThemesPanel> {
                   final AnimeThemesAnime? anime = snapshot.data;
                   if (anime == null || anime.themes.isEmpty) {
                     return const _AnimeThemesStatusRow(
-                      icon: MingCuteIcons.searchNone,
+                      icon: Icons.music_off_rounded,
                       label: 'No themes found',
                     );
                   }
@@ -1867,7 +1869,7 @@ class _AnimeThemeDetailTile extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              child: const Icon(MingCuteIcons.playFill, size: 16),
+              child: const Icon(Icons.play_arrow_rounded, size: 16),
             ),
           ],
         ),
@@ -2371,7 +2373,7 @@ class _SeasonTile extends ConsumerWidget {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              child: const Icon(MingCuteIcons.playFill, size: 16),
+              child: const Icon(Icons.play_arrow_rounded, size: 16),
             ),
             const SizedBox(width: AppSpacing.xs),
             OutlinedButton(
@@ -2387,10 +2389,10 @@ class _SeasonTile extends ConsumerWidget {
               ),
               child: Icon(
                 useAniList
-                    ? MingCuteIcons.pencil
+                    ? Icons.tune_rounded
                     : inLibrary
-                    ? MingCuteIcons.listTodo
-                    : MingCuteIcons.playlist,
+                    ? Icons.library_add_check_rounded
+                    : Icons.playlist_add_rounded,
                 size: 16,
               ),
             ),

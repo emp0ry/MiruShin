@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 
 import '../../../app/deep_links/mirushin_deep_link.dart';
 import '../../../app/localization/app_localizations.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../shared/models/media_item.dart';
 
@@ -26,7 +25,7 @@ class MediaLinksButton extends StatelessWidget {
       tooltip: context.t('Media links'),
       color: Colors.white,
       onPressed: () => _showMediaLinksDialog(context, link),
-      icon: const Icon(MingCuteIcons.link),
+      icon: const Icon(Icons.link_rounded),
     );
   }
 }
@@ -60,13 +59,13 @@ Future<void> _showMediaLinksDialog(
             _MediaLinkEntry(
               label: dialogContext.t(providerLabel),
               value: link.providerUri.toString(),
-              icon: MingCuteIcons.earth,
+              icon: Icons.public_rounded,
             ),
             const SizedBox(height: 12),
             _MediaLinkEntry(
               label: dialogContext.t('MiruShin link'),
               value: link.shareUri.toString(),
-              icon: MingCuteIcons.link,
+              icon: Icons.link_rounded,
             ),
           ],
         ),
@@ -124,7 +123,7 @@ class _MediaLinkEntry extends StatelessWidget {
                       SnackBar(content: Text(context.t('Link copied'))),
                     );
                   },
-                  icon: const Icon(MingCuteIcons.copy2),
+                  icon: const Icon(Icons.copy_rounded),
                 ),
               ],
             ),

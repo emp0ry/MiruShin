@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/localization/app_localizations.dart';
-import '../../../../core/icons/mingcute_icons.dart';
 
 class ProfileActionButton extends StatelessWidget {
   const ProfileActionButton({
@@ -27,7 +26,7 @@ class ProfileActionButton extends StatelessWidget {
       leading: Icon(icon),
       title: Text(context.t(title)),
       subtitle: Text(context.t(subtitle)),
-      trailing: const Icon(MingCuteIcons.right, size: 18),
+      trailing: const Icon(Icons.chevron_right_rounded, size: 18),
       onTap: onTap,
     );
   }

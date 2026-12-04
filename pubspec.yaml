@@ -1,7 +1,7 @@
 name: mirushin
 description: "New way to watch and discover media."
 publish_to: 'none'
-version: 3.0.4+117
+version: 3.0.5+118
 
 environment:
   sdk: ^3.11.4
@@ -145,9 +145,6 @@ flutter:
           weight: 500
         - asset: assets/fonts/RoundedBold.ttf
           weight: 700
-    - family: MingCute
-      fonts:
-        - asset: assets/fonts/MingCute.ttf
     - family: Twemoji
       fonts:
         - asset: assets/fonts/Twemoji.ttf

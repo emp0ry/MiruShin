@@ -20,7 +20,6 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/utils/app_wakelock.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
@@ -129,7 +128,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
             NeutralPlaceholder(
               title: context.t('No downloads'),
               message: context.t('This title has no downloaded episodes.'),
-              icon: MingCuteIcons.folderCheck,
+              icon: Icons.download_done_rounded,
               height: 360,
             ),
           ],
@@ -239,7 +238,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                         subtitle: context.t('Modules you downloaded from.'),
                         trailing: IconButton(
                           tooltip: context.t('Delete all'),
-                          icon: const Icon(MingCuteIcons.delete2),
+                          icon: const Icon(Icons.delete_outline_rounded),
                           onPressed: () => _confirmDeleteTitle(controller),
                         ),
                       ),
@@ -332,7 +331,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
             child: SafeArea(
               child: FilledButton.icon(
                 onPressed: () => _play(continueEpisode, selectedStreamEpisodes),
-                icon: const Icon(MingCuteIcons.playFill, size: 18),
+                icon: const Icon(Icons.play_arrow_rounded, size: 18),
                 label: Text(
                   continueEpisode.displayNumber.isEmpty
                       ? context.t('Continue')
@@ -729,7 +728,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       case DownloadStatus.queued:
         actions.add(
           IconButton(
-            icon: const Icon(MingCuteIcons.pauseFill),
+            icon: const Icon(Icons.pause_rounded),
             tooltip: context.t('Pause'),
             onPressed: () => controller.pauseResume(ep.id),
           ),
@@ -737,7 +736,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       case DownloadStatus.paused:
         actions.add(
           IconButton(
-            icon: const Icon(MingCuteIcons.playFill),
+            icon: const Icon(Icons.play_arrow_rounded),
             tooltip: context.t('Resume'),
             onPressed: () => controller.pauseResume(ep.id),
           ),
@@ -745,7 +744,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       case DownloadStatus.failed:
         actions.add(
           IconButton(
-            icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
+            icon: const Icon(Icons.refresh_rounded),
             tooltip: context.t('Retry'),
             onPressed: () => controller.retry(ep.id),
           ),
@@ -755,7 +754,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     }
     actions.add(
       IconButton(
-        icon: const Icon(MingCuteIcons.delete2),
+        icon: const Icon(Icons.delete_outline_rounded),
         tooltip: context.t('Delete'),
         onPressed: () => controller.delete(ep.id),
       ),
@@ -788,7 +787,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                       _OfflineEpisodeThumbFallback(number: number.toDouble()),
                       Center(
                         child: Icon(
-                          MingCuteIcons.lock,
+                          Icons.lock_rounded,
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
@@ -1439,7 +1438,7 @@ class _OfflineHero extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               const Icon(
-                                MingCuteIcons.folderCheck,
+                                Icons.download_done_rounded,
                                 size: 13,
                                 color: Colors.white,
                               ),

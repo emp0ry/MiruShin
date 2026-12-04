@@ -11,7 +11,6 @@ import '../../../app/theme/app_animations.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/app_text.dart';
@@ -289,7 +288,7 @@ class _UpdateNotificationCard extends StatelessWidget {
                                             strokeWidth: 2,
                                           ),
                                         )
-                                      : const Icon(MingCuteIcons.download2),
+                                      : const Icon(Icons.download_rounded),
                                   label: Text(
                                     _updateButtonLabel(
                                       context,

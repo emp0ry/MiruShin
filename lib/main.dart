@@ -25,7 +25,6 @@ Future<void> main() async {
   LicenseRegistry.addLicense(() async* {
     for (final (names, file) in const [
       (['M PLUS Rounded 1c', 'Noto Sans', 'JetBrains Mono'], 'Fonts-OFL.txt'),
-      (['MingCute Icons'], 'MingCute-Apache.txt'),
       (['Twemoji'], 'Twemoji-CC-BY.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks(

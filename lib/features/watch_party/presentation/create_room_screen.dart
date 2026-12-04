@@ -5,7 +5,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_fonts.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
 import '../domain/watch_party_qr.dart';
@@ -166,7 +165,7 @@ class _CreateRoomScreenState extends ConsumerState<CreateRoomScreen> {
                             ),
                             const SizedBox(width: 12),
                             Icon(
-                              MingCuteIcons.copy2,
+                              Icons.copy_rounded,
                               size: 20,
                               color: colors.onSurfaceVariant,
                             ),
@@ -218,7 +217,7 @@ class _CreateRoomScreenState extends ConsumerState<CreateRoomScreen> {
                     FilledButton.icon(
                       onPressed: () =>
                           ref.read(watchPartyProvider.notifier).createRoom(),
-                      icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
+                      icon: const Icon(Icons.refresh_rounded),
                       label: Text(context.t('Create new room')),
                     ),
                   ],

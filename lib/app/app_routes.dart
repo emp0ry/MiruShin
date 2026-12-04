@@ -1,4 +1,5 @@
-import '../core/icons/mingcute_icons.dart';
+import 'package:flutter/material.dart';
+
 import '../core/responsive/app_navigation_item.dart';
 import '../features/catalog/application/catalog_mode.dart';
 import '../shared/models/media_item.dart';
@@ -73,38 +74,45 @@ List<AppNavigationItem> appNavigationItemsForMode(CatalogMode mode) {
     const AppNavigationItem(
       path: AppRoutes.board,
       labelKey: 'Board',
-      icon: MingCuteIcons.layoutPanelTop,
+      icon: Icons.dashboard_outlined,
+      selectedIcon: Icons.dashboard_rounded,
     ),
     const AppNavigationItem(
       path: AppRoutes.discovery,
       labelKey: 'Discovery',
-      icon: MingCuteIcons.compass,
+      icon: Icons.explore_outlined,
+      selectedIcon: Icons.explore_rounded,
     ),
     const AppNavigationItem(
       path: AppRoutes.library,
       labelKey: 'Library',
-      icon: MingCuteIcons.bookmarks,
+      icon: Icons.video_library_outlined,
+      selectedIcon: Icons.video_library_rounded,
     ),
     const AppNavigationItem(
       path: AppRoutes.calendar,
       labelKey: 'Calendar',
-      icon: MingCuteIcons.calendar,
+      icon: Icons.calendar_month_outlined,
+      selectedIcon: Icons.calendar_month_rounded,
     ),
     const AppNavigationItem(
       path: AppRoutes.addons,
       labelKey: 'Addons',
-      icon: MingCuteIcons.plugin2,
+      icon: Icons.extension_outlined,
+      selectedIcon: Icons.extension_rounded,
     ),
     if (mode == CatalogMode.anilist)
       const AppNavigationItem(
         path: AppRoutes.profile,
         labelKey: 'Profile',
-        icon: MingCuteIcons.user2,
+        icon: Icons.person_outline_rounded,
+        selectedIcon: Icons.person_rounded,
       ),
     const AppNavigationItem(
       path: AppRoutes.settings,
       labelKey: 'Settings',
-      icon: MingCuteIcons.settings4,
+      icon: Icons.settings_outlined,
+      selectedIcon: Icons.settings_rounded,
     ),
   ];
   return List<AppNavigationItem>.unmodifiable(items);

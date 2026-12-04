@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/localization/app_localizations.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/url_opener.dart';
 
 const String selfHostedRelayGuideUrl =
@@ -31,7 +30,7 @@ class SelfHostedRelayInfoButton extends StatelessWidget {
       key: const ValueKey<String>('self-hosted-relay-info'),
       style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
       onPressed: () => _openGuide(context),
-      icon: const Icon(MingCuteIcons.information),
+      icon: const Icon(Icons.info_outline_rounded),
       label: Text(context.t('Setup guide')),
     );
   }

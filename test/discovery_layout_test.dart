@@ -159,10 +159,7 @@ void main() {
       await tester.tap(menu);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.ancestor(
-          of: find.text('Popular'),
-          matching: find.bySubtype<PopupMenuItem<String>>(),
-        ),
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'Popular'),
       );
       await tester.pumpAndSettle();
       expect(

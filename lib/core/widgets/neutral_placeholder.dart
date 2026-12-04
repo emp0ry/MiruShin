@@ -3,13 +3,12 @@ import 'package:flutter/material.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
-import '../icons/mingcute_icons.dart';
 
 class NeutralPlaceholder extends StatelessWidget {
   const NeutralPlaceholder({
     required this.title,
     required this.message,
-    this.icon = MingCuteIcons.cloudOff,
+    this.icon = Icons.cloud_off_rounded,
     this.height = 220,
     this.action,
     super.key,

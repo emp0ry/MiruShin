@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/env/env.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/security/app_secure_storage.dart';
 import '../../../core/utils/settings_preferences.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -115,10 +114,10 @@ extension AppThemeModeLabel on AppThemeMode {
 
   IconData get icon {
     return switch (this) {
-      AppThemeMode.system => MingCuteIcons.device,
-      AppThemeMode.dark => MingCuteIcons.moon,
-      AppThemeMode.light => MingCuteIcons.sun,
-      AppThemeMode.oled => MingCuteIcons.moonStars,
+      AppThemeMode.system => Icons.devices_rounded,
+      AppThemeMode.dark => Icons.dark_mode_rounded,
+      AppThemeMode.light => Icons.light_mode_rounded,
+      AppThemeMode.oled => Icons.brightness_2_rounded,
     };
   }
 }

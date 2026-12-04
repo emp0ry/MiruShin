@@ -11,8 +11,6 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
-import '../../../core/icons/mingcute_icons.dart';
-import '../../../core/widgets/app_menu_controls.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -365,10 +363,6 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                     : draftCompletedAt;
                 final DateTime? selected = await showDatePicker(
                   context: sheetContext,
-                  switchToInputEntryModeIcon: const Icon(MingCuteIcons.pencil),
-                  switchToCalendarEntryModeIcon: const Icon(
-                    MingCuteIcons.calendar,
-                  ),
                   initialDate: current ?? now,
                   firstDate: DateTime(1900),
                   lastDate: DateTime(now.year + 2, 12, 31),
@@ -391,7 +385,9 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(
-                    started ? MingCuteIcons.playCircle : MingCuteIcons.flag1,
+                    started
+                        ? Icons.play_circle_outline_rounded
+                        : Icons.flag_outlined,
                   ),
                   title: Text(label),
                   subtitle: Text(
@@ -403,7 +399,7 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                   ),
                   onTap: () => pickDate(started: started),
                   trailing: value == null
-                      ? const Icon(MingCuteIcons.calendarMonth)
+                      ? const Icon(Icons.calendar_month_outlined)
                       : IconButton(
                           tooltip: sheetContext.t('Clear'),
                           onPressed: () => setSheetState(() {
@@ -413,7 +409,7 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                               draftCompletedAt = null;
                             }
                           }),
-                          icon: const Icon(MingCuteIcons.close),
+                          icon: const Icon(Icons.close_rounded),
                         ),
                 );
               }
@@ -476,7 +472,6 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                           _EntryEditorField(
                             label: sheetContext.t('Status'),
                             child: DropdownButtonFormField<String>(
-                              icon: const Icon(MingCuteIcons.down),
                               initialValue: draftStatusKey,
                               isExpanded: true,
                               decoration: _entryEditorInputDecoration,
@@ -577,10 +572,9 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                           ],
                           const SizedBox(height: AppSpacing.sm),
                           ExpansionTile(
-                            trailing: const AppExpansionChevron(),
                             tilePadding: EdgeInsets.zero,
                             childrenPadding: EdgeInsets.zero,
-                            leading: const Icon(MingCuteIcons.calendarMonth),
+                            leading: const Icon(Icons.event_note_outlined),
                             title: Text(sheetContext.t('Dates')),
                             children: <Widget>[
                               dateTile(
@@ -596,14 +590,11 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                             ],
                           ),
                           ExpansionTile(
-                            trailing: const AppExpansionChevron(),
                             tilePadding: EdgeInsets.zero,
                             childrenPadding: const EdgeInsets.only(
                               bottom: AppSpacing.sm,
                             ),
-                            leading: const Icon(
-                              MingCuteIcons.settingsHorizontal,
-                            ),
+                            leading: const Icon(Icons.tune_rounded),
                             title: Text(sheetContext.t('AniList options')),
                             subtitle: Text(
                               sheetContext.t(
@@ -714,12 +705,11 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                           if (entry.mediaItem.externalIds['mal'] != null ||
                               malData.isNotEmpty)
                             ExpansionTile(
-                              trailing: const AppExpansionChevron(),
                               tilePadding: EdgeInsets.zero,
                               childrenPadding: const EdgeInsets.symmetric(
                                 vertical: AppSpacing.md,
                               ),
-                              leading: const Icon(MingCuteIcons.components),
+                              leading: const Icon(Icons.extension_outlined),
                               title: Text(
                                 sheetContext.t('MyAnimeList options'),
                               ),
@@ -727,7 +717,6 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                 _EntryEditorField(
                                   label: sheetContext.t('MAL priority'),
                                   child: DropdownButtonFormField<int>(
-                                    icon: const Icon(MingCuteIcons.down),
                                     initialValue: draftMalPriority,
                                     isExpanded: true,
                                     decoration: _entryEditorInputDecoration,
@@ -759,7 +748,6 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                     isManga ? 'Reread value' : 'Rewatch value',
                                   ),
                                   child: DropdownButtonFormField<int>(
-                                    icon: const Icon(MingCuteIcons.down),
                                     initialValue: draftMalRewatchValue,
                                     isExpanded: true,
                                     decoration: _entryEditorInputDecoration,
@@ -803,11 +791,8 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                   null ||
                               providerSnapshots['shikimori'] != null)
                             ExpansionTile(
-                              trailing: const AppExpansionChevron(),
                               tilePadding: EdgeInsets.zero,
-                              leading: const Icon(
-                                MingCuteIcons.transferHorizontal,
-                              ),
+                              leading: const Icon(Icons.sync_alt_rounded),
                               title: Text(sheetContext.t('Shikimori options')),
                               subtitle: Text(
                                 sheetContext.t(
@@ -842,7 +827,9 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                   style: TextButton.styleFrom(
                                     foregroundColor: AppColors.danger,
                                   ),
-                                  icon: const Icon(MingCuteIcons.delete2),
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
                                   label: Text(sheetContext.t('Remove')),
                                 ),
                               TextButton(
@@ -954,7 +941,7 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                     ),
                                   );
                                 },
-                                icon: const Icon(MingCuteIcons.check),
+                                icon: const Icon(Icons.check_rounded),
                                 label: Text(sheetContext.t('Save')),
                               ),
                             ],
@@ -1375,13 +1362,13 @@ String aniListSmileyScoreSymbol(double score) {
 
 IconData aniListSmileyScoreIcon(double score) {
   if (score <= 3) {
-    if (score < 1.5) return MingCuteIcons.sad;
-    if (score < 2.5) return MingCuteIcons.meh;
-    return MingCuteIcons.happy;
+    if (score < 1.5) return Icons.sentiment_very_dissatisfied;
+    if (score < 2.5) return Icons.sentiment_neutral;
+    return Icons.sentiment_very_satisfied;
   }
-  if (score < 5) return MingCuteIcons.sad;
-  if (score < 7.5) return MingCuteIcons.meh;
-  return MingCuteIcons.happy;
+  if (score < 5) return Icons.sentiment_very_dissatisfied;
+  if (score < 7.5) return Icons.sentiment_neutral;
+  return Icons.sentiment_very_satisfied;
 }
 
 bool isSmileyAniListFormat(String format) =>
@@ -1518,14 +1505,14 @@ class AniListStepperButtons extends StatelessWidget {
           style: stepStyle,
           tooltip: context.t('Decrease'),
           onPressed: onMinus,
-          icon: const Icon(MingCuteIcons.subtract),
+          icon: const Icon(Icons.remove_rounded),
         ),
         const SizedBox(width: AppSpacing.xs),
         IconButton(
           style: stepStyle,
           tooltip: context.t('Increase'),
           onPressed: onPlus,
-          icon: const Icon(MingCuteIcons.add),
+          icon: const Icon(Icons.add_rounded),
         ),
       ],
     );
@@ -1646,9 +1633,17 @@ class AniListSmileyPicker extends StatelessWidget {
 
   static const List<({IconData icon, String tooltip, double value})> _options =
       <({IconData icon, String tooltip, double value})>[
-        (icon: MingCuteIcons.sad, tooltip: 'Score Disliked', value: 3.5),
-        (icon: MingCuteIcons.meh, tooltip: 'Score Neutral', value: 6.0),
-        (icon: MingCuteIcons.happy, tooltip: 'Score Liked', value: 8.5),
+        (
+          icon: Icons.sentiment_very_dissatisfied,
+          tooltip: 'Score Disliked',
+          value: 3.5,
+        ),
+        (icon: Icons.sentiment_neutral, tooltip: 'Score Neutral', value: 6.0),
+        (
+          icon: Icons.sentiment_very_satisfied,
+          tooltip: 'Score Liked',
+          value: 8.5,
+        ),
       ];
 
   @override
@@ -1743,7 +1738,9 @@ class AniListStarPicker extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Icon(
-                  i <= activeIdx ? MingCuteIcons.starFill : MingCuteIcons.star,
+                  i <= activeIdx
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
                   color: i <= activeIdx ? active : inactive,
                   size: 36,
                 ),

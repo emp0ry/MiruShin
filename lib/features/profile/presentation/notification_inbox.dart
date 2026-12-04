@@ -10,9 +10,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/adaptive_page.dart';
-import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/poster_image.dart';
 import '../../metadata/application/metadata_providers.dart';
@@ -34,7 +32,7 @@ class InboxButton extends ConsumerWidget {
       icon: Badge.count(
         count: count,
         isLabelVisible: count > 0,
-        child: const Icon(MingCuteIcons.notification),
+        child: const Icon(Icons.notifications_outlined),
       ),
       onPressed: () => context.push(AppRoutes.notifications),
     );
@@ -209,7 +207,7 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
         children: [
           Align(
             alignment: Alignment.centerLeft,
-            child: PageBackButton(
+            child: BackButton(
               onPressed: () => goBackOrGo(context, AppRoutes.profile),
             ),
           ),
@@ -217,13 +215,13 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
             context.t('Notifications'),
             action: IconButton(
               tooltip: context.t('Refresh'),
-              icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
+              icon: const Icon(Icons.refresh),
               onPressed: _refresh,
             ),
           ),
           if (unread > 0) ...[
             OutlinedButton.icon(
-              icon: const Icon(MingCuteIcons.checks),
+              icon: const Icon(Icons.done_all),
               label: Text(context.t('Mark all as read')),
               onPressed: _markingRead ? null : _markAllRead,
             ),
@@ -373,10 +371,10 @@ class _NotificationArtwork extends StatelessWidget {
       child: Center(
         child: Icon(
           hasMedia
-              ? MingCuteIcons.movie
+              ? Icons.movie_outlined
               : hasUser
-              ? MingCuteIcons.user2
-              : MingCuteIcons.notification,
+              ? Icons.person_outline_rounded
+              : Icons.notifications_none_rounded,
           size: 21,
           color: scheme.onSurfaceVariant,
         ),

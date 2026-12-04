@@ -18,11 +18,9 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/cache/artwork_cache_manager.dart';
 import '../../../core/cache/metadata_cache_store.dart';
 import '../../../core/constants/app_constants.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/adaptive_page.dart';
-import '../../../core/widgets/app_menu_controls.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/page_heading.dart';
@@ -69,11 +67,11 @@ import 'widgets/settings_widgets.dart';
 import 'widgets/support_mirushin_card.dart';
 
 enum _SettingsGroup {
-  preferences('Preferences', MingCuteIcons.settingsHorizontal),
-  connections('Connections', MingCuteIcons.link),
-  playback('Playback', MingCuteIcons.playCircle),
-  data('Data and storage', MingCuteIcons.storage),
-  app('App information', MingCuteIcons.information);
+  preferences('Preferences', Icons.tune_rounded),
+  connections('Connections', Icons.link_rounded),
+  playback('Playback', Icons.play_circle_outline_rounded),
+  data('Data and storage', Icons.storage_rounded),
+  app('App information', Icons.info_outline_rounded);
 
   const _SettingsGroup(this.label, this.icon);
   final String label;
@@ -180,7 +178,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           onSelected: _showGroup,
           itemBuilder: (_) => [
             for (final group in _SettingsGroup.values)
-              AppCheckedPopupMenuItem(
+              CheckedPopupMenuItem(
                 value: group,
                 checked: group == _selected,
                 child: Text(context.t(group.label)),
@@ -198,7 +196,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     style: theme.textTheme.labelLarge,
                   ),
                 ),
-                const Icon(MingCuteIcons.down, size: 18),
+                const Icon(Icons.expand_more_rounded, size: 18),
               ],
             ),
           ),
@@ -240,14 +238,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                           start: 10,
                                           end: 6,
                                         ),
-                                    leading: Icon(
-                                      _selected == group
-                                          ? MingCuteIcons.selected(group.icon)
-                                          : group.icon,
-                                      size: 20,
-                                    ),
-                                    minLeadingWidth: 20,
-                                    horizontalTitleGap: 7,
+                                    leading: Icon(group.icon, size: 17),
+                                    minLeadingWidth: 17,
+                                    horizontalTitleGap: 10,
                                     title: Text(context.t(group.label)),
                                     selected: _selected == group,
                                     selectedColor: theme.colorScheme.primary,
@@ -297,7 +290,7 @@ class _UpdateSection extends ConsumerWidget {
           children: <Widget>[
             SettingsSection(
               title: context.t('Update available'),
-              icon: MingCuteIcons.download2,
+              icon: Icons.system_update_alt_rounded,
               children: <Widget>[
                 SettingsRow(
                   title: context.t('New version available'),
@@ -315,7 +308,7 @@ class _UpdateSection extends ConsumerWidget {
                             dimension: 16,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(MingCuteIcons.download2),
+                        : const Icon(Icons.download_rounded),
                     label: Text(
                       _settingsUpdateButtonLabel(
                         context,
@@ -487,7 +480,7 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
     final ColorScheme colors = Theme.of(context).colorScheme;
     return SettingsSection(
       title: context.t('Watch with Friends'),
-      icon: MingCuteIcons.group,
+      icon: Icons.groups_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('Watch party'),
@@ -497,7 +490,7 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
           ),
           trailing: FilledButton.icon(
             onPressed: () => context.push(AppRoutes.watchParty),
-            icon: const Icon(MingCuteIcons.group),
+            icon: const Icon(Icons.groups_rounded),
             label: Text(context.t('Open')),
           ),
         ),
@@ -508,7 +501,6 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
             'Default stays peer-to-peer. Select a relay only when the default connection does not work on your network.',
           ),
           trailing: DropdownButtonFormField<WatchPartyConnectionMode>(
-            icon: const Icon(MingCuteIcons.down),
             key: ValueKey<WatchPartyConnectionMode>(_mode),
             initialValue: _mode,
             items: <DropdownMenuItem<WatchPartyConnectionMode>>[
@@ -562,7 +554,7 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
                         children: <Widget>[
                           FilledButton.icon(
                             onPressed: _testing ? null : _saveRelay,
-                            icon: const Icon(MingCuteIcons.save),
+                            icon: const Icon(Icons.save_rounded),
                             label: Text(context.t('Save')),
                           ),
                           OutlinedButton.icon(
@@ -574,7 +566,7 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
                                       strokeWidth: 2,
                                     ),
                                   )
-                                : const Icon(MingCuteIcons.wifi),
+                                : const Icon(Icons.wifi_rounded),
                             label: Text(context.t('Test Connection')),
                           ),
                           TextButton(
@@ -615,7 +607,7 @@ class _AniListSettingsShortcutSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return SettingsSection(
       title: context.t('AniList Settings'),
-      icon: MingCuteIcons.settingsHorizontal,
+      icon: Icons.tune_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('AniList Settings'),
@@ -624,7 +616,7 @@ class _AniListSettingsShortcutSection extends StatelessWidget {
           ),
           trailing: FilledButton.icon(
             onPressed: () => context.go(AppRoutes.profileSettings),
-            icon: const Icon(MingCuteIcons.arrowRight),
+            icon: const Icon(Icons.arrow_forward_rounded),
             label: Text(context.t('Open')),
           ),
         ),
@@ -643,7 +635,7 @@ class _LibrarySyncSection extends ConsumerWidget {
         true;
     return SettingsSection(
       title: context.t('Library sync'),
-      icon: MingCuteIcons.refresh1,
+      icon: Icons.sync,
       children: <Widget>[
         const LibrarySyncSourceRow(),
         if (hasPendingImports)
@@ -666,7 +658,7 @@ class _LibraryDiagnosticsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return SettingsSection(
       title: context.t('Diagnostics'),
-      icon: MingCuteIcons.history,
+      icon: Icons.history_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('Library Log'),
@@ -675,7 +667,7 @@ class _LibraryDiagnosticsSection extends StatelessWidget {
           ),
           trailing: FilledButton.icon(
             onPressed: () => context.go(AppRoutes.librarySync),
-            icon: const Icon(MingCuteIcons.history),
+            icon: const Icon(Icons.history_rounded),
             label: Text(context.t('Open')),
           ),
         ),
@@ -737,7 +729,7 @@ class _GoogleDriveSyncSectionState
 
     return SettingsSection(
       title: context.t('Google Drive Sync'),
-      icon: connected ? MingCuteIcons.cloudCheck : MingCuteIcons.cloudSync,
+      icon: connected ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
       children: <Widget>[
         if (connected)
           _GoogleDriveAccountCard(
@@ -769,7 +761,7 @@ class _GoogleDriveSyncSectionState
                       dimension: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(MingCuteIcons.enterDoor),
+                  : const Icon(Icons.login_rounded),
               label: Text(context.t('Connect Google Drive')),
             ),
           ),
@@ -931,7 +923,7 @@ class _GoogleDriveAccountCard extends StatelessWidget {
               : CachedNetworkImageProvider(avatarUrl),
           child: avatarUrl == null
               ? Icon(
-                  MingCuteIcons.user2,
+                  Icons.person_rounded,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 )
               : null,
@@ -993,12 +985,12 @@ class _GoogleDriveAccountCard extends StatelessWidget {
                   dimension: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(MingCuteIcons.refresh1),
+              : const Icon(Icons.sync_rounded),
           label: Text(context.t('Sync now')),
         ),
         OutlinedButton.icon(
           onPressed: busy ? null : onDisconnect,
-          icon: const Icon(MingCuteIcons.exitDoor),
+          icon: const Icon(Icons.logout_rounded),
           label: Text(context.t('Disconnect')),
         ),
         FilledButton.icon(
@@ -1007,7 +999,7 @@ class _GoogleDriveAccountCard extends StatelessWidget {
             backgroundColor: Theme.of(context).colorScheme.error,
             foregroundColor: Theme.of(context).colorScheme.onError,
           ),
-          icon: const Icon(MingCuteIcons.delete2),
+          icon: const Icon(Icons.delete_forever_rounded),
           label: Text(context.t('Delete account')),
         ),
       ],
@@ -1120,7 +1112,7 @@ class _DiscordRpcSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return SettingsSection(
       title: 'Discord RPC',
-      icon: MingCuteIcons.plugin,
+      icon: Icons.integration_instructions_rounded,
       children: <Widget>[
         SettingsRow(
           title: 'Enable Discord Rich Presence',
@@ -1152,7 +1144,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
     final bool showAniList = catalogMode == CatalogMode.anilist;
     return SettingsSection(
       title: context.t('API Connections'),
-      icon: MingCuteIcons.cloudSync,
+      icon: Icons.cloud_sync_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('Fanart.tv API key'),
@@ -1234,7 +1226,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
               onPressed: settings.hasTmdbToken
                   ? () => _testTmdbConnection(context)
                   : null,
-              icon: const Icon(MingCuteIcons.certificate),
+              icon: const Icon(Icons.verified_rounded),
               label: Text(context.t('Test connection')),
             ),
           ),
@@ -1375,7 +1367,7 @@ class _TrackerConnectionsSection extends ConsumerWidget {
 
     return SettingsSection(
       title: context.t('Connections'),
-      icon: MingCuteIcons.link,
+      icon: Icons.link_rounded,
       children: <Widget>[
         SettingsRow(
           title: settings.hasAniListSession
@@ -1500,13 +1492,13 @@ class _TrackerConnectButton extends StatelessWidget {
     if (connected) {
       return OutlinedButton.icon(
         onPressed: onDisconnect,
-        icon: const Icon(MingCuteIcons.exitDoor, size: 18),
+        icon: const Icon(Icons.logout_rounded, size: 18),
         label: Text(context.t('Disconnect')),
       );
     }
     return FilledButton.icon(
       onPressed: onConnect,
-      icon: const Icon(MingCuteIcons.enterDoor, size: 18),
+      icon: const Icon(Icons.login_rounded, size: 18),
       label: Text(context.t('Connect')),
     );
   }
@@ -1527,7 +1519,7 @@ class _AccountSection extends ConsumerWidget {
 
     return SettingsSection(
       title: context.t('AniList Accounts'),
-      icon: MingCuteIcons.idCard,
+      icon: Icons.manage_accounts_rounded,
       children: <Widget>[
         // Active account
         _AccountCard(
@@ -1572,7 +1564,7 @@ class _AccountSection extends ConsumerWidget {
         const SizedBox(height: AppSpacing.md),
         OutlinedButton.icon(
           onPressed: () => loginAniList(context, ref),
-          icon: const Icon(MingCuteIcons.add),
+          icon: const Icon(Icons.add_rounded),
           label: Text(context.t('Add account')),
         ),
       ],
@@ -1619,7 +1611,7 @@ class _AccountCard extends StatelessWidget {
               : null,
           child: avatarUrl == null
               ? Icon(
-                  MingCuteIcons.user2,
+                  Icons.person_rounded,
                   size: 22,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 )
@@ -1648,13 +1640,13 @@ class _AccountCard extends StatelessWidget {
             if (onSignIn != null)
               FilledButton.icon(
                 onPressed: onSignIn,
-                icon: const Icon(MingCuteIcons.enterDoor, size: 18),
+                icon: const Icon(Icons.login_rounded, size: 18),
                 label: Text(context.t('Sign in')),
               ),
             if (onSync != null)
               IconButton(
                 onPressed: onSync,
-                icon: const Icon(MingCuteIcons.refresh1),
+                icon: const Icon(Icons.sync_rounded),
                 tooltip: 'Sync',
               ),
             if (onSwitch != null)
@@ -1665,13 +1657,13 @@ class _AccountCard extends StatelessWidget {
             if (onSignOut != null)
               IconButton(
                 onPressed: onSignOut,
-                icon: const Icon(MingCuteIcons.exitDoor),
+                icon: const Icon(Icons.logout_rounded),
                 tooltip: 'Sign out',
               ),
             if (onRemove != null)
               IconButton(
                 onPressed: onRemove,
-                icon: const Icon(MingCuteIcons.delete2),
+                icon: const Icon(Icons.delete_outline_rounded),
                 tooltip: 'Remove',
               ),
           ],
@@ -1691,7 +1683,7 @@ class _AppearanceSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return SettingsSection(
       title: context.t('Appearance'),
-      icon: MingCuteIcons.palette,
+      icon: Icons.palette_rounded,
       contentPadding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
         AppSpacing.md,
@@ -1749,7 +1741,6 @@ class _AppearanceSection extends StatelessWidget {
           compact: true,
           stackBreakpoint: 330,
           trailing: DropdownButton<AppStartupPage>(
-            icon: const Icon(MingCuteIcons.down),
             value: settings.startupPage,
             underline: const SizedBox.shrink(),
             isExpanded: true,
@@ -2463,7 +2454,7 @@ class _ThemeModeSelector extends StatelessWidget {
                                   children: [
                                     if (mode == value) ...[
                                       Icon(
-                                        MingCuteIcons.check,
+                                        Icons.check_rounded,
                                         size: 13,
                                         color: theme.colorScheme.primary,
                                       ),
@@ -2605,14 +2596,13 @@ class _PlayerEngineSection extends ConsumerWidget {
     );
     return SettingsSection(
       title: context.t('Player'),
-      icon: MingCuteIcons.tv1,
+      icon: Icons.smart_display_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('Playback engine'),
           subtitle:
               '${context.t(selectedBackend.description)} ${context.t('Applies on the next stream open.')}',
           trailing: DropdownButton<PlayerBackend>(
-            icon: const Icon(MingCuteIcons.down),
             value: selectedBackend,
             items: backends
                 .map(
@@ -2644,7 +2634,6 @@ class _PlayerEngineSection extends ConsumerWidget {
             title: context.t('Seek previews'),
             subtitle: context.t(settings.seekPreviewMode.description),
             trailing: DropdownButton<SeekPreviewMode>(
-              icon: const Icon(MingCuteIcons.down),
               value: settings.seekPreviewMode,
               items: SeekPreviewMode.values
                   .map(
@@ -2699,7 +2688,7 @@ class _LanguageSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return SettingsSection(
       title: context.t('Language'),
-      icon: MingCuteIcons.translate,
+      icon: Icons.language_rounded,
       topSpacing: 0,
       contentPadding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
@@ -2721,7 +2710,6 @@ class _LanguageSection extends StatelessWidget {
             compact: true,
             stackBreakpoint: 330,
             trailing: DropdownButton<String>(
-              icon: const Icon(MingCuteIcons.down),
               value: switch (settings.anilistTitleLanguage) {
                 'ENGLISH' ||
                 'NATIVE' ||
@@ -2775,7 +2763,6 @@ class _LanguageDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DropdownButton<Locale?>(
-      icon: const Icon(MingCuteIcons.down),
       underline: const SizedBox.shrink(),
       isExpanded: true,
       value: value,
@@ -2854,7 +2841,7 @@ class _DownloadsSection extends ConsumerWidget {
         .when(data: (String s) => s, loading: () => '…', error: (_, _) => '—');
     return SettingsSection(
       title: context.t('Downloads'),
-      icon: MingCuteIcons.download2,
+      icon: Icons.download_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('Downloaded episodes'),
@@ -2918,7 +2905,7 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
   Widget build(BuildContext context) {
     return SettingsSection(
       title: context.t('Data & backup'),
-      icon: MingCuteIcons.archiveRestore,
+      icon: Icons.settings_backup_restore_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('Full MiruShin backup'),
@@ -2939,12 +2926,12 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
                   children: <Widget>[
                     OutlinedButton.icon(
                       onPressed: _exportBackup,
-                      icon: const Icon(MingCuteIcons.fileExport),
+                      icon: const Icon(Icons.upload_file_rounded),
                       label: Text(context.t('Export config')),
                     ),
                     FilledButton.icon(
                       onPressed: _importBackup,
-                      icon: const Icon(MingCuteIcons.download2),
+                      icon: const Icon(Icons.download_rounded),
                       label: Text(context.t('Import config')),
                     ),
                   ],
@@ -3094,14 +3081,13 @@ class _CacheSection extends ConsumerWidget {
         .when(data: (String s) => s, loading: () => '…', error: (_, _) => '—');
     return SettingsSection(
       title: context.t('Cache'),
-      icon: MingCuteIcons.storage,
+      icon: Icons.storage_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('Cache limit'),
           subtitle:
               '${context.t('Applies to memory, artwork, and metadata cache.')} ${context.t('Current')}: $cacheSizeLabel',
           trailing: DropdownButton<int>(
-            icon: const Icon(MingCuteIcons.down),
             value: settings.cacheLimitMb,
             items: const <int>[256, 512, 1024, 2048, 4096, 8192]
                 .map(
@@ -3137,7 +3123,6 @@ class _CacheSection extends ConsumerWidget {
             'Cached details and artwork unused for longer than this are removed.',
           ),
           trailing: DropdownButton<CacheRetention>(
-            icon: const Icon(MingCuteIcons.down),
             value: settings.cacheRetention,
             items: CacheRetention.values
                 .map(
@@ -3227,7 +3212,7 @@ class _AboutSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return SettingsSection(
       title: context.t('About'),
-      icon: MingCuteIcons.information,
+      icon: Icons.info_rounded,
       children: <Widget>[
         SettingsRow(
           title: context.t('App version'),

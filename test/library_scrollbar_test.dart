@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
-import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
@@ -560,7 +559,7 @@ void main() {
       expect(find.text('Completed  1'), findsOneWidget);
       expect(find.text('Watching  1'), findsNothing);
       expect(find.byTooltip('Updated locally'), findsOneWidget);
-      expect(find.byIcon(MingCuteIcons.starHalfFill), findsOneWidget);
+      expect(find.byIcon(Icons.star_half_rounded), findsOneWidget);
 
       delivery.complete(
         const SyncDispatchResult(pendingTargets: <TrackerSource>{}),

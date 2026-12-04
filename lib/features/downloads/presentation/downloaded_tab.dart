@@ -7,7 +7,6 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../catalog/application/catalog_mode.dart';
@@ -46,7 +45,7 @@ class DownloadedTab extends ConsumerWidget {
           child: GlassCard(
             padding: EdgeInsets.zero,
             child: SwitchListTile.adaptive(
-              secondary: const Icon(MingCuteIcons.stopwatch2Off),
+              secondary: const Icon(Icons.auto_delete_outlined),
               title: Text(context.t('Auto-delete watched episodes')),
               subtitle: Text(
                 context.t(
@@ -69,7 +68,7 @@ class DownloadedTab extends ConsumerWidget {
                   message: context.t(
                     'Download episodes from a title to watch them offline.',
                   ),
-                  icon: MingCuteIcons.folderCheck,
+                  icon: Icons.download_done_rounded,
                   height: 300,
                 )
               : GridView.builder(
@@ -173,8 +172,8 @@ class _DownloadedTitleCell extends StatelessWidget {
                   children: <Widget>[
                     Icon(
                       active
-                          ? MingCuteIcons.refresh1
-                          : MingCuteIcons.folderCheck,
+                          ? Icons.downloading_rounded
+                          : Icons.download_done_rounded,
                       size: 13,
                       color: active ? scheme.primary : Colors.white,
                     ),

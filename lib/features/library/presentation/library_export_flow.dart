@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../shared/models/media_item.dart';
 import '../../profile/application/anilist_profile_export.dart';
 import '../../settings/application/settings_state.dart';
@@ -31,12 +30,12 @@ Future<void> showLibraryExportSheet(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               ListTile(
-                leading: const Icon(MingCuteIcons.tv1),
+                leading: const Icon(Icons.live_tv_rounded),
                 title: Text(context.t('Anime')),
                 onTap: () => Navigator.of(context).pop(true),
               ),
               ListTile(
-                leading: const Icon(MingCuteIcons.bookOpenText),
+                leading: const Icon(Icons.menu_book_rounded),
                 title: Text(context.t('Manga')),
                 onTap: () => Navigator.of(context).pop(false),
               ),

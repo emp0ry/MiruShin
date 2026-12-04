@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_fonts.dart';
-import '../../../../core/icons/mingcute_icons.dart';
 import '../../../../core/widgets/app_text.dart';
 
 /// A modern, responsive reference of the player's keyboard shortcuts and touch
@@ -41,7 +40,7 @@ class PlayerShortcutsView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _sectionHeader(context, MingCuteIcons.keyboard, 'Keyboard'),
+        _sectionHeader(context, Icons.keyboard_rounded, 'Keyboard'),
         const SizedBox(height: 14),
         // The space bar is the primary action.
         Center(
@@ -98,31 +97,31 @@ class PlayerShortcutsView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 26),
-        _sectionHeader(context, MingCuteIcons.fingerTap, 'Touch gestures'),
+        _sectionHeader(context, Icons.touch_app_rounded, 'Touch gestures'),
         const SizedBox(height: 8),
         _GestureRow(
-          icon: MingCuteIcons.fingerTap,
+          icon: Icons.touch_app_rounded,
           gesture: context.t('Tap'),
           action: context.t('Show controls'),
         ),
         _GestureRow(
-          icon: MingCuteIcons.arrowsRight,
+          icon: Icons.keyboard_double_arrow_right_rounded,
           gesture: context.t('Double-tap edges'),
           action: '${context.t('Seek')} ±${step}s',
         ),
         _GestureRow(
-          icon: MingCuteIcons.fastForwardFill,
+          icon: Icons.fast_forward_rounded,
           gesture: context.t('Long-press'),
           action: context.t('Speed up'),
         ),
         if (horizontalSwipeSeekEnabled)
           _GestureRow(
-            icon: MingCuteIcons.transferHorizontal,
+            icon: Icons.swap_horiz_rounded,
             gesture: context.t('Horizontal swipe'),
             action: context.t('Seek'),
           ),
         _GestureRow(
-          icon: MingCuteIcons.aspectRatio,
+          icon: Icons.pinch_rounded,
           gesture: context.t('Pinch'),
           action: context.t('Zoom'),
         ),

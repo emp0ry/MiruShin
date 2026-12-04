@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/localization/app_localizations.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/app_text.dart';
 import '../domain/watch_party_models.dart';
 
@@ -64,8 +63,8 @@ class WatchPartyStatusText extends StatelessWidget {
             padding: const EdgeInsets.only(right: 8),
             child: Icon(
               party.status == WatchPartyConnectionStatus.connected
-                  ? MingCuteIcons.checkCircle
-                  : MingCuteIcons.information,
+                  ? Icons.check_circle_rounded
+                  : Icons.info_outline_rounded,
               size: 16,
               color: color,
             ),

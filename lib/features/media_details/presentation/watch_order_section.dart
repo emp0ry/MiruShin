@@ -10,7 +10,6 @@ import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/cache/artwork_cache_manager.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/section_header.dart';
@@ -66,7 +65,7 @@ class _WatchOrderSectionState extends ConsumerState<WatchOrderSection> {
         const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
           onPressed: () => ref.invalidate(watchOrderProvider(malId)),
-          icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
+          icon: const Icon(Icons.refresh_rounded),
           label: Text(context.t('Retry')),
         ),
       ]),
@@ -261,7 +260,7 @@ class _WatchOrderTile extends ConsumerWidget {
     ];
     Widget placeholder() => ColoredBox(
       color: palette.surfaceSoftColor,
-      child: const Center(child: Icon(MingCuteIcons.movie, size: 24)),
+      child: const Center(child: Icon(Icons.movie_outlined, size: 24)),
     );
     final BorderRadius corners = AppRadius.all(AppRadius.sm);
     return Material(
@@ -363,7 +362,7 @@ class _WatchOrderTile extends ConsumerWidget {
                           if (favorite)
                             _WatchOrderMetric(
                               child: Icon(
-                                MingCuteIcons.heartFill,
+                                Icons.favorite_rounded,
                                 key: ValueKey(
                                   'watch-order-favorite-${media.id}',
                                 ),
@@ -422,7 +421,7 @@ class _WatchOrderScore extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
-          smiley ? aniListSmileyScoreIcon(score) : MingCuteIcons.starFill,
+          smiley ? aniListSmileyScoreIcon(score) : Icons.star_rounded,
           size: 16,
           color: smiley ? Theme.of(context).colorScheme.primary : Colors.amber,
         ),

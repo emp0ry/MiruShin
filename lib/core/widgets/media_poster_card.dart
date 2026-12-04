@@ -9,7 +9,6 @@ import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../features/catalog/application/catalog_mode.dart';
 import '../../shared/models/media_item.dart';
-import '../icons/mingcute_icons.dart';
 import 'app_text.dart';
 import 'poster_image.dart';
 import 'skeleton_box.dart';
@@ -198,7 +197,7 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
                             ),
                             if (rated) ...<Widget>[
                               Icon(
-                                MingCuteIcons.starFill,
+                                Icons.star_rounded,
                                 size: 13,
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
@@ -284,7 +283,7 @@ class _PosterFallback extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Icon(
-        MingCuteIcons.pic,
+        Icons.image_outlined,
         size: 26,
         color: AppThemeExtension.of(context).textMutedColor,
       ),

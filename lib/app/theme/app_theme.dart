@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/icons/mingcute_icons.dart';
 import 'app_colors.dart';
 import 'app_fonts.dart';
 import 'app_radius.dart';
@@ -100,12 +99,6 @@ abstract final class AppTheme {
       fontFamily: faces.first,
       fontFamilyFallback: faces.sublist(1),
       useMaterial3: true,
-      actionIconTheme: ActionIconThemeData(
-        backButtonIconBuilder: (_) => const Icon(MingCuteIcons.arrowLeft),
-        closeButtonIconBuilder: (_) => const Icon(MingCuteIcons.close),
-        drawerButtonIconBuilder: (_) => const Icon(MingCuteIcons.menu),
-        endDrawerButtonIconBuilder: (_) => const Icon(MingCuteIcons.menu),
-      ),
       brightness: brightness,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: scaffoldBackgroundColor,

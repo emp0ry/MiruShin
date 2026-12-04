@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
-import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/library/domain/cloud_replica_models.dart';
@@ -501,7 +500,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithIcon(IconButton, MingCuteIcons.happy));
+    await tester.tap(
+      find.widgetWithIcon(IconButton, Icons.sentiment_very_satisfied),
+    );
     expect(
       chosen,
       0,

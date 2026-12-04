@@ -12,7 +12,6 @@ import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/cache/artwork_cache_manager.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
@@ -217,7 +216,7 @@ class _FanartGalleryCard extends StatelessWidget {
                 color: Colors.black26,
                 child: Center(
                   child: Icon(
-                    MingCuteIcons.imageOff,
+                    Icons.broken_image_outlined,
                     color: AppColors.textMuted,
                   ),
                 ),
@@ -451,7 +450,7 @@ class _FanartGalleryViewerState extends State<FanartGalleryViewer> {
                                     ),
                               errorBuilder: (_, _, _) => const Center(
                                 child: Icon(
-                                  MingCuteIcons.imageOff,
+                                  Icons.broken_image_outlined,
                                   color: Colors.white70,
                                   size: 40,
                                 ),
@@ -473,7 +472,7 @@ class _FanartGalleryViewerState extends State<FanartGalleryViewer> {
                       alignment: Alignment.centerLeft,
                       child: _GalleryViewerButton(
                         tooltip: context.t('Close'),
-                        icon: MingCuteIcons.close,
+                        icon: Icons.close_rounded,
                         onPressed: () => Navigator.of(context).maybePop(),
                       ),
                     ),
@@ -491,7 +490,7 @@ class _FanartGalleryViewerState extends State<FanartGalleryViewer> {
                             'fanart-gallery-previous',
                           ),
                           tooltip: context.t('Previous'),
-                          icon: MingCuteIcons.left,
+                          icon: Icons.chevron_left_rounded,
                           onPressed: () => _go(-1),
                         ),
                       ),
@@ -507,7 +506,7 @@ class _FanartGalleryViewerState extends State<FanartGalleryViewer> {
                         child: _GalleryViewerButton(
                           key: const ValueKey<String>('fanart-gallery-next'),
                           tooltip: context.t('Next'),
-                          icon: MingCuteIcons.right,
+                          icon: Icons.chevron_right_rounded,
                           onPressed: () => _go(1),
                         ),
                       ),
@@ -547,7 +546,7 @@ class _FanartGalleryViewerState extends State<FanartGalleryViewer> {
                       child: _GalleryViewerButton(
                         key: fanartGalleryDownloadKey,
                         tooltip: context.t('Download'),
-                        icon: MingCuteIcons.download2,
+                        icon: Icons.download_rounded,
                         busy: _downloading,
                         onPressed: _downloading ? null : () => _download(image),
                       ),

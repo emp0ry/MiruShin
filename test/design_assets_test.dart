@@ -1,16 +1,22 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/theme/app_fonts.dart';
-import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/core/widgets/app_text.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 
 void main() {
-  test('each navigation destination has an official selected glyph', () {
-    for (final item in appNavigationItemsForMode(CatalogMode.anilist)) {
-      expect(MingCuteIcons.selected(item.icon), isNot(item.icon));
-    }
+  test('navigation uses the original v3.0.3 Material icon pairs', () {
+    final items = appNavigationItemsForMode(CatalogMode.anilist);
+    expect(items.map((item) => (item.icon, item.selectedIcon)), [
+      (Icons.dashboard_outlined, Icons.dashboard_rounded),
+      (Icons.explore_outlined, Icons.explore_rounded),
+      (Icons.video_library_outlined, Icons.video_library_rounded),
+      (Icons.calendar_month_outlined, Icons.calendar_month_rounded),
+      (Icons.extension_outlined, Icons.extension_rounded),
+      (Icons.person_outline_rounded, Icons.person_rounded),
+      (Icons.settings_outlined, Icons.settings_rounded),
+    ]);
   });
 
   test('Han fallback cascades select the regional drawing first', () {

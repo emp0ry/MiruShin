@@ -10,10 +10,8 @@ import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/editorial_theme.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/utils/app_wakelock.dart';
-import '../../../core/widgets/app_menu_controls.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../watch_party/application/watch_party_controller.dart';
@@ -2084,7 +2082,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                             playbackControllerProvider.notifier,
                                           )
                                           .undoSkip,
-                                      icon: const Icon(MingCuteIcons.back2),
+                                      icon: const Icon(Icons.undo_rounded),
                                       label: Text(context.t('Undo skip')),
                                     ),
                                   ),
@@ -2291,7 +2289,7 @@ class _YoutubeTrailerSurface extends StatelessWidget {
                         left: padding.left + 30,
                         child: _TrailerCircleButton(
                           tooltip: backTooltip,
-                          icon: MingCuteIcons.arrowLeft,
+                          icon: Icons.arrow_back_rounded,
                           onPressed: onExit,
                         ),
                       ),
@@ -2302,8 +2300,8 @@ class _YoutubeTrailerSurface extends StatelessWidget {
                           child: _TrailerCircleButton(
                             tooltip: fullscreenTooltip,
                             icon: isFullscreen
-                                ? MingCuteIcons.fullscreenExit
-                                : MingCuteIcons.fullscreen,
+                                ? Icons.fullscreen_exit_rounded
+                                : Icons.fullscreen_rounded,
                             onPressed: onToggleFullscreen,
                           ),
                         ),
@@ -2697,7 +2695,7 @@ class _PlayerChrome extends ConsumerWidget {
                       IconButton(
                         onPressed: onExit,
                         icon: const Icon(
-                          MingCuteIcons.arrowLeft,
+                          Icons.arrow_back_rounded,
                           color: Colors.white,
                         ),
                       ),
@@ -2706,15 +2704,18 @@ class _PlayerChrome extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            Text(
+                            AppText(
                               item?.title ?? 'MiruShin Player',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                              ),
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: 0,
+                                    height: 1.2,
+                                  ),
                             ),
                             if (item != null)
                               Text(
@@ -2738,7 +2739,7 @@ class _PlayerChrome extends ConsumerWidget {
                           tooltip: 'Picture in Picture',
                           onPressed: onEnterNativePip,
                           icon: const Icon(
-                            MingCuteIcons.miniplayer,
+                            Icons.picture_in_picture_alt_rounded,
                             color: Colors.white,
                           ),
                         )
@@ -2761,7 +2762,7 @@ class _PlayerChrome extends ConsumerWidget {
                             );
                           },
                           icon: const Icon(
-                            MingCuteIcons.miniplayer,
+                            Icons.picture_in_picture_alt_rounded,
                             color: Colors.white,
                           ),
                         ),
@@ -2770,7 +2771,7 @@ class _PlayerChrome extends ConsumerWidget {
                           onPressed: () =>
                               ref.read(castControllerProvider).startSession(),
                           icon: const Icon(
-                            MingCuteIcons.cast,
+                            Icons.cast_rounded,
                             color: Colors.white,
                           ),
                         ),
@@ -2783,7 +2784,7 @@ class _PlayerChrome extends ConsumerWidget {
                           volumeControlsEnabled: volumeControlsEnabled,
                         ),
                         icon: const Icon(
-                          MingCuteIcons.settings4,
+                          Icons.settings_rounded,
                           color: Colors.white,
                         ),
                       ),
@@ -2871,7 +2872,7 @@ class _PlayerChrome extends ConsumerWidget {
                                       final String label =
                                           '${speed.toStringAsFixed(speed == speed.roundToDouble() ? 0 : 2)}x';
                                       return _ChromeButton(
-                                        icon: MingCuteIcons.dashboard2,
+                                        icon: Icons.speed_rounded,
                                         label: label,
                                         showLabel: !compactSpeed,
                                         onTap: () =>
@@ -2888,7 +2889,7 @@ class _PlayerChrome extends ConsumerWidget {
                                           mainAxisSize: MainAxisSize.min,
                                           children: <Widget>[
                                             _ChromeButton(
-                                              icon: MingCuteIcons.server,
+                                              icon: Icons.dns_rounded,
                                               label: 'Streams',
                                               showLabel: !compactStreams,
                                               onTap: () => _showStreamsMenu(
@@ -2899,7 +2900,8 @@ class _PlayerChrome extends ConsumerWidget {
                                             if (item != null &&
                                                 item.seasons.isNotEmpty)
                                               _ChromeButton(
-                                                icon: MingCuteIcons.clapperboard,
+                                                icon:
+                                                    Icons.video_library_rounded,
                                                 label: 'Episodes',
                                                 showLabel: !compactEpisodes,
                                                 onTap: () => _showEpisodes(
@@ -2909,7 +2911,7 @@ class _PlayerChrome extends ConsumerWidget {
                                                 ),
                                               ),
                                             _ChromeButton(
-                                              icon: MingCuteIcons.captions,
+                                              icon: Icons.subtitles_rounded,
                                               label: 'Subs',
                                               showLabel: !compactSubs,
                                               onTap: () => _showSubtitleMenu(
@@ -2919,8 +2921,9 @@ class _PlayerChrome extends ConsumerWidget {
                                             ),
                                             _ChromeButton(
                                               icon: isZoomed
-                                                  ? MingCuteIcons.zoomOut
-                                                  : MingCuteIcons.zoomIn,
+                                                  ? Icons
+                                                        .fullscreen_exit_rounded
+                                                  : Icons.zoom_out_map_rounded,
                                               label: isZoomed
                                                   ? 'Normal'
                                                   : 'Zoom',
@@ -2950,7 +2953,7 @@ class _PlayerChrome extends ConsumerWidget {
                                                     ),
                                               ),
                                             _ChromeButton(
-                                              icon: MingCuteIcons.hd,
+                                              icon: Icons.high_quality_rounded,
                                               label: context.t('Quality'),
                                               showLabel: !compactQuality,
                                               onTap: () => _showQualityMenu(
@@ -2961,9 +2964,9 @@ class _PlayerChrome extends ConsumerWidget {
                                             if (!isMobile)
                                               _ChromeIconButton(
                                                 icon: isFullscreen
-                                                    ? MingCuteIcons
-                                                          .fullscreenExit
-                                                    : MingCuteIcons.fullscreen,
+                                                    ? Icons
+                                                          .fullscreen_exit_rounded
+                                                    : Icons.fullscreen_rounded,
                                                 tooltip: context.t(
                                                   isFullscreen
                                                       ? 'Exit fullscreen'
@@ -3130,7 +3133,7 @@ class _CenterPlayPauseButton extends ConsumerWidget {
       onPressed: enabled
           ? ref.read(playbackControllerProvider.notifier).togglePlay
           : null,
-      icon: Icon(playing ? MingCuteIcons.pauseFill : MingCuteIcons.playFill),
+      icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
     );
   }
 }
@@ -3223,7 +3226,7 @@ class _PlayPauseButtonState extends ConsumerState<_PlayPauseButton> {
       onPressed: enabled
           ? ref.read(playbackControllerProvider.notifier).togglePlay
           : null,
-      icon: Icon(playing ? MingCuteIcons.pauseFill : MingCuteIcons.playFill),
+      icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
     );
   }
 }
@@ -3247,10 +3250,10 @@ class _InlineVolumeControlState extends ConsumerState<_InlineVolumeControl> {
         ref.watch(playbackControllerProvider).engine ?? widget.controller;
     final double volume = (controller?.value.volume ?? 1).clamp(0, 1);
     final IconData icon = volume <= 0
-        ? MingCuteIcons.volumeMute
+        ? Icons.volume_off_rounded
         : volume < 0.5
-        ? MingCuteIcons.volumeLow
-        : MingCuteIcons.volume;
+        ? Icons.volume_down_rounded
+        : Icons.volume_up_rounded;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -3881,7 +3884,7 @@ class _SeekPreviewBubble extends StatelessWidget {
     fontFamily: AppFonts.mono,
     color: Colors.white,
     fontSize: 12,
-    fontWeight: FontWeight.w500,
+    fontWeight: FontWeight.w800,
     height: 1,
   );
 
@@ -4044,7 +4047,11 @@ class _SeekPreviewPlaceholder extends StatelessWidget {
       child: Center(
         child: loading
             ? const SizedBox.shrink()
-            : const Icon(MingCuteIcons.film, size: 22, color: Colors.white38),
+            : const Icon(
+                Icons.movie_filter_outlined,
+                size: 22,
+                color: Colors.white38,
+              ),
       ),
     );
   }
@@ -4312,7 +4319,7 @@ class _SkipButtonsState extends ConsumerState<_SkipButtons> {
         style: _overlayActionButtonStyle(),
         onPressed: () =>
             ref.read(playbackControllerProvider.notifier).skipTo(target!),
-        icon: const Icon(MingCuteIcons.skipForwardFill),
+        icon: const Icon(Icons.skip_next_rounded),
         label: Text(label!),
       ),
     );
@@ -4357,7 +4364,7 @@ class _PlayerErrorOverlay extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
                       const Icon(
-                        MingCuteIcons.fault,
+                        Icons.error_outline_rounded,
                         color: Colors.white,
                         size: 42,
                       ),
@@ -4386,7 +4393,7 @@ class _PlayerErrorOverlay extends ConsumerWidget {
                         children: <Widget>[
                           TextButton.icon(
                             onPressed: onExit,
-                            icon: const Icon(MingCuteIcons.arrowLeft),
+                            icon: const Icon(Icons.arrow_back_rounded),
                             label: Text(context.t('Back')),
                           ),
                           if (canTryNextServer)
@@ -4403,7 +4410,7 @@ class _PlayerErrorOverlay extends ConsumerWidget {
                                     .read(playbackControllerProvider.notifier)
                                     .switchServer(servers[next]);
                               },
-                              icon: const Icon(MingCuteIcons.server),
+                              icon: const Icon(Icons.dns_rounded),
                               label: Text(context.t('Try next source')),
                             ),
                           if (error.canRetry)
@@ -4411,9 +4418,7 @@ class _PlayerErrorOverlay extends ConsumerWidget {
                               onPressed: ref
                                   .read(playbackControllerProvider.notifier)
                                   .retry,
-                              icon: const Icon(
-                                MingCuteIcons.refreshAnticlockwise1,
-                              ),
+                              icon: const Icon(Icons.refresh_rounded),
                               label: Text(context.t('Retry')),
                             ),
                         ],
@@ -4463,7 +4468,7 @@ class _ChromeButton extends StatelessWidget {
 
     return TextButton.icon(
       onPressed: onTap,
-      icon: Icon(icon, size: 20, color: Colors.white),
+      icon: Icon(icon, color: Colors.white),
       label: Text(
         context.t(label),
         style: const TextStyle(color: Colors.white),
@@ -4493,7 +4498,7 @@ class _WatchPartyButton extends StatelessWidget {
           : context.t('Watch with Friend'),
       onPressed: () => context.push(AppRoutes.watchParty),
       icon: Icon(
-        active ? MingCuteIcons.group : MingCuteIcons.userAdd,
+        active ? Icons.group_rounded : Icons.group_add_outlined,
         color: color,
       ),
     );
@@ -4579,7 +4584,7 @@ Future<void> _showStreamsMenu(BuildContext context, WidgetRef ref) async {
     for (final MediaServer server in servers)
       ListTile(
         selected: server.id == state.server?.id,
-        leading: const Icon(MingCuteIcons.server),
+        leading: const Icon(Icons.dns_rounded),
         title: Text(server.name),
         subtitle: Text(server.sourceName),
         onTap: () {
@@ -4592,7 +4597,7 @@ Future<void> _showStreamsMenu(BuildContext context, WidgetRef ref) async {
       for (final VoiceOverTrack track in voiceovers)
         ListTile(
           selected: track.id == state.voiceover?.id,
-          leading: const Icon(MingCuteIcons.headphone),
+          leading: const Icon(Icons.record_voice_over_rounded),
           title: Text(track.label),
           onTap: () {
             navigator.pop();
@@ -4616,7 +4621,7 @@ Future<void> _showQualityMenu(BuildContext context, WidgetRef ref) async {
     for (final StreamQuality quality in qualities)
       ListTile(
         selected: quality.id == state.quality?.id,
-        leading: const Icon(MingCuteIcons.hd),
+        leading: const Icon(Icons.high_quality_rounded),
         title: Text(quality.label),
         onTap: () {
           navigator.pop();
@@ -4641,7 +4646,7 @@ Future<void> _showSubtitleMenu(BuildContext context, WidgetRef ref) async {
     const _MenuSectionHeader('Track'),
     ListTile(
       selected: state.subtitle == null,
-      leading: const Icon(MingCuteIcons.captionsOff),
+      leading: const Icon(Icons.subtitles_off_rounded),
       title: Text(context.t('Off')),
       onTap: () {
         navigator.pop();
@@ -4651,7 +4656,7 @@ Future<void> _showSubtitleMenu(BuildContext context, WidgetRef ref) async {
     for (final SubtitleTrack track in tracks)
       ListTile(
         selected: state.subtitle?.id == track.id,
-        leading: const Icon(MingCuteIcons.captions),
+        leading: const Icon(Icons.subtitles_rounded),
         title: Text(track.label),
         subtitle: track.language.isNotEmpty ? Text(track.language) : null,
         onTap: () async {
@@ -4678,7 +4683,7 @@ Future<void> _showSpeedMenu(BuildContext context, WidgetRef ref) async {
       if (engine == null)
         ListTile(
           selected: active == speed,
-          leading: const Icon(MingCuteIcons.dashboard2),
+          leading: const Icon(Icons.speed_rounded),
           title: Text(speed == 1 ? context.t('Default') : '${speed}x'),
           onTap: () {
             navigator.pop();
@@ -4695,7 +4700,7 @@ Future<void> _showSpeedMenu(BuildContext context, WidgetRef ref) async {
                 Widget? child,
               ) => ListTile(
                 selected: value.playbackSpeed == speed,
-                leading: const Icon(MingCuteIcons.dashboard2),
+                leading: const Icon(Icons.speed_rounded),
                 title: Text(speed == 1 ? context.t('Default') : '${speed}x'),
                 onTap: () {
                   navigator.pop();
@@ -4718,7 +4723,6 @@ Future<void> _showEpisodes(
       ListTile(title: Text(context.t('No episode data was provided.'))),
     for (final Season season in item?.seasons ?? const <Season>[])
       ExpansionTile(
-        trailing: const AppExpansionChevron(),
         initiallyExpanded:
             item!.seasons.length == 1 ||
             season.episodes.any((Episode e) => e.id == currentHref),
@@ -4737,7 +4741,7 @@ Future<void> _showEpisodes(
                     )
                   : null,
               trailing: episode.id == currentHref
-                  ? const Icon(MingCuteIcons.playFill)
+                  ? const Icon(Icons.play_arrow_rounded)
                   : null,
               onTap: onSelect == null || episode.id == currentHref
                   ? null
@@ -4778,7 +4782,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         ListTile(
-          leading: const Icon(MingCuteIcons.chip),
+          leading: const Icon(Icons.smart_display_rounded),
           title: Text(context.t('Player engine')),
           subtitle: Text(
             '${context.t(selectedBackend.title)} · '
@@ -4821,7 +4825,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         ),
         SwitchListTile(
           value: settings.seekPreviewsEnabled,
-          secondary: const Icon(MingCuteIcons.pic),
+          secondary: const Icon(Icons.image_rounded),
           title: Text(context.t('Player progress preview')),
           subtitle: Text(
             context.t(
@@ -4834,7 +4838,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         ),
         if (settings.seekPreviewsEnabled)
           ListTile(
-            leading: const Icon(MingCuteIcons.layers2),
+            leading: const Icon(Icons.auto_awesome_motion_rounded),
             title: Text(context.t('Seek previews')),
             subtitle: Text(
               '${context.t(settings.seekPreviewMode.title)} · '
@@ -4874,10 +4878,10 @@ class _PlayerSettingsTiles extends ConsumerWidget {
             },
           ),
         ListTile(
-          leading: const Icon(MingCuteIcons.keyboard),
+          leading: const Icon(Icons.keyboard_rounded),
           title: Text(context.t('Keyboard shortcuts')),
           subtitle: Text(context.t('Keys & touch gestures')),
-          trailing: const Icon(MingCuteIcons.right),
+          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => _showMenuSheet(context, 'Player controls', <Widget>[
             PlayerShortcutsView(
               seekSeconds: settings.seekInterval.inSeconds,
@@ -4900,7 +4904,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         ),
         SwitchListTile(
           value: settings.useAniSkip,
-          secondary: const Icon(MingCuteIcons.stopwatch),
+          secondary: const Icon(Icons.av_timer_rounded),
           title: Text(context.t('Use AniSkip')),
           subtitle: Text(context.t('Fetch OP/ED times from AniSkip & Anira')),
           onChanged: (bool value) =>
@@ -4908,7 +4912,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         ),
         if (settings.useAniSkip)
           ListTile(
-            leading: const Icon(MingCuteIcons.folderOpen),
+            leading: const Icon(Icons.source_rounded),
             title: Text(context.t('Skip marks source')),
             subtitle: Text(
               settings.skipMarkersSource == SkipMarkersSource.addon
@@ -4961,7 +4965,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
           ),
         SwitchListTile(
           value: settings.autoSkipOpening,
-          secondary: const Icon(MingCuteIcons.skipForwardFill),
+          secondary: const Icon(Icons.skip_next_rounded),
           title: Text(context.t('Auto-skip OP')),
           onChanged: (bool value) => ref
               .read(playerSettingsProvider.notifier)
@@ -4970,7 +4974,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         if (!settings.autoSkipOpening)
           SwitchListTile(
             value: settings.showSkipOpeningButton,
-            secondary: const Icon(MingCuteIcons.fastForwardFill),
+            secondary: const Icon(Icons.fast_forward_rounded),
             title: Text(context.t('Skip OP button')),
             onChanged: (bool value) => ref
                 .read(playerSettingsProvider.notifier)
@@ -4978,7 +4982,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
           ),
         SwitchListTile(
           value: settings.autoSkipEnding,
-          secondary: const Icon(MingCuteIcons.skipForwardFill),
+          secondary: const Icon(Icons.skip_next_rounded),
           title: Text(context.t('Auto-skip ED')),
           onChanged: (bool value) => ref
               .read(playerSettingsProvider.notifier)
@@ -4987,7 +4991,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         if (!settings.autoSkipEnding)
           SwitchListTile(
             value: settings.showSkipEndingButton,
-            secondary: const Icon(MingCuteIcons.chevronLast),
+            secondary: const Icon(Icons.last_page_rounded),
             title: Text(context.t('Skip ED button')),
             onChanged: (bool value) => ref
                 .read(playerSettingsProvider.notifier)
@@ -4995,7 +4999,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
           ),
         SwitchListTile(
           value: settings.autoplayNext,
-          secondary: const Icon(MingCuteIcons.playCircle),
+          secondary: const Icon(Icons.play_circle_outline_rounded),
           title: Text(context.t('Auto next episode')),
           onChanged: (bool value) =>
               ref.read(playerSettingsProvider.notifier).setAutoplayNext(value),
@@ -5003,7 +5007,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         if (!settings.autoplayNext)
           SwitchListTile(
             value: settings.showNextEpisodeButton,
-            secondary: const Icon(MingCuteIcons.skipForwardFill),
+            secondary: const Icon(Icons.skip_next_rounded),
             title: Text(context.t('Next episode button')),
             onChanged: (bool value) => ref
                 .read(playerSettingsProvider.notifier)
@@ -5012,7 +5016,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         if (DiscordRpcService.isSupported)
           SwitchListTile(
             value: settings.discordRpcEnabled,
-            secondary: const Icon(MingCuteIcons.discord),
+            secondary: const Icon(Icons.hub_rounded),
             title: Text(context.t('Discord RPC')),
             subtitle: Text(
               context.t(
@@ -5025,7 +5029,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
           ),
         SwitchListTile(
           value: settings.autoAnilistSync,
-          secondary: const Icon(MingCuteIcons.refresh1),
+          secondary: const Icon(Icons.sync_rounded),
           title: Text(context.t('Auto Progress')),
           subtitle: Text(
             context.t(
@@ -5038,7 +5042,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         ),
         SwitchListTile(
           value: settings.horizontalSwipeSeekEnabled,
-          secondary: const Icon(MingCuteIcons.transferHorizontal),
+          secondary: const Icon(Icons.swipe_rounded),
           title: Text(context.t('Horizontal swipe seeking')),
           subtitle: Text(
             context.t('Drag horizontally across the player to seek.'),
@@ -5050,7 +5054,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS)
           SwitchListTile(
             value: settings.macosEdgeToEdgeFullscreen,
-            secondary: const Icon(MingCuteIcons.fullscreen),
+            secondary: const Icon(Icons.fullscreen_rounded),
             title: Text(context.t('Use the entire display in fullscreen')),
             subtitle: Text(
               context.t(
@@ -5062,7 +5066,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
                 .setMacosEdgeToEdgeFullscreen,
           ),
         ListTile(
-          leading: const Icon(MingCuteIcons.arrowsRight),
+          leading: const Icon(Icons.keyboard_double_arrow_right_rounded),
           title: Text(context.t('Seek interval')),
           subtitle: Text('${settings.seekInterval.inSeconds}s'),
           onTap: () async {
@@ -5115,7 +5119,7 @@ class _SubtitleAppearanceTiles extends ConsumerWidget {
         const Divider(height: 24),
         const _MenuSectionHeader('Appearance'),
         ListTile(
-          leading: const Icon(MingCuteIcons.fontSize),
+          leading: const Icon(Icons.format_size_rounded),
           title: Text(context.t('Font size')),
           trailing: _StepRow(
             value: '${s.subtitleFontSize.round()}px',
@@ -5131,7 +5135,7 @@ class _SubtitleAppearanceTiles extends ConsumerWidget {
         // tiles become +/- steppers instead.
         if (TvPlatform.isAndroidTv)
           ListTile(
-            leading: const Icon(MingCuteIcons.alignBottom),
+            leading: const Icon(Icons.vertical_align_bottom_rounded),
             title: Text(context.t('Position')),
             trailing: _StepRow(
               value: s.subtitleBottomOffset.round().toString(),
@@ -5149,7 +5153,7 @@ class _SubtitleAppearanceTiles extends ConsumerWidget {
           )
         else
           ListTile(
-            leading: const Icon(MingCuteIcons.alignBottom),
+            leading: const Icon(Icons.vertical_align_bottom_rounded),
             title: Text(context.t('Position')),
             subtitle: Slider(
               value: s.subtitleBottomOffset.clamp(20.0, 300.0),
@@ -5161,7 +5165,7 @@ class _SubtitleAppearanceTiles extends ConsumerWidget {
             ),
           ),
         ListTile(
-          leading: const Icon(MingCuteIcons.palette),
+          leading: const Icon(Icons.palette_rounded),
           title: Text(context.t('Text color')),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
@@ -5194,14 +5198,14 @@ class _SubtitleAppearanceTiles extends ConsumerWidget {
           ),
         ),
         SwitchListTile(
-          secondary: const Icon(MingCuteIcons.drop2),
+          secondary: const Icon(Icons.opacity_rounded),
           title: Text(context.t('Text background')),
           value: s.subtitleHasBackground,
           onChanged: (bool v) => ctrl.setSubtitleHasBackground(v),
         ),
         if (s.subtitleHasBackground && TvPlatform.isAndroidTv)
           ListTile(
-            leading: const Icon(MingCuteIcons.contrast),
+            leading: const Icon(Icons.blur_on_rounded),
             title: Text(context.t('Background opacity')),
             trailing: _StepRow(
               value: '${(s.subtitleBackgroundOpacity * 100).round()}%',
@@ -5219,7 +5223,7 @@ class _SubtitleAppearanceTiles extends ConsumerWidget {
           )
         else if (s.subtitleHasBackground)
           ListTile(
-            leading: const Icon(MingCuteIcons.contrast),
+            leading: const Icon(Icons.blur_on_rounded),
             title: Text(context.t('Background opacity')),
             subtitle: Slider(
               value: s.subtitleBackgroundOpacity.clamp(0.0, 1.0),
@@ -5229,7 +5233,7 @@ class _SubtitleAppearanceTiles extends ConsumerWidget {
             ),
           ),
         ListTile(
-          leading: const Icon(MingCuteIcons.time),
+          leading: const Icon(Icons.schedule_rounded),
           title: Text(context.t('Delay')),
           trailing: _StepRow(
             value: '${s.subtitleDelay.inMilliseconds}ms',
@@ -5266,7 +5270,7 @@ class _StepRow extends StatelessWidget {
           width: 32,
           height: 32,
           child: IconButton(
-            icon: const Icon(MingCuteIcons.subtract),
+            icon: const Icon(Icons.remove_rounded),
             onPressed: onDecrement,
             iconSize: 18,
             padding: EdgeInsets.zero,
@@ -5284,7 +5288,7 @@ class _StepRow extends StatelessWidget {
           width: 32,
           height: 32,
           child: IconButton(
-            icon: const Icon(MingCuteIcons.add),
+            icon: const Icon(Icons.add_rounded),
             onPressed: onIncrement,
             iconSize: 18,
             padding: EdgeInsets.zero,
@@ -5331,7 +5335,7 @@ Future<void> _showMenuSheet(
                     sheetContext,
                   ).closeButtonTooltip,
                   onPressed: () => Navigator.of(sheetContext).pop(),
-                  icon: const Icon(MingCuteIcons.close),
+                  icon: const Icon(Icons.close_rounded),
                 ),
               ],
             ),
@@ -5442,7 +5446,7 @@ class _NativePipOverlay extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 const Icon(
-                  MingCuteIcons.miniplayer,
+                  Icons.picture_in_picture_alt_rounded,
                   color: Colors.white54,
                   size: 48,
                 ),
@@ -5552,7 +5556,7 @@ class _WindowPipOverlay extends StatelessWidget {
                     top: 8,
                     left: 8,
                     child: _MiniButton(
-                      icon: MingCuteIcons.close,
+                      icon: Icons.close_rounded,
                       size: 20,
                       onPressed: onExpand,
                     ),
@@ -5561,8 +5565,8 @@ class _WindowPipOverlay extends StatelessWidget {
                   Center(
                     child: _MiniButton(
                       icon: isPlaying
-                          ? MingCuteIcons.pauseFill
-                          : MingCuteIcons.playFill,
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
                       size: 44,
                       onPressed: onTogglePlay,
                     ),

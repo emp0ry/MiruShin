@@ -8,7 +8,6 @@ import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
@@ -162,7 +161,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                     tooltip: MaterialLocalizations.of(
                       context,
                     ).previousPageTooltip,
-                    icon: const Icon(MingCuteIcons.left),
+                    icon: const Icon(Icons.chevron_left),
                     onPressed: start.isAfter(DateUtils.dateOnly(DateTime.now()))
                         ? () {
                             final prev = DateTime(
@@ -181,7 +180,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                   ),
                   IconButton(
                     tooltip: MaterialLocalizations.of(context).nextPageTooltip,
-                    icon: const Icon(MingCuteIcons.right),
+                    icon: const Icon(Icons.chevron_right),
                     onPressed: end.isAfter(_calendarEnd(DateTime.now()))
                         ? null
                         : () => setState(() => _selectedDate = end),
@@ -215,7 +214,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
               )
             else if (agenda.isEmpty && !asyncItems.hasError)
               NeutralPlaceholder(
-                icon: MingCuteIcons.calendarX,
+                icon: Icons.event_busy_rounded,
                 title: context.t('No scheduled releases'),
                 message: context.t('Try another date or change your filters.'),
                 height: 260,
@@ -256,15 +255,13 @@ class _CalendarControls extends StatelessWidget {
       children: <Widget>[
         TextButton.icon(
           onPressed: onToday,
-          icon: const Icon(MingCuteIcons.calendar),
+          icon: const Icon(Icons.today_rounded),
           label: Text(context.t('Today')),
         ),
         OutlinedButton.icon(
           onPressed: () async {
             final DateTime? picked = await showDatePicker(
               context: context,
-              switchToInputEntryModeIcon: const Icon(MingCuteIcons.pencil),
-              switchToCalendarEntryModeIcon: const Icon(MingCuteIcons.calendar),
               initialDate:
                   selectedDate.isBefore(DateUtils.dateOnly(DateTime.now()))
                   ? DateTime.now()
@@ -276,7 +273,7 @@ class _CalendarControls extends StatelessWidget {
               onDateSelected(picked);
             }
           },
-          icon: const Icon(MingCuteIcons.calendarMonth),
+          icon: const Icon(Icons.calendar_month_rounded),
           label: Text(format.format(selectedDate)),
         ),
         SegmentedButton<String>(
@@ -415,14 +412,14 @@ class _CalendarDates extends StatelessWidget {
                   selected.isAfter(now) && !DateUtils.isSameDay(selected, now)
                   ? () => onSelected(bounded(page(-1)))
                   : null,
-              icon: const Icon(MingCuteIcons.left),
+              icon: const Icon(Icons.chevron_left_rounded),
             ),
             IconButton(
               tooltip: local.nextPageTooltip,
               onPressed: selected.isBefore(last)
                   ? () => onSelected(bounded(page(1)))
                   : null,
-              icon: const Icon(MingCuteIcons.right),
+              icon: const Icon(Icons.chevron_right_rounded),
             ),
           ],
         ),
@@ -633,7 +630,7 @@ class _CalendarDayGroup extends ConsumerWidget {
                     ),
                   ),
                   Icon(
-                    MingCuteIcons.right,
+                    Icons.chevron_right_rounded,
                     size: 17,
                     color: palette.textMutedColor,
                   ),

@@ -8,12 +8,10 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
-import '../../../core/widgets/app_menu_controls.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/media_poster_card.dart';
@@ -838,7 +836,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
             onPressed: mode == CatalogMode.anilist
                 ? _clearAdvancedFilter
                 : _clearTmdbAdvancedFilter,
-            icon: const Icon(MingCuteIcons.funnelX, size: 18),
+            icon: const Icon(Icons.filter_list_off_rounded, size: 18),
             label: Text(context.t('Clear filters')),
           ),
         OutlinedButton.icon(
@@ -857,7 +855,9 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
               ? _openFilterSheet
               : _openTmdbFilterSheet,
           icon: Icon(
-            hasAdvancedFilters ? MingCuteIcons.filter : MingCuteIcons.filter,
+            hasAdvancedFilters
+                ? Icons.filter_alt_rounded
+                : Icons.filter_alt_outlined,
             size: 18,
           ),
           label: Text(
@@ -881,12 +881,12 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: context.t('Search titles'),
-          prefixIcon: const Icon(MingCuteIcons.search),
+          prefixIcon: const Icon(Icons.search_rounded),
           suffixIcon: _query.isEmpty
               ? null
               : IconButton(
                   tooltip: context.t('Clear search'),
-                  icon: const Icon(MingCuteIcons.close),
+                  icon: const Icon(Icons.close_rounded),
                   onPressed: () {
                     _searchController.clear();
                     _setQuery('');
@@ -974,7 +974,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
               if (_error != null && items.isEmpty) {
                 return SliverToBoxAdapter(
                   child: NeutralPlaceholder(
-                    icon: MingCuteIcons.cloudOff,
+                    icon: Icons.cloud_off_rounded,
                     title: context.t('Discovery is offline'),
                     message: _error!,
                     height: 320,
@@ -988,7 +988,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
               if (items.isEmpty) {
                 return SliverToBoxAdapter(
                   child: NeutralPlaceholder(
-                    icon: MingCuteIcons.search,
+                    icon: Icons.manage_search_rounded,
                     title: context.t('No Results Yet'),
                     message: context.t(
                       _query.trim().isEmpty
@@ -1286,7 +1286,7 @@ class _DiscoveryFooter extends StatelessWidget {
             ? OutlinedButton.icon(
                 key: const ValueKey<String>('load-more'),
                 onPressed: onLoadMore,
-                icon: const Icon(MingCuteIcons.down),
+                icon: const Icon(Icons.expand_more_rounded),
                 label: Text(context.t('Load more')),
               )
             : Text(
@@ -1411,7 +1411,7 @@ class _FilterBar extends StatelessWidget {
       onSelected: onSelected,
       itemBuilder: (_) => [
         for (final filter in filters)
-          AppCheckedPopupMenuItem(
+          CheckedPopupMenuItem(
             value: filter,
             checked: selected == filter,
             child: Text(context.t(filter)),
@@ -1430,7 +1430,7 @@ class _FilterBar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(MingCuteIcons.down, size: 16),
+            const Icon(Icons.expand_more_rounded, size: 16),
           ],
         ),
       ),
@@ -1629,7 +1629,7 @@ class _DiscoveryAdvancedFilterSheetState
           controller: _tagSearch,
           decoration: InputDecoration(
             hintText: context.t('Search tags'),
-            prefixIcon: const Icon(MingCuteIcons.search),
+            prefixIcon: const Icon(Icons.search_rounded),
             isDense: true,
           ),
           onChanged: (_) => setState(() {}),
@@ -1650,7 +1650,6 @@ class _DiscoveryAdvancedFilterSheetState
                   _draft.tagNotIn.contains(tag.name),
             );
             return ExpansionTile(
-              trailing: const AppExpansionChevron(),
               key: PageStorageKey<String>(
                 'discovery-tag-category-${entry.key}',
               ),
@@ -1794,7 +1793,6 @@ class _DiscoveryAdvancedFilterSheetState
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
                       DropdownButton<int?>(
-                        icon: const Icon(MingCuteIcons.down),
                         isExpanded: true,
                         value: _draft.yearFrom,
                         items: years
@@ -1822,7 +1820,6 @@ class _DiscoveryAdvancedFilterSheetState
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
                       DropdownButton<int?>(
-                        icon: const Icon(MingCuteIcons.down),
                         isExpanded: true,
                         value: _draft.yearTo,
                         items: years
@@ -1925,7 +1922,6 @@ class _DiscoveryAdvancedFilterSheetState
             if (widget.loadingTags || widget.tags.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.lg),
               ExpansionTile(
-                trailing: const AppExpansionChevron(),
                 key: const PageStorageKey<String>('discovery-tag-filters'),
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -2268,7 +2264,6 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
                       DropdownButton<int?>(
-                        icon: const Icon(MingCuteIcons.down),
                         isExpanded: true,
                         value: _draft.yearFrom,
                         items: years
@@ -2296,7 +2291,6 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
                       DropdownButton<int?>(
-                        icon: const Icon(MingCuteIcons.down),
                         isExpanded: true,
                         value: _draft.yearTo,
                         items: years

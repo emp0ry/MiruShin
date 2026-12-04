@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
-import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/application/player_settings.dart';
 import 'package:mirushin/features/player/data/pip_controller.dart';
@@ -221,7 +220,7 @@ void main() {
         );
         if (mac) {
           expect(
-            tester.getTopLeft(find.byIcon(MingCuteIcons.arrowLeft)).dy,
+            tester.getTopLeft(find.byIcon(Icons.arrow_back_rounded)).dy,
             greaterThanOrEqualTo(38),
           );
           await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
@@ -285,7 +284,7 @@ void main() {
           expect(controller.lastNativePosition, 1234);
           expect(controller.lastSeek, const Duration(milliseconds: 1234));
         }
-        await tester.tap(find.byIcon(MingCuteIcons.settings4));
+        await tester.tap(find.byIcon(Icons.settings_rounded));
         await tester.pump(const Duration(milliseconds: 350));
         await tester.pumpAndSettle();
         final toggle = find.text('Use the entire display in fullscreen');
@@ -534,7 +533,7 @@ void main() {
 
     expect(setFullscreenCalls, contains(false));
     expect(find.byType(PlayerPage), findsOneWidget);
-    expect(find.byIcon(MingCuteIcons.fullscreenExit), findsWidgets);
+    expect(find.byIcon(Icons.fullscreen_exit_rounded), findsWidgets);
     expect(routeResult, isNull);
     expect(controller.stopCalls, 0);
 

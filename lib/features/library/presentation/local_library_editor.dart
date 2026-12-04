@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
@@ -40,14 +39,14 @@ class _LocalEditorSheet extends StatefulWidget {
 class _LocalEditorSheetState extends State<_LocalEditorSheet> {
   late LibraryStatus _status;
 
-  static const List<({LibraryStatus status, IconData icon})> _options =
-      <({LibraryStatus status, IconData icon})>[
-        (status: LibraryStatus.planned, icon: MingCuteIcons.bookmark),
-        (status: LibraryStatus.watching, icon: MingCuteIcons.playCircle),
-        (status: LibraryStatus.completed, icon: MingCuteIcons.checkCircle),
-        (status: LibraryStatus.dropped, icon: MingCuteIcons.closeCircle),
-        (status: LibraryStatus.favorite, icon: MingCuteIcons.heart),
-      ];
+  static const List<({LibraryStatus status, IconData icon})>
+  _options = <({LibraryStatus status, IconData icon})>[
+    (status: LibraryStatus.planned, icon: Icons.bookmark_outline_rounded),
+    (status: LibraryStatus.watching, icon: Icons.play_circle_outline_rounded),
+    (status: LibraryStatus.completed, icon: Icons.check_circle_outline_rounded),
+    (status: LibraryStatus.dropped, icon: Icons.cancel_outlined),
+    (status: LibraryStatus.favorite, icon: Icons.favorite_outline_rounded),
+  ];
 
   @override
   void initState() {
@@ -114,7 +113,7 @@ class _LocalEditorSheetState extends State<_LocalEditorSheet> {
                           remove: true,
                         ),
                       ),
-                      icon: const Icon(MingCuteIcons.delete2),
+                      icon: const Icon(Icons.delete_outline_rounded),
                       label: Text(context.t('Remove')),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: cs.error,

@@ -27,7 +27,6 @@ sources and review the font notices.
 ```sh
 python3 tool/design_assets/build_twemoji.py /path/to/resources assets/fonts lib/core/widgets/emoji_presentation_data.dart
 python3 tool/design_assets/build_typefaces.py /path/to/resources assets/fonts
-python3 tool/build_mingcute_font.py /path/to/pinned/mingcute-icons
 ```
 
 The local Twemoji fonts use COLR/CPAL vectors. Unicode cmap, GSUB and

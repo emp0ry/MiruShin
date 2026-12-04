@@ -7,7 +7,6 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../../settings/data/workspace_preferences_store.dart';
 import '../application/watch_party_connection_settings.dart';
 import '../application/watch_party_controller.dart';
@@ -277,7 +276,7 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: joining ? null : () => _join(_controller.text),
-                    icon: const Icon(MingCuteIcons.enterDoor),
+                    icon: const Icon(Icons.login_rounded),
                     label: Text(context.t('Join')),
                   ),
                   if (_scannerSupported) ...<Widget>[
@@ -286,8 +285,8 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
                       onPressed: () => setState(() => _scanning = !_scanning),
                       icon: Icon(
                         _scanning
-                            ? MingCuteIcons.keyboard
-                            : MingCuteIcons.qrcode,
+                            ? Icons.keyboard_rounded
+                            : Icons.qr_code_scanner_rounded,
                       ),
                       label: Text(
                         _scanning

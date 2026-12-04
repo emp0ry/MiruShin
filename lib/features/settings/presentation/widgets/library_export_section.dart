@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/localization/app_localizations.dart';
-import '../../../../core/icons/mingcute_icons.dart';
 import '../../../library/presentation/library_export_flow.dart';
 import '../../../profile/application/anilist_profile_export.dart';
 import 'settings_widgets.dart';
@@ -14,7 +13,7 @@ class LibraryExportSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => SettingsSection(
     title: context.t('Export'),
-    icon: MingCuteIcons.share2,
+    icon: Icons.ios_share_rounded,
     children: <Widget>[
       SettingsRow(
         title: context.t('Export (MyAnimeList)'),
@@ -27,7 +26,7 @@ class LibraryExportSection extends ConsumerWidget {
             ref,
             target: LibraryExportTarget.myAnimeList,
           ),
-          icon: const Icon(MingCuteIcons.fileDownload),
+          icon: const Icon(Icons.file_download_outlined),
           label: const Text('MyAnimeList'),
         ),
       ),
@@ -42,7 +41,7 @@ class LibraryExportSection extends ConsumerWidget {
             ref,
             target: LibraryExportTarget.shikimori,
           ),
-          icon: const Icon(MingCuteIcons.fileDownload),
+          icon: const Icon(Icons.file_download_outlined),
           label: const Text('Shikimori'),
         ),
       ),

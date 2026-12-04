@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../../app/localization/app_localizations.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import '../application/cloudflare_challenge_service.dart';
 import '../data/cloudflare_challenge.dart';
 
@@ -1095,7 +1094,7 @@ class _CloudflareChallengePageState extends State<CloudflareChallengePage>
           title: Text(context.t('Security check')),
           leading: IconButton(
             autofocus: true,
-            icon: const Icon(MingCuteIcons.close),
+            icon: const Icon(Icons.close_rounded),
             tooltip: context.t('Cancel'),
             onPressed: () => _finish(null),
           ),

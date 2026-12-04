@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/localization/app_localizations.dart';
-import '../../../core/icons/mingcute_icons.dart';
 import 'artwork_export.dart';
 
 const ValueKey<String> posterFullscreenViewerKey = ValueKey<String>(
@@ -129,7 +128,7 @@ Future<void> _showNetworkImageFullscreenViewer(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const Icon(MingCuteIcons.imageOff, color: Colors.white70),
+            const Icon(Icons.broken_image_outlined, color: Colors.white70),
             const SizedBox(height: 8),
             Text(
               context.t(unavailableLabelKey),
@@ -265,7 +264,7 @@ class _PosterFullscreenViewerState extends State<PosterFullscreenViewer> {
                       child: _PosterViewerButton(
                         key: posterViewerCloseKey,
                         tooltip: context.t('Close'),
-                        icon: MingCuteIcons.close,
+                        icon: Icons.close_rounded,
                         onPressed: () => Navigator.of(context).maybePop(),
                       ),
                     ),
@@ -283,7 +282,7 @@ class _PosterFullscreenViewerState extends State<PosterFullscreenViewer> {
                         child: _PosterViewerButton(
                           key: posterViewerDownloadKey,
                           tooltip: context.t('Download'),
-                          icon: MingCuteIcons.download2,
+                          icon: Icons.download_rounded,
                           busy: _downloading,
                           onPressed: _downloading ? null : _download,
                         ),
