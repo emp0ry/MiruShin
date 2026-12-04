@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../core/diagnostics/player_diagnostics.dart';
+import '../../../../core/widgets/compact_switch.dart';
 import '../../../profile/application/anilist_profile_export.dart';
 import '../../application/player_settings.dart';
 
@@ -53,7 +54,7 @@ class PlayerDiagnosticsControls extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SwitchListTile(
+        CompactSwitchTile(
           contentPadding: contentPadding,
           title: Text(context.t('Playback diagnostics')),
           subtitle: Text(

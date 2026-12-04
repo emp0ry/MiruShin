@@ -227,6 +227,7 @@ class AniListUserProfile {
     this.isFollowing = false,
     this.isFollower = false,
     this.isBlocked = false,
+    this.scoreFormat,
     this.animeStats = const AniListUserStatistics(),
     this.mangaStats = const AniListUserStatistics(),
   });
@@ -240,6 +241,7 @@ class AniListUserProfile {
   final bool isFollowing;
   final bool isFollower;
   final bool isBlocked;
+  final String? scoreFormat;
   final AniListUserStatistics animeStats;
   final AniListUserStatistics mangaStats;
 }

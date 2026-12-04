@@ -20,6 +20,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
+import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
@@ -654,6 +655,13 @@ class _HeroSection extends ConsumerWidget {
 
     Widget image(String url, Widget fallback, {BoxFit fit = BoxFit.cover}) {
       if (url.isEmpty) return fallback;
+      if (url == poster) {
+        return PosterImage(
+          imageUrl: url,
+          fit: fit,
+          errorWidget: (_, _, _) => fallback,
+        );
+      }
       return CachedNetworkImage(
         imageUrl: url,
         fit: fit,

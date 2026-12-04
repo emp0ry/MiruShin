@@ -82,11 +82,6 @@ void main() {
       final Positioned heroHairline = tester.widget<Positioned>(
         find.byKey(const ValueKey<String>('board-hero-bottom-hairline')),
       );
-      final List<Positioned> posterHairlines = tester
-          .widgetList<Positioned>(
-            find.byKey(const ValueKey<String>('media-poster-bottom-hairline')),
-          )
-          .toList();
       final ClipRRect heroClip = tester.widget<ClipRRect>(
         find.byKey(const ValueKey<String>('board-hero-clip')),
       );
@@ -116,10 +111,9 @@ void main() {
         isTrue,
       );
       expect(heroHairline.height, 1);
-      expect(posterHairlines, isNotEmpty);
       expect(
-        posterHairlines.every((Positioned hairline) => hairline.height == 1),
-        isTrue,
+        find.byKey(const ValueKey<String>('media-poster-bottom-hairline')),
+        findsNothing,
       );
       expect(tester.takeException(), isNull);
     },

@@ -1,7 +1,7 @@
 name: mirushin
 description: "New way to watch and discover media."
 publish_to: 'none'
-version: 3.0.5+118
+version: 3.0.6+119
 
 environment:
   sdk: ^3.11.4

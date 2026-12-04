@@ -76,10 +76,12 @@ Future<void> showNetworkPosterFullscreenViewer(
   BuildContext context, {
   required String imageUrl,
   required String title,
+  String? previewImageUrl,
 }) {
   return _showNetworkImageFullscreenViewer(
     context,
     imageUrl: imageUrl,
+    previewImageUrl: previewImageUrl,
     title: title,
     unavailableLabelKey: 'Poster unavailable',
     filenameSuffix: 'poster',
@@ -106,39 +108,116 @@ Future<void> _showNetworkImageFullscreenViewer(
   required String title,
   required String unavailableLabelKey,
   required String filenameSuffix,
+  String? previewImageUrl,
 }) {
-  final String originalImageUrl = maximumQualityArtworkUrl(imageUrl);
-  return showPosterFullscreenViewer(
+  final source = imageUrl.trim();
+  final preview = previewImageUrl?.trim();
+  return _showArtworkDialog(
     context,
-    title: title,
-    onDownload: (BuildContext dialogContext) => downloadArtworkImage(
-      dialogContext,
-      imageUrl: originalImageUrl,
+    (_) => _NetworkArtworkViewer(
       title: title,
+      sources: {
+        if (source.isNotEmpty) maximumQualityArtworkUrl(source),
+        if (preview != null && preview.isNotEmpty) preview,
+        if (source.isNotEmpty) source,
+      },
+      unavailableLabelKey: unavailableLabelKey,
       filenameSuffix: filenameSuffix,
     ),
-    poster: CachedNetworkImage(
-      imageUrl: originalImageUrl,
-      width: double.infinity,
-      height: double.infinity,
-      fit: BoxFit.contain,
-      placeholder: (BuildContext context, String url) =>
-          const Center(child: CircularProgressIndicator.adaptive()),
-      errorWidget: (BuildContext context, String url, Object error) => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(Icons.broken_image_outlined, color: Colors.white70),
-            const SizedBox(height: 8),
-            Text(
-              context.t(unavailableLabelKey),
-              style: const TextStyle(color: Colors.white70),
-            ),
-          ],
-        ),
-      ),
-    ),
   );
+}
+
+class _NetworkArtworkViewer extends StatefulWidget {
+  const _NetworkArtworkViewer({
+    required this.title,
+    required this.sources,
+    required this.unavailableLabelKey,
+    required this.filenameSuffix,
+  });
+
+  final String title;
+  final Set<String> sources;
+  final String unavailableLabelKey;
+  final String filenameSuffix;
+
+  @override
+  State<_NetworkArtworkViewer> createState() => _NetworkArtworkViewerState();
+}
+
+class _NetworkArtworkViewerState extends State<_NetworkArtworkViewer> {
+  Future<CachedNetworkImageProvider?>? _pending;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _pending ??= _load();
+  }
+
+  Future<CachedNetworkImageProvider?> _load() async {
+    for (final url in widget.sources) {
+      if (!mounted) return null;
+      final provider = CachedNetworkImageProvider(url);
+      var failed = false;
+      await precacheImage(provider, context, onError: (_, _) => failed = true);
+      if (!failed) return provider;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<CachedNetworkImageProvider?>(
+      future: _pending,
+      builder: (context, snapshot) {
+        final provider = snapshot.data;
+        return PosterFullscreenViewer(
+          title: widget.title,
+          onDownload: provider == null
+              ? null
+              : (dialogContext) => downloadArtworkImage(
+                  dialogContext,
+                  imageUrl: provider.url,
+                  title: widget.title,
+                  filenameSuffix: widget.filenameSuffix,
+                ),
+          poster: provider != null
+              ? Image(
+                  image: provider,
+                  fit: BoxFit.contain,
+                  excludeFromSemantics: true,
+                )
+              : snapshot.connectionState != ConnectionState.done
+              ? const Center(child: CircularProgressIndicator.adaptive())
+              : Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.broken_image_outlined,
+                        color: Colors.white70,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        context.t(widget.unavailableLabelKey),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(color: Colors.white70),
+                        textAlign: TextAlign.center,
+                      ),
+                      if (widget.sources.isNotEmpty)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => setState(() => _pending = _load()),
+                          child: Text(context.t('Retry')),
+                        ),
+                    ],
+                  ),
+                ),
+        );
+      },
+    );
+  }
 }
 
 Future<void> showPosterFullscreenViewer(
@@ -146,23 +225,26 @@ Future<void> showPosterFullscreenViewer(
   required String title,
   required Widget poster,
   PosterDownloadCallback? onDownload,
-}) {
+}) => _showArtworkDialog(
+  context,
+  (_) => PosterFullscreenViewer(
+    title: title,
+    poster: poster,
+    onDownload: onDownload,
+  ),
+);
+
+Future<void> _showArtworkDialog(BuildContext context, WidgetBuilder content) {
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.black,
     transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder:
-        (
-          BuildContext dialogContext,
-          Animation<double> animation,
-          Animation<double> secondaryAnimation,
-        ) => PosterFullscreenViewer(
-          title: title,
-          poster: poster,
-          onDownload: onDownload,
-        ),
+    pageBuilder: (dialogContext, _, _) => Material(
+      color: Colors.black,
+      child: Builder(builder: content),
+    ),
     transitionBuilder:
         (
           BuildContext context,

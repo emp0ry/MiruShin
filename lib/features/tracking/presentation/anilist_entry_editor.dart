@@ -12,6 +12,7 @@ import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
@@ -617,14 +618,14 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                 ),
                                 trailing: Text('$draftPriority'),
                               ),
-                              SwitchListTile.adaptive(
+                              CompactSwitchTile(
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(sheetContext.t('Private entry')),
                                 value: draftPrivate,
                                 onChanged: (bool value) =>
                                     setSheetState(() => draftPrivate = value),
                               ),
-                              SwitchListTile.adaptive(
+                              CompactSwitchTile(
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(
                                   sheetContext.t('Hide from status lists'),

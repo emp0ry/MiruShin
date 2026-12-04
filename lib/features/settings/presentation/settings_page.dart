@@ -22,6 +22,7 @@ import '../../../core/platform/tv_platform.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
@@ -1118,7 +1119,7 @@ class _DiscordRpcSection extends StatelessWidget {
           title: 'Enable Discord Rich Presence',
           subtitle:
               'Show what you are watching in Discord on desktop. Player Settings can still disable it per player.',
-          trailing: Switch(
+          trailing: CompactSwitch(
             value: settings.discordRpcEnabled,
             onChanged: controller.setDiscordRpcEnabled,
           ),
@@ -1165,7 +1166,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
             subtitle: context.t(
               'Off: use the built-in TMDB key. On: enter your own TMDB Read Access Token.',
             ),
-            trailing: Switch(
+            trailing: CompactSwitch(
               value: settings.tmdbUseCustomKey,
               onChanged: controller.setTmdbUseCustomKey,
             ),
@@ -1210,7 +1211,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
           //   subtitle: context.t(
           //     'Include +18 titles in TMDB search and discovery.',
           //   ),
-          //   trailing: Switch(
+          //   trailing: CompactSwitch(
           //     value: settings.tmdbShowAdultContent,
           //     onChanged: settings.tmdbEnabled
           //         ? controller.setTmdbShowAdultContent
@@ -1397,7 +1398,7 @@ class _TrackerConnectionsSection extends ConsumerWidget {
         ),
         SettingsRow(
           title: context.t('Use custom MyAnimeList credentials'),
-          trailing: Switch(
+          trailing: CompactSwitch(
             value: settings.malUseCustomCredentials,
             onChanged: controller.setMalUseCustomCredentials,
           ),
@@ -1444,7 +1445,7 @@ class _TrackerConnectionsSection extends ConsumerWidget {
         ),
         SettingsRow(
           title: context.t('Use custom Shikimori credentials'),
-          trailing: Switch(
+          trailing: CompactSwitch(
             value: settings.shikimoriUseCustomCredentials,
             onChanged: controller.setShikimoriUseCustomCredentials,
           ),
@@ -1724,14 +1725,14 @@ class _AppearanceSection extends StatelessWidget {
         ),
         SettingsRow(
           title: context.t('Compact mode'),
-          trailing: Switch(
+          trailing: CompactSwitch(
             value: settings.compactMode,
             onChanged: controller.setCompactMode,
           ),
         ),
         SettingsRow(
           title: context.t('Compact cards'),
-          trailing: Switch(
+          trailing: CompactSwitch(
             value: settings.compactCards,
             onChanged: controller.setCompactCards,
           ),
@@ -2624,7 +2625,7 @@ class _PlayerEngineSection extends ConsumerWidget {
           subtitle: context.t(
             'Show thumbnail previews while seeking. Turn off to save data.',
           ),
-          trailing: Switch(
+          trailing: CompactSwitch(
             value: settings.seekPreviewsEnabled,
             onChanged: controller.setSeekPreviewsEnabled,
           ),
@@ -2651,7 +2652,7 @@ class _PlayerEngineSection extends ConsumerWidget {
         SettingsRow(
           title: context.t('Horizontal swipe seeking'),
           subtitle: context.t('Drag horizontally across the player to seek.'),
-          trailing: Switch(
+          trailing: CompactSwitch(
             value: settings.horizontalSwipeSeekEnabled,
             onChanged: controller.setHorizontalSwipeSeekEnabled,
           ),
@@ -2662,7 +2663,7 @@ class _PlayerEngineSection extends ConsumerWidget {
             subtitle: context.t(
               'Fill the area beside the camera. Uses the current desktop. Pinch to fit the video.',
             ),
-            trailing: Switch(
+            trailing: CompactSwitch(
               value: settings.macosEdgeToEdgeFullscreen,
               onChanged: controller.setMacosEdgeToEdgeFullscreen,
             ),

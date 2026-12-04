@@ -11,7 +11,7 @@ void main() {
   });
 
   testWidgets(
-    'poster caption sits outside the clipped artwork and status badge',
+    'poster places metadata and status on the artwork and leaves the title below',
     (WidgetTester tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -33,13 +33,6 @@ void main() {
 
       expect(find.text('Completed'), findsOneWidget);
 
-      final Finder hairlineFinder = find.byKey(
-        const ValueKey<String>('media-poster-bottom-hairline'),
-      );
-      final Positioned hairline = tester.widget<Positioned>(hairlineFinder);
-      final ColoredBox hairlineBox = tester.widget<ColoredBox>(
-        find.descendant(of: hairlineFinder, matching: find.byType(ColoredBox)),
-      );
       final ClipRRect posterClip = tester.widget<ClipRRect>(
         find.byKey(const ValueKey<String>('media-poster-clip')),
       );
@@ -59,25 +52,14 @@ void main() {
       );
       expect(posterClip.clipBehavior, Clip.hardEdge);
       expect(posterStack.clipBehavior, Clip.hardEdge);
-      expect(
-        find.byKey(const ValueKey<String>('media-poster-left-hairline')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey<String>('media-poster-right-hairline')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(
-          const ValueKey<String>('media-poster-bottom-corner-hairline'),
-        ),
-        findsNothing,
-      );
-      expect(hairline.left, 0);
-      expect(hairline.right, 0);
-      expect(hairline.bottom, 0);
-      expect(hairline.height, 1);
-      expect(hairlineBox.color, const Color(0x8C000000));
+      final Rect year = tester.getRect(find.text('2026'));
+      final Rect rating = tester.getRect(find.text('8.6'));
+      expect(year.bottom, lessThan(art.bottom));
+      expect(rating.bottom, lessThan(art.bottom));
+      expect(year.left, lessThan(art.center.dx));
+      expect(rating.right, greaterThan(art.center.dx));
+      expect(year.center.dy, closeTo(rating.center.dy, 1));
+      expect(find.byIcon(Icons.star_rounded), findsOneWidget);
     },
   );
 }
@@ -92,7 +74,7 @@ MediaItem _item() {
     year: 2026,
     posterUrl: '',
     backdropUrl: '',
-    rating: 0,
+    rating: 8.6,
     genres: <String>[],
     sourceProvider: 'AniList',
     externalIds: <String, String>{'anilist': '1'},

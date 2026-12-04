@@ -31,8 +31,14 @@ class InboxButton extends ConsumerWidget {
       tooltip: context.t('Notifications'),
       icon: Badge.count(
         count: count,
+        maxCount: 99,
+        largeSize: 15,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        textStyle: Theme.of(
+          context,
+        ).textTheme.labelSmall?.copyWith(fontSize: 10, letterSpacing: 0),
         isLabelVisible: count > 0,
-        child: const Icon(Icons.notifications_outlined),
+        child: const Icon(Icons.notifications_outlined, size: 21),
       ),
       onPressed: () => context.push(AppRoutes.notifications),
     );
@@ -355,6 +361,7 @@ class _NotificationArtwork extends StatelessWidget {
     final imageUrl =
         [
               if (hasMedia) ...[
+                photo?['extraLarge'],
                 photo?['large'],
                 photo?['medium'],
               ] else ...[

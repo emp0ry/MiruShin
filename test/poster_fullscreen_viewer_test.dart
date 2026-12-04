@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
@@ -61,6 +63,53 @@ void main() {
           'https://s4.anilist.co/file/anilistcdn/media/anime/banner/example.jpg';
       expect(maximumQualityArtworkUrl(url), url);
     });
+  });
+
+  testWidgets('fullscreen artwork falls back to both preview and source URLs', (
+    tester,
+  ) async {
+    final fallbackCache = _MissingArtworkCache();
+    final previous = CachedNetworkImageProvider.defaultCacheManager;
+    CachedNetworkImageProvider.defaultCacheManager = fallbackCache;
+    addTearDown(
+      () => CachedNetworkImageProvider.defaultCacheManager = previous,
+    );
+    const source = 'https://image.tmdb.org/t/p/w500/failed-cover.png';
+    const preview = 'https://image.tmdb.org/t/p/w342/failed-cover.png';
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [AppLocalizations.delegate],
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: FilledButton(
+              onPressed: () => showNetworkPosterFullscreenViewer(
+                context,
+                imageUrl: source,
+                previewImageUrl: preview,
+                title: 'Test poster',
+              ),
+              child: const Text('Open poster'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open poster'));
+    await tester.pumpAndSettle();
+    expect(fallbackCache.requests, [
+      maximumQualityArtworkUrl(source),
+      preview,
+      source,
+    ]);
+    final unavailable = find.text('Poster unavailable');
+    expect(unavailable, findsOneWidget);
+    expect(
+      DefaultTextStyle.of(tester.element(unavailable)).style.decoration,
+      isNot(TextDecoration.underline),
+    );
+    expect(find.byKey(posterViewerDownloadKey), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
   });
 
   testWidgets('poster viewer fills the window and can be closed', (
@@ -265,4 +314,22 @@ Future<void> _openViewer(
   await tester.pumpAndSettle();
   await tester.tap(find.text('Open poster'));
   await tester.pumpAndSettle();
+}
+
+class _MissingArtworkCache implements BaseCacheManager {
+  final requests = <String>[];
+
+  @override
+  Stream<FileResponse> getFileStream(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+    bool withProgress = false,
+  }) async* {
+    requests.add(url);
+    throw HttpException('Fixture image missing', uri: Uri.parse(url));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

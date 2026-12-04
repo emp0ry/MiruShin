@@ -7,6 +7,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../catalog/application/catalog_mode.dart';
@@ -44,7 +45,7 @@ class DownloadedTab extends ConsumerWidget {
           ),
           child: GlassCard(
             padding: EdgeInsets.zero,
-            child: SwitchListTile.adaptive(
+            child: CompactSwitchTile(
               secondary: const Icon(Icons.auto_delete_outlined),
               title: Text(context.t('Auto-delete watched episodes')),
               subtitle: Text(

@@ -217,7 +217,7 @@ class AniListApiClient {
     bool markRead = false,
   }) async {
     const media =
-        'media { id type title { userPreferred } coverImage { large medium } }';
+        'media { id type title { userPreferred } coverImage { extraLarge large medium } }';
     const user = 'user { id name avatar { medium large } } context';
     const fields = {
       'Airing': 'episode $media',
@@ -347,7 +347,7 @@ class AniListApiClient {
   }
 
   static const _posterFields = '''
-    id idMal type title { romaji english native } coverImage { extraLarge }
+    id idMal type title { romaji english native } coverImage { extraLarge large medium }
     averageScore genres episodes chapters duration startDate { year } status isAdult
   ''';
 
@@ -1158,6 +1158,7 @@ class AniListApiClient {
           isFollower
           isBlocked
           siteUrl
+          mediaListOptions { scoreFormat }
           statistics {
             anime {
               count
@@ -2879,10 +2880,9 @@ class AniListApiClient {
     final int startYear = _int(
       _nested(json, const <String>['startDate', 'year']),
     );
-    final String cover = _nestedString(json, const <String>[
-      'coverImage',
-      'extraLarge',
-    ]);
+    final String cover = ['extraLarge', 'large', 'medium']
+        .map((size) => _nestedString(json, ['coverImage', size]).trim())
+        .firstWhere((url) => url.isNotEmpty, orElse: () => '');
     final String banner = _string(json['bannerImage']);
     final int? duration = _int(json['duration']) == 0
         ? null
@@ -2988,7 +2988,7 @@ class AniListApiClient {
       id: '$idPrefix:$id',
       title: title.isEmpty ? native : title,
       originalTitle: native.isEmpty ? romaji : native,
-      overview: _stripHtml(_string(json['description'])),
+      overview: _descriptionText(_string(json['description'])),
       type: mediaType == 'MANGA' ? MediaType.manga : MediaType.anime,
       year: startYear,
       posterUrl: cover,
@@ -3286,6 +3286,7 @@ class AniListApiClient {
       isFollowing: json['isFollowing'] == true,
       isFollower: json['isFollower'] == true,
       isBlocked: json['isBlocked'] == true,
+      scoreFormat: _nestedString(json, ['mediaListOptions', 'scoreFormat']),
       animeStats: _userStatisticsFromJson(statisticsMap['anime']),
       mangaStats: _userStatisticsFromJson(statisticsMap['manga']),
     );
@@ -3317,7 +3318,11 @@ class AniListApiClient {
         .whereType<Map<String, dynamic>>()
         .map(
           (Map<String, dynamic> json) => AniListStatisticValue(
-            label: _string(json[labelKey], fallback: '—'),
+            label: switch (json[labelKey]) {
+              final num number => number.toString(),
+              final String label => label.trim(),
+              _ => '',
+            },
             count: _int(json['count']),
             meanScore: (_num(json['meanScore']) ?? 0).toDouble(),
             minutesWatched: _int(json['minutesWatched']),
@@ -3482,7 +3487,7 @@ class AniListApiClient {
     type
     title { romaji english native }
     description(asHtml: false)
-    coverImage { extraLarge large color }
+    coverImage { extraLarge large medium color }
     bannerImage
     averageScore
     genres
@@ -3513,7 +3518,7 @@ class AniListApiClient {
     format
     title { romaji english native }
     description(asHtml: false)
-    coverImage { extraLarge large color }
+    coverImage { extraLarge large medium color }
     bannerImage
     averageScore
     genres
@@ -3548,7 +3553,7 @@ class AniListApiClient {
     format
     title { romaji english native }
     description(asHtml: false)
-    coverImage { extraLarge large color }
+    coverImage { extraLarge large medium color }
     bannerImage
     averageScore
     genres
@@ -3601,6 +3606,15 @@ class AniListApiClient {
         ? 'Entity'
         : '${lower[0].toUpperCase()}${lower.substring(1)}';
   }
+
+  static String _descriptionText(String value) => _stripHtml(
+    value
+        .replaceAll(RegExp(r'<br\s*/?\s*>', caseSensitive: false), '\n')
+        .replaceAll(
+          RegExp(r'</(?:p|div|li|blockquote)\s*>', caseSensitive: false),
+          '\n\n',
+        ),
+  ).replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
 
   static String _stripHtml(String value) {
     return value.replaceAll(RegExp('<[^>]*>'), '').replaceAll('&amp;', '&');

@@ -23,6 +23,7 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/widgets/adaptive_page.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
@@ -402,9 +403,9 @@ class _AddonCardControls extends ConsumerWidget {
           ),
           if (itemCount > 1)
             _AddonOrderControls(index: index, itemCount: itemCount),
-          Switch.adaptive(
+          CompactSwitch(
             value: addon.enabled,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            semanticLabel: addon.manifest.sourceName,
             onChanged: (bool value) => ref
                 .read(soraAddonsProvider.notifier)
                 .setEnabled(addon.id, value),

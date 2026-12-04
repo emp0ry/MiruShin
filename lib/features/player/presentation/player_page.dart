@@ -13,6 +13,7 @@ import '../../../app/theme/editorial_theme.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/utils/app_wakelock.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../watch_party/application/watch_party_controller.dart';
 import '../../watch_party/domain/watch_party_models.dart';
@@ -4823,7 +4824,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
             }
           },
         ),
-        SwitchListTile(
+        CompactSwitchTile(
           value: settings.seekPreviewsEnabled,
           secondary: const Icon(Icons.image_rounded),
           title: Text(context.t('Player progress preview')),
@@ -4902,7 +4903,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
             ),
           ]),
         ),
-        SwitchListTile(
+        CompactSwitchTile(
           value: settings.useAniSkip,
           secondary: const Icon(Icons.av_timer_rounded),
           title: Text(context.t('Use AniSkip')),
@@ -4963,7 +4964,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               }
             },
           ),
-        SwitchListTile(
+        CompactSwitchTile(
           value: settings.autoSkipOpening,
           secondary: const Icon(Icons.skip_next_rounded),
           title: Text(context.t('Auto-skip OP')),
@@ -4972,7 +4973,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               .setAutoSkipOpening(value),
         ),
         if (!settings.autoSkipOpening)
-          SwitchListTile(
+          CompactSwitchTile(
             value: settings.showSkipOpeningButton,
             secondary: const Icon(Icons.fast_forward_rounded),
             title: Text(context.t('Skip OP button')),
@@ -4980,7 +4981,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
                 .read(playerSettingsProvider.notifier)
                 .setShowSkipOpeningButton(value),
           ),
-        SwitchListTile(
+        CompactSwitchTile(
           value: settings.autoSkipEnding,
           secondary: const Icon(Icons.skip_next_rounded),
           title: Text(context.t('Auto-skip ED')),
@@ -4989,7 +4990,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               .setAutoSkipEnding(value),
         ),
         if (!settings.autoSkipEnding)
-          SwitchListTile(
+          CompactSwitchTile(
             value: settings.showSkipEndingButton,
             secondary: const Icon(Icons.last_page_rounded),
             title: Text(context.t('Skip ED button')),
@@ -4997,7 +4998,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
                 .read(playerSettingsProvider.notifier)
                 .setShowSkipEndingButton(value),
           ),
-        SwitchListTile(
+        CompactSwitchTile(
           value: settings.autoplayNext,
           secondary: const Icon(Icons.play_circle_outline_rounded),
           title: Text(context.t('Auto next episode')),
@@ -5005,7 +5006,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               ref.read(playerSettingsProvider.notifier).setAutoplayNext(value),
         ),
         if (!settings.autoplayNext)
-          SwitchListTile(
+          CompactSwitchTile(
             value: settings.showNextEpisodeButton,
             secondary: const Icon(Icons.skip_next_rounded),
             title: Text(context.t('Next episode button')),
@@ -5014,7 +5015,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
                 .setShowNextEpisodeButton(value),
           ),
         if (DiscordRpcService.isSupported)
-          SwitchListTile(
+          CompactSwitchTile(
             value: settings.discordRpcEnabled,
             secondary: const Icon(Icons.hub_rounded),
             title: Text(context.t('Discord RPC')),
@@ -5027,7 +5028,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
                 .read(playerSettingsProvider.notifier)
                 .setDiscordRpcEnabled(value),
           ),
-        SwitchListTile(
+        CompactSwitchTile(
           value: settings.autoAnilistSync,
           secondary: const Icon(Icons.sync_rounded),
           title: Text(context.t('Auto Progress')),
@@ -5040,7 +5041,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               .read(playerSettingsProvider.notifier)
               .setAutoAnilistSync(value),
         ),
-        SwitchListTile(
+        CompactSwitchTile(
           value: settings.horizontalSwipeSeekEnabled,
           secondary: const Icon(Icons.swipe_rounded),
           title: Text(context.t('Horizontal swipe seeking')),
@@ -5052,7 +5053,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               .setHorizontalSwipeSeekEnabled(value),
         ),
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS)
-          SwitchListTile(
+          CompactSwitchTile(
             value: settings.macosEdgeToEdgeFullscreen,
             secondary: const Icon(Icons.fullscreen_rounded),
             title: Text(context.t('Use the entire display in fullscreen')),
@@ -5197,7 +5198,7 @@ class _SubtitleAppearanceTiles extends ConsumerWidget {
                 .toList(growable: false),
           ),
         ),
-        SwitchListTile(
+        CompactSwitchTile(
           secondary: const Icon(Icons.opacity_rounded),
           title: Text(context.t('Text background')),
           value: s.subtitleHasBackground,

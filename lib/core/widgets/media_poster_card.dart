@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_animations.dart';
 import '../../app/theme/app_fonts.dart';
 import '../../app/theme/app_radius.dart';
-import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../features/catalog/application/catalog_mode.dart';
 import '../../shared/models/media_item.dart';
@@ -14,7 +14,6 @@ import 'poster_image.dart';
 import 'skeleton_box.dart';
 import 'tv_focusable.dart';
 
-const Color _posterHairlineColor = Color(0x8C000000);
 const double _posterCorner = 6;
 
 class MediaPosterCard extends ConsumerStatefulWidget {
@@ -41,8 +40,10 @@ class MediaPosterCard extends ConsumerStatefulWidget {
 
   static double extentFor(BuildContext context, double width) {
     final TextScaler scale = MediaQuery.textScalerOf(context);
-    return width * 1.48 + 12 + scale.scale(14) * 2.55 + scale.scale(12) * 1.4;
+    return width * 1.48 + 7 + _titleHeight(scale);
   }
+
+  static double _titleHeight(TextScaler scale) => scale.scale(14) * 2.65;
 
   @override
   ConsumerState<MediaPosterCard> createState() => _MediaPosterCardState();
@@ -62,11 +63,10 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
       AppAnimations.quick,
     );
     final theme = Theme.of(context);
-    final String facts = <String>[
-      if (item.year > 0) item.year.toString(),
-      if (mode != CatalogMode.anilist) context.t(item.type.labelKey),
-    ].join(' · ');
+    final String locale = Localizations.localeOf(context).toString();
     final bool rated = item.rating > 0 && item.rating <= 10;
+    final bool hasYear = item.year > 0;
+    final Color overlay = Colors.black.withValues(alpha: .66);
     final Widget art = ClipRRect(
       key: const ValueKey<String>('media-poster-clip'),
       borderRadius: BorderRadius.circular(_posterCorner),
@@ -86,14 +86,55 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
               placeholder: (_, _) => const SkeletonBox(radius: _posterCorner),
               errorWidget: (_, _, _) => const _PosterFallback(),
             ),
-          const Positioned(
-            key: ValueKey<String>('media-poster-bottom-hairline'),
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 1,
-            child: ColoredBox(color: _posterHairlineColor),
-          ),
+          if (hasYear || rated)
+            Positioned(
+              left: 6,
+              right: 6,
+              bottom: widget.watchProgress == null ? 6 : 9,
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final metadata = <Widget>[
+                    if (hasYear)
+                      _PosterFact(
+                        label: NumberFormat('0', locale).format(item.year),
+                        color: overlay,
+                      ),
+                    if (rated)
+                      _PosterFact(
+                        label: NumberFormat('0.0', locale).format(item.rating),
+                        color: overlay,
+                        icon: Icons.star_rounded,
+                      ),
+                  ];
+                  if (box.maxWidth <
+                      92 * MediaQuery.textScalerOf(context).scale(11) / 11) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (hasYear)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: metadata.first,
+                          ),
+                        if (rated)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: metadata.last,
+                          ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    textDirection: TextDirection.ltr,
+                    children: [
+                      if (hasYear) metadata.first else const SizedBox.shrink(),
+                      if (rated) metadata.last,
+                    ],
+                  );
+                },
+              ),
+            ),
           if (widget.watchProgress != null)
             Positioned(
               left: 0,
@@ -152,62 +193,26 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
               Expanded(child: art),
               const SizedBox(height: 7),
               SizedBox(
-                height:
-                    MediaQuery.textScalerOf(context).scale(14) * 2.65 +
-                    (widget.compact
-                        ? 0
-                        : MediaQuery.textScalerOf(context).scale(12) * 1.4 + 2),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppText(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppFonts.forMediaTitle(
-                        item,
-                        theme.textTheme.titleSmall?.copyWith(
-                          color: _hovered
-                              ? accent
-                              : theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w500,
-                          fontSize: 14,
-                          height: 1.25,
-                          letterSpacing: -0.15,
-                        ),
-                      ),
+                height: MediaPosterCard._titleHeight(
+                  MediaQuery.textScalerOf(context),
+                ),
+                child: AppText(
+                  item.title,
+                  semanticsLabel: mode == CatalogMode.anilist
+                      ? null
+                      : '${item.title}, ${context.t(item.type.labelKey)}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFonts.forMediaTitle(
+                    item,
+                    theme.textTheme.titleSmall?.copyWith(
+                      color: _hovered ? accent : theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14,
+                      height: 1.25,
+                      letterSpacing: -0.15,
                     ),
-                    const SizedBox(height: 1),
-                    if (!widget.compact && (facts.isNotEmpty || rated))
-                      DefaultTextStyle(
-                        style: theme.textTheme.labelMedium!.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 12,
-                          height: 1.4,
-                          fontWeight: FontWeight.w400,
-                        ),
-                        child: Row(
-                          children: <Widget>[
-                            Expanded(
-                              child: Text(
-                                facts,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (rated) ...<Widget>[
-                              Icon(
-                                Icons.star_rounded,
-                                size: 13,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 2),
-                              Text(item.rating.toStringAsFixed(1)),
-                            ],
-                          ],
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ],
@@ -229,25 +234,57 @@ class _PosterStatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.62),
         borderRadius: AppRadius.all(AppRadius.sm),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         child: AppText(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.labelSmall?.copyWith(
             color: Colors.white,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0,
           ),
         ),
       ),
     );
   }
+}
+
+class _PosterFact extends StatelessWidget {
+  const _PosterFact({required this.label, required this.color, this.icon});
+
+  final String label;
+  final Color color;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: ShapeDecoration(color: color, shape: const StadiumBorder()),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, color: Colors.white, size: 11),
+            const SizedBox(width: 2),
+          ],
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Colors.white,
+              fontSize: 11,
+              height: 1.15,
+              letterSpacing: 0,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ProgressBar extends StatelessWidget {

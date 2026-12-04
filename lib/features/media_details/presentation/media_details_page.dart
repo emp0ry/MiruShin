@@ -18,11 +18,13 @@ import '../../../core/platform/url_opener.dart';
 import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/expandable_description.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
+import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -374,26 +376,8 @@ String _personalStatusLabel(WidgetRef ref, MediaItem item, CatalogMode mode) {
   return '';
 }
 
-String _formatMediaFormat(String raw) {
-  final String value = raw.trim();
-  if (value.isEmpty) return '';
-  return switch (value.toUpperCase()) {
-    'TV' => 'TV',
-    'TV_SHORT' => 'TV Short',
-    'MOVIE' => 'Movie',
-    'SPECIAL' => 'Special',
-    'OVA' => 'OVA',
-    'ONA' => 'ONA',
-    'MUSIC' => 'Music',
-    'MANGA' => 'Manga',
-    'NOVEL' => 'Novel',
-    'ONE_SHOT' => 'One Shot',
-    _ => _titleCaseToken(value),
-  };
-}
-
 String _mediaKindLabel(MediaItem item, {String? fallbackFormat}) {
-  final String format = _formatMediaFormat(
+  final String format = mediaFormatLabel(
     item.externalIds['anilist_format'] ??
         item.externalIds['mal_media_type'] ??
         fallbackFormat ??
@@ -559,7 +543,7 @@ class _OverviewPanel extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           SectionHeader(title: context.t('Overview')),
-          AppText(item.overview, style: Theme.of(context).textTheme.bodyLarge),
+          ExpandableDescription(key: ValueKey(item.id), text: item.overview),
           if (chips.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.lg),
             Wrap(
@@ -635,14 +619,6 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
 
   static String _fmtStatus(String s) => mediaStatusOrFallback(s);
 
-  static String _fmtCountry(String c) => switch (c.toUpperCase()) {
-    'JP' => 'Japan',
-    'CN' => 'China',
-    'KR' => 'South Korea',
-    'TW' => 'Taiwan',
-    _ => c,
-  };
-
   static String _fmtNum(String raw) {
     final int? n = int.tryParse(raw);
     if (n == null) return raw;
@@ -679,7 +655,7 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
             (
               icon: Icons.flag_outlined,
               label: 'Origin',
-              value: _fmtCountry(_ext['anilist_country']!),
+              value: mediaCountryLabel(_ext['anilist_country']!),
             ),
           if (source != null)
             (
@@ -1184,7 +1160,7 @@ class _PosterPreview extends StatelessWidget {
         ? DecoratedBox(
             decoration: BoxDecoration(gradient: palette.posterFallbackGradient),
           )
-        : CachedNetworkImage(
+        : PosterImage(
             imageUrl: item.posterUrl,
             fit: BoxFit.cover,
             placeholder: (BuildContext context, String url) =>
@@ -1213,6 +1189,12 @@ class _PosterPreview extends StatelessWidget {
                   onTap: () => showNetworkPosterFullscreenViewer(
                     context,
                     imageUrl: item.posterUrl,
+                    previewImageUrl: PosterImage.sourceForLayout(
+                      context,
+                      item.posterUrl,
+                      width: width,
+                      height: height,
+                    ),
                     title: item.title,
                   ),
                   child: poster,
@@ -1912,9 +1894,8 @@ class _AnimeThemePoster extends StatelessWidget {
           if (imageUrl.isNotEmpty)
             ClipRRect(
               borderRadius: AppRadius.all(AppRadius.sm),
-              child: CachedNetworkImage(
+              child: PosterImage(
                 imageUrl: imageUrl,
-                fit: BoxFit.cover,
                 errorWidget: (_, _, _) => _PosterFallback(title),
               ),
             )
@@ -2327,12 +2308,13 @@ class _SeasonTile extends ConsumerWidget {
             if (season.posterUrl.isNotEmpty)
               ClipRRect(
                 borderRadius: AppRadius.all(AppRadius.sm),
-                child: CachedNetworkImage(
-                  imageUrl: season.posterUrl,
+                child: SizedBox(
                   width: 48,
                   height: 68,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, _, _) => _PosterFallback(season.name),
+                  child: PosterImage(
+                    imageUrl: season.posterUrl,
+                    errorWidget: (_, _, _) => _PosterFallback(season.name),
+                  ),
                 ),
               )
             else

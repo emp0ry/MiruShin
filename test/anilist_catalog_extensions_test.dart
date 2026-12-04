@@ -71,7 +71,7 @@ void main() {
                 reset.add(vars['read']);
                 expect(
                   o.data['query'],
-                  contains('coverImage { large medium }'),
+                  contains('coverImage { extraLarge large medium }'),
                 );
                 expect(o.data['query'], contains('avatar { medium large }'));
               }

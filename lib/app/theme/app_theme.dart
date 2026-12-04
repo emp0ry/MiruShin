@@ -13,17 +13,12 @@ abstract final class AppTheme {
     Locale? locale,
   }) {
     final AppThemeExtension palette = AppThemeExtension.dark();
-    final ColorScheme scheme =
-        ColorScheme.fromSeed(
-          seedColor: accent,
-          brightness: Brightness.dark,
-        ).copyWith(
-          primary: accent,
-          secondary: AppColors.accentViolet,
-          surface: palette.surfaceColor,
-          onSurface: palette.textPrimaryColor,
-          error: AppColors.danger,
-        );
+    final scheme = _surfaceScheme(
+      accent: accent,
+      brightness: Brightness.dark,
+      background: AppColors.background,
+      palette: palette,
+    );
 
     return _base(
       brightness: Brightness.dark,
@@ -39,22 +34,17 @@ abstract final class AppTheme {
     Locale? locale,
   }) {
     final AppThemeExtension palette = AppThemeExtension.light();
-    final ColorScheme scheme =
-        ColorScheme.fromSeed(
-          seedColor: accent,
-          brightness: Brightness.light,
-        ).copyWith(
-          primary: accent,
-          secondary: AppColors.accentViolet,
-          surface: palette.surfaceColor,
-          onSurface: palette.textPrimaryColor,
-          error: AppColors.danger,
-        );
+    final scheme = _surfaceScheme(
+      accent: accent,
+      brightness: Brightness.light,
+      background: AppColors.lightBackground,
+      palette: palette,
+    );
 
     return _base(
       brightness: Brightness.light,
       colorScheme: scheme,
-      scaffoldBackgroundColor: const Color(0xFFF3F6FB),
+      scaffoldBackgroundColor: AppColors.lightBackground,
       palette: palette,
       locale: locale,
     );
@@ -65,17 +55,12 @@ abstract final class AppTheme {
     Locale? locale,
   }) {
     final AppThemeExtension palette = AppThemeExtension.oled();
-    final ColorScheme scheme =
-        ColorScheme.fromSeed(
-          seedColor: accent,
-          brightness: Brightness.dark,
-        ).copyWith(
-          primary: accent,
-          secondary: AppColors.accentViolet,
-          surface: palette.surfaceColor,
-          onSurface: palette.textPrimaryColor,
-          error: AppColors.danger,
-        );
+    final scheme = _surfaceScheme(
+      accent: accent,
+      brightness: Brightness.dark,
+      background: Colors.black,
+      palette: palette,
+    );
 
     return _base(
       brightness: Brightness.dark,
@@ -83,6 +68,49 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: Colors.black,
       palette: palette,
       locale: locale,
+    );
+  }
+
+  static ColorScheme _surfaceScheme({
+    required Color accent,
+    required Brightness brightness,
+    required Color background,
+    required AppThemeExtension palette,
+  }) {
+    final dark = brightness == Brightness.dark;
+    final surface = palette.surfaceColor;
+    final raised = palette.surfaceSoftColor;
+    final ink = palette.textPrimaryColor;
+    final outline = Color.alphaBlend(
+      ink.withValues(alpha: dark ? .11 : .14),
+      surface,
+    );
+    final highest = Color.lerp(raised, ink, dark ? .075 : .06)!;
+    return ColorScheme.fromSeed(
+      seedColor: accent,
+      brightness: brightness,
+    ).copyWith(
+      primary: accent,
+      surface: surface,
+      surfaceContainerLowest: dark ? background : surface,
+      surfaceContainerLow: dark
+          ? Color.lerp(background, surface, .64)!
+          : Color.lerp(surface, raised, .43)!,
+      surfaceContainer: surface,
+      surfaceContainerHigh: raised,
+      surfaceContainerHighest: highest,
+      surfaceDim: dark ? background : raised,
+      surfaceBright: dark ? highest : surface,
+      surfaceTint: Colors.transparent,
+      onSurface: ink,
+      onSurfaceVariant: palette.textSecondaryColor,
+      outline: palette.textMutedColor,
+      outlineVariant: outline,
+      inverseSurface: dark ? AppColors.lightBackground : AppColors.surfaceSoft,
+      onInverseSurface: dark
+          ? AppColors.lightTextPrimary
+          : AppColors.textPrimary,
+      error: AppColors.danger,
     );
   }
 
@@ -332,18 +360,6 @@ abstract final class AppTheme {
           side: WidgetStatePropertyAll<BorderSide>(
             BorderSide(color: palette.borderColor),
           ),
-        ),
-      ),
-      switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith(
-          (Set<WidgetState> states) => states.contains(WidgetState.selected)
-              ? colorScheme.primary
-              : palette.textMutedColor,
-        ),
-        trackColor: WidgetStateProperty.resolveWith(
-          (Set<WidgetState> states) => states.contains(WidgetState.selected)
-              ? colorScheme.primary.withValues(alpha: 0.32)
-              : palette.surfaceSoftColor,
         ),
       ),
       sliderTheme: SliderThemeData(

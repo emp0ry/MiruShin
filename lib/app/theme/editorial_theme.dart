@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'app_colors.dart';
 import 'app_theme_extension.dart';
 
 /// The application theme outside the playback route. It also supplies the
@@ -11,44 +10,31 @@ abstract final class EditorialTheme {
     final AppThemeExtension original =
         legacy.extension<AppThemeExtension>() ??
         (dark ? AppThemeExtension.dark() : AppThemeExtension.light());
-    final neutralDark = dark && legacy.scaffoldBackgroundColor != Colors.black;
-    final Color background = neutralDark
-        ? const Color(0xFF101114)
-        : legacy.scaffoldBackgroundColor;
-    final Color surface = neutralDark
-        ? const Color(0xFF1A1C20)
-        : original.surfaceColor;
-    final Color raised = neutralDark
-        ? const Color(0xFF23252A)
-        : original.surfaceSoftColor;
-    final Color line = Color.alphaBlend(
-      original.textPrimaryColor.withValues(alpha: dark ? 0.11 : 0.14),
-      surface,
-    );
+    final Color background = legacy.scaffoldBackgroundColor;
+    final Color surface = legacy.colorScheme.surface;
+    final Color raised = legacy.colorScheme.surfaceContainerHigh;
+    final Color line = legacy.colorScheme.outlineVariant;
     final Color ink = original.textPrimaryColor;
     final Color muted = original.textSecondaryColor;
     final Color subtle = _legibleAccent(original.textMutedColor, surface, dark);
     final Color requested = legacy.colorScheme.primary;
     final Color accent = _legibleAccent(requested, surface, dark);
-    final Color onAccent = accent.computeLuminance() > 0.18
-        ? AppColors.background
+    final Color onAccent = accent.computeLuminance() > 0.179
+        ? Colors.black
         : Colors.white;
-    final ColorScheme scheme =
-        ColorScheme.fromSeed(
-          seedColor: accent,
-          brightness: legacy.brightness,
-        ).copyWith(
-          primary: accent,
-          onPrimary: onAccent,
-          surface: surface,
-          surfaceContainer: surface,
-          surfaceContainerHigh: raised,
-          surfaceContainerHighest: raised,
-          onSurface: ink,
-          onSurfaceVariant: muted,
-          outline: subtle,
-          outlineVariant: line,
-        );
+    final Color selection = Color.alphaBlend(
+      accent.withValues(alpha: dark ? .18 : .11),
+      raised,
+    );
+    final ColorScheme scheme = legacy.colorScheme.copyWith(
+      primary: accent,
+      onPrimary: onAccent,
+      primaryContainer: selection,
+      onPrimaryContainer: ink,
+      secondaryContainer: selection,
+      onSecondaryContainer: ink,
+      outline: subtle,
+    );
     final AppThemeExtension palette = original.copyWith(
       surfaceColor: surface,
       surfaceSoftColor: raised,
@@ -84,6 +70,9 @@ abstract final class EditorialTheme {
       canvasColor: background,
       cardColor: surface,
       dividerColor: line,
+      hoverColor: ink.withValues(alpha: dark ? .065 : .055),
+      splashColor: ink.withValues(alpha: dark ? .10 : .085),
+      highlightColor: ink.withValues(alpha: dark ? .11 : .08),
       focusColor: accent.withValues(alpha: 0.24),
       extensions: <ThemeExtension<dynamic>>[palette],
       textTheme: type.copyWith(
@@ -109,16 +98,23 @@ abstract final class EditorialTheme {
         titleMedium: type.titleMedium?.copyWith(fontWeight: FontWeight.w600),
         bodyLarge: type.bodyLarge?.copyWith(
           height: 1.5,
+          letterSpacing: 0,
           color: ink,
           fontWeight: FontWeight.w500,
         ),
         bodyMedium: type.bodyMedium?.copyWith(
           color: muted,
-
+          letterSpacing: 0,
           fontWeight: FontWeight.w500,
           height: 1.45,
         ),
-        labelLarge: type.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+        bodySmall: type.bodySmall?.copyWith(color: muted, letterSpacing: 0),
+        labelLarge: type.labelLarge?.copyWith(
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0,
+        ),
+        labelMedium: type.labelMedium?.copyWith(letterSpacing: 0),
+        labelSmall: type.labelSmall?.copyWith(letterSpacing: 0),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
@@ -129,9 +125,8 @@ abstract final class EditorialTheme {
                 : BorderSide.none,
           ),
           backgroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected)
-                ? Color.alphaBlend(accent.withValues(alpha: .18), raised)
-                : raised,
+            (states) =>
+                states.contains(WidgetState.selected) ? selection : raised,
           ),
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected) ? ink : muted,
@@ -155,7 +150,12 @@ abstract final class EditorialTheme {
         ),
       ),
       appBarTheme: legacy.appBarTheme.copyWith(foregroundColor: ink),
-      cardTheme: legacy.cardTheme.copyWith(color: surface, shape: shape),
+      cardTheme: legacy.cardTheme.copyWith(
+        color: surface,
+        shape: shape,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      ),
       dividerTheme: DividerThemeData(color: line, thickness: 1, space: 1),
       bottomSheetTheme: legacy.bottomSheetTheme.copyWith(
         backgroundColor: surface,
@@ -167,6 +167,7 @@ abstract final class EditorialTheme {
       ),
       dialogTheme: legacy.dialogTheme.copyWith(
         backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       popupMenuTheme: PopupMenuThemeData(
@@ -265,23 +266,6 @@ abstract final class EditorialTheme {
         ),
         actionTextColor: scheme.inversePrimary,
         shape: shape,
-      ),
-      switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-          if (states.contains(WidgetState.disabled)) return subtle;
-          return states.contains(WidgetState.selected) ? onAccent : muted;
-        }),
-        trackColor: WidgetStateProperty.resolveWith((Set<WidgetState> states) {
-          if (states.contains(WidgetState.disabled)) return raised;
-          return states.contains(WidgetState.selected)
-              ? accent
-              : Color.alphaBlend(muted.withValues(alpha: .25), raised);
-        }),
-        trackOutlineColor: WidgetStateProperty.resolveWith((
-          Set<WidgetState> states,
-        ) {
-          return Colors.transparent;
-        }),
       ),
       sliderTheme: legacy.sliderTheme.copyWith(
         activeTrackColor: accent,

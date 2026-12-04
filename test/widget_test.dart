@@ -7,6 +7,7 @@ import 'package:mirushin/app/app.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/core/widgets/metadata_chip.dart';
 import 'package:mirushin/features/calendar/application/calendar_items_provider.dart';
 import 'package:mirushin/features/calendar/presentation/calendar_page.dart';
@@ -279,7 +280,7 @@ void main() {
     );
     final diagnosticsRow = find.ancestor(
       of: diagnosticsLabel,
-      matching: find.byType(SwitchListTile),
+      matching: find.byType(CompactSwitchTile),
     );
     expect(
       tester.getTopLeft(diagnosticsLabel).dx,
@@ -288,12 +289,18 @@ void main() {
     expect(
       tester
           .getTopRight(
-            find.descendant(of: diagnosticsRow, matching: find.byType(Switch)),
+            find.descendant(
+              of: diagnosticsRow,
+              matching: find.byKey(CompactSwitch.trackKey),
+            ),
           )
           .dx,
       tester
           .getTopRight(
-            find.descendant(of: seekRow, matching: find.byType(Switch)),
+            find.descendant(
+              of: seekRow,
+              matching: find.byKey(CompactSwitch.trackKey),
+            ),
           )
           .dx,
     );

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/core/utils/settings_preferences.dart';
+import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/settings/presentation/widgets/google_drive_library_sync_row.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,8 +61,11 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-        await tester.tap(find.byType(Switch));
+        expect(
+          tester.widget<CompactSwitch>(find.byType(CompactSwitch)).value,
+          isFalse,
+        );
+        await tester.tap(find.byType(CompactSwitch));
         await tester.pumpAndSettle();
         expect(
           container.read(settingsProvider).googleDriveLibrarySyncEnabled,

@@ -59,7 +59,7 @@ class AppThemeExtension extends ThemeExtension<AppThemeExtension> {
         ],
       ),
       glassColor: AppColors.surfaceGlass,
-      glassStrongColor: Color(0xE6121A2A),
+      glassStrongColor: Color(0xF2222326),
       surfaceColor: AppColors.surface,
       surfaceSoftColor: AppColors.surfaceSoft,
       borderColor: AppColors.border,
@@ -69,7 +69,7 @@ class AppThemeExtension extends ThemeExtension<AppThemeExtension> {
       posterFallbackGradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xFF111827), Color(0xFF111827)],
+        colors: <Color>[AppColors.surfaceSoft, AppColors.surfaceSoft],
       ),
     );
   }
@@ -79,7 +79,7 @@ class AppThemeExtension extends ThemeExtension<AppThemeExtension> {
       shellGradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xFFF3F6FB), Color(0xFFF3F6FB)],
+        colors: <Color>[AppColors.lightBackground, AppColors.lightBackground],
       ),
       cardGradient: LinearGradient(
         begin: Alignment.topCenter,
@@ -98,15 +98,15 @@ class AppThemeExtension extends ThemeExtension<AppThemeExtension> {
       glassColor: Color(0xD9FFFFFF),
       glassStrongColor: Color(0xF7FFFFFF),
       surfaceColor: Color(0xFFFFFFFF),
-      surfaceSoftColor: Color(0xFFE8EDF7),
-      borderColor: Color(0x24314557),
-      textPrimaryColor: Color(0xFF101624),
-      textSecondaryColor: Color(0xFF465064),
-      textMutedColor: Color(0xFF697487),
+      surfaceSoftColor: AppColors.lightSurfaceSoft,
+      borderColor: Color(0x241C1E22),
+      textPrimaryColor: AppColors.lightTextPrimary,
+      textSecondaryColor: AppColors.lightTextSecondary,
+      textMutedColor: AppColors.lightTextMuted,
       posterFallbackGradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: <Color>[Color(0xFF242A3A), Color(0xFF242A3A)],
+        colors: <Color>[AppColors.lightSurfaceSoft, AppColors.lightSurfaceSoft],
       ),
     );
   }
@@ -131,11 +131,11 @@ class AppThemeExtension extends ThemeExtension<AppThemeExtension> {
       glassColor: Color(0xD9000000),
       glassStrongColor: Color(0xF7000000),
       surfaceColor: Color(0xFF050505),
-      surfaceSoftColor: Color(0xFF0E0E12),
+      surfaceSoftColor: Color(0xFF101113),
       borderColor: Color(0x30FFFFFF),
       textPrimaryColor: Color(0xFFFFFFFF),
-      textSecondaryColor: Color(0xFFC5CBD8),
-      textMutedColor: Color(0xFF858B98),
+      textSecondaryColor: AppColors.textSecondary,
+      textMutedColor: AppColors.textMuted,
       posterFallbackGradient: LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,

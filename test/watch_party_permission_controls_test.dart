@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
 import 'package:mirushin/features/watch_party/presentation/watch_party_permission_controls.dart';
@@ -27,7 +28,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Change stream'), findsOneWidget);
-    await tester.tap(find.widgetWithText(SwitchListTile, 'Change stream'));
+    await tester.tap(find.widgetWithText(CompactSwitchTile, 'Change stream'));
 
     expect(_HostWatchPartyController.lastStreamPermission, isTrue);
   });

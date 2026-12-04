@@ -6,10 +6,10 @@ abstract final class AppTypography {
   static TextTheme textTheme(Brightness brightness) {
     final Color primary = brightness == Brightness.dark
         ? AppColors.textPrimary
-        : const Color(0xFF101624);
+        : AppColors.lightTextPrimary;
     final Color secondary = brightness == Brightness.dark
         ? AppColors.textSecondary
-        : const Color(0xFF465064);
+        : AppColors.lightTextSecondary;
 
     return TextTheme(
       displayLarge: TextStyle(

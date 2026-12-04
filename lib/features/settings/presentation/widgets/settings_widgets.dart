@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../app/theme/app_spacing.dart';
+import '../../../../core/widgets/compact_switch.dart';
 
 class SettingsSection extends StatelessWidget {
   const SettingsSection({
@@ -89,8 +90,15 @@ class SettingsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasSwitch = trailing is CompactSwitch && !fullWidthTrailing;
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: compact ? 0 : AppSpacing.sm),
+      padding: EdgeInsets.symmetric(
+        vertical: compact
+            ? 0
+            : hasSwitch
+            ? 2
+            : AppSpacing.sm,
+      ),
       child: LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final Widget label = Column(
@@ -116,13 +124,15 @@ class SettingsRow extends StatelessWidget {
             return label;
           }
 
-          if (trailing is Switch && !fullWidthTrailing) {
-            return Row(
-              children: [
-                Expanded(child: label),
-                const SizedBox(width: 12),
-                trailing!,
-              ],
+          if (hasSwitch) {
+            return MergeSemantics(
+              child: Row(
+                children: [
+                  Expanded(child: label),
+                  const SizedBox(width: 12),
+                  trailing!,
+                ],
+              ),
             );
           }
           if (fullWidthTrailing || constraints.maxWidth < stackBreakpoint) {

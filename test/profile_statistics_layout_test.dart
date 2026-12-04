@@ -7,6 +7,7 @@ import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
 import 'package:mirushin/features/profile/domain/anilist_profile_models.dart';
+import 'package:mirushin/features/profile/domain/statistics_scores.dart';
 import 'package:mirushin/features/profile/presentation/profile_page.dart';
 
 void main() {
@@ -14,6 +15,30 @@ void main() {
   setUpAll(() async {
     await AppLocalizations.load(const Locale('ru'));
   });
+  test('AniList bucket labels follow the units of each scoring format', () {
+    final shortScale = StatisticsScores.fromAniList(const [
+      AniListStatisticValue(label: '2', count: 40),
+      AniListStatisticValue(label: '3', count: 67),
+      AniListStatisticValue(label: '0', count: 12),
+    ], 'POINT_3');
+    expect(shortScale.scale, 3);
+    expect(shortScale.buckets, [(score: 2, count: 40), (score: 3, count: 67)]);
+
+    final decimal = StatisticsScores.fromAniList(const [
+      AniListStatisticValue(label: '5', count: 2),
+      AniListStatisticValue(label: '85', count: 42),
+      AniListStatisticValue(label: '95', count: 33),
+    ], 'POINT_10_DECIMAL');
+    expect(decimal.scale, 10);
+    expect(decimal.buckets.map((entry) => entry.score), [0.5, 8.5, 9.5]);
+
+    final staleFormat = StatisticsScores.fromAniList(const [
+      AniListStatisticValue(label: '85', count: 42),
+    ], 'POINT_3');
+    expect(staleFormat.scale, 100);
+    expect(staleFormat.buckets.single.score, 85);
+  });
+
   testWidgets(
     'Russian statistics wrap at narrow widths and switch media type',
     (tester) async {
@@ -28,12 +53,20 @@ void main() {
               (ref) async => const AniListUserProfile(
                 id: 1,
                 name: 'Viewer',
+                scoreFormat: 'POINT_3',
                 animeStats: AniListUserStatistics(
                   count: 26,
                   minutesWatched: 7536,
                   episodesWatched: 314,
                   meanScore: 79.4,
-                  scores: [AniListStatisticValue(label: '80', count: 13)],
+                  scores: [
+                    AniListStatisticValue(label: '2', count: 13),
+                    AniListStatisticValue(label: '3', count: 9),
+                  ],
+                  lengths: [AniListStatisticValue(label: '7-16', count: 13)],
+                  statuses: [
+                    AniListStatisticValue(label: 'CURRENT', count: 13),
+                  ],
                 ),
                 mangaStats: AniListUserStatistics(count: 7, chaptersRead: 89),
               ),
@@ -59,6 +92,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('314'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('statistics-score-histogram')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('statistics-length-chart')),
+        findsOneWidget,
+      );
       expect(find.text('Минут просмотра'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Манга'));

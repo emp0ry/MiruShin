@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -18,10 +19,12 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
+import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -41,8 +44,11 @@ import '../../tracking/presentation/anilist_login_flow.dart';
 import '../application/anilist_profile_provider.dart';
 import '../application/anilist_user_settings_provider.dart';
 import '../domain/anilist_profile_models.dart';
+import '../domain/statistics_scores.dart';
 import 'notification_inbox.dart';
 import 'widgets/profile_action_button.dart';
+
+part 'statistics_page.dart';
 
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key});
@@ -135,7 +141,7 @@ class ProfilePage extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             PageHeading(context.t('Profile'), action: const InboxButton()),
-            const SizedBox(height: AppSpacing.lg),
+            const SizedBox(height: AppSpacing.md),
             _ProfileHero(
               profile: profile,
               fallbackName: displayName,
@@ -148,7 +154,7 @@ class ProfilePage extends ConsumerWidget {
                 await _invalidateAniListScope(ref, clearMetadataCache: false);
               },
             ),
-            const SizedBox(height: AppSpacing.xl),
+            const SizedBox(height: AppSpacing.lg),
             if (profile == null && profileAsync.hasError)
               TextButton.icon(
                 onPressed: () => ref.invalidate(aniListViewerProfileProvider),
@@ -157,7 +163,7 @@ class ProfilePage extends ConsumerWidget {
               ),
             if (profile != null) ...[
               _ProfileTotals(profile: profile),
-              const SizedBox(height: 28),
+              const SizedBox(height: AppSpacing.lg),
             ],
             if (profile != null) const _ViewerListActivity(),
             LayoutBuilder(
@@ -206,32 +212,13 @@ class _ViewerListActivity extends ConsumerWidget {
         children: [
           SectionHeader(title: 'Recent Activity'),
           for (final row in rows)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                row.type == 'MANGA_LIST'
-                    ? Icons.menu_book_rounded
-                    : Icons.live_tv_rounded,
-              ),
-              title: Text(
-                row.media!.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text(
-                [
-                  if (row.statusLabel?.isNotEmpty == true)
-                    context.t(mediaStatusOrFallback(row.statusLabel!)),
-                  if (row.progressLabel?.isNotEmpty == true) row.progressLabel!,
-                  if (row.createdAt != null)
-                    locale.formatShortDate(row.createdAt!.toLocal()),
-                ].join(' · '),
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-              onTap: () => context.push(
-                AppRoutes.mediaDetailsPath(row.media!.id),
-                extra: row.media,
-              ),
+            _ActivityMediaRow(
+              item: row.media!,
+              subtitle: [
+                _activityStatus(context, row),
+                if (row.createdAt != null)
+                  locale.formatShortDate(row.createdAt!.toLocal()),
+              ].where((text) => text.isNotEmpty).join(' · '),
             ),
         ],
       ),
@@ -1074,133 +1061,6 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
   }
 }
 
-class ProfileStatisticsPage extends ConsumerStatefulWidget {
-  const ProfileStatisticsPage({super.key});
-
-  @override
-  ConsumerState<ProfileStatisticsPage> createState() =>
-      _ProfileStatisticsPageState();
-}
-
-class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
-  bool _anime = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final AsyncValue<AniListUserProfile?> profileAsync = ref.watch(
-      aniListViewerProfileProvider,
-    );
-    return _ProfileSubpage(
-      title: 'Statistics',
-      subtitle: 'Anime and manga totals from your AniList account.',
-      child: profileAsync.when(
-        data: (AniListUserProfile? profile) {
-          if (profile == null) {
-            return const _SignedOutBody();
-          }
-          final AniListUserStatistics stats = _anime
-              ? profile.animeStats
-              : profile.mangaStats;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              SegmentedButton<bool>(
-                segments: <ButtonSegment<bool>>[
-                  ButtonSegment<bool>(
-                    value: true,
-                    icon: const Icon(Icons.live_tv_rounded),
-                    label: Text(context.t('Anime')),
-                  ),
-                  ButtonSegment<bool>(
-                    value: false,
-                    icon: const Icon(Icons.menu_book_rounded),
-                    label: Text(context.t('Manga')),
-                  ),
-                ],
-                selected: <bool>{_anime},
-                onSelectionChanged: (Set<bool> value) {
-                  setState(() => _anime = value.first);
-                },
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              _MediaTypeTotals(stats: stats, anime: _anime),
-              const SizedBox(height: AppSpacing.xl),
-              LayoutBuilder(
-                builder: (context, box) {
-                  final charts = [
-                    if (stats.scores.any((v) => v.count > 0))
-                      _StatisticBarSection(
-                        title: 'Score Distribution',
-                        values: stats.scores,
-                        valueLabel: 'Titles',
-                      ),
-                    if (stats.lengths.any((v) => v.count > 0))
-                      _StatisticBarSection(
-                        title: _anime ? 'Episode count' : 'Chapters',
-                        values: stats.lengths,
-                        valueLabel: 'Titles',
-                      ),
-                  ];
-                  if (charts.isEmpty) return const SizedBox.shrink();
-                  final paired = box.maxWidth >= 720 && charts.length > 1;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 24),
-                    child: Wrap(
-                      spacing: 36,
-                      runSpacing: 20,
-                      children: [
-                        for (final chart in charts)
-                          SizedBox(
-                            width: paired
-                                ? (box.maxWidth - 36) / 2
-                                : box.maxWidth,
-                            child: chart,
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              LayoutBuilder(
-                builder: (context, box) {
-                  final sections = {
-                    'Formats': stats.formats,
-                    'Statuses': stats.statuses,
-                    'Countries': stats.countries,
-                  }..removeWhere((k, v) => v.isEmpty);
-                  if (sections.isEmpty) return const SizedBox.shrink();
-                  final columns = (box.maxWidth ~/ 270).clamp(
-                    1,
-                    sections.length,
-                  );
-                  return Wrap(
-                    spacing: 24,
-                    runSpacing: 20,
-                    children: [
-                      for (final e in sections.entries)
-                        SizedBox(
-                          width: ((box.maxWidth - (columns - 1) * 24) / columns)
-                              .clamp(0.0, 540.0),
-                          child: _StatisticListSection(
-                            title: e.key,
-                            values: e.value,
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (Object error, StackTrace stackTrace) =>
-            _ErrorPlaceholder(message: error.toString()),
-      ),
-    );
-  }
-}
-
 const bool _profileReviewsEnabled = false;
 
 class ProfileReviewsPage extends ConsumerStatefulWidget {
@@ -1596,7 +1456,7 @@ class _ProfileAniListSettingsPageState
                   ),
                   SettingsRow(
                     title: '18+ Content',
-                    trailing: Switch(
+                    trailing: CompactSwitch(
                       value: draft.displayAdultContent,
                       onChanged: (bool value) {
                         _updateDraft(
@@ -1607,7 +1467,7 @@ class _ProfileAniListSettingsPageState
                   ),
                   SettingsRow(
                     title: 'Airing Anime Notifications',
-                    trailing: Switch(
+                    trailing: CompactSwitch(
                       value: draft.airingNotifications,
                       onChanged: (bool value) {
                         _updateDraft(
@@ -1724,7 +1584,7 @@ class _ProfileAniListSettingsPageState
                   ),
                   SettingsRow(
                     title: 'Advanced Scoring',
-                    trailing: Switch(
+                    trailing: CompactSwitch(
                       value: draft.advancedScoringEnabled,
                       onChanged: (bool value) {
                         _updateDraft(
@@ -1774,7 +1634,7 @@ class _ProfileAniListSettingsPageState
                       in AniListListStatus.values)
                     SettingsRow(
                       title: _createActivitiesTitle(context, status),
-                      trailing: Switch(
+                      trailing: CompactSwitch(
                         value:
                             !(draft.disabledListActivity[status.graphQlValue] ??
                                 false),
@@ -1793,7 +1653,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: 'Limit Messages',
                     subtitle: 'Only users you follow can message you.',
-                    trailing: Switch(
+                    trailing: CompactSwitch(
                       value: draft.restrictMessagesToFollowing,
                       onChanged: (bool value) {
                         _updateDraft(
@@ -1814,7 +1674,7 @@ class _ProfileAniListSettingsPageState
                     subtitle: context.t(
                       'Mark an episode watched at 85% and sync it to your connected trackers.',
                     ),
-                    trailing: Switch(
+                    trailing: CompactSwitch(
                       value: _autoTrackProgress,
                       onChanged: (bool value) {
                         setState(() => _autoTrackProgress = value);
@@ -2069,16 +1929,16 @@ class _ProfileHero extends StatelessWidget {
     final identity = Row(
       children: [
         CircleAvatar(
-          radius: hasBanner ? 32 : 27,
+          radius: hasBanner ? 29 : 24,
           backgroundColor: palette.surfaceSoftColor,
           backgroundImage: resolvedAvatarUrl == null
               ? null
               : CachedNetworkImageProvider(resolvedAvatarUrl),
           child: resolvedAvatarUrl == null
-              ? const Icon(Icons.person_rounded, size: 29)
+              ? const Icon(Icons.person_rounded, size: 25)
               : null,
         ),
-        const SizedBox(width: AppSpacing.lg),
+        const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2093,7 +1953,7 @@ class _ProfileHero extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   profile!.about,
-                  maxLines: 3,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(
                     context,
@@ -2118,14 +1978,20 @@ class _ProfileHero extends StatelessWidget {
         if (onOpenSite != null)
           TextButton.icon(
             onPressed: onOpenSite,
-            style: TextButton.styleFrom(foregroundColor: foreground),
+            style: TextButton.styleFrom(
+              foregroundColor: foreground,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
             icon: const Icon(Icons.open_in_new_rounded, size: 17),
             label: Text(context.t('Open AniList')),
           ),
         if (onSignOut != null)
           TextButton.icon(
             onPressed: onSignOut,
-            style: TextButton.styleFrom(foregroundColor: muted),
+            style: TextButton.styleFrom(
+              foregroundColor: muted,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
             icon: const Icon(Icons.logout_rounded, size: 17),
             label: Text(context.t('Sign out')),
           ),
@@ -2136,7 +2002,7 @@ class _ProfileHero extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: hasBanner
-          ? const EdgeInsets.all(AppSpacing.xl)
+          ? const EdgeInsets.all(AppSpacing.lg)
           : const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       decoration: hasBanner
           ? BoxDecoration(
@@ -2156,7 +2022,7 @@ class _ProfileHero extends StatelessWidget {
         builder: (context, box) {
           if (!hasActions) return identity;
           if (box.maxWidth >=
-              700 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+              570 * MediaQuery.textScalerOf(context).scale(14) / 14) {
             return Row(
               children: [
                 Expanded(flex: 3, child: identity),
@@ -2164,7 +2030,7 @@ class _ProfileHero extends StatelessWidget {
                 Flexible(
                   flex: 2,
                   child: Align(
-                    alignment: Alignment.centerRight,
+                    alignment: AlignmentDirectional.centerEnd,
                     child: actions,
                   ),
                 ),
@@ -2173,11 +2039,7 @@ class _ProfileHero extends StatelessWidget {
           }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              identity,
-              const SizedBox(height: AppSpacing.sm),
-              actions,
-            ],
+            children: [identity, const SizedBox(height: 2), actions],
           );
         },
       ),
@@ -2378,17 +2240,15 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
     final AniListActivity item = widget.item;
     final String timestamp = item.createdAt == null
         ? context.t('Unknown time')
-        : _formatShortDate(item.createdAt!);
+        : MaterialLocalizations.of(
+            context,
+          ).formatShortDate(item.createdAt!.toLocal());
     final String title = _activityTitle(context, item);
     final String body = item.text.isNotEmpty
         ? item.text
-        : [
-            if (item.statusLabel != null && item.statusLabel!.isNotEmpty)
-              context.t(mediaStatusOrFallback(item.statusLabel!)),
-            if (item.progressLabel != null && item.progressLabel!.isNotEmpty)
-              item.progressLabel,
-            item.media?.title,
-          ].whereType<String>().join(' · ');
+        : item.media == null
+        ? _activityStatus(context, item)
+        : '';
 
     return GlassCard(
       child: Column(
@@ -2462,7 +2322,10 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
           ],
           if (item.media != null) ...<Widget>[
             const SizedBox(height: AppSpacing.md),
-            _MiniMediaRow(item: item.media!),
+            _ActivityMediaRow(
+              item: item.media!,
+              subtitle: _activityStatus(context, item),
+            ),
           ],
           const SizedBox(height: AppSpacing.sm),
           Row(
@@ -2549,56 +2412,105 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
   }
 }
 
-class _MiniMediaRow extends StatelessWidget {
-  const _MiniMediaRow({required this.item});
+String _activityStatus(BuildContext context, AniListActivity item) {
+  final status = item.statusLabel?.trim() ?? '';
+  final key = switch (status.toLowerCase()) {
+    'watched episode' => 'Watched episode',
+    'rewatched episode' => 'Rewatched episode',
+    'read chapter' => 'Read chapter',
+    'reread chapter' => 'Reread chapter',
+    'plans to watch' => 'Plans to watch',
+    'plans to read' => 'Plans to read',
+    'paused watching' => 'Paused watching',
+    'paused reading' => 'Paused reading',
+    'dropped' => 'Dropped',
+    'completed' => 'Completed',
+    _ => mediaStatusOrFallback(status),
+  };
+  final progress = item.progressLabel?.trim() ?? '';
+  return [
+    if (key.isNotEmpty) context.t(key),
+    if (progress.isNotEmpty) progress,
+  ].join(' ');
+}
+
+class _ActivityMediaRow extends StatelessWidget {
+  const _ActivityMediaRow({required this.item, required this.subtitle});
 
   final MediaItem item;
+  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fallback = Center(
+      child: Icon(
+        item.type == MediaType.manga
+            ? Icons.menu_book_rounded
+            : Icons.live_tv_rounded,
+        size: 18,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
     return InkWell(
       borderRadius: AppRadius.all(AppRadius.md),
       onTap: () =>
           context.push(AppRoutes.mediaDetailsPath(item.id), extra: item),
-      child: Row(
-        children: <Widget>[
-          ClipRRect(
-            borderRadius: AppRadius.all(AppRadius.md),
-            child: Container(
-              width: 54,
-              height: 74,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: item.posterUrl.isEmpty
-                  ? const Icon(Icons.movie_creation_outlined)
-                  : Image(
-                      image: CachedNetworkImageProvider(item.posterUrl),
-                      fit: BoxFit.cover,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 3),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: AppRadius.all(AppRadius.sm),
+              child: SizedBox(
+                width: 38,
+                height: 53,
+                child: ColoredBox(
+                  color: theme.colorScheme.surfaceContainerHigh,
+                  child: item.posterUrl.isEmpty
+                      ? fallback
+                      : PosterImage(
+                          imageUrl: item.posterUrl,
+                          errorWidget: (_, _, _) => fallback,
+                        ),
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AppText(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppFonts.forMediaTitle(
+                      item,
+                      theme.textTheme.titleSmall,
                     ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                AppText(
-                  item.title,
-                  style: AppFonts.forMediaTitle(
-                    item,
-                    Theme.of(context).textTheme.titleSmall,
                   ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  mediaStatusOrFallback(item.statusLabel),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: AppColors.textMuted),
-                ),
-              ],
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: AppSpacing.sm),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2691,9 +2603,10 @@ class _FavouriteCard extends StatelessWidget {
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 child: item.posterUrl.isEmpty
                     ? const Icon(Icons.image_not_supported_outlined)
-                    : Image(
-                        image: CachedNetworkImageProvider(item.posterUrl),
-                        fit: BoxFit.cover,
+                    : PosterImage(
+                        imageUrl: item.posterUrl,
+                        errorWidget: (_, _, _) =>
+                            const Icon(Icons.image_not_supported_outlined),
                       ),
               ),
             ),
@@ -3044,38 +2957,16 @@ class _ProfileTotals extends StatelessWidget {
   const _ProfileTotals({required this.profile});
   final AniListUserProfile profile;
   @override
-  Widget build(BuildContext context) => _StatTotals(
-    values: {
-      'Anime count': '${profile.animeStats.count}',
-      'Minutes watched': '${profile.animeStats.minutesWatched}',
-      'Manga count': '${profile.mangaStats.count}',
-      'Chapters read': '${profile.mangaStats.chaptersRead}',
-    },
-  );
-}
-
-class _MediaTypeTotals extends StatelessWidget {
-  const _MediaTypeTotals({required this.stats, required this.anime});
-  final AniListUserStatistics stats;
-  final bool anime;
-  @override
   Widget build(BuildContext context) {
-    final decimal = NumberFormat(
-      '0.0',
+    final integer = NumberFormat.decimalPattern(
       Localizations.localeOf(context).toString(),
     );
     return _StatTotals(
       values: {
-        (anime ? 'Total Anime' : 'Total Manga'): '${stats.count}',
-        (anime ? 'Episodes Watched' : 'Chapters Read'):
-            '${anime ? stats.episodesWatched : stats.chaptersRead}',
-        (anime ? 'Days Watched' : 'Volumes Read'): anime
-            ? decimal.format(stats.minutesWatched / 1440)
-            : '${stats.volumesRead}',
-        if (stats.meanScore > 0) ...{
-          'Mean Score': decimal.format(stats.meanScore),
-          'Standard Deviation': decimal.format(stats.standardDeviation),
-        },
+        'Anime count': integer.format(profile.animeStats.count),
+        'Minutes watched': integer.format(profile.animeStats.minutesWatched),
+        'Manga count': integer.format(profile.mangaStats.count),
+        'Chapters read': integer.format(profile.mangaStats.chaptersRead),
       },
     );
   }
@@ -3089,11 +2980,12 @@ class _StatTotals extends StatelessWidget {
     final theme = Theme.of(context);
     return LayoutBuilder(
       builder: (context, box) {
-        final columns =
+        var columns =
             (box.maxWidth /
                     (128 * MediaQuery.textScalerOf(context).scale(14) / 14))
                 .floor()
                 .clamp(1, values.length);
+        if (columns == 4 && values.length == 5) columns = 3;
         return Wrap(
           spacing: 16,
           runSpacing: 18,
@@ -3111,7 +3003,8 @@ class _StatTotals extends StatelessWidget {
                         item.value,
                         style: theme.textTheme.headlineLarge?.copyWith(
                           fontSize: 26,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -3119,6 +3012,7 @@ class _StatTotals extends StatelessWidget {
                         context.t(item.key),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
+                          letterSpacing: 0,
                         ),
                       ),
                     ],
@@ -3128,144 +3022,6 @@ class _StatTotals extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _StatisticBarSection extends StatelessWidget {
-  const _StatisticBarSection({
-    required this.title,
-    required this.values,
-    required this.valueLabel,
-  });
-
-  final String title;
-  final List<AniListStatisticValue> values;
-  final String valueLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final List<AniListStatisticValue> visible = values
-        .where((AniListStatisticValue item) => item.count > 0)
-        .take(12)
-        .toList(growable: false);
-    if (visible.isEmpty) {
-      return _StatisticListSection(title: title, values: values);
-    }
-    final int maxCount = visible
-        .map((AniListStatisticValue value) => value.count)
-        .fold<int>(1, (int a, int b) => a > b ? a : b);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          LayoutBuilder(
-            builder: (context, box) {
-              final stacked =
-                  box.maxWidth <
-                  350 * MediaQuery.textScalerOf(context).scale(14) / 14;
-              return SectionHeader(
-                title: title,
-                subtitle: stacked ? valueLabel : null,
-                trailing: stacked
-                    ? null
-                    : Text(
-                        context.t(valueLabel),
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-              );
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          ...visible.map((AniListStatisticValue value) {
-            final double fraction = value.count / maxCount;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              child: Row(
-                children: <Widget>[
-                  SizedBox(
-                    width: 88,
-                    child: Text(
-                      value.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: AppRadius.all(AppRadius.sm),
-                      child: LinearProgressIndicator(
-                        minHeight: 5,
-                        value: fraction,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  SizedBox(
-                    width: 40,
-                    child: Text(
-                      value.count.toString(),
-                      textAlign: TextAlign.end,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatisticListSection extends StatelessWidget {
-  const _StatisticListSection({required this.title, required this.values});
-
-  final String title;
-  final List<AniListStatisticValue> values;
-
-  @override
-  Widget build(BuildContext context) {
-    final List<AniListStatisticValue> visible = values
-        .take(8)
-        .toList(growable: false);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SectionHeader(
-            title: title,
-            trailing: Text(
-              context.t('Titles'),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-          if (visible.isEmpty)
-            Text(context.t('No data available yet.'))
-          else
-            ...visible.map(
-              (AniListStatisticValue value) => Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(context.t(value.label))),
-                    if (value.meanScore > 0) ...[
-                      Text(
-                        '${context.t('Mean Score')} ${value.meanScore.toStringAsFixed(1)}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(width: 16),
-                    ],
-                    Text('${value.count}'),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

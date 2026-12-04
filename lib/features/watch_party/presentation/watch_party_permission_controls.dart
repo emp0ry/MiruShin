@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
 import '../domain/watch_party_qr.dart';
@@ -90,28 +91,28 @@ class WatchPartyPermissionControls extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 6),
-        SwitchListTile.adaptive(
+        CompactSwitchTile(
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.play_arrow_rounded),
           title: Text(context.t('Play / pause')),
           value: party.permissions.canControlPlayback,
           onChanged: controller.setGuestPlaybackControlAllowed,
         ),
-        SwitchListTile.adaptive(
+        CompactSwitchTile(
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.fast_forward_rounded),
           title: Text(context.t('Seek')),
           value: party.permissions.canSeek,
           onChanged: controller.setGuestSeekAllowed,
         ),
-        SwitchListTile.adaptive(
+        CompactSwitchTile(
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.speed_rounded),
           title: Text(context.t('Speed')),
           value: party.permissions.canChangeSpeed,
           onChanged: controller.setGuestSpeedAllowed,
         ),
-        SwitchListTile.adaptive(
+        CompactSwitchTile(
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.dns_rounded),
           title: Text(context.t('Change stream')),
