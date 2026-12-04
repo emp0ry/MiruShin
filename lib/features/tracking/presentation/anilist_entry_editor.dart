@@ -1667,9 +1667,7 @@ class AniListSmileyPicker extends StatelessWidget {
                   tooltip: context.t(selected ? 'Unscore' : opt.tooltip),
                   iconSize: 30,
                   icon: Icon(opt.icon),
-                  color: selected
-                      ? colors.primary
-                      : colors.surfaceContainerHighest,
+                  color: selected ? colors.primary : colors.onSurfaceVariant,
                   onPressed: () => onChanged(selected ? 0 : opt.value),
                 );
               })
@@ -1709,8 +1707,9 @@ class AniListStarPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final int activeIdx = _selectedIndex;
-    final Color active = Theme.of(context).colorScheme.primary;
-    final Color inactive = Theme.of(context).colorScheme.outlineVariant;
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    final Color active = colors.primary;
+    final Color inactive = colors.onSurfaceVariant;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[

@@ -41,6 +41,7 @@ Future<void> _showMediaLinksDialog(
     context: context,
     builder: (BuildContext dialogContext) => AlertDialog(
       scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       title: Text(dialogContext.t('Media links')),
       content: SizedBox(
         width: 520,
@@ -97,20 +98,41 @@ class _MediaLinkEntry extends StatelessWidget {
         color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: ListTile(
-        leading: Icon(icon),
-        title: Text(label),
-        subtitle: SelectableText(value),
-        trailing: IconButton(
-          tooltip: context.t('Copy link'),
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: value));
-            if (!context.mounted) return;
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(context.t('Link copied'))));
-          },
-          icon: const Icon(Icons.copy_rounded),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: colors.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.t('Copy link'),
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: value));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(context.t('Link copied'))),
+                    );
+                  },
+                  icon: const Icon(Icons.copy_rounded),
+                ),
+              ],
+            ),
+            SelectableText(
+              value,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+            ),
+          ],
         ),
       ),
     );

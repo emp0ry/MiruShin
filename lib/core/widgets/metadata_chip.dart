@@ -26,44 +26,32 @@ class MetadataChip extends StatelessWidget {
     final AppThemeExtension palette = AppThemeExtension.of(context);
     final Color textColor = onImage ? Colors.white : palette.textPrimaryColor;
     final Color fillColor = onImage
-        ? Colors.black.withValues(alpha: 0.34)
-        : chipColor.withValues(alpha: 0.12);
-    final Color borderColor = onImage
-        ? chipColor.withValues(alpha: color == null ? 0.24 : 0.38)
-        : chipColor.withValues(alpha: 0.24);
+        ? Colors.black.withValues(alpha: 0.57)
+        : color?.withValues(alpha: 0.12) ?? palette.surfaceSoftColor;
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
       ),
       decoration: BoxDecoration(
         color: fillColor,
         borderRadius: AppRadius.all(AppRadius.md),
-        border: Border.all(color: borderColor),
-        boxShadow: onImage
-            ? <BoxShadow>[
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.22),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
-                ),
-              ]
-            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           if (icon != null) ...<Widget>[
-            Icon(icon, size: 16, color: chipColor),
+            Icon(icon, size: 14, color: chipColor),
             const SizedBox(width: AppSpacing.xs),
           ],
           Flexible(
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.labelMedium?.copyWith(color: textColor),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: textColor,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],

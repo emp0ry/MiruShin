@@ -50,7 +50,6 @@ import 'poster_fullscreen_viewer.dart';
 import 'watch_order_section.dart';
 
 const double _kDetailsHeroHeight = 330;
-const double _kCompactDetailsHeroHeight = 310;
 
 class MediaDetailsPage extends ConsumerStatefulWidget {
   const MediaDetailsPage({required this.id, this.initialItem, super.key});
@@ -1004,8 +1003,6 @@ class _DetailsHero extends ConsumerWidget {
         final double compactTextWidth = item.posterUrl.isEmpty
             ? compactCopyWidth
             : compactCopyWidth - compactPosterWidth - AppSpacing.md;
-        final double textScale =
-            MediaQuery.textScalerOf(context).scale(16) / 16;
         final double compactTextScale =
             0.75 +
             (((compactTextWidth - 160) / 200).clamp(0.0, 1.0).toDouble() *
@@ -1044,16 +1041,17 @@ class _DetailsHero extends ConsumerWidget {
             clipBehavior: Clip.hardEdge,
             child: ColoredBox(
               color: palette.surfaceColor,
-              child: SizedBox(
-                height:
-                    (compact
-                        ? _kCompactDetailsHeroHeight
-                        : _kDetailsHeroHeight) +
-                    (textScale - 1).clamp(0, 3) * 200,
-                width: double.infinity,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minWidth: double.infinity,
+                  minHeight: compact
+                      ? (constraints.maxWidth * 0.72)
+                            .clamp(235.0, 310.0)
+                            .toDouble()
+                      : _kDetailsHeroHeight,
+                ),
                 child: Stack(
-                  fit: StackFit.expand,
-                  clipBehavior: Clip.hardEdge,
+                  fit: StackFit.passthrough,
                   children: <Widget>[
                     Positioned.fill(
                       child: item.backdropUrl.isEmpty
@@ -1079,70 +1077,74 @@ class _DetailsHero extends ConsumerWidget {
                             ),
                     ),
 
-                    // This hides the scrolling hairline inside the bottom edge.
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: 2,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: palette.heroOverlayGradient,
-                        ),
-                      ),
-                    ),
-
-                    Positioned(
-                      left: compact ? AppSpacing.lg : AppSpacing.xxl,
-                      right: compact ? AppSpacing.lg : AppSpacing.xxl,
-                      bottom: AppSpacing.xl,
-                      child: compact
-                          ? _HeroCopy(
-                              item: item,
-                              compact: true,
-                              compactTextScale: compactTextScale,
-                              leading: item.posterUrl.isEmpty
-                                  ? null
-                                  : _PosterPreview(
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            AppSpacing.md,
+                            AppSpacing.md,
+                            AppSpacing.md,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              PageBackButton(
+                                onArtwork: true,
+                                onPressed: () => _goBackFromDetails(context),
+                              ),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.34),
+                                  borderRadius: AppRadius.all(AppRadius.lg),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    MediaLinksButton(item: item),
+                                    AniListFavoriteButton(
                                       item: item,
-                                      width: compactPosterWidth,
-                                      height: compactPosterWidth * 1.5,
-                                      radius: AppRadius.lg,
+                                      onImage: true,
                                     ),
-                            )
-                          : Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: <Widget>[
-                                _PosterPreview(item: item),
-                                const SizedBox(width: AppSpacing.xxl),
-                                Expanded(child: _HeroCopy(item: item)),
-                              ],
-                            ),
-                    ),
-                    Positioned(
-                      top: AppSpacing.md,
-                      left: AppSpacing.md,
-                      child: PageBackButton(
-                        onArtwork: true,
-                        onPressed: () => _goBackFromDetails(context),
-                      ),
-                    ),
-                    Positioned(
-                      top: AppSpacing.md,
-                      right: AppSpacing.md,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.34),
-                          borderRadius: AppRadius.all(AppRadius.lg),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            MediaLinksButton(item: item),
-                            AniListFavoriteButton(item: item, onImage: true),
-                          ],
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            compact ? AppSpacing.lg : AppSpacing.xxl,
+                            0,
+                            compact ? AppSpacing.lg : AppSpacing.xxl,
+                            AppSpacing.xl,
+                          ),
+                          child: compact
+                              ? _HeroCopy(
+                                  item: item,
+                                  compact: true,
+                                  compactTextScale: compactTextScale,
+                                  leading: item.posterUrl.isEmpty
+                                      ? null
+                                      : _PosterPreview(
+                                          item: item,
+                                          width: compactPosterWidth,
+                                          height: compactPosterWidth * 1.5,
+                                          radius: AppRadius.lg,
+                                        ),
+                                )
+                              : Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: <Widget>[
+                                    _PosterPreview(item: item),
+                                    const SizedBox(width: AppSpacing.xxl),
+                                    Expanded(child: _HeroCopy(item: item)),
+                                  ],
+                                ),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ),

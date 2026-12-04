@@ -148,7 +148,7 @@ class _BottomNavigation extends StatelessWidget {
       child: NavigationBar(
         backgroundColor: palette.surfaceColor,
         selectedIndex: selectedIndex,
-        indicatorColor: Colors.transparent,
+        indicatorColor: accent.withValues(alpha: 0.11),
         onDestinationSelected: (int index) {
           if (index < visibleItems.length) {
             onDestinationSelected(visibleItems[index].path);
@@ -198,25 +198,18 @@ class _MoreDestinationsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color accent = Theme.of(context).colorScheme.primary;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        0,
-        AppSpacing.md,
-        AppSpacing.md,
-      ),
+    return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
-        AppSpacing.sm,
+        0,
         AppSpacing.lg,
-        AppSpacing.lg,
+        AppSpacing.md,
       ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const SizedBox(height: AppSpacing.md),
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: _CatalogModeSwitchTile(
@@ -230,14 +223,11 @@ class _MoreDestinationsSheet extends StatelessWidget {
               ),
             ),
             for (final AppNavigationItem item in items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: _MoreDestinationTile(
-                  item: item,
-                  selected: currentLocation.startsWith(item.path),
-                  accent: accent,
-                  onTap: () => Navigator.of(context).pop(item),
-                ),
+              _MoreDestinationTile(
+                item: item,
+                selected: _matchesLocation(item, currentLocation),
+                accent: accent,
+                onTap: () => Navigator.of(context).pop(item),
               ),
           ],
         ),
@@ -342,6 +332,9 @@ class _MoreDestinationTile extends StatelessWidget {
     return Semantics(
       selected: selected,
       child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        selectedTileColor: accent.withValues(alpha: 0.09),
+        minLeadingWidth: 24,
         leading: Icon(selected ? item.selectedIcon : item.icon, size: 21),
         title: Text(context.t(item.labelKey)),
         selected: selected,

@@ -41,6 +41,8 @@ void main() {
     expect(find.text('AniList is temporarily unavailable'), findsNothing);
     expect(find.text('AniList Discord'), findsNothing);
     expect(find.textContaining('while AniList is unavailable'), findsNothing);
+    await tester.tap(find.text('Library sync needs attention'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('database error (2067)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

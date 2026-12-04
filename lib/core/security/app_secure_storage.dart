@@ -37,6 +37,13 @@ class AppSecureStorage {
   static const String _fallbackPrefix = 'secureStorageFallback.';
   static final Map<String, String> _sessionValues = {};
   static const int _missingKeychainEntitlement = -34018;
+  static const Set<int> _keychainAccessDenied = {
+    -128, // errSecUserCanceled
+    -25293, // errSecAuthFailed
+    -25308, // errSecInteractionNotAllowed
+  };
+  static Future<void> _macLoginKeychainQueue = Future<void>.value();
+  static PlatformException? _macLoginKeychainDenied;
 
   static bool get _canUseMacLoginKeychain =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
@@ -44,12 +51,41 @@ class AppSecureStorage {
   static bool _isMissingKeychainEntitlement(PlatformException error) =>
       _canUseMacLoginKeychain && error.details == _missingKeychainEntitlement;
 
-  static Future<MacOsOptions> _macLoginKeychainOptions() async {
-    final info = await PackageInfo.fromPlatform();
-    return MacOsOptions(
-      accountName: '${info.packageName}.credentials',
-      usesDataProtectionKeychain: false,
+  static Future<T> _withMacLoginKeychain<T>(
+    Future<T> Function(MacOsOptions) operation,
+  ) {
+    // Several credentials are restored at startup. Wait for the outcome of
+    // each lookup before submitting another request that might show a prompt.
+    final result = _macLoginKeychainQueue.then((_) async {
+      final denial = _macLoginKeychainDenied;
+      if (denial != null) throw denial;
+
+      final info = await PackageInfo.fromPlatform();
+      try {
+        return await operation(
+          MacOsOptions(
+            accountName: '${info.packageName}.credentials',
+            usesDataProtectionKeychain: false,
+          ),
+        );
+      } on PlatformException catch (error) {
+        if (_keychainAccessDenied.contains(error.details)) {
+          _macLoginKeychainDenied = error;
+        }
+        rethrow;
+      }
+    });
+    _macLoginKeychainQueue = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
     );
+    return result;
+  }
+
+  @visibleForTesting
+  static void resetMacLoginKeychainAccessForTesting() {
+    _macLoginKeychainQueue = Future<void>.value();
+    _macLoginKeychainDenied = null;
   }
 
   /// Every secret that belongs in a portable MiruShin backup. Keep this list
@@ -285,7 +321,9 @@ class AppSecureStorage {
       if (!_isMissingKeychainEntitlement(error)) rethrow;
     }
     if (!_canUseMacLoginKeychain) return null;
-    return _storage.read(key: key, mOptions: await _macLoginKeychainOptions());
+    return _withMacLoginKeychain(
+      (options) => _storage.read(key: key, mOptions: options),
+    );
   }
 
   Future<void> _writePlatformValue(String key, String value) async {
@@ -295,10 +333,8 @@ class AppSecureStorage {
       if (!_isMissingKeychainEntitlement(error)) rethrow;
       // GitHub's ad-hoc-signed app can use the login Keychain. Scope entries
       // to this app so an independent preview has its own credentials.
-      await _storage.write(
-        key: key,
-        value: value,
-        mOptions: await _macLoginKeychainOptions(),
+      await _withMacLoginKeychain(
+        (options) => _storage.write(key: key, value: value, mOptions: options),
       );
     }
   }
@@ -356,9 +392,8 @@ class AppSecureStorage {
     }
     if (_canUseMacLoginKeychain) {
       try {
-        await _storage.delete(
-          key: key,
-          mOptions: await _macLoginKeychainOptions(),
+        await _withMacLoginKeychain(
+          (options) => _storage.delete(key: key, mOptions: options),
         );
       } catch (_) {
         // The login Keychain can be unavailable when it is locked.

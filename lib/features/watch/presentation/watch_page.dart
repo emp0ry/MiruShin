@@ -2782,26 +2782,46 @@ class _AddonSearchRow extends ConsumerWidget {
   }
 }
 
-class _AddonEmptyRow extends StatefulWidget {
+class _AddonEmptyRow extends StatelessWidget {
   const _AddonEmptyRow({
     required this.addonName,
     required this.iconUrl,
     required this.onCustomSearch,
     this.error,
   });
-
   final String addonName;
   final String iconUrl;
   final String? error;
   final ValueChanged<String> onCustomSearch;
 
   @override
-  State<_AddonEmptyRow> createState() => _AddonEmptyRowState();
+  Widget build(BuildContext context) => _AddonSearchHeader(
+    name: addonName,
+    iconUrl: iconUrl,
+    onSearch: onCustomSearch,
+    status: error ?? context.t('No results'),
+  );
 }
 
-class _AddonEmptyRowState extends State<_AddonEmptyRow> {
-  bool _searching = false;
-  final TextEditingController _controller = TextEditingController();
+class _AddonSearchHeader extends StatefulWidget {
+  const _AddonSearchHeader({
+    required this.name,
+    required this.iconUrl,
+    required this.onSearch,
+    this.status,
+  });
+  final String name;
+  final String iconUrl;
+  final ValueChanged<String> onSearch;
+  final String? status;
+
+  @override
+  State<_AddonSearchHeader> createState() => _AddonSearchHeaderState();
+}
+
+class _AddonSearchHeaderState extends State<_AddonSearchHeader> {
+  final _controller = TextEditingController();
+  bool _editing = false;
 
   @override
   void dispose() {
@@ -2810,105 +2830,76 @@ class _AddonEmptyRowState extends State<_AddonEmptyRow> {
   }
 
   void _submit() {
-    final String q = _controller.text.trim();
-    if (q.isNotEmpty) widget.onCustomSearch(q);
-    setState(() => _searching = false);
+    final query = _controller.text.trim();
+    if (query.isEmpty) return;
+    setState(() => _editing = false);
+    widget.onSearch(query);
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool hasError = widget.error != null;
-
-    if (_searching) {
-      return Row(
-        children: <Widget>[
-          _AddonLogo(url: widget.iconUrl),
-          const SizedBox(width: AppSpacing.sm),
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        _AddonLogo(url: widget.iconUrl),
+        const SizedBox(width: AppSpacing.sm),
+        if (_editing) ...[
           Expanded(
             child: TvTextFieldFocus(
               releaseHorizontal: true,
               child: TextField(
-                controller: _controller,
                 autofocus: true,
-                style: Theme.of(context).textTheme.bodySmall,
+                controller: _controller,
+                textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
                   hintText: context.t('Custom search…'),
                   isDense: true,
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
                 ),
                 onSubmitted: (_) => _submit(),
               ),
             ),
           ),
           IconButton(
-            iconSize: 16,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-            icon: const Icon(Icons.search_rounded),
+            tooltip: context.t('Search'),
+            icon: const Icon(Icons.search_rounded, size: 20),
             onPressed: _submit,
           ),
-          const SizedBox(width: AppSpacing.xs),
           IconButton(
-            iconSize: 16,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-            icon: const Icon(Icons.close_rounded),
+            tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
+            icon: const Icon(Icons.close_rounded, size: 20),
             onPressed: () {
               _controller.clear();
-              setState(() => _searching = false);
+              setState(() => _editing = false);
             },
           ),
-        ],
-      );
-    }
-
-    return Row(
-      children: <Widget>[
-        _AddonLogo(url: widget.iconUrl),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: RichText(
-            text: TextSpan(
-              style: Theme.of(context).textTheme.bodySmall,
-              children: <TextSpan>[
-                TextSpan(
-                  text: widget.addonName,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                TextSpan(
-                  text: hasError
-                      ? ' — ${widget.error}'
-                      : ' — ${context.t('No results')}',
-                  style: TextStyle(
-                    color: hasError
-                        ? AppColors.danger
-                        : Theme.of(context).disabledColor,
+        ] else ...[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(widget.name, style: theme.textTheme.titleSmall),
+                if (widget.status case final String status)
+                  Text(
+                    status,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
-        ),
-        TextButton.icon(
-          style: TextButton.styleFrom(
-            padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.compact,
+          TextButton.icon(
+            onPressed: () => setState(() => _editing = true),
+            icon: const Icon(Icons.manage_search_rounded, size: 18),
+            label: Text(context.t('Custom Search')),
           ),
-          icon: const Icon(Icons.manage_search_rounded, size: 16),
-          label: Text(
-            context.t('Custom Search'),
-            style: Theme.of(context).textTheme.labelSmall,
-          ),
-          onPressed: () => setState(() => _searching = true),
-        ),
+        ],
       ],
     );
   }
 }
 
-class _AddonGroup extends StatefulWidget {
+class _AddonGroup extends StatelessWidget {
   const _AddonGroup({
     required this.addonId,
     required this.addonName,
@@ -2921,6 +2912,7 @@ class _AddonGroup extends StatefulWidget {
     this.selectedHref,
   });
 
+  static const _defaultMax = 5;
   final String addonId;
   final String addonName;
   final String iconUrl;
@@ -2932,121 +2924,38 @@ class _AddonGroup extends StatefulWidget {
   final ValueChanged<String> onCustomSearch;
 
   @override
-  State<_AddonGroup> createState() => _AddonGroupState();
-}
-
-class _AddonGroupState extends State<_AddonGroup> {
-  static const int _defaultMax = 5;
-  bool _searching = false;
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final String q = _controller.text.trim();
-    if (q.isNotEmpty) widget.onCustomSearch(q);
-    setState(() => _searching = false);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final List<SoraSearchResult> visible = widget.showMore
-        ? widget.results
-        : widget.results.take(_defaultMax).toList();
+    final List<SoraSearchResult> visible = showMore
+        ? results
+        : results.take(_defaultMax).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            _AddonLogo(url: widget.iconUrl),
-            const SizedBox(width: AppSpacing.sm),
-            if (_searching) ...<Widget>[
-              Expanded(
-                child: TvTextFieldFocus(
-                  releaseHorizontal: true,
-                  child: TextField(
-                    controller: _controller,
-                    autofocus: true,
-                    style: Theme.of(context).textTheme.bodySmall,
-                    decoration: InputDecoration(
-                      hintText: context.t('Custom search…'),
-                      isDense: true,
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                    onSubmitted: (_) => _submit(),
-                  ),
-                ),
-              ),
-              IconButton(
-                iconSize: 16,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                icon: const Icon(Icons.search_rounded),
-                onPressed: _submit,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              IconButton(
-                iconSize: 16,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () {
-                  _controller.clear();
-                  setState(() => _searching = false);
-                },
-              ),
-            ] else ...<Widget>[
-              Expanded(
-                child: Text(
-                  widget.addonName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.fromLTRB(5, 0, 5, 0),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
-                ),
-                icon: const Icon(Icons.manage_search_rounded, size: 16),
-                label: Text(
-                  context.t('Custom Search'),
-                  style: Theme.of(context).textTheme.labelSmall,
-                ),
-                onPressed: () => setState(() => _searching = true),
-              ),
-            ],
-          ],
+        _AddonSearchHeader(
+          name: addonName,
+          iconUrl: iconUrl,
+          onSearch: onCustomSearch,
         ),
         const SizedBox(height: AppSpacing.sm),
         ...visible.map(
           (SoraSearchResult result) => _SourceResultTile(
             result: result,
-            selected: widget.selectedHref == result.href,
-            onTap: () => widget.onResultTapped(result),
+            selected: selectedHref == result.href,
+            onTap: () => onResultTapped(result),
           ),
         ),
-        if (widget.results.length > _defaultMax) ...<Widget>[
+        if (results.length > _defaultMax) ...<Widget>[
           const SizedBox(height: AppSpacing.xs),
           TextButton.icon(
-            onPressed: widget.onToggleMore,
+            onPressed: onToggleMore,
             icon: Icon(
-              widget.showMore
-                  ? Icons.expand_less_rounded
-                  : Icons.expand_more_rounded,
+              showMore ? Icons.expand_less_rounded : Icons.expand_more_rounded,
             ),
             label: Text(
-              widget.showMore
+              showMore
                   ? context.t('Show less')
                   : context.tf('Show {count} more', <String, Object?>{
-                      'count': widget.results.length - _defaultMax,
+                      'count': results.length - _defaultMax,
                     }),
             ),
           ),
@@ -3180,19 +3089,18 @@ class _ScoreBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final light = Theme.of(context).brightness == Brightness.light;
-    final Color color = score >= 0.8
-        ? (light ? const Color(0xFF0D6849) : AppColors.success)
-        : score >= 0.5
-        ? (light ? const Color(0xFF785208) : AppColors.warning)
-        : (light ? const Color(0xFFA12436) : AppColors.danger);
+    final scheme = Theme.of(context).colorScheme;
+    final strong = score >= 0.8;
+    final color = strong ? scheme.primary : scheme.onSurfaceVariant;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
         vertical: 2,
       ),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
+        color: strong
+            ? color.withValues(alpha: 0.12)
+            : scheme.surfaceContainerHighest,
         borderRadius: AppRadius.all(AppRadius.sm),
       ),
       child: Text(

@@ -32,6 +32,7 @@ import '../../downloads/presentation/downloaded_tab.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
+import '../../tracking/application/anilist_favorite_provider.dart';
 import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
@@ -3335,6 +3336,12 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
     final String actionLabel = _isAniListMangaItem(media) ? 'Read' : 'Watch';
     final int? total = _total;
     final double? score = _score;
+    final bool hasScore = score != null && score > 0;
+    final identity = MediaIdentity.fromExternalIds(
+      media.externalIds,
+      mediaId: media.id,
+    );
+    final bool favorite = _watchLibraryFavorite(ref, media, identity);
 
     double frac = 0;
     if (total != null && total > 0) {
@@ -3376,22 +3383,44 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
 
     final fmt = ref.watch(aniListEffectiveScoreFormatProvider);
     final statusInfo = <Widget>[
-      if (score != null && score > 0)
-        if (fmt == 'SMILEY' || fmt == 'POINT_3')
-          Icon(aniListSmileyScoreIcon(score), size: 16)
-        else
-          Tooltip(
-            message: context.t('Score'),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.star_half_rounded, size: 15),
-                const SizedBox(width: 3),
-                Text(formatAniListScore(score, fmt)),
-              ],
-            ),
+      if (favorite || hasScore)
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (favorite) const _LibraryFavoriteHeart(),
+            if (favorite && hasScore) const SizedBox(width: AppSpacing.xs),
+            if (hasScore)
+              Tooltip(
+                message: context.t('Score'),
+                child: fmt == 'SMILEY' || fmt == 'POINT_3'
+                    ? Icon(aniListSmileyScoreIcon(score), size: 16)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.star_half_rounded, size: 15),
+                          const SizedBox(width: 3),
+                          Text(formatAniListScore(score, fmt)),
+                        ],
+                      ),
+              ),
+          ],
+        ),
+      if (avgScore != null && avgScore > 0)
+        Tooltip(
+          message: context.t('Rating'),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.star_rounded,
+                size: 15,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 3),
+              Text((avgScore / 10).toStringAsFixed(1)),
+            ],
           ),
-      if (avgScore != null && avgScore > 0) Text('$avgScore%'),
+        ),
       if (notes.isNotEmpty)
         Tooltip(
           message: notes,
@@ -3402,12 +3431,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
       if (airingLabel != null) _AiringBadge(label: airingLabel),
     ];
     return Dismissible(
-      key: ValueKey<String>(
-        MediaIdentity.fromExternalIds(
-          media.externalIds,
-          mediaId: media.id,
-        ).localId,
-      ),
+      key: ValueKey<String>(identity.localId),
       direction: DismissDirection.horizontal,
       dismissThresholds: const <DismissDirection, double>{
         DismissDirection.startToEnd: 0.25,
@@ -3900,6 +3924,13 @@ class _GridCell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final media = entry.mediaItem;
+    final double? score = entry.score;
+    final bool hasScore = score != null && score > 0;
+    final bool favorite = _watchLibraryFavorite(
+      ref,
+      media,
+      MediaIdentity.fromExternalIds(media.externalIds, mediaId: media.id),
+    );
     final int? total = media.episodeCount;
     final int progress = entry.progress;
     final String fmt = ref.watch(aniListEffectiveScoreFormatProvider);
@@ -4019,7 +4050,7 @@ class _GridCell extends ConsumerWidget {
                 ),
               ),
             ),
-            if (entry.score != null && entry.score! > 0)
+            if (favorite || hasScore)
               Positioned(
                 top: AppSpacing.xs,
                 right: AppSpacing.xs,
@@ -4032,37 +4063,77 @@ class _GridCell extends ConsumerWidget {
                     color: Colors.black54,
                     borderRadius: AppRadius.all(4),
                   ),
-                  child: fmt == 'SMILEY' || fmt == 'POINT_3'
-                      ? Icon(
-                          aniListSmileyScoreIcon(entry.score!),
-                          size: 14,
-                          color: Colors.white,
-                        )
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 11,
-                              color: Colors.amber,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (favorite) const _LibraryFavoriteHeart(onPoster: true),
+                      if (favorite && hasScore)
+                        const SizedBox(width: AppSpacing.xs),
+                      if (hasScore)
+                        if (fmt == 'SMILEY' || fmt == 'POINT_3')
+                          Icon(
+                            aniListSmileyScoreIcon(score),
+                            size: 14,
+                            color: Colors.white,
+                          )
+                        else ...[
+                          const Icon(
+                            Icons.star_rounded,
+                            size: 11,
+                            color: Colors.amber,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            score % 1 == 0
+                                ? score.toInt().toString()
+                                : score.toStringAsFixed(1),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
                             ),
-                            const SizedBox(width: 2),
-                            Text(
-                              entry.score! % 1 == 0
-                                  ? entry.score!.toInt().toString()
-                                  : entry.score!.toStringAsFixed(1),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
+                    ],
+                  ),
                 ),
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+bool _watchLibraryFavorite(
+  WidgetRef ref,
+  MediaItem media,
+  MediaIdentity identity,
+) {
+  return ref.watch(
+        anilistFavoriteProvider.select(
+          (favorites) => localFavoriteFor(favorites, identity),
+        ),
+      ) ??
+      aniListItemIsFavourite(media);
+}
+
+class _LibraryFavoriteHeart extends StatelessWidget {
+  const _LibraryFavoriteHeart({this.onPoster = false});
+
+  final bool onPoster;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: context.t('Favorites'),
+      child: Icon(
+        Icons.favorite_rounded,
+        size: 14,
+        color: onPoster || theme.brightness == Brightness.dark
+            ? Colors.redAccent.shade100
+            : theme.colorScheme.error,
       ),
     );
   }
@@ -4158,7 +4229,20 @@ class _LibraryLine extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (narrow) progressDisplay,
+                if (narrow)
+                  Tooltip(
+                    message: context.t('Edit'),
+                    child: TextButton.icon(
+                      onPressed: onEdit,
+                      style: TextButton.styleFrom(
+                        foregroundColor: theme.colorScheme.onSurface,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(48, 32),
+                      ),
+                      icon: const Icon(Icons.edit_outlined, size: 14),
+                      label: progressDisplay,
+                    ),
+                  ),
               ],
             );
             return Padding(
@@ -4195,7 +4279,11 @@ class _LibraryLine extends StatelessWidget {
                   if (!narrow)
                     IconButton(
                       tooltip: context.t('Edit'),
-                      icon: const Icon(Icons.more_horiz_rounded),
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 19,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                       onPressed: onEdit,
                     ),
                 ],

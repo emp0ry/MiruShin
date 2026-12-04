@@ -535,7 +535,7 @@ void main() {
       );
       expect(
         tester.getSize(detailsHero).height,
-        expectCompactPoster ? 310 : 330,
+        greaterThanOrEqualTo(expectCompactPoster ? 235 : 330),
       );
       final Finder heroOverview = find.descendant(
         of: detailsHero,
@@ -590,6 +590,16 @@ void main() {
         matching: find.byTooltip('Back'),
       );
       expect(back.hitTestable(), findsOneWidget);
+      final controlsBottom = tester.getRect(linksAction).bottom;
+      for (final chip
+          in find
+              .descendant(of: detailsHero, matching: find.byType(MetadataChip))
+              .evaluate()) {
+        expect(
+          tester.getRect(find.byWidget(chip.widget)).top,
+          greaterThanOrEqualTo(controlsBottom),
+        );
+      }
       expect(tester.getRect(back).overlaps(posterRect), isFalse);
       final Finder heroTitle = find.text(item.title);
       final Rect titleRect = tester.getRect(heroTitle);
@@ -627,6 +637,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await pumpDetails(const Size(1280, 900));
     await pumpDetails(const Size(390, 844), expectCompactPoster: true);
+    await pumpDetails(const Size(320, 740), expectCompactPoster: true);
 
     await pumpDetails(
       const Size(1280, 900),

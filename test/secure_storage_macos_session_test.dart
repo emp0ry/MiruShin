@@ -15,8 +15,11 @@ void main() {
   final protected = <String, String>{};
   final login = <String, String>{};
   var hasEntitlement = false;
+  int? loginKeychainError;
+  var loginKeychainRequests = 0;
 
   setUp(() {
+    AppSecureStorage.resetMacLoginKeychainAccessForTesting();
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     PackageInfo.setMockInitialValues(
       appName: 'MiruShin',
@@ -29,6 +32,8 @@ void main() {
     protected.clear();
     login.clear();
     hasEntitlement = false;
+    loginKeychainError = null;
+    loginKeychainRequests = 0;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
     ) async {
@@ -42,7 +47,16 @@ void main() {
           details: -34018,
         );
       }
-      if (fallback) expect(options['accountName'], '$bundleId.credentials');
+      if (fallback) {
+        expect(options['accountName'], '$bundleId.credentials');
+        loginKeychainRequests++;
+        if (loginKeychainError case final error?) {
+          throw PlatformException(
+            code: 'Unexpected security result code',
+            details: error,
+          );
+        }
+      }
       final values = fallback ? login : protected;
       switch (call.method) {
         case 'read':
@@ -124,4 +138,26 @@ void main() {
       expect(login, isEmpty);
     },
   );
+
+  for (final error in [-128, -25293, -25308]) {
+    test('login Keychain requests stop after access fails ($error)', () async {
+      loginKeychainError = error;
+      const storage = AppSecureStorage();
+      const anotherStorage = AppSecureStorage();
+
+      await Future.wait([
+        storage.readAniListAccessToken(),
+        anotherStorage.readMalAccessToken(),
+        storage.readShikimoriAccessToken(),
+      ]);
+      await anotherStorage.writeGoogleDriveAccessToken('new-token');
+      await storage.clearAniListSession();
+      expect(loginKeychainRequests, 1);
+      expect(await storage.readGoogleDriveAccessToken(), 'new-token');
+
+      hasEntitlement = true;
+      protected[AppSecureStorage.malAccessTokenKey] = 'protected-token';
+      expect(await anotherStorage.readMalAccessToken(), 'protected-token');
+    });
+  }
 }

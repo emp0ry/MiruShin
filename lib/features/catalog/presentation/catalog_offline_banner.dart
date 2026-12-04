@@ -45,6 +45,51 @@ class CatalogOfflineBanner extends ConsumerWidget {
       'source': notice.sourceName,
       'fallback': notice.fallbackSourceName,
     };
+    final title = strings?.tf(notice.titleKey, params) ?? notice.title;
+    final message = strings?.tf(notice.messageKey, params) ?? notice.message;
+    final detailsLabel = strings?.t('More details') ?? 'More details';
+
+    void showDetails() {
+      showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(message),
+              if (notice.detail case final String detail) ...[
+                const SizedBox(height: AppSpacing.md),
+                SelectableText(
+                  strings?.t(detail) ?? detail,
+                  style: Theme.of(dialogContext).textTheme.bodySmall,
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            if (notice.isAniList && !notice.isLocalFailure)
+              TextButton.icon(
+                onPressed: () => launchUrl(
+                  _aniListDiscordUri,
+                  mode: LaunchMode.externalApplication,
+                ),
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: const Text('AniList Discord'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(
+                MaterialLocalizations.of(dialogContext).closeButtonLabel,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       key: const ValueKey<String>('catalog-offline-banner-padding'),
       padding: EdgeInsets.only(
@@ -62,108 +107,65 @@ class CatalogOfflineBanner extends ConsumerWidget {
                 ),
           borderRadius: AppRadius.all(AppRadius.lg),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(
-                notice.isLocalFailure
-                    ? Icons.sync_problem_rounded
-                    : notice.usingCache || notice.fallbackSourceName != null
-                    ? Icons.cloud_sync_rounded
-                    : Icons.cloud_off_rounded,
-                color: hasCatalog ? foreground : colorScheme.error,
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      strings?.tf(notice.titleKey, params) ?? notice.title,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: foreground,
-                        fontWeight: FontWeight.w600,
-                      ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                button: true,
+                hint: detailsLabel,
+                child: InkWell(
+                  borderRadius: AppRadius.all(AppRadius.lg),
+                  onTap: showDetails,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      AppSpacing.md,
+                      AppSpacing.sm,
+                      0,
+                      AppSpacing.sm,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      strings?.tf(notice.messageKey, params) ?? notice.message,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: palette.textSecondaryColor,
-                      ),
-                    ),
-                    if (notice.isLocalFailure &&
-                        notice.detail != null) ...<Widget>[
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        notice.detail!,
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: palette.textMutedColor,
+                    child: Row(
+                      children: [
+                        Icon(
+                          notice.isLocalFailure
+                              ? Icons.sync_problem_rounded
+                              : Icons.cloud_off_outlined,
+                          size: 18,
+                          color: hasCatalog
+                              ? palette.textSecondaryColor
+                              : colorScheme.error,
                         ),
-                      ),
-                    ],
-                    if (!notice.isLocalFailure &&
-                        (notice.isAniList || notice.detail != null))
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        children: [
-                          if (notice.isAniList)
-                            TextButton.icon(
-                              onPressed: () => launchUrl(
-                                _aniListDiscordUri,
-                                mode: LaunchMode.externalApplication,
-                              ),
-                              icon: const Icon(
-                                Icons.open_in_new_rounded,
-                                size: 16,
-                              ),
-                              label: const Text('AniList Discord'),
-                            ),
-                          if (notice.detail case final String detail)
-                            TextButton(
-                              onPressed: () => showDialog<void>(
-                                context: context,
-                                builder: (dialogContext) => AlertDialog(
-                                  title: Text(
-                                    strings?.t('Diagnostics') ?? 'Diagnostics',
-                                  ),
-                                  content: SelectableText(
-                                    strings?.t(detail) ?? detail,
-                                  ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () =>
-                                          Navigator.pop(dialogContext),
-                                      child: Text(
-                                        MaterialLocalizations.of(
-                                          dialogContext,
-                                        ).closeButtonLabel,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              child: Text(
-                                strings?.t('Diagnostics') ?? 'Diagnostics',
-                              ),
-                            ),
-                        ],
-                      ),
-                  ],
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            !notice.isLocalFailure &&
+                                    notice.fallbackSourceName != null
+                                ? message
+                                : title,
+                            style: Theme.of(
+                              context,
+                            ).textTheme.bodySmall?.copyWith(color: foreground),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 17,
+                          color: palette.textSecondaryColor,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              IconButton(
-                key: const ValueKey<String>('catalog-offline-banner-dismiss'),
-                onPressed: () => ref.read(provider.notifier).dismiss(notice),
-                tooltip: strings?.t('Dismiss') ?? 'Dismiss',
-                icon: const Icon(Icons.close_rounded, size: 18),
-                color: foreground,
-              ),
-            ],
-          ),
+            ),
+            IconButton(
+              key: const ValueKey<String>('catalog-offline-banner-dismiss'),
+              onPressed: () => ref.read(provider.notifier).dismiss(notice),
+              tooltip: strings?.t('Dismiss') ?? 'Dismiss',
+              icon: const Icon(Icons.close_rounded, size: 17),
+              color: palette.textSecondaryColor,
+            ),
+          ],
         ),
       ),
     );
