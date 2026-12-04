@@ -10,9 +10,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/icons/mingcute_icons.dart';
+import '../../../core/widgets/app_menu_controls.dart';
+import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
@@ -984,7 +988,7 @@ class _AniListTabContent extends StatelessWidget {
       return NeutralPlaceholder(
         title: state.offlineTitle!,
         message: state.offlineMessage!,
-        icon: Icons.cloud_off_rounded,
+        icon: MingCuteIcons.cloudOff,
         height: 300,
         action: FilledButton.icon(
           onPressed: () {
@@ -993,7 +997,7 @@ class _AniListTabContent extends StatelessWidget {
               unawaited(onRetry());
             }
           },
-          icon: const Icon(Icons.refresh_rounded),
+          icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
           label: Text(context.t('Retry')),
         ),
       );
@@ -1006,7 +1010,7 @@ class _AniListTabContent extends StatelessWidget {
             child: NeutralPlaceholder(
               title: state.loadingTitle ?? 'Preview list is empty',
               message: state.loadingMessage ?? '',
-              icon: Icons.playlist_add_check_rounded,
+              icon: MingCuteIcons.listCheck,
               height: 300,
             ),
           ),
@@ -1030,7 +1034,7 @@ class _AniListTabContent extends StatelessWidget {
                 child: NeutralPlaceholder(
                   title: 'Library is empty',
                   message: emptyMessage,
-                  icon: Icons.video_library_outlined,
+                  icon: MingCuteIcons.library,
                   height: 300,
                   action: FilledButton.tonalIcon(
                     onPressed: () => context.go(
@@ -1038,7 +1042,7 @@ class _AniListTabContent extends StatelessWidget {
                         anilistKind: mediaType.toLowerCase(),
                       ),
                     ),
-                    icon: const Icon(Icons.explore_outlined),
+                    icon: const Icon(MingCuteIcons.compass),
                     label: Text(context.t('Discovery')),
                   ),
                 ),
@@ -1124,7 +1128,7 @@ class _AniListStatusBanner extends StatelessWidget {
           else
             const Padding(
               padding: EdgeInsets.only(top: 1),
-              child: Icon(Icons.info_outline_rounded, size: 18),
+              child: Icon(MingCuteIcons.information, size: 18),
             ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
@@ -1148,7 +1152,10 @@ class _AniListStatusBanner extends StatelessWidget {
                             banner.onAction != null)
                           TextButton.icon(
                             onPressed: () => unawaited(banner.onAction!.call()),
-                            icon: const Icon(Icons.refresh_rounded, size: 16),
+                            icon: const Icon(
+                              MingCuteIcons.refreshAnticlockwise1,
+                              size: 16,
+                            ),
                             label: Text(context.t(banner.actionLabel!)),
                           ),
                         if (banner.unavailableEntries.isNotEmpty)
@@ -1158,7 +1165,7 @@ class _AniListStatusBanner extends StatelessWidget {
                               banner.unavailableEntries,
                             ),
                             icon: const Icon(
-                              Icons.info_outline_rounded,
+                              MingCuteIcons.information,
                               size: 16,
                             ),
                             label: Text(context.t('More details')),
@@ -1166,10 +1173,7 @@ class _AniListStatusBanner extends StatelessWidget {
                         if (banner.onIgnoreUnavailable != null)
                           TextButton.icon(
                             onPressed: banner.onIgnoreUnavailable,
-                            icon: const Icon(
-                              Icons.visibility_off_outlined,
-                              size: 16,
-                            ),
+                            icon: const Icon(MingCuteIcons.eyeOff, size: 16),
                             label: Text(context.t('Ignore')),
                           ),
                       ],
@@ -1264,7 +1268,7 @@ class _AniListLoadingState extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 3),
           ),
           const SizedBox(height: AppSpacing.md),
-          Text(
+          AppText(
             title,
             style: Theme.of(context).textTheme.titleMedium,
             textAlign: TextAlign.center,
@@ -2096,7 +2100,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                       title: Text(context.t(s.label)),
                       trailing: _sort == s
                           ? Icon(
-                              Icons.check_rounded,
+                              MingCuteIcons.check,
                               color: Theme.of(context).colorScheme.primary,
                             )
                           : null,
@@ -2213,7 +2217,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
             controller: tagSearch,
             decoration: InputDecoration(
               hintText: context.t('Search tags'),
-              prefixIcon: const Icon(Icons.search_rounded),
+              prefixIcon: const Icon(MingCuteIcons.search),
               isDense: true,
             ),
             onChanged: (_) => setLocal(() {}),
@@ -2234,6 +2238,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                     tmpTagExcludes.contains(tag.name),
               );
               return ExpansionTile(
+                trailing: const AppExpansionChevron(),
                 key: PageStorageKey<String>(
                   'library-tag-category-${entry.key}',
                 ),
@@ -2664,6 +2669,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                       if (allTags.isNotEmpty) ...<Widget>[
                         const SizedBox(height: AppSpacing.md),
                         ExpansionTile(
+                          trailing: const AppExpansionChevron(),
                           key: const PageStorageKey<String>(
                             'library-tag-filters',
                           ),
@@ -2766,10 +2772,10 @@ class _FolderViewState extends ConsumerState<_FolderView>
                       widget.folder.status?.label ?? widget.folder.name,
                     ),
                   }),
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                  prefixIcon: const Icon(MingCuteIcons.search, size: 20),
                   suffixIcon: _search.text.isNotEmpty
                       ? IconButton(
-                          icon: const Icon(Icons.clear_rounded, size: 18),
+                          icon: const Icon(MingCuteIcons.close, size: 18),
                           onPressed: () {
                             _search.clear();
                             setState(() {});
@@ -2793,7 +2799,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
           ),
           const SizedBox(width: AppSpacing.sm),
           _BarIcon(
-            icon: _isGrid ? Icons.view_list_rounded : Icons.grid_view_rounded,
+            icon: _isGrid ? MingCuteIcons.rows3 : MingCuteIcons.layoutGrid,
             tooltip: _isGrid ? context.t('List view') : context.t('Grid view'),
             onTap: () {
               setState(() => _isGrid = !_isGrid);
@@ -2802,7 +2808,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
           ),
           const SizedBox(width: AppSpacing.xs),
           _BarIcon(
-            icon: Icons.sort_rounded,
+            icon: MingCuteIcons.arrowDownWideNarrow,
             tooltip: context.t('Sort'),
             onTap: _openSortSheet,
           ),
@@ -2812,7 +2818,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
             label: Text(activeFilterCount.toString()),
             backgroundColor: Theme.of(context).colorScheme.primary,
             child: _BarIcon(
-              icon: Icons.filter_list_rounded,
+              icon: MingCuteIcons.filter,
               tooltip: context.t('Filter'),
               active: filterActive,
               onTap: _openFilterSheet,
@@ -2841,7 +2847,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Icon(
-              Icons.search_off_rounded,
+              MingCuteIcons.searchNone,
               size: 40,
               color: palette.textMutedColor,
             ),
@@ -2968,29 +2974,29 @@ class _LibrarySummaryBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
         children: <Widget>[
           _SummaryPill(
-            icon: Icons.collections_bookmark_rounded,
+            icon: MingCuteIcons.library,
             label: 'Shown',
             value: hidden > 0
                 ? '${entries.length}/$totalCount'
                 : '${entries.length}',
           ),
           _SummaryPill(
-            icon: Icons.done_all_rounded,
+            icon: MingCuteIcons.checks,
             label: 'Progress',
             value: progressTotal.toString(),
           ),
           _SummaryPill(
-            icon: Icons.star_half_rounded,
+            icon: MingCuteIcons.starHalfFill,
             label: 'Scored',
             value: scored.toString(),
           ),
           _SummaryPill(
-            icon: Icons.schedule_rounded,
+            icon: MingCuteIcons.time,
             label: 'Airing',
             value: airing.toString(),
           ),
           _SummaryPill(
-            icon: Icons.notifications_active_rounded,
+            icon: MingCuteIcons.bellRinging,
             label: 'Behind',
             value: behind.toString(),
           ),
@@ -3106,12 +3112,16 @@ class _AiringSoonStrip extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: <Widget>[
-                          Text(
+                          AppText(
                             media.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(fontWeight: FontWeight.w800),
+                            style: AppFonts.forMediaTitle(
+                              media,
+                              Theme.of(context).textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 5),
                           if (label != null)
@@ -3397,7 +3407,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.star_half_rounded, size: 15),
+                          const Icon(MingCuteIcons.starHalfFill, size: 15),
                           const SizedBox(width: 3),
                           Text(formatAniListScore(score, fmt)),
                         ],
@@ -3412,7 +3422,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.star_rounded,
+                MingCuteIcons.starFill,
                 size: 15,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -3424,7 +3434,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
       if (notes.isNotEmpty)
         Tooltip(
           message: notes,
-          child: const Icon(Icons.sticky_note_2_outlined, size: 15),
+          child: const Icon(MingCuteIcons.notebook, size: 15),
         ),
       if (behindCount != null)
         Text(context.tf('{count} ep behind', {'count': behindCount})),
@@ -3448,13 +3458,13 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
       },
       background: _SwipeBg(
         color: AppColors.danger.withValues(alpha: 0.9),
-        icon: Icons.remove_rounded,
+        icon: MingCuteIcons.subtract,
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.only(left: AppSpacing.xl),
       ),
       secondaryBackground: _SwipeBg(
         color: AppColors.success.withValues(alpha: 0.9),
-        icon: Icons.add_rounded,
+        icon: MingCuteIcons.add,
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: AppSpacing.xl),
       ),
@@ -3896,12 +3906,12 @@ class _AiringBadge extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Icon(
-              Icons.schedule_rounded,
+              MingCuteIcons.time,
               size: 12,
               color: overlay ? Colors.white : cs.onPrimaryContainer,
             ),
             const SizedBox(width: 4),
-            Text(
+            AppText(
               label,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: overlay ? Colors.white : cs.onPrimaryContainer,
@@ -4015,13 +4025,16 @@ class _GridCell extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Text(
+                    AppText(
                       media.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
+                      style: AppFonts.forMediaTitle(
+                        media,
+                        Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -4078,7 +4091,7 @@ class _GridCell extends ConsumerWidget {
                           )
                         else ...[
                           const Icon(
-                            Icons.star_rounded,
+                            MingCuteIcons.starFill,
                             size: 11,
                             color: Colors.amber,
                           ),
@@ -4129,7 +4142,7 @@ class _LibraryFavoriteHeart extends StatelessWidget {
     return Tooltip(
       message: context.t('Favorites'),
       child: Icon(
-        Icons.favorite_rounded,
+        MingCuteIcons.heartFill,
         size: 14,
         color: onPoster || theme.brightness == Brightness.dark
             ? Colors.redAccent.shade100
@@ -4162,8 +4175,8 @@ class _LibraryLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final icon = actionLabel == 'Read'
-        ? Icons.menu_book_rounded
-        : Icons.play_arrow_rounded;
+        ? MingCuteIcons.bookOpenText
+        : MingCuteIcons.playFill;
     final progressDisplay = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -4203,12 +4216,15 @@ class _LibraryLine extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
+                AppText(
                   media.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
+                  style: AppFonts.forMediaTitle(
+                    media,
+                    theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
                 if (facts.isNotEmpty) ...[
@@ -4239,7 +4255,7 @@ class _LibraryLine extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         minimumSize: const Size(48, 32),
                       ),
-                      icon: const Icon(Icons.edit_outlined, size: 14),
+                      icon: const Icon(MingCuteIcons.pencil, size: 14),
                       label: progressDisplay,
                     ),
                   ),
@@ -4280,7 +4296,7 @@ class _LibraryLine extends StatelessWidget {
                     IconButton(
                       tooltip: context.t('Edit'),
                       icon: Icon(
-                        Icons.more_horiz_rounded,
+                        MingCuteIcons.more1,
                         size: 19,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -4812,7 +4828,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                     title: Text(context.t(s.label)),
                     trailing: _sort == s
                         ? Icon(
-                            Icons.check_rounded,
+                            MingCuteIcons.check,
                             color: Theme.of(context).colorScheme.primary,
                           )
                         : null,
@@ -5150,11 +5166,11 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
           child: NeutralPlaceholder(
             title: 'Library is empty',
             message: 'Browse titles and add them here.',
-            icon: Icons.video_library_outlined,
+            icon: MingCuteIcons.library,
             height: 300,
             action: FilledButton.tonalIcon(
               onPressed: () => context.go(AppRoutes.discovery),
-              icon: const Icon(Icons.explore_outlined),
+              icon: const Icon(MingCuteIcons.compass),
               label: Text(context.t('Discovery')),
             ),
           ),
@@ -5190,10 +5206,10 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                       textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
                         hintText: context.t('Search library…'),
-                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        prefixIcon: const Icon(MingCuteIcons.search, size: 20),
                         suffixIcon: _search.text.isNotEmpty
                             ? IconButton(
-                                icon: const Icon(Icons.clear_rounded, size: 18),
+                                icon: const Icon(MingCuteIcons.close, size: 18),
                                 tooltip: context.t('Clear search'),
                                 onPressed: () {
                                   _search.clear();
@@ -5219,8 +5235,8 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                 const SizedBox(width: AppSpacing.sm),
                 _BarIcon(
                   icon: _isGrid
-                      ? Icons.view_list_rounded
-                      : Icons.grid_view_rounded,
+                      ? MingCuteIcons.rows3
+                      : MingCuteIcons.layoutGrid,
                   tooltip: _isGrid ? 'List view' : 'Grid view',
                   onTap: () {
                     setState(() => _isGrid = !_isGrid);
@@ -5229,7 +5245,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 _BarIcon(
-                  icon: Icons.sort_rounded,
+                  icon: MingCuteIcons.arrowDownWideNarrow,
                   tooltip: context.t('Sort'),
                   onTap: _openSort,
                 ),
@@ -5239,7 +5255,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                   label: Text(activeFilterCount.toString()),
                   backgroundColor: Theme.of(context).colorScheme.primary,
                   child: _BarIcon(
-                    icon: Icons.filter_list_rounded,
+                    icon: MingCuteIcons.filter,
                     tooltip: context.t('Filter'),
                     active: activeFilterCount > 0,
                     onTap: _openFilter,
@@ -5408,13 +5424,13 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
       },
       background: _SwipeBg(
         color: AppColors.success.withValues(alpha: 0.9),
-        icon: Icons.check_circle_outline_rounded,
+        icon: MingCuteIcons.checkCircle,
         alignment: Alignment.centerLeft,
         padding: const EdgeInsets.only(left: AppSpacing.xl),
       ),
       secondaryBackground: _SwipeBg(
         color: AppColors.danger.withValues(alpha: 0.9),
-        icon: Icons.delete_outline_rounded,
+        icon: MingCuteIcons.delete2,
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: AppSpacing.xl),
       ),
@@ -5505,13 +5521,16 @@ class _LocalGridCell extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Text(
+                    AppText(
                       media.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
+                      style: AppFonts.forMediaTitle(
+                        media,
+                        Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),

@@ -20,6 +20,7 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/widgets/adaptive_page.dart';
@@ -89,12 +90,12 @@ class _AddonHero extends ConsumerWidget {
                 onPressed: state.previewing || state.updating
                     ? null
                     : () => _showAddAddonDialog(context),
-                icon: const Icon(Icons.add_rounded),
+                icon: const Icon(MingCuteIcons.add),
                 label: Text(context.t('Add Addon')),
               ),
             OutlinedButton.icon(
               onPressed: () => context.push(AppRoutes.addonsSources),
-              icon: const Icon(Icons.travel_explore_rounded),
+              icon: const Icon(MingCuteIcons.compass),
               label: Text(context.t('Sources')),
             ),
             if (state.installed.isNotEmpty)
@@ -102,7 +103,7 @@ class _AddonHero extends ConsumerWidget {
                 onPressed: state.installed.isEmpty || state.updating
                     ? null
                     : () => ref.read(soraAddonsProvider.notifier).updateAll(),
-                icon: const Icon(Icons.update_rounded),
+                icon: const Icon(MingCuteIcons.history),
                 label: Text(
                   state.updating
                       ? context.t('Updating...')
@@ -114,14 +115,14 @@ class _AddonHero extends ConsumerWidget {
                 onPressed: state.installed.isEmpty || state.updating
                     ? null
                     : () => _exportAddons(context, ref),
-                icon: const Icon(Icons.file_upload_outlined),
+                icon: const Icon(MingCuteIcons.fileExport),
                 label: Text(context.t('Export')),
               ),
             OutlinedButton.icon(
               onPressed: state.updating || state.previewing
                   ? null
                   : () => _importAddons(context, ref),
-              icon: const Icon(Icons.file_download_outlined),
+              icon: const Icon(MingCuteIcons.fileDownload),
               label: Text(context.t('Import')),
             ),
           ],
@@ -155,9 +156,7 @@ class _TrustWarning extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Icon(
-            error == null
-                ? Icons.warning_amber_rounded
-                : Icons.error_outline_rounded,
+            error == null ? MingCuteIcons.warning : MingCuteIcons.fault,
             color: error == null ? AppColors.warning : AppColors.danger,
           ),
           const SizedBox(width: AppSpacing.md),
@@ -193,10 +192,10 @@ class _InstalledAddons extends ConsumerWidget {
           'Add a source to find episodes. You can preview it before installing.',
         ),
         height: 340,
-        icon: Icons.extension_off_rounded,
+        icon: MingCuteIcons.plugin2,
         action: FilledButton.icon(
           onPressed: () => _showAddAddonDialog(context),
-          icon: const Icon(Icons.add_rounded),
+          icon: const Icon(MingCuteIcons.add),
           label: Text(context.t('Add Addon')),
         ),
       );
@@ -335,7 +334,7 @@ class _AddonCard extends ConsumerWidget {
                     if (addon.lastError != null)
                       MetadataChip(
                         label: context.t('Update issue'),
-                        icon: Icons.error_outline_rounded,
+                        icon: MingCuteIcons.fault,
                         color: AppColors.danger,
                       ),
                   ],
@@ -395,7 +394,7 @@ class _AddonCardControls extends ConsumerWidget {
               return IconButton(
                 tooltip: context.t('Addon actions'),
                 visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.more_vert_rounded),
+                icon: const Icon(MingCuteIcons.more2),
                 onPressed: () => _showAddonActionMenu(menuContext, ref, addon),
               );
             },
@@ -430,7 +429,7 @@ class _AddonOrderControls extends ConsumerWidget {
         IconButton(
           tooltip: context.t('Move addon up'),
           visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.keyboard_arrow_up_rounded),
+          icon: const Icon(MingCuteIcons.up),
           onPressed: index == 0
               ? null
               : () => ref
@@ -440,7 +439,7 @@ class _AddonOrderControls extends ConsumerWidget {
         IconButton(
           tooltip: context.t('Move addon down'),
           visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded),
+          icon: const Icon(MingCuteIcons.down),
           onPressed: index == itemCount - 1
               ? null
               : () => ref
@@ -467,7 +466,7 @@ class _NetworkIcon extends StatelessWidget {
         color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
         borderRadius: AppRadius.all(AppRadius.md),
       ),
-      child: Icon(Icons.extension_rounded, size: size * 0.48),
+      child: Icon(MingCuteIcons.components, size: size * 0.48),
     );
     if (url.trim().isEmpty) {
       return fallback;
@@ -1008,10 +1007,10 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                     decoration: InputDecoration(
                       labelText: context.t('Manifest URL or addon ID'),
                       hintText: 'https://example.com/addon.json  ·  Ag9V',
-                      prefixIcon: const Icon(Icons.link_rounded),
+                      prefixIcon: const Icon(MingCuteIcons.link),
                       suffixIcon: IconButton(
                         tooltip: context.t('Paste'),
-                        icon: const Icon(Icons.content_paste_rounded),
+                        icon: const Icon(MingCuteIcons.clipboard),
                         onPressed: _loading ? null : _pasteFromClipboard,
                       ),
                     ),
@@ -1059,7 +1058,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                     dimension: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.manage_search_rounded),
+                : const Icon(MingCuteIcons.search),
             label: Text(context.t('Preview')),
           )
         else
@@ -1070,7 +1069,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                     dimension: 16,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.add_rounded),
+                : const Icon(MingCuteIcons.add),
             label: Text(context.t('Add')),
           ),
       ],

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../icons/mingcute_icons.dart';
+
 class PageBackButton extends StatelessWidget {
   const PageBackButton({
     required this.onPressed,
@@ -21,7 +23,7 @@ class PageBackButton extends StatelessWidget {
             : Theme.of(context).colorScheme.onSurface,
         backgroundColor: onArtwork ? Colors.black45 : Colors.transparent,
       ),
-      icon: const Icon(Icons.arrow_back_rounded),
+      icon: const Icon(MingCuteIcons.arrowLeft),
     );
   }
 }

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/theme/app_fonts.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
 import '../domain/watch_party_qr.dart';
@@ -155,15 +157,16 @@ class _CreateRoomScreenState extends ConsumerState<CreateRoomScreen> {
                                       .textTheme
                                       .headlineMedium
                                       ?.copyWith(
-                                        letterSpacing: 8,
-                                        fontWeight: FontWeight.bold,
+                                        fontFamily: AppFonts.mono,
+                                        letterSpacing: 6,
+                                        fontWeight: FontWeight.w500,
                                       ),
                                 ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Icon(
-                              Icons.copy_rounded,
+                              MingCuteIcons.copy2,
                               size: 20,
                               color: colors.onSurfaceVariant,
                             ),
@@ -215,7 +218,7 @@ class _CreateRoomScreenState extends ConsumerState<CreateRoomScreen> {
                     FilledButton.icon(
                       onPressed: () =>
                           ref.read(watchPartyProvider.notifier).createRoom(),
-                      icon: const Icon(Icons.refresh_rounded),
+                      icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
                       label: Text(context.t('Create new room')),
                     ),
                   ],

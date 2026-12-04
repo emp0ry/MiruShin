@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/features/media_details/domain/fanart_gallery.dart';
 import 'package:mirushin/features/media_details/presentation/fanart_gallery.dart';
 
@@ -79,7 +80,7 @@ void main() {
     expect(find.byKey(fanartGalleryViewerKey), findsOneWidget);
     expect(find.byKey(fanartGalleryCounterKey), findsOneWidget);
     expect(find.byKey(fanartGalleryDownloadKey), findsOneWidget);
-    expect(find.byIcon(Icons.download_rounded), findsOneWidget);
+    expect(find.byIcon(MingCuteIcons.download2), findsOneWidget);
     expect(find.text('2/2'), findsOneWidget);
     final Text counter = tester.widget<Text>(
       find.byKey(fanartGalleryCounterKey),

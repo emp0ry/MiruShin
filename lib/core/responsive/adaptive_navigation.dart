@@ -6,6 +6,7 @@ import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../features/catalog/application/catalog_mode.dart';
+import '../icons/mingcute_icons.dart';
 import '../widgets/app_logo.dart';
 import 'app_breakpoints.dart';
 import 'app_navigation_item.dart';
@@ -167,13 +168,20 @@ class _BottomNavigation extends StatelessWidget {
           ...visibleItems.map(
             (AppNavigationItem item) => NavigationDestination(
               icon: Icon(item.icon),
-              selectedIcon: Icon(item.selectedIcon, color: accent),
+              selectedIcon: Icon(
+                MingCuteIcons.selected(item.icon),
+                color: accent,
+              ),
               label: context.t(item.labelKey),
             ),
           ),
           NavigationDestination(
-            icon: const Icon(Icons.more_horiz_rounded),
-            selectedIcon: Icon(Icons.more_horiz_rounded, color: accent),
+            icon: const Icon(MingCuteIcons.more3, size: 22),
+            selectedIcon: Icon(
+              MingCuteIcons.more3Fill,
+              size: 22,
+              color: accent,
+            ),
             label: context.t('More'),
           ),
         ],
@@ -276,7 +284,11 @@ class _CatalogModeSwitchTile extends StatelessWidget {
                 ),
                 child: Row(
                   children: <Widget>[
-                    Icon(Icons.swap_horiz_rounded, color: accent, size: 21),
+                    Icon(
+                      MingCuteIcons.transferHorizontal,
+                      color: accent,
+                      size: 22,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Column(
@@ -299,7 +311,7 @@ class _CatalogModeSwitchTile extends StatelessWidget {
                       ),
                     ),
                     Icon(
-                      Icons.unfold_more_rounded,
+                      MingCuteIcons.chevronsUpDown,
                       color: palette.textMutedColor,
                       size: 16,
                     ),
@@ -335,12 +347,15 @@ class _MoreDestinationTile extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         selectedTileColor: accent.withValues(alpha: 0.09),
         minLeadingWidth: 24,
-        leading: Icon(selected ? item.selectedIcon : item.icon, size: 21),
+        leading: Icon(
+          selected ? MingCuteIcons.selected(item.icon) : item.icon,
+          size: 22,
+        ),
         title: Text(context.t(item.labelKey)),
         selected: selected,
         selectedColor: accent,
         trailing: selected
-            ? Icon(Icons.check_rounded, size: 18, color: accent)
+            ? Icon(MingCuteIcons.check, size: 18, color: accent)
             : null,
         onTap: onTap,
       ),
@@ -427,7 +442,7 @@ class _NavigationRail extends StatelessWidget {
                     message: context.t(item.labelKey),
                     child: Icon(item.icon),
                   ),
-                  selectedIcon: Icon(item.selectedIcon),
+                  selectedIcon: Icon(MingCuteIcons.selected(item.icon)),
                   label: Text(context.t(item.labelKey)),
                 ),
               ),
@@ -435,9 +450,9 @@ class _NavigationRail extends StatelessWidget {
                 NavigationRailDestination(
                   icon: Tooltip(
                     message: context.t('More'),
-                    child: const Icon(Icons.more_horiz_rounded),
+                    child: const Icon(MingCuteIcons.more3),
                   ),
-                  selectedIcon: const Icon(Icons.more_rounded),
+                  selectedIcon: const Icon(MingCuteIcons.more3Fill),
                   label: Text(context.t('More')),
                 ),
             ],
@@ -616,7 +631,7 @@ class _SidebarMoreButton extends StatelessWidget {
           child: Row(
             children: <Widget>[
               Icon(
-                selected ? Icons.more_rounded : Icons.more_horiz_rounded,
+                selected ? MingCuteIcons.more3Fill : MingCuteIcons.more3,
                 color: selected ? accent : palette.textSecondaryColor,
               ),
               const SizedBox(width: AppSpacing.md),
@@ -626,6 +641,7 @@ class _SidebarMoreButton extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                     color: selected ? accent : palette.textSecondaryColor,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
               ),
@@ -684,11 +700,11 @@ class _SidebarButton extends StatelessWidget {
                   ),
                   const SizedBox(width: 11),
                   Icon(
-                    selected ? item.selectedIcon : item.icon,
-                    size: 20,
+                    selected ? MingCuteIcons.selected(item.icon) : item.icon,
+                    size: 22,
                     color: selected ? accent : palette.textSecondaryColor,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       context.t(item.labelKey),
@@ -698,7 +714,7 @@ class _SidebarButton extends StatelessWidget {
                             : palette.textSecondaryColor,
                         fontWeight: selected
                             ? FontWeight.w600
-                            : FontWeight.w400,
+                            : FontWeight.w500,
                       ),
                     ),
                   ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/localization/app_localizations.dart';
+import '../icons/mingcute_icons.dart';
 
 enum IncludeExcludeState { neutral, included, excluded }
 
@@ -96,9 +97,9 @@ class IncludeExcludeFilterChip extends StatelessWidget {
           showCheckmark: false,
           selectedColor: selectedColor,
           avatar: included
-              ? Icon(Icons.check_rounded, size: 18, color: foreground)
+              ? Icon(MingCuteIcons.check, size: 18, color: foreground)
               : excluded
-              ? Icon(Icons.block_rounded, size: 18, color: foreground)
+              ? Icon(MingCuteIcons.ban, size: 18, color: foreground)
               : null,
           label: Text(label),
           labelStyle: foreground == null ? null : TextStyle(color: foreground),

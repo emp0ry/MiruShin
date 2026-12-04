@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/localization/app_localizations.dart';
+import '../../../../core/icons/mingcute_icons.dart';
 import '../../../tracking/domain/tracker_models.dart';
 import '../../application/settings_state.dart';
 import 'settings_widgets.dart';
@@ -20,6 +21,7 @@ class LibrarySyncSourceRow extends ConsumerWidget {
         'Only this catalog can update your local anime and manga library. MiruShin sends local changes to every connected catalog. If this source is unavailable, your local library is kept.',
       ),
       trailing: DropdownButton<TrackerSource>(
+        icon: const Icon(MingCuteIcons.down),
         value: source,
         items: [
           for (final provider in TrackerSource.values)

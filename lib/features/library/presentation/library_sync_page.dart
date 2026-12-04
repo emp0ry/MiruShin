@@ -8,7 +8,10 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/adaptive_page.dart';
+import '../../../core/widgets/app_menu_controls.dart';
+import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
@@ -96,7 +99,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
             alignment: AlignmentDirectional.centerEnd,
             child: TextButton.icon(
               onPressed: _busy ? null : _retrySync,
-              icon: const Icon(Icons.sync),
+              icon: const Icon(MingCuteIcons.refresh1),
               label: Text(context.t('Retry sync')),
             ),
           ),
@@ -120,8 +123,9 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                 ],
                 if (playback.isNotEmpty)
                   ExpansionTile(
+                    trailing: const AppExpansionChevron(),
                     tilePadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.history_rounded),
+                    leading: const Icon(MingCuteIcons.history),
                     title: Text(
                       '${context.t('Saved playback differences')} (${playback.length})',
                     ),
@@ -144,6 +148,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
             Align(
               alignment: AlignmentDirectional.centerEnd,
               child: DropdownButton<LibraryOriginKind?>(
+                icon: const Icon(MingCuteIcons.down),
                 value: _origin,
                 hint: Text(context.t('All sources')),
                 items: <DropdownMenuItem<LibraryOriginKind?>>[
@@ -180,7 +185,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.history_rounded),
+                        const Icon(MingCuteIcons.history),
                         const SizedBox(width: AppSpacing.md),
                         Expanded(
                           child: Text(
@@ -226,7 +231,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Icon(Icons.shield_outlined),
+                  const Icon(MingCuteIcons.shield),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
@@ -245,7 +250,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               const SizedBox(height: AppSpacing.sm),
               TextButton.icon(
                 onPressed: () => _showAccountPreview(preview),
-                icon: const Icon(Icons.manage_search_rounded),
+                icon: const Icon(MingCuteIcons.search),
                 label: Text(
                   '${context.t('Review all entries')} (${preview.entries.length})',
                 ),
@@ -256,7 +261,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                 children: <Widget>[
                   FilledButton.icon(
                     onPressed: _busy ? null : () => _approve(preview),
-                    icon: const Icon(Icons.check_rounded),
+                    icon: const Icon(MingCuteIcons.check),
                     label: Text(context.t('Accept and merge')),
                   ),
                   OutlinedButton(
@@ -330,7 +335,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                     IconButton(
                       tooltip: context.t('Undo'),
                       onPressed: _busy ? null : () => _undo(event),
-                      icon: const Icon(Icons.undo_rounded),
+                      icon: const Icon(MingCuteIcons.back2),
                     ),
                 ],
               ),
@@ -340,6 +345,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               _activityRoute(event),
               if (deliveryDetails.isNotEmpty)
                 ExpansionTile(
+                  trailing: const AppExpansionChevron(),
                   tilePadding: EdgeInsets.zero,
                   title: Text(context.t('Sync details')),
                   children: [
@@ -431,7 +437,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
         const SizedBox(height: AppSpacing.sm),
         _routeRow(context.t('Saved in'), <Widget>[
           _routePill(
-            icon: Icons.library_books_outlined,
+            icon: MingCuteIcons.library,
             label: context.t('Local Library'),
             status: context.t('Saved'),
             color: AppColors.success,
@@ -443,7 +449,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
           orderedTargets.isEmpty
               ? <Widget>[
                   _routePill(
-                    icon: Icons.devices_outlined,
+                    icon: MingCuteIcons.device,
                     label: context.t('Local only'),
                     color: Theme.of(context).colorScheme.outline,
                   ),
@@ -469,7 +475,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
         width: 84,
         child: Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(
+          child: AppText(
             label,
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -506,7 +512,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
         Icon(icon, size: 16, color: color),
         const SizedBox(width: 6),
         Flexible(
-          child: Text(
+          child: AppText(
             label,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(
@@ -549,14 +555,14 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
         ? Theme.of(context).colorScheme.outline
         : Theme.of(context).colorScheme.tertiary;
     final IconData icon = complete
-        ? Icons.check_circle_outline_rounded
+        ? MingCuteIcons.checkCircle
         : error
-        ? Icons.error_outline_rounded
+        ? MingCuteIcons.fault
         : retry
-        ? Icons.sync_problem_outlined
+        ? MingCuteIcons.cloudAlert
         : superseded
-        ? Icons.history_rounded
-        : Icons.schedule_rounded;
+        ? MingCuteIcons.history
+        : MingCuteIcons.time;
     final tooltip = [
       if (details?.error != null) details!.error!,
       if (details?.lastAttemptAt != null)
@@ -624,7 +630,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                   previous: true,
                   unchanged: before == after,
                 ),
-                const Icon(Icons.arrow_forward_rounded, size: 15),
+                const Icon(MingCuteIcons.arrowRight, size: 15),
                 _changeValue(
                   event: event,
                   field: change.field,
@@ -659,11 +665,11 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(Icons.sentiment_very_dissatisfied, size: 18, color: color),
+          Icon(MingCuteIcons.sad, size: 18, color: color),
           const SizedBox(width: 3),
-          Icon(Icons.sentiment_neutral, size: 18, color: color),
+          Icon(MingCuteIcons.meh, size: 18, color: color),
           const SizedBox(width: 3),
-          Icon(Icons.sentiment_very_satisfied, size: 18, color: color),
+          Icon(MingCuteIcons.happy, size: 18, color: color),
         ],
       );
     }
@@ -694,6 +700,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
     final checkpoint = _conflictCheckpoint(first);
     final title = first.title ?? context.t('Library entry');
     return ExpansionTile(
+      trailing: const AppExpansionChevron(),
       key: PageStorageKey(first.conflictId),
       title: Text(
         checkpoint == null
@@ -719,9 +726,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               Row(
                 children: <Widget>[
                   Icon(
-                    playback
-                        ? Icons.history_rounded
-                        : Icons.warning_amber_rounded,
+                    playback ? MingCuteIcons.history : MingCuteIcons.warning,
                     color: playback
                         ? null
                         : Theme.of(context).colorScheme.error,
@@ -785,7 +790,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                   if (!choose)
                     TextButton.icon(
                       onPressed: _busy ? null : _retrySync,
-                      icon: const Icon(Icons.sync),
+                      icon: const Icon(MingCuteIcons.refresh1),
                       label: Text(context.t('Recheck mapping and sync')),
                     ),
                 ],
@@ -845,12 +850,12 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                           return ListTile(
                             leading: Icon(
                               entry.changeKind == 'new'
-                                  ? Icons.add_circle_outline_rounded
+                                  ? MingCuteIcons.addCircle
                                   : entry.changeKind == 'unchanged'
-                                  ? Icons.check_circle_outline_rounded
-                                  : Icons.compare_arrows_rounded,
+                                  ? MingCuteIcons.checkCircle
+                                  : MingCuteIcons.transferHorizontal,
                             ),
-                            title: Text(entry.title),
+                            title: AppText(entry.title),
                             subtitle: Text(
                               '${entry.mediaKind.toUpperCase()} · '
                               '${context.t('Local')}: $local\n'
@@ -1017,7 +1022,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                     for (final String field in blocked)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.lock_outline_rounded),
+                        leading: const Icon(MingCuteIcons.lock),
                         title: Text(context.t(_fieldLabel(field))),
                         subtitle: Text(
                           context.t(
@@ -1547,27 +1552,27 @@ bool _isSmileyFormat(Object? value) {
 
 IconData _smileyScoreIcon(double score) {
   if (score <= 3) {
-    if (score < 1.5) return Icons.sentiment_very_dissatisfied;
-    if (score < 2.5) return Icons.sentiment_neutral;
-    return Icons.sentiment_very_satisfied;
+    if (score < 1.5) return MingCuteIcons.sad;
+    if (score < 2.5) return MingCuteIcons.meh;
+    return MingCuteIcons.happy;
   }
-  if (score < 5) return Icons.sentiment_very_dissatisfied;
-  if (score < 7.5) return Icons.sentiment_neutral;
-  return Icons.sentiment_very_satisfied;
+  if (score < 5) return MingCuteIcons.sad;
+  if (score < 7.5) return MingCuteIcons.meh;
+  return MingCuteIcons.happy;
 }
 
 IconData _sourceIcon(LibraryActivityEvent event) {
   final String? provider = libraryEventSourceTarget(event);
-  if (provider == 'drive') return Icons.cloud_download_outlined;
-  if (provider != null) return Icons.sync_alt_rounded;
+  if (provider == 'drive') return MingCuteIcons.cloudBackup;
+  if (provider != null) return MingCuteIcons.transferHorizontal;
   return switch (event.originKind) {
-    LibraryOriginKind.user => Icons.touch_app_outlined,
-    LibraryOriginKind.player => Icons.play_circle_outline_rounded,
-    LibraryOriginKind.provider => Icons.cloud_download_outlined,
-    LibraryOriginKind.drive => Icons.cloud_download_outlined,
-    LibraryOriginKind.migration => Icons.move_to_inbox_outlined,
-    LibraryOriginKind.undo => Icons.undo_rounded,
-    LibraryOriginKind.system => Icons.settings_outlined,
+    LibraryOriginKind.user => MingCuteIcons.hand,
+    LibraryOriginKind.player => MingCuteIcons.playCircle,
+    LibraryOriginKind.provider => MingCuteIcons.cloudBackup,
+    LibraryOriginKind.drive => MingCuteIcons.cloudBackup,
+    LibraryOriginKind.migration => MingCuteIcons.archiveRestore,
+    LibraryOriginKind.undo => MingCuteIcons.back2,
+    LibraryOriginKind.system => MingCuteIcons.settings4,
   };
 }
 
@@ -1585,14 +1590,14 @@ String _undoValue(
 }
 
 IconData _intentIcon(LibraryMutationIntent value) => switch (value) {
-  LibraryMutationIntent.add => Icons.add_rounded,
-  LibraryMutationIntent.remove => Icons.delete_outline_rounded,
-  LibraryMutationIntent.progress => Icons.play_arrow_rounded,
-  LibraryMutationIntent.episodeCompleted => Icons.check_rounded,
-  LibraryMutationIntent.streamPreference => Icons.tune_rounded,
-  LibraryMutationIntent.remoteImport => Icons.cloud_download_outlined,
-  LibraryMutationIntent.undo => Icons.undo_rounded,
-  LibraryMutationIntent.edit => Icons.edit_outlined,
+  LibraryMutationIntent.add => MingCuteIcons.add,
+  LibraryMutationIntent.remove => MingCuteIcons.delete2,
+  LibraryMutationIntent.progress => MingCuteIcons.playFill,
+  LibraryMutationIntent.episodeCompleted => MingCuteIcons.check,
+  LibraryMutationIntent.streamPreference => MingCuteIcons.settingsHorizontal,
+  LibraryMutationIntent.remoteImport => MingCuteIcons.cloudBackup,
+  LibraryMutationIntent.undo => MingCuteIcons.back2,
+  LibraryMutationIntent.edit => MingCuteIcons.pencil,
 };
 
 String _formatTime(DateTime value) {

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
 import 'watch_party_permission_controls.dart';
@@ -40,7 +41,7 @@ class WatchPartyScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
                       Icon(
-                        Icons.groups_rounded,
+                        MingCuteIcons.group,
                         size: 64,
                         color: colors.primary,
                       ),
@@ -64,13 +65,13 @@ class WatchPartyScreen extends ConsumerWidget {
                       FilledButton.icon(
                         onPressed: () =>
                             context.push(AppRoutes.watchPartyCreate),
-                        icon: const Icon(Icons.add_rounded),
+                        icon: const Icon(MingCuteIcons.add),
                         label: Text(context.t('Create a room')),
                       ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
                         onPressed: () => context.push(AppRoutes.watchPartyJoin),
-                        icon: const Icon(Icons.login_rounded),
+                        icon: const Icon(MingCuteIcons.enterDoor),
                         label: Text(context.t('Join a room')),
                       ),
                     ],
@@ -95,7 +96,7 @@ class _ActivePartyCard extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Icon(
-          party.isHost ? Icons.cast_connected_rounded : Icons.group_rounded,
+          party.isHost ? MingCuteIcons.cast : MingCuteIcons.group,
           size: 56,
           color: colors.primary,
         ),
@@ -142,7 +143,7 @@ class _ActivePartyCard extends ConsumerWidget {
           OutlinedButton.icon(
             onPressed: () =>
                 ref.read(watchPartyProvider.notifier).retryHostSource(),
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
             label: Text(context.t('Retry')),
           ),
         ],
@@ -170,7 +171,7 @@ class _ActivePartyCard extends ConsumerWidget {
         const SizedBox(height: 28),
         OutlinedButton.icon(
           onPressed: () => ref.read(watchPartyProvider.notifier).leave(),
-          icon: const Icon(Icons.logout_rounded),
+          icon: const Icon(MingCuteIcons.exitDoor),
           label: Text(context.t('Leave party')),
         ),
       ],

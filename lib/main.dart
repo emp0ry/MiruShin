@@ -23,10 +23,15 @@ import 'features/settings/application/settings_state.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
-    for (final font in ['Rubik', 'SourceSerif4']) {
-      yield LicenseEntryWithLineBreaks([
-        font,
-      ], await rootBundle.loadString('assets/fonts/$font-OFL.txt'));
+    for (final (names, file) in const [
+      (['M PLUS Rounded 1c', 'Noto Sans', 'JetBrains Mono'], 'Fonts-OFL.txt'),
+      (['MingCute Icons'], 'MingCute-Apache.txt'),
+      (['Twemoji'], 'Twemoji-CC-BY.txt'),
+    ]) {
+      yield LicenseEntryWithLineBreaks(
+        names,
+        await rootBundle.loadString('assets/fonts/licenses/$file'),
+      );
     }
   });
   // MiruShin intentionally opens one Drift database per AniList workspace.

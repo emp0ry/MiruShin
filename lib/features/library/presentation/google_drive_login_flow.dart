@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../tracking/data/oauth_code_listener.dart';
 import '../../tracking/data/oauth_token_bundle.dart';
@@ -244,7 +245,7 @@ class _GoogleDriveDeviceDialogState extends State<_GoogleDriveDeviceDialog> {
                   : widget.authorization.verificationUri.toString(),
             ),
           ),
-          icon: const Icon(Icons.copy_rounded),
+          icon: const Icon(MingCuteIcons.copy2),
           label: Text(
             widget.authorization.userCode.isNotEmpty
                 ? context.t('Copy code')

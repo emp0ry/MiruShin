@@ -7,6 +7,7 @@ import 'package:mirushin/app/app.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/core/widgets/metadata_chip.dart';
 import 'package:mirushin/features/calendar/application/calendar_items_provider.dart';
 import 'package:mirushin/features/calendar/presentation/calendar_page.dart';
@@ -554,7 +555,7 @@ void main() {
       expect(
         find.descendant(
           of: posterButton,
-          matching: find.byIcon(Icons.fullscreen_rounded),
+          matching: find.byIcon(MingCuteIcons.fullscreen),
         ),
         findsNothing,
       );
@@ -570,7 +571,7 @@ void main() {
       expect(
         find.descendant(
           of: backdropButton,
-          matching: find.byIcon(Icons.fullscreen_rounded),
+          matching: find.byIcon(MingCuteIcons.fullscreen),
         ),
         findsNothing,
       );

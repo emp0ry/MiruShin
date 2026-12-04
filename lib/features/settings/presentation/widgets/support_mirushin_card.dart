@@ -5,6 +5,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_radius.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/icons/mingcute_icons.dart';
 import '../../../../core/platform/url_opener.dart';
 import '../../../../core/widgets/glass_card.dart';
 
@@ -46,7 +47,7 @@ class SupportMiruShinCard extends StatelessWidget {
         ],
       ),
       child: const Icon(
-        Icons.local_cafe_rounded,
+        MingCuteIcons.teacup,
         color: Color(0xFF2B1B08),
         size: 27,
       ),
@@ -84,7 +85,7 @@ class SupportMiruShinCard extends StatelessWidget {
         ),
       ),
       onPressed: () => _openSupport(context),
-      icon: const Icon(Icons.favorite_rounded, size: 19),
+      icon: const Icon(MingCuteIcons.heartFill, size: 19),
       label: Text(context.t('Buy me a coffee')),
     );
 

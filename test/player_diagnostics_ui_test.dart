@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/core/diagnostics/player_diagnostics.dart';
+import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/features/player/application/player_settings.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/player/presentation/widgets/player_diagnostics_controls.dart';
@@ -58,7 +59,7 @@ void main() {
         find.text('Press D in the player to mark a micro-pause.'),
         findsNothing,
       );
-      expect(find.byIcon(Icons.flag_outlined), findsNothing);
+      expect(find.byIcon(MingCuteIcons.flag1), findsNothing);
       expect(PlayerDiagnostics.instance.observing, isFalse);
     },
   );
@@ -75,7 +76,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Mark micro-pause'), findsNothing);
-    expect(find.byIcon(Icons.flag_outlined), findsNothing);
+    expect(find.byIcon(MingCuteIcons.flag1), findsNothing);
     final events =
         jsonDecode(PlayerDiagnostics.instance.report())['events'] as List;
     expect(events.any((event) => event['type'] == 'user.microPause'), isFalse);

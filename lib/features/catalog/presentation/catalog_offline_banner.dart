@@ -6,6 +6,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../application/catalog_mode.dart';
 import '../application/catalog_status.dart';
 
@@ -76,7 +77,7 @@ class CatalogOfflineBanner extends ConsumerWidget {
                   _aniListDiscordUri,
                   mode: LaunchMode.externalApplication,
                 ),
-                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                icon: const Icon(MingCuteIcons.externalLink, size: 16),
                 label: const Text('AniList Discord'),
               ),
             TextButton(
@@ -127,8 +128,8 @@ class CatalogOfflineBanner extends ConsumerWidget {
                       children: [
                         Icon(
                           notice.isLocalFailure
-                              ? Icons.sync_problem_rounded
-                              : Icons.cloud_off_outlined,
+                              ? MingCuteIcons.cloudAlert
+                              : MingCuteIcons.cloudOff,
                           size: 18,
                           color: hasCatalog
                               ? palette.textSecondaryColor
@@ -148,7 +149,7 @@ class CatalogOfflineBanner extends ConsumerWidget {
                         ),
                         const SizedBox(width: AppSpacing.xs),
                         Icon(
-                          Icons.chevron_right_rounded,
+                          MingCuteIcons.right,
                           size: 17,
                           color: palette.textSecondaryColor,
                         ),
@@ -162,7 +163,7 @@ class CatalogOfflineBanner extends ConsumerWidget {
               key: const ValueKey<String>('catalog-offline-banner-dismiss'),
               onPressed: () => ref.read(provider.notifier).dismiss(notice),
               tooltip: strings?.t('Dismiss') ?? 'Dismiss',
-              icon: const Icon(Icons.close_rounded, size: 17),
+              icon: const Icon(MingCuteIcons.close, size: 17),
               color: palette.textSecondaryColor,
             ),
           ],

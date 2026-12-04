@@ -9,12 +9,15 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_logo.dart';
+import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
@@ -200,7 +203,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                       : 'Configure a metadata source in Settings to populate the board.',
                 ),
                 height: 340,
-                icon: Icons.movie_filter_rounded,
+                icon: MingCuteIcons.movie,
                 action: Wrap(
                   alignment: WrapAlignment.center,
                   spacing: AppSpacing.sm,
@@ -382,7 +385,9 @@ class _DeferredShelfState extends ConsumerState<_DeferredShelf> {
                           title: Text(context.t(widget.filter)),
                           trailing: IconButton(
                             tooltip: context.t('Retry'),
-                            icon: const Icon(Icons.refresh),
+                            icon: const Icon(
+                              MingCuteIcons.refreshAnticlockwise1,
+                            ),
                             onPressed: () => ref.invalidate(request),
                           ),
                         )
@@ -401,7 +406,7 @@ class _DeferredShelfState extends ConsumerState<_DeferredShelf> {
           : ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(context.t(widget.filter)),
-              trailing: const Icon(Icons.expand_more),
+              trailing: const Icon(MingCuteIcons.down),
               onTap: () => setState(() => opened = true),
             ),
     );
@@ -420,11 +425,11 @@ class _BoardHeading extends StatelessWidget {
         ? IconButton(
             tooltip: context.t('Search'),
             onPressed: search,
-            icon: const Icon(Icons.search_rounded),
+            icon: const Icon(MingCuteIcons.search),
           )
         : TextButton.icon(
             onPressed: search,
-            icon: const Icon(Icons.search_rounded, size: 18),
+            icon: const Icon(MingCuteIcons.search, size: 18),
             label: Text(context.t('Search titles')),
           );
     if (compact) {
@@ -668,7 +673,7 @@ class _HeroSection extends ConsumerWidget {
         FilledButton.tonalIcon(
           onPressed: open,
           iconAlignment: IconAlignment.end,
-          icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+          icon: const Icon(MingCuteIcons.arrowRight, size: 16),
           label: Text(context.t('Details')),
         ),
         if (mode == CatalogMode.tmdb)
@@ -681,7 +686,7 @@ class _HeroSection extends ConsumerWidget {
                 );
               }
             },
-            icon: const Icon(Icons.check_rounded, size: 16),
+            icon: const Icon(MingCuteIcons.check, size: 16),
             label: Text(context.t('Mark as Watched')),
           ),
       ],
@@ -715,20 +720,23 @@ class _HeroSection extends ConsumerWidget {
                 if (item.rating > 0)
                   _HeroFact(
                     item.rating.toStringAsFixed(1),
-                    icon: Icons.star_rounded,
+                    icon: MingCuteIcons.starFill,
                   ),
               ],
             ),
             const SizedBox(height: 6),
             Semantics(
               header: true,
-              child: Text(
+              child: AppText(
                 item.title,
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.displayLarge?.copyWith(
-                  fontSize: compact ? 27 : 36,
-                  letterSpacing: compact ? -0.9 : -1.5,
+                style: AppFonts.forMediaTitle(
+                  item,
+                  theme.textTheme.displayLarge?.copyWith(
+                    fontSize: compact ? 27 : 36,
+                    letterSpacing: compact ? -0.9 : -1.5,
+                  ),
                 ),
               ),
             ),
@@ -739,7 +747,7 @@ class _HeroSection extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             if (item.overview.trim().isNotEmpty) ...<Widget>[
-              Text(
+              AppText(
                 item.overview,
                 maxLines: compact ? 2 : 3,
                 overflow: TextOverflow.ellipsis,
@@ -899,7 +907,7 @@ class _HeroFact extends StatelessWidget {
           ),
           const SizedBox(width: 3),
         ],
-        Text(
+        AppText(
           label,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -1149,7 +1157,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                                       pos.extentBefore > 0
                                   ? () => move(-1)
                                   : null,
-                              icon: const Icon(Icons.chevron_left_rounded),
+                              icon: const Icon(MingCuteIcons.left),
                             ),
                             IconButton(
                               tooltip: MaterialLocalizations.of(
@@ -1161,7 +1169,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                                       pos.extentAfter > 0
                                   ? () => move(1)
                                   : null,
-                              icon: const Icon(Icons.chevron_right_rounded),
+                              icon: const Icon(MingCuteIcons.right),
                             ),
                           ],
                         );
@@ -1336,7 +1344,7 @@ class _SectionLoadMoreButton extends StatelessWidget {
               dimension: 16,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : const Icon(Icons.expand_more_rounded),
+          : const Icon(MingCuteIcons.down),
       label: Text(context.t(loading ? 'Loading more' : 'Load more')),
     );
   }

@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../../core/icons/mingcute_icons.dart';
 import 'app_colors.dart';
+import 'app_fonts.dart';
 import 'app_radius.dart';
 import 'app_spacing.dart';
 import 'app_theme_extension.dart';
 import 'app_typography.dart';
 
 abstract final class AppTheme {
-  static ThemeData dark({Color accent = AppColors.accentPurple}) {
+  static ThemeData dark({
+    Color accent = AppColors.accentPurple,
+    Locale? locale,
+  }) {
     final AppThemeExtension palette = AppThemeExtension.dark();
     final ColorScheme scheme =
         ColorScheme.fromSeed(
@@ -26,10 +31,14 @@ abstract final class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: AppColors.background,
       palette: palette,
+      locale: locale,
     );
   }
 
-  static ThemeData light({Color accent = AppColors.accentPurple}) {
+  static ThemeData light({
+    Color accent = AppColors.accentPurple,
+    Locale? locale,
+  }) {
     final AppThemeExtension palette = AppThemeExtension.light();
     final ColorScheme scheme =
         ColorScheme.fromSeed(
@@ -48,10 +57,14 @@ abstract final class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: const Color(0xFFF3F6FB),
       palette: palette,
+      locale: locale,
     );
   }
 
-  static ThemeData oled({Color accent = AppColors.accentPurple}) {
+  static ThemeData oled({
+    Color accent = AppColors.accentPurple,
+    Locale? locale,
+  }) {
     final AppThemeExtension palette = AppThemeExtension.oled();
     final ColorScheme scheme =
         ColorScheme.fromSeed(
@@ -70,6 +83,7 @@ abstract final class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: Colors.black,
       palette: palette,
+      locale: locale,
     );
   }
 
@@ -78,10 +92,20 @@ abstract final class AppTheme {
     required ColorScheme colorScheme,
     required Color scaffoldBackgroundColor,
     required AppThemeExtension palette,
+    required Locale? locale,
   }) {
     final bool isDark = brightness == Brightness.dark;
+    final faces = AppFonts.forLocale(locale);
     return ThemeData(
+      fontFamily: faces.first,
+      fontFamilyFallback: faces.sublist(1),
       useMaterial3: true,
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) => const Icon(MingCuteIcons.arrowLeft),
+        closeButtonIconBuilder: (_) => const Icon(MingCuteIcons.close),
+        drawerButtonIconBuilder: (_) => const Icon(MingCuteIcons.menu),
+        endDrawerButtonIconBuilder: (_) => const Icon(MingCuteIcons.menu),
+      ),
       brightness: brightness,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: scaffoldBackgroundColor,
@@ -207,7 +231,7 @@ abstract final class AppTheme {
               shape: RoundedRectangleBorder(
                 borderRadius: AppRadius.all(AppRadius.md),
               ),
-              textStyle: const TextStyle(fontWeight: FontWeight.w800),
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
             ).copyWith(
               // Brighten the fill on focus so the D-pad selection reads clearly.
               overlayColor: WidgetStateProperty.resolveWith<Color?>((
@@ -235,7 +259,7 @@ abstract final class AppTheme {
               shape: RoundedRectangleBorder(
                 borderRadius: AppRadius.all(AppRadius.md),
               ),
-              textStyle: const TextStyle(fontWeight: FontWeight.w800),
+              textStyle: const TextStyle(fontWeight: FontWeight.w700),
             ).copyWith(
               overlayColor: WidgetStateProperty.resolveWith<Color?>((
                 Set<WidgetState> states,
@@ -285,7 +309,7 @@ abstract final class AppTheme {
                 ? colorScheme.primary
                 : palette.textMutedColor,
             fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
@@ -297,7 +321,7 @@ abstract final class AppTheme {
         selectedLabelTextStyle: TextStyle(
           color: colorScheme.primary,
           fontSize: 12,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
         ),
         unselectedLabelTextStyle: TextStyle(
           color: palette.textMutedColor,
@@ -360,7 +384,11 @@ abstract final class AppTheme {
           color: isDark ? palette.surfaceColor : const Color(0xFF101624),
           borderRadius: AppRadius.all(AppRadius.sm),
         ),
-        textStyle: const TextStyle(color: Colors.white),
+        textStyle: TextStyle(
+          fontFamily: faces.first,
+          fontFamilyFallback: faces.sublist(1),
+          color: Colors.white,
+        ),
       ),
     );
   }

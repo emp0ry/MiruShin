@@ -43,7 +43,8 @@ class MiruShinApp extends ConsumerStatefulWidget {
   ConsumerState<MiruShinApp> createState() => _MiruShinAppState();
 }
 
-class _MiruShinAppState extends ConsumerState<MiruShinApp> {
+class _MiruShinAppState extends ConsumerState<MiruShinApp>
+    with WidgetsBindingObserver {
   static const Duration _exitWebViewCleanupTimeout = Duration(seconds: 2);
 
   late final GoRouter _router;
@@ -61,6 +62,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
       _nativeExitHandshake.attach(_cleanupForExit);
     }
@@ -103,7 +105,11 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp> {
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) => setState(() {});
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     MiruShinDeepLinkService.instance.detachRouter(_router);
     _lifecycleListener.dispose();
     unawaited(_cleanupForExit().then((_) => _nativeExitHandshake.detach()));
@@ -180,6 +186,8 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp> {
       retention: settings.cacheRetention.duration,
       otherCacheSizeBytes: metadataCache.cacheSizeBytes,
     );
+    final fontLocale =
+        settings.appLocale ?? View.of(context).platformDispatcher.locale;
     return MaterialApp.router(
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
@@ -212,12 +220,12 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp> {
         return content;
       },
       theme: EditorialTheme.fromLegacy(
-        AppTheme.light(accent: settings.accentColor),
+        AppTheme.light(accent: settings.accentColor, locale: fontLocale),
       ),
       darkTheme: EditorialTheme.fromLegacy(
         settings.themeMode == AppThemeMode.oled
-            ? AppTheme.oled(accent: settings.accentColor)
-            : AppTheme.dark(accent: settings.accentColor),
+            ? AppTheme.oled(accent: settings.accentColor, locale: fontLocale)
+            : AppTheme.dark(accent: settings.accentColor, locale: fontLocale),
       ),
       themeMode: settings.themeMode.materialThemeMode,
       locale: settings.appLocale,

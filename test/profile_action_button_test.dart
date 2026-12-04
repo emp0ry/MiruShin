@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/features/profile/presentation/widgets/profile_action_button.dart';
 
 void main() {
@@ -50,7 +51,7 @@ void main() {
       tester.getSize(find.byType(ProfileActionButton)).height,
       lessThan(96),
     );
-    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+    expect(find.byIcon(MingCuteIcons.right), findsOneWidget);
 
     await tester.tap(find.byType(ProfileActionButton));
     expect(tapped, isTrue);

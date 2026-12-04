@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/localization/app_localizations.dart';
 import '../../../../core/diagnostics/player_diagnostics.dart';
+import '../../../../core/icons/mingcute_icons.dart';
 import '../../../profile/application/anilist_profile_export.dart';
 import '../../application/player_settings.dart';
 
@@ -76,7 +77,7 @@ class PlayerDiagnosticsControls extends ConsumerWidget {
                 Text(context.t('Press D in the player to mark a micro-pause.')),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  icon: const Icon(Icons.save_alt),
+                  icon: const Icon(MingCuteIcons.download2),
                   label: Text(context.t('Save diagnostic report')),
                   onPressed: () async {
                     final report = PlayerDiagnostics.instance.report();

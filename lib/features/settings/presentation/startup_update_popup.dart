@@ -11,8 +11,10 @@ import '../../../app/theme/app_animations.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/app_logo.dart';
+import '../../../core/widgets/app_text.dart';
 import '../application/desktop_update_controller.dart';
 import '../application/update_checker_provider.dart';
 
@@ -287,7 +289,7 @@ class _UpdateNotificationCard extends StatelessWidget {
                                             strokeWidth: 2,
                                           ),
                                         )
-                                      : const Icon(Icons.download_rounded),
+                                      : const Icon(MingCuteIcons.download2),
                                   label: Text(
                                     _updateButtonLabel(
                                       context,
@@ -390,7 +392,7 @@ class _QuietUpdateButton extends StatelessWidget {
           vertical: AppSpacing.md,
         ),
       ),
-      child: Text(
+      child: AppText(
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,

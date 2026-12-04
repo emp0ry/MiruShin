@@ -356,10 +356,13 @@ class _PlaybackTheme extends ConsumerWidget {
         (SettingsState settings) => (settings.themeMode, settings.accentColor),
       ),
     );
+    final locale =
+        ref.watch(settingsProvider.select((s) => s.appLocale)) ??
+        View.of(context).platformDispatcher.locale;
     final ThemeData theme = switch ((Theme.brightnessOf(context), mode)) {
-      (Brightness.light, _) => AppTheme.light(accent: accent),
-      (_, AppThemeMode.oled) => AppTheme.oled(accent: accent),
-      _ => AppTheme.dark(accent: accent),
+      (Brightness.light, _) => AppTheme.light(accent: accent, locale: locale),
+      (_, AppThemeMode.oled) => AppTheme.oled(accent: accent, locale: locale),
+      _ => AppTheme.dark(accent: accent, locale: locale),
     };
     return Theme(data: theme, child: child);
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../shared/models/media_item.dart';
 import '../../settings/application/settings_state.dart';
 import '../application/anilist_favorite_provider.dart';
@@ -95,7 +96,7 @@ class _AniListFavoriteButtonState extends ConsumerState<AniListFavoriteButton> {
       // heart visible while the durable journal syncs instead of hiding the
       // successful optimistic change behind a long network spinner.
       icon: Icon(
-        favourite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        favourite ? MingCuteIcons.heartFill : MingCuteIcons.heart,
         color: iconColor,
       ),
     );

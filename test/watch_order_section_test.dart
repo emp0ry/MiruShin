@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/core/icons/mingcute_icons.dart';
 import 'package:mirushin/features/media_details/application/watch_order_provider.dart';
 import 'package:mirushin/features/media_details/domain/watch_order.dart';
 import 'package:mirushin/features/media_details/domain/watch_order_resolver.dart';
@@ -166,7 +167,7 @@ void main() {
       Icon favoriteIcon = tester.widget<Icon>(
         find.byKey(const ValueKey<String>('watch-order-favorite-1')),
       );
-      expect(favoriteIcon.icon, Icons.favorite_rounded);
+      expect(favoriteIcon.icon, MingCuteIcons.heartFill);
       expect(
         favoriteIcon.color,
         Theme.of(tester.element(currentShell)).colorScheme.primary,

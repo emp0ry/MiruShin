@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
+import '../icons/mingcute_icons.dart';
 
 class AppLogo extends StatelessWidget {
   const AppLogo({
@@ -73,7 +74,7 @@ class AppLogo extends StatelessWidget {
           Padding(
             padding: const EdgeInsetsDirectional.only(start: 6),
             child: Icon(
-              Icons.unfold_more_rounded,
+              MingCuteIcons.chevronsUpDown,
               color: colors.onSurfaceVariant,
               size: 15,
             ),

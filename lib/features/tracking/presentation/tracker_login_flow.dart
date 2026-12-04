@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../settings/application/settings_state.dart';
 import '../application/tracker_library_provider.dart';
 import '../data/mal_api_client.dart';
@@ -293,14 +294,14 @@ Future<OAuthCodeResult?> _pasteCodeOnWeb(
           OutlinedButton.icon(
             onPressed: () =>
                 launchUrl(authUri, mode: LaunchMode.externalApplication),
-            icon: const Icon(Icons.open_in_new_rounded),
+            icon: const Icon(MingCuteIcons.externalLink),
             label: Text(dialogContext.t('Open login page')),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.of(
               dialogContext,
             ).pop(_parseCode(rawInput, fallbackState: expectedState)),
-            icon: const Icon(Icons.check_rounded),
+            icon: const Icon(MingCuteIcons.check),
             label: Text(dialogContext.t('Connect account')),
           ),
         ],

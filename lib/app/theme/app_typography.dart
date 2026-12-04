@@ -15,13 +15,13 @@ abstract final class AppTypography {
       displayLarge: TextStyle(
         color: primary,
         fontSize: 48,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         height: 1.02,
       ),
       headlineLarge: TextStyle(
         color: primary,
         fontSize: 32,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
         height: 1.12,
       ),
       headlineMedium: TextStyle(
@@ -54,6 +54,7 @@ abstract final class AppTypography {
         fontWeight: FontWeight.w500,
         height: 1.45,
       ),
+      bodySmall: const TextStyle(fontWeight: FontWeight.w500),
       labelLarge: TextStyle(
         color: primary,
         fontSize: 14,

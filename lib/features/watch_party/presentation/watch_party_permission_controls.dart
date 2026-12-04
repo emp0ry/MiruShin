@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
 import '../domain/watch_party_qr.dart';
@@ -19,22 +20,22 @@ class WatchPartyPermissionControls extends ConsumerWidget {
     if (!party.isHost) {
       final List<Widget> chips = <Widget>[
         _PermissionChip(
-          icon: Icons.play_arrow_rounded,
+          icon: MingCuteIcons.playFill,
           label: context.t('Play / pause'),
           enabled: party.permissions.canControlPlayback,
         ),
         _PermissionChip(
-          icon: Icons.fast_forward_rounded,
+          icon: MingCuteIcons.fastForwardFill,
           label: context.t('Seek'),
           enabled: party.permissions.canSeek,
         ),
         _PermissionChip(
-          icon: Icons.speed_rounded,
+          icon: MingCuteIcons.dashboard2,
           label: context.t('Speed'),
           enabled: party.permissions.canChangeSpeed,
         ),
         _PermissionChip(
-          icon: Icons.dns_rounded,
+          icon: MingCuteIcons.server,
           label: context.t('Change stream'),
           enabled: party.permissions.canChangeStream,
         ),
@@ -77,7 +78,7 @@ class WatchPartyPermissionControls extends ConsumerWidget {
                 SnackBar(content: Text(context.t('Invite link copied'))),
               );
             },
-            icon: const Icon(Icons.link_rounded),
+            icon: const Icon(MingCuteIcons.link),
             label: Text(context.t('Copy invite link')),
           ),
           const SizedBox(height: 20),
@@ -92,28 +93,28 @@ class WatchPartyPermissionControls extends ConsumerWidget {
         const SizedBox(height: 6),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.play_arrow_rounded),
+          secondary: const Icon(MingCuteIcons.playFill),
           title: Text(context.t('Play / pause')),
           value: party.permissions.canControlPlayback,
           onChanged: controller.setGuestPlaybackControlAllowed,
         ),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.fast_forward_rounded),
+          secondary: const Icon(MingCuteIcons.fastForwardFill),
           title: Text(context.t('Seek')),
           value: party.permissions.canSeek,
           onChanged: controller.setGuestSeekAllowed,
         ),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.speed_rounded),
+          secondary: const Icon(MingCuteIcons.dashboard2),
           title: Text(context.t('Speed')),
           value: party.permissions.canChangeSpeed,
           onChanged: controller.setGuestSpeedAllowed,
         ),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.dns_rounded),
+          secondary: const Icon(MingCuteIcons.server),
           title: Text(context.t('Change stream')),
           value: party.permissions.canChangeStream,
           onChanged: controller.setGuestStreamChangeAllowed,
@@ -139,7 +140,7 @@ class _PermissionChip extends StatelessWidget {
     final ColorScheme colors = Theme.of(context).colorScheme;
     return Chip(
       avatar: Icon(
-        enabled ? icon : Icons.lock_outline_rounded,
+        enabled ? icon : MingCuteIcons.lock,
         size: 16,
         color: enabled ? colors.primary : colors.onSurfaceVariant,
       ),

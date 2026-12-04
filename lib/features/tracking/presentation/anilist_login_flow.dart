@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../settings/application/settings_state.dart';
 import '../application/anilist_library_provider.dart';
@@ -146,7 +147,7 @@ Future<AniListOAuthResult?> _loginOnWeb(
               OutlinedButton.icon(
                 onPressed: () =>
                     launchUrl(authUri, mode: LaunchMode.externalApplication),
-                icon: const Icon(Icons.open_in_new_rounded),
+                icon: const Icon(MingCuteIcons.externalLink),
                 label: Text(ctx.t('Open AniList')),
               ),
               FilledButton.icon(
@@ -160,7 +161,7 @@ Future<AniListOAuthResult?> _loginOnWeb(
                   }
                   Navigator.of(dialogContext).pop(result);
                 },
-                icon: const Icon(Icons.check_rounded),
+                icon: const Icon(MingCuteIcons.check),
                 label: Text(ctx.t('Connect account')),
               ),
             ],

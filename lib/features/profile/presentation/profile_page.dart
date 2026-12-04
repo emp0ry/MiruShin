@@ -11,11 +11,14 @@ import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
+import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
@@ -60,7 +63,7 @@ class ProfilePage extends ConsumerWidget {
           message: context.t(
             'Profile is only available while the AniList catalog is active.',
           ),
-          icon: Icons.person_off_rounded,
+          icon: MingCuteIcons.userX,
           height: 340,
           action: FilledButton(
             onPressed: () => context.go(AppRoutes.settings),
@@ -84,7 +87,7 @@ class ProfilePage extends ConsumerWidget {
                 children: [
                   const CircleAvatar(
                     radius: 26,
-                    child: Icon(Icons.person_outline_rounded),
+                    child: Icon(MingCuteIcons.user2),
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   Text(
@@ -103,7 +106,7 @@ class ProfilePage extends ConsumerWidget {
                     children: [
                       FilledButton.icon(
                         onPressed: () => loginAniList(context, ref),
-                        icon: const Icon(Icons.login_rounded),
+                        icon: const Icon(MingCuteIcons.enterDoor),
                         label: Text(context.t('Sign in')),
                       ),
                       TextButton(
@@ -150,7 +153,7 @@ class ProfilePage extends ConsumerWidget {
             if (profile == null && profileAsync.hasError)
               TextButton.icon(
                 onPressed: () => ref.invalidate(aniListViewerProfileProvider),
-                icon: const Icon(Icons.refresh_rounded),
+                icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
                 label: Text(context.t('Retry')),
               ),
             if (profile != null) ...[
@@ -208,8 +211,8 @@ class _ViewerListActivity extends ConsumerWidget {
               contentPadding: EdgeInsets.zero,
               leading: Icon(
                 row.type == 'MANGA_LIST'
-                    ? Icons.menu_book_rounded
-                    : Icons.live_tv_rounded,
+                    ? MingCuteIcons.bookOpenText
+                    : MingCuteIcons.tv1,
               ),
               title: Text(
                 row.media!.title,
@@ -225,7 +228,7 @@ class _ViewerListActivity extends ConsumerWidget {
                     locale.formatShortDate(row.createdAt!.toLocal()),
                 ].join(' · '),
               ),
-              trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+              trailing: const Icon(MingCuteIcons.right, size: 18),
               onTap: () => context.push(
                 AppRoutes.mediaDetailsPath(row.media!.id),
                 extra: row.media,
@@ -422,7 +425,7 @@ class _ProfileActivitiesPageState extends ConsumerState<ProfileActivitiesPage> {
                 onPressed: () async {
                   await _showStatusComposerDirect(context);
                 },
-                icon: const Icon(Icons.edit_outlined),
+                icon: const Icon(MingCuteIcons.pencil),
                 label: Text(context.t('New Post')),
               ),
             ],
@@ -635,7 +638,7 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
         child: NeutralPlaceholder(
           title: context.t('Feed'),
           message: context.t('Disabled'),
-          icon: Icons.rss_feed_rounded,
+          icon: MingCuteIcons.rss,
           height: 360,
         ),
       );
@@ -661,12 +664,20 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
                 segments: <ButtonSegment<bool>>[
                   ButtonSegment<bool>(
                     value: false,
-                    icon: const Icon(Icons.public_rounded),
+                    icon: Icon(
+                      !_followingOnly
+                          ? MingCuteIcons.earthFill
+                          : MingCuteIcons.earth,
+                    ),
                     label: Text(context.t('Global')),
                   ),
                   ButtonSegment<bool>(
                     value: true,
-                    icon: const Icon(Icons.people_outline_rounded),
+                    icon: Icon(
+                      _followingOnly
+                          ? MingCuteIcons.groupFill
+                          : MingCuteIcons.group,
+                    ),
                     label: Text(context.t('Following')),
                   ),
                 ],
@@ -682,7 +693,7 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
                     await _loadPage(1, reset: true);
                   }
                 },
-                icon: const Icon(Icons.edit_outlined),
+                icon: const Icon(MingCuteIcons.pencil),
                 label: Text(context.t('New Post')),
               ),
             ],
@@ -1002,26 +1013,39 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: SegmentedButton<int>(
+              showSelectedIcon: false,
               segments: <ButtonSegment<int>>[
                 ButtonSegment<int>(
                   value: 0,
                   label: Text(context.t('Following')),
-                  icon: const Icon(Icons.people_alt_outlined),
+                  icon: Icon(
+                    _tab == 0 ? MingCuteIcons.groupFill : MingCuteIcons.group,
+                  ),
                 ),
                 ButtonSegment<int>(
                   value: 1,
                   label: Text(context.t('Followers')),
-                  icon: const Icon(Icons.person_add_alt_1_outlined),
+                  icon: Icon(
+                    _tab == 1
+                        ? MingCuteIcons.userAddFill
+                        : MingCuteIcons.userAdd,
+                  ),
                 ),
                 ButtonSegment<int>(
                   value: 2,
                   label: Text(context.t('Threads')),
-                  icon: const Icon(Icons.forum_outlined),
+                  icon: Icon(
+                    _tab == 2
+                        ? MingCuteIcons.messagesSquareFill
+                        : MingCuteIcons.messagesSquare,
+                  ),
                 ),
                 ButtonSegment<int>(
                   value: 3,
                   label: Text(context.t('Comments')),
-                  icon: const Icon(Icons.chat_bubble_outline_rounded),
+                  icon: Icon(
+                    _tab == 3 ? MingCuteIcons.chat1Fill : MingCuteIcons.chat1,
+                  ),
                 ),
               ],
               selected: <int>{_tab},
@@ -1103,15 +1127,22 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               SegmentedButton<bool>(
+                showSelectedIcon: false,
                 segments: <ButtonSegment<bool>>[
                   ButtonSegment<bool>(
                     value: true,
-                    icon: const Icon(Icons.live_tv_rounded),
+                    icon: Icon(
+                      _anime ? MingCuteIcons.tv1Fill : MingCuteIcons.tv1,
+                    ),
                     label: Text(context.t('Anime')),
                   ),
                   ButtonSegment<bool>(
                     value: false,
-                    icon: const Icon(Icons.menu_book_rounded),
+                    icon: Icon(
+                      !_anime
+                          ? MingCuteIcons.bookOpenTextFill
+                          : MingCuteIcons.bookOpenText,
+                    ),
                     label: Text(context.t('Manga')),
                   ),
                 ],
@@ -1278,7 +1309,7 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
         child: NeutralPlaceholder(
           title: context.t('Reviews'),
           message: context.t('Disabled'),
-          icon: Icons.rate_review_outlined,
+          icon: MingCuteIcons.messageSquareText,
           height: 360,
         ),
       );
@@ -1299,6 +1330,7 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               DropdownButton<String>(
+                icon: const Icon(MingCuteIcons.down),
                 value: _sort,
                 items: <DropdownMenuItem<String>>[
                   DropdownMenuItem<String>(
@@ -1323,21 +1355,34 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
                 },
               ),
               SegmentedButton<String>(
+                showSelectedIcon: false,
                 segments: <ButtonSegment<String>>[
                   ButtonSegment<String>(
                     value: 'ALL',
                     label: Text(context.t('All')),
-                    icon: const Icon(Icons.all_inclusive_rounded),
+                    icon: Icon(
+                      (_mediaType ?? 'ALL') == 'ALL'
+                          ? MingCuteIcons.infinityFill
+                          : MingCuteIcons.infinity,
+                    ),
                   ),
                   ButtonSegment<String>(
                     value: 'ANIME',
                     label: Text(context.t('Anime')),
-                    icon: const Icon(Icons.live_tv_rounded),
+                    icon: Icon(
+                      (_mediaType ?? 'ALL') == 'ANIME'
+                          ? MingCuteIcons.tv1Fill
+                          : MingCuteIcons.tv1,
+                    ),
                   ),
                   ButtonSegment<String>(
                     value: 'MANGA',
                     label: Text(context.t('Manga')),
-                    icon: const Icon(Icons.menu_book_rounded),
+                    icon: Icon(
+                      (_mediaType ?? 'ALL') == 'MANGA'
+                          ? MingCuteIcons.bookOpenTextFill
+                          : MingCuteIcons.bookOpenText,
+                    ),
                   ),
                 ],
                 selected: <String>{_mediaType ?? 'ALL'},
@@ -1379,7 +1424,7 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
                       : _hasMore
                       ? OutlinedButton.icon(
                           onPressed: () => _loadPage(_currentPage + 1),
-                          icon: const Icon(Icons.expand_more_rounded),
+                          icon: const Icon(MingCuteIcons.down),
                           label: Text(context.t('Load more')),
                         )
                       : Text(
@@ -1531,13 +1576,14 @@ class _ProfileAniListSettingsPageState
             children: <Widget>[
               SettingsSection(
                 title: 'Media',
-                icon: Icons.movie_filter_rounded,
+                icon: MingCuteIcons.movie,
                 children: <Widget>[
                   SettingsRow(
                     title: 'Title language',
                     subtitle:
                         'Controls AniList media title display throughout the app.',
                     trailing: DropdownButton<String>(
+                      icon: const Icon(MingCuteIcons.down),
                       value: titleLanguageValue,
                       items: _titleLanguages
                           .map(
@@ -1557,6 +1603,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: 'Character & Staff Names',
                     trailing: DropdownButton<String>(
+                      icon: const Icon(MingCuteIcons.down),
                       value: staffNameValue,
                       items: _staffNames
                           .map(
@@ -1576,6 +1623,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: 'Activity Merge Time',
                     trailing: DropdownButton<int>(
+                      icon: const Icon(MingCuteIcons.down),
                       value: activityMergeValue,
                       items: _mergeTimeOptions
                           .map(
@@ -1628,10 +1676,14 @@ class _ProfileAniListSettingsPageState
                                     value: scope,
                                     icon: Icon(switch (scope) {
                                       AiringNotificationScope.all =>
-                                        Icons.select_all_rounded,
+                                        scope == draft.airingNotificationScope
+                                            ? MingCuteIcons.multiselectFill
+                                            : MingCuteIcons.multiselect,
                                       AiringNotificationScope
                                           .watchingAndRewatching =>
-                                        Icons.play_circle_outline_rounded,
+                                        scope == draft.airingNotificationScope
+                                            ? MingCuteIcons.playCircleFill
+                                            : MingCuteIcons.playCircle,
                                     }),
                                     label: Text(context.t(scope.labelKey)),
                                   ),
@@ -1656,11 +1708,12 @@ class _ProfileAniListSettingsPageState
               const SizedBox(height: AppSpacing.xl),
               SettingsSection(
                 title: 'Lists',
-                icon: Icons.list_alt_rounded,
+                icon: MingCuteIcons.alignJustify,
                 children: <Widget>[
                   SettingsRow(
                     title: 'Scoring System',
                     trailing: DropdownButton<String>(
+                      icon: const Icon(MingCuteIcons.down),
                       value: scoreFormatValue,
                       items: _scoreFormats
                           .map(
@@ -1680,6 +1733,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: 'Default Site List Sort',
                     trailing: DropdownButton<String>(
+                      icon: const Icon(MingCuteIcons.down),
                       value: rowOrderValue,
                       items: _rowOrders
                           .map(
@@ -1766,7 +1820,7 @@ class _ProfileAniListSettingsPageState
               const SizedBox(height: AppSpacing.xl),
               SettingsSection(
                 title: 'Social',
-                icon: Icons.groups_rounded,
+                icon: MingCuteIcons.group,
                 children: <Widget>[
                   for (final AniListListStatus status
                       in AniListListStatus.values)
@@ -1805,7 +1859,7 @@ class _ProfileAniListSettingsPageState
               const SizedBox(height: AppSpacing.xl),
               SettingsSection(
                 title: 'MiruShin',
-                icon: Icons.tune_rounded,
+                icon: MingCuteIcons.settingsHorizontal,
                 children: <Widget>[
                   SettingsRow(
                     title: context.t('Auto Progress'),
@@ -1830,6 +1884,7 @@ class _ProfileAniListSettingsPageState
                       'Opened first when that AniList folder has entries.',
                     ),
                     trailing: DropdownButton<AniListLibraryDefaultPage>(
+                      icon: const Icon(MingCuteIcons.down),
                       value: _defaultPage,
                       items: AniListLibraryDefaultPage.values
                           .map(
@@ -2073,7 +2128,7 @@ class _ProfileHero extends StatelessWidget {
               ? null
               : CachedNetworkImageProvider(resolvedAvatarUrl),
           child: resolvedAvatarUrl == null
-              ? const Icon(Icons.person_rounded, size: 29)
+              ? const Icon(MingCuteIcons.user2, size: 29)
               : null,
         ),
         const SizedBox(width: AppSpacing.lg),
@@ -2109,7 +2164,7 @@ class _ProfileHero extends StatelessWidget {
       children: [
         if (profile?.isFollowing == true)
           _HeroChip(
-            icon: Icons.favorite_rounded,
+            icon: MingCuteIcons.heartFill,
             label: context.t('Following'),
             onImage: hasBanner,
           ),
@@ -2117,14 +2172,14 @@ class _ProfileHero extends StatelessWidget {
           TextButton.icon(
             onPressed: onOpenSite,
             style: TextButton.styleFrom(foregroundColor: foreground),
-            icon: const Icon(Icons.open_in_new_rounded, size: 17),
+            icon: const Icon(MingCuteIcons.externalLink, size: 17),
             label: Text(context.t('Open AniList')),
           ),
         if (onSignOut != null)
           TextButton.icon(
             onPressed: onSignOut,
             style: TextButton.styleFrom(foregroundColor: muted),
-            icon: const Icon(Icons.logout_rounded, size: 17),
+            icon: const Icon(MingCuteIcons.exitDoor, size: 17),
             label: Text(context.t('Sign out')),
           ),
       ],
@@ -2212,7 +2267,7 @@ class _HeroChip extends StatelessWidget {
         children: <Widget>[
           Icon(icon, size: 16, color: color),
           const SizedBox(width: AppSpacing.xs),
-          Text(label, style: TextStyle(color: color)),
+          AppText(label, style: TextStyle(color: color)),
         ],
       ),
     );
@@ -2243,7 +2298,7 @@ class _MetricPill extends StatelessWidget {
         children: <Widget>[
           Icon(icon, size: 14, color: AppColors.textMuted),
           const SizedBox(width: AppSpacing.xs),
-          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          AppText(label, style: Theme.of(context).textTheme.bodySmall),
         ],
       ),
     );
@@ -2344,7 +2399,7 @@ class _PaginatedActivitiesView extends StatelessWidget {
                     ? const SizedBox(height: 28)
                     : OutlinedButton.icon(
                         onPressed: onLoadMore,
-                        icon: const Icon(Icons.expand_more_rounded),
+                        icon: const Icon(MingCuteIcons.down),
                         label: Text(context.t('Load more')),
                       )
               : Text(
@@ -2404,7 +2459,7 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
                       ? null
                       : CachedNetworkImageProvider(item.primaryUser.avatarUrl!),
                   child: item.primaryUser.avatarUrl == null
-                      ? const Icon(Icons.person_rounded)
+                      ? const Icon(MingCuteIcons.user2)
                       : null,
                 ),
               ),
@@ -2413,7 +2468,10 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(title, style: Theme.of(context).textTheme.titleMedium),
+                    AppText(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                     Text(
                       timestamp,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -2425,7 +2483,7 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
               ),
               if (item.secondaryUser != null) ...<Widget>[
                 const SizedBox(width: AppSpacing.sm),
-                const Icon(Icons.arrow_forward_rounded, size: 18),
+                const Icon(MingCuteIcons.arrowRight, size: 18),
                 const SizedBox(width: AppSpacing.sm),
                 InkWell(
                   customBorder: const CircleBorder(),
@@ -2440,20 +2498,20 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
                             item.secondaryUser!.avatarUrl!,
                           ),
                     child: item.secondaryUser!.avatarUrl == null
-                        ? const Icon(Icons.person_rounded, size: 18)
+                        ? const Icon(MingCuteIcons.user2, size: 18)
                         : null,
                   ),
                 ),
               ],
               if (item.isPinned) ...<Widget>[
                 const SizedBox(width: AppSpacing.sm),
-                const Icon(Icons.push_pin_outlined, size: 18),
+                const Icon(MingCuteIcons.pin, size: 18),
               ],
             ],
           ),
           if (body.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.md),
-            Text(body, style: Theme.of(context).textTheme.bodyMedium),
+            AppText(body, style: Theme.of(context).textTheme.bodyMedium),
           ],
           if (item.media != null) ...<Widget>[
             const SizedBox(height: AppSpacing.md),
@@ -2467,19 +2525,17 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
                 IconButton(
                   tooltip: context.t('Open on AniList'),
                   onPressed: _busy ? null : () => _openExternal(item.siteUrl!),
-                  icon: const Icon(Icons.open_in_new_rounded),
+                  icon: const Icon(MingCuteIcons.externalLink),
                 ),
               TextButton.icon(
                 onPressed: null,
-                icon: const Icon(Icons.reply_all_rounded),
+                icon: const Icon(MingCuteIcons.messageCircleReply),
                 label: Text(item.replyCount.toString()),
               ),
               TextButton.icon(
                 onPressed: _busy ? null : _toggleLike,
                 icon: Icon(
-                  item.isLiked
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_outline_rounded,
+                  item.isLiked ? MingCuteIcons.heartFill : MingCuteIcons.heart,
                 ),
                 label: Text(item.likeCount.toString()),
               ),
@@ -2490,8 +2546,8 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
                 onPressed: _busy ? null : _toggleSubscription,
                 icon: Icon(
                   item.isSubscribed
-                      ? Icons.notifications_active_rounded
-                      : Icons.notifications_none_rounded,
+                      ? MingCuteIcons.bellRinging
+                      : MingCuteIcons.notification,
                 ),
               ),
             ],
@@ -2564,7 +2620,7 @@ class _MiniMediaRow extends StatelessWidget {
               height: 74,
               color: Theme.of(context).colorScheme.surfaceContainerHighest,
               child: item.posterUrl.isEmpty
-                  ? const Icon(Icons.movie_creation_outlined)
+                  ? const Icon(MingCuteIcons.clapperboard)
                   : Image(
                       image: CachedNetworkImageProvider(item.posterUrl),
                       fit: BoxFit.cover,
@@ -2576,7 +2632,13 @@ class _MiniMediaRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(item.title, style: Theme.of(context).textTheme.titleSmall),
+                AppText(
+                  item.title,
+                  style: AppFonts.forMediaTitle(
+                    item,
+                    Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   mediaStatusOrFallback(item.statusLabel),
@@ -2644,7 +2706,7 @@ class _FavouriteSection extends StatelessWidget {
                     : hasMore
                     ? OutlinedButton.icon(
                         onPressed: onLoadMore,
-                        icon: const Icon(Icons.expand_more_rounded),
+                        icon: const Icon(MingCuteIcons.down),
                         label: Text(context.t('Load more')),
                       )
                     : const SizedBox.shrink(),
@@ -2679,7 +2741,7 @@ class _FavouriteCard extends StatelessWidget {
                 width: double.infinity,
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 child: item.posterUrl.isEmpty
-                    ? const Icon(Icons.image_not_supported_outlined)
+                    ? const Icon(MingCuteIcons.imageOff)
                     : Image(
                         image: CachedNetworkImageProvider(item.posterUrl),
                         fit: BoxFit.cover,
@@ -2689,11 +2751,14 @@ class _FavouriteCard extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
-            child: Text(
+            child: AppText(
               item.title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleSmall,
+              style: AppFonts.forMediaTitle(
+                item,
+                Theme.of(context).textTheme.titleSmall,
+              ),
             ),
           ),
         ],
@@ -2751,7 +2816,7 @@ class _SocialSection extends StatelessWidget {
                     : hasMore
                     ? OutlinedButton.icon(
                         onPressed: onLoadMore,
-                        icon: const Icon(Icons.expand_more_rounded),
+                        icon: const Icon(MingCuteIcons.down),
                         label: Text(context.t('Load more')),
                       )
                     : const SizedBox.shrink(),
@@ -2779,12 +2844,12 @@ class _SocialUserTile extends StatelessWidget {
                 ? null
                 : CachedNetworkImageProvider(user.avatarUrl!),
             child: user.avatarUrl == null
-                ? const Icon(Icons.person_rounded)
+                ? const Icon(MingCuteIcons.user2)
                 : null,
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Text(
+            child: AppText(
               user.name,
               style: Theme.of(context).textTheme.titleMedium,
             ),
@@ -2839,7 +2904,7 @@ class _ForumThreadSection extends StatelessWidget {
               : hasMore
               ? OutlinedButton.icon(
                   onPressed: onLoadMore,
-                  icon: const Icon(Icons.expand_more_rounded),
+                  icon: const Icon(MingCuteIcons.down),
                   label: Text(context.t('Load more')),
                 )
               : const SizedBox.shrink(),
@@ -2871,8 +2936,8 @@ class _ForumThreadTile extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              if (thread.isSticky) const Icon(Icons.push_pin_outlined),
-              if (thread.isLocked) const Icon(Icons.lock_outline_rounded),
+              if (thread.isSticky) const Icon(MingCuteIcons.pin),
+              if (thread.isLocked) const Icon(MingCuteIcons.lock),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -2881,20 +2946,20 @@ class _ForumThreadTile extends StatelessWidget {
             runSpacing: AppSpacing.xs,
             children: <Widget>[
               _MetricPill(
-                icon: Icons.chat_bubble_outline_rounded,
+                icon: MingCuteIcons.chat1,
                 label: '${thread.replyCount}',
               ),
               _MetricPill(
-                icon: Icons.favorite_outline_rounded,
+                icon: MingCuteIcons.heart,
                 label: '${thread.likeCount}',
               ),
               _MetricPill(
-                icon: Icons.visibility_outlined,
+                icon: MingCuteIcons.eye,
                 label: '${thread.viewCount}',
               ),
               if (thread.repliedAt != null)
                 _MetricPill(
-                  icon: Icons.schedule_rounded,
+                  icon: MingCuteIcons.time,
                   label: _formatShortDate(thread.repliedAt!),
                 ),
             ],
@@ -2964,7 +3029,7 @@ class _ForumCommentSection extends StatelessWidget {
               : hasMore
               ? OutlinedButton.icon(
                   onPressed: onLoadMore,
-                  icon: const Icon(Icons.expand_more_rounded),
+                  icon: const Icon(MingCuteIcons.down),
                   label: Text(context.t('Load more')),
                 )
               : const SizedBox.shrink(),
@@ -2994,24 +3059,28 @@ class _ForumCommentTile extends StatelessWidget {
           ),
           if (comment.comment.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.sm),
-            Text(comment.comment, maxLines: 4, overflow: TextOverflow.ellipsis),
+            AppText(
+              comment.comment,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+            ),
           ],
           const SizedBox(height: AppSpacing.sm),
           Wrap(
             spacing: AppSpacing.sm,
             children: <Widget>[
               _MetricPill(
-                icon: Icons.favorite_outline_rounded,
+                icon: MingCuteIcons.heart,
                 label: '${comment.likeCount}',
               ),
               if (comment.createdAt != null)
                 _MetricPill(
-                  icon: Icons.schedule_rounded,
+                  icon: MingCuteIcons.time,
                   label: _formatShortDate(comment.createdAt!),
                 ),
               if (comment.isLocked)
                 _MetricPill(
-                  icon: Icons.lock_outline_rounded,
+                  icon: MingCuteIcons.lock,
                   label: context.t('Locked'),
                 ),
             ],
@@ -3306,7 +3375,7 @@ class _ReviewTile extends StatelessWidget {
                   ),
                   Row(
                     children: <Widget>[
-                      const Icon(Icons.thumb_up_outlined, size: 16),
+                      const Icon(MingCuteIcons.thumbUp, size: 16),
                       const SizedBox(width: AppSpacing.xs),
                       Text('${item.rating}/${item.ratingAmount}'),
                       const Spacer(),
@@ -3368,7 +3437,7 @@ class _EmptyPlaceholder extends StatelessWidget {
     return NeutralPlaceholder(
       title: title,
       message: message,
-      icon: Icons.inbox_outlined,
+      icon: MingCuteIcons.inbox,
       height: 260,
     );
   }
@@ -3384,7 +3453,7 @@ class _ErrorPlaceholder extends StatelessWidget {
     return NeutralPlaceholder(
       title: 'Something went wrong',
       message: message,
-      icon: Icons.error_outline_rounded,
+      icon: MingCuteIcons.fault,
       height: 260,
     );
   }
@@ -3408,31 +3477,31 @@ const List<_ProfileAction> _profileActions = <_ProfileAction>[
   _ProfileAction(
     title: 'Activities',
     subtitle: 'Your profile activity and tracking timeline.',
-    icon: Icons.dynamic_feed_rounded,
+    icon: MingCuteIcons.layers2,
     route: AppRoutes.profileActivities,
   ),
   _ProfileAction(
     title: 'Favourites',
     subtitle: 'Anime, manga, characters, staff, and studios.',
-    icon: Icons.favorite_outline_rounded,
+    icon: MingCuteIcons.heart,
     route: AppRoutes.profileFavourites,
   ),
   _ProfileAction(
     title: 'Social',
     subtitle: 'Followers and following lists.',
-    icon: Icons.groups_rounded,
+    icon: MingCuteIcons.group,
     route: AppRoutes.profileSocial,
   ),
   _ProfileAction(
     title: 'Statistics',
     subtitle: 'Anime and manga account totals.',
-    icon: Icons.bar_chart_rounded,
+    icon: MingCuteIcons.chartNoAxesColumnIncreasing,
     route: AppRoutes.profileStatistics,
   ),
   _ProfileAction(
     title: 'AniList Settings',
     subtitle: 'Content and list preferences.',
-    icon: Icons.tune_rounded,
+    icon: MingCuteIcons.settingsHorizontal,
     route: AppRoutes.profileSettings,
   ),
 ];

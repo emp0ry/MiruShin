@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../../app/localization/app_localizations.dart';
+import '../../../../app/theme/app_fonts.dart';
+import '../../../../core/icons/mingcute_icons.dart';
+import '../../../../core/widgets/app_text.dart';
 
 /// A modern, responsive reference of the player's keyboard shortcuts and touch
 /// gestures, rendered as a visual keyboard (key-caps annotated with their
@@ -38,7 +41,7 @@ class PlayerShortcutsView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _sectionHeader(context, Icons.keyboard_rounded, 'Keyboard'),
+        _sectionHeader(context, MingCuteIcons.keyboard, 'Keyboard'),
         const SizedBox(height: 14),
         // The space bar is the primary action.
         Center(
@@ -95,31 +98,31 @@ class PlayerShortcutsView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 26),
-        _sectionHeader(context, Icons.touch_app_rounded, 'Touch gestures'),
+        _sectionHeader(context, MingCuteIcons.fingerTap, 'Touch gestures'),
         const SizedBox(height: 8),
         _GestureRow(
-          icon: Icons.touch_app_rounded,
+          icon: MingCuteIcons.fingerTap,
           gesture: context.t('Tap'),
           action: context.t('Show controls'),
         ),
         _GestureRow(
-          icon: Icons.keyboard_double_arrow_right_rounded,
+          icon: MingCuteIcons.arrowsRight,
           gesture: context.t('Double-tap edges'),
           action: '${context.t('Seek')} ±${step}s',
         ),
         _GestureRow(
-          icon: Icons.fast_forward_rounded,
+          icon: MingCuteIcons.fastForwardFill,
           gesture: context.t('Long-press'),
           action: context.t('Speed up'),
         ),
         if (horizontalSwipeSeekEnabled)
           _GestureRow(
-            icon: Icons.swap_horiz_rounded,
+            icon: MingCuteIcons.transferHorizontal,
             gesture: context.t('Horizontal swipe'),
             action: context.t('Seek'),
           ),
         _GestureRow(
-          icon: Icons.pinch_rounded,
+          icon: MingCuteIcons.aspectRatio,
           gesture: context.t('Pinch'),
           action: context.t('Zoom'),
         ),
@@ -178,7 +181,7 @@ class _LabeledKey extends StatelessWidget {
         children: <Widget>[
           _KeyCap(glyph: glyph, minWidth: minWidth),
           const SizedBox(height: 7),
-          Text(
+          AppText(
             label,
             textAlign: TextAlign.center,
             maxLines: 2,
@@ -253,8 +256,9 @@ class _KeyCap extends StatelessWidget {
         glyph,
         style: TextStyle(
           color: scheme.onSurface,
-          fontSize: 17,
-          fontWeight: FontWeight.w700,
+          fontFamily: AppFonts.mono,
+          fontSize: 16,
+          fontWeight: FontWeight.w500,
           height: 1,
         ),
       ),

@@ -17,10 +17,13 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
 import '../../../app/router.dart' show PlayerRouteArgs;
 import '../../../app/theme/app_colors.dart';
+import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/adaptive_page.dart';
+import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
@@ -1841,10 +1844,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                       'Could not load details. Check your metadata settings.',
                     ),
                     height: 420,
-                    icon: Icons.play_disabled_rounded,
+                    icon: MingCuteIcons.camcorderOff,
                     action: OutlinedButton.icon(
                       onPressed: () => context.go(AppRoutes.discovery),
-                      icon: const Icon(Icons.explore_rounded),
+                      icon: const Icon(MingCuteIcons.compass),
                       label: Text(context.t('Discovery')),
                     ),
                   )
@@ -1976,7 +1979,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                       _continueTmdbEpisodeMeta,
                     ),
                   ),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                  icon: const Icon(MingCuteIcons.playFill, size: 18),
                   label: Text(
                     context.tf('Continue EP {number}', <String, Object?>{
                       'number': _continueDisplayNum,
@@ -2038,11 +2041,11 @@ class _WatchHeader extends ConsumerWidget {
             children: [
               Semantics(
                 header: true,
-                child: Text(
+                child: AppText(
                   item.title,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: type.headlineMedium,
+                  style: AppFonts.forMediaTitle(item, type.headlineMedium),
                 ),
               ),
               if (facts.isNotEmpty) ...[
@@ -2076,8 +2079,8 @@ class _WatchTabBar extends StatelessWidget {
       runSpacing: AppSpacing.sm,
       children: [
         for (final (index, (label, icon)) in const [
-          ('Find Sources', Icons.search_rounded),
-          ('Choose Episode', Icons.list_rounded),
+          ('Find Sources', MingCuteIcons.search),
+          ('Choose Episode', MingCuteIcons.alignJustify),
         ].indexed)
           ChoiceChip(
             label: Text(context.t(label)),
@@ -2133,10 +2136,10 @@ class _SeasonPickerSection extends StatelessWidget {
                 message: context.t(
                   'TVDB details did not return season metadata.',
                 ),
-                icon: Icons.event_busy_rounded,
+                icon: MingCuteIcons.calendarX,
                 action: OutlinedButton.icon(
                   onPressed: () => onSeasonPicked(1),
-                  icon: const Icon(Icons.search_rounded),
+                  icon: const Icon(MingCuteIcons.search),
                   label: Text(context.t('Search sources')),
                 ),
               ),
@@ -2203,7 +2206,7 @@ class _SeasonPickerSection extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: AppSpacing.xs),
-                        Text(
+                        AppText(
                           label,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -2501,10 +2504,10 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
         title: context.t('No addons installed'),
         message: context.t('Install an addon to search for sources.'),
         height: 200,
-        icon: Icons.extension_off_rounded,
+        icon: MingCuteIcons.plugin2,
         action: OutlinedButton.icon(
           onPressed: () => context.go(AppRoutes.addons),
-          icon: const Icon(Icons.extension_rounded),
+          icon: const Icon(MingCuteIcons.components),
           label: Text(context.t('Addons')),
         ),
       );
@@ -2517,10 +2520,10 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
       return NeutralPlaceholder(
         title: context.t('Enable addons'),
         message: context.t('Enable an addon to search for sources.'),
-        icon: Icons.extension_off_rounded,
+        icon: MingCuteIcons.plugin2,
         action: FilledButton.tonalIcon(
           onPressed: () => context.go(AppRoutes.addons),
-          icon: const Icon(Icons.extension_rounded),
+          icon: const Icon(MingCuteIcons.components),
           label: Text(context.t('Addons')),
         ),
       );
@@ -2641,21 +2644,21 @@ class _LanguagePriorityRow extends StatelessWidget {
                         _priorityButton(
                           context,
                           'Increase priority',
-                          Icons.arrow_left_rounded,
+                          MingCuteIcons.left,
                           () => onMove(code, -1),
                         ),
                       if (index < languages.length - 1)
                         _priorityButton(
                           context,
                           'Decrease priority',
-                          Icons.arrow_right_rounded,
+                          MingCuteIcons.right,
                           () => onMove(code, 1),
                         ),
                       if (languages.length > 1)
                         _priorityButton(
                           context,
                           'Remove',
-                          Icons.close_rounded,
+                          MingCuteIcons.close,
                           () => onToggle(code),
                         ),
                     ],
@@ -2665,7 +2668,7 @@ class _LanguagePriorityRow extends StatelessWidget {
             for (final lang in all)
               if (!languages.contains(lang.code))
                 ActionChip(
-                  avatar: const Icon(Icons.add_rounded, size: 16),
+                  avatar: const Icon(MingCuteIcons.add, size: 16),
                   label: Text(lang.name),
                   labelStyle: Theme.of(
                     context,
@@ -2861,12 +2864,12 @@ class _AddonSearchHeaderState extends State<_AddonSearchHeader> {
           ),
           IconButton(
             tooltip: context.t('Search'),
-            icon: const Icon(Icons.search_rounded, size: 20),
+            icon: const Icon(MingCuteIcons.search, size: 20),
             onPressed: _submit,
           ),
           IconButton(
             tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
-            icon: const Icon(Icons.close_rounded, size: 20),
+            icon: const Icon(MingCuteIcons.close, size: 20),
             onPressed: () {
               _controller.clear();
               setState(() => _editing = false);
@@ -2890,7 +2893,7 @@ class _AddonSearchHeaderState extends State<_AddonSearchHeader> {
           ),
           TextButton.icon(
             onPressed: () => setState(() => _editing = true),
-            icon: const Icon(Icons.manage_search_rounded, size: 18),
+            icon: const Icon(MingCuteIcons.search, size: 18),
             label: Text(context.t('Custom Search')),
           ),
         ],
@@ -2948,9 +2951,7 @@ class _AddonGroup extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           TextButton.icon(
             onPressed: onToggleMore,
-            icon: Icon(
-              showMore ? Icons.expand_less_rounded : Icons.expand_more_rounded,
-            ),
+            icon: Icon(showMore ? MingCuteIcons.up : MingCuteIcons.down),
             label: Text(
               showMore
                   ? context.t('Show less')
@@ -2981,7 +2982,7 @@ class _AddonLogo extends StatelessWidget {
         shape: BoxShape.circle,
         color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
       ),
-      child: Icon(Icons.extension_rounded, size: _size * 0.48),
+      child: Icon(MingCuteIcons.components, size: _size * 0.48),
     );
     if (url.trim().isEmpty) {
       return fallback;
@@ -3066,9 +3067,7 @@ class _SourceResultTile extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 if (!narrow) ...[badge, const SizedBox(width: AppSpacing.sm)],
                 Icon(
-                  selected
-                      ? Icons.check_circle_rounded
-                      : Icons.chevron_right_rounded,
+                  selected ? MingCuteIcons.checkCircle : MingCuteIcons.right,
                   color: selected ? scheme.primary : scheme.onSurfaceVariant,
                   size: 20,
                 ),
@@ -3492,8 +3491,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                     )
                   : Icon(
                       _downloadMode
-                          ? Icons.close_rounded
-                          : Icons.download_rounded,
+                          ? MingCuteIcons.close
+                          : MingCuteIcons.download2,
                     ),
               onPressed: _downloadBusy
                   ? null
@@ -3558,7 +3557,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                   message: context.t(
                     'Episodes will become downloadable after they air.',
                   ),
-                  icon: Icons.schedule_rounded,
+                  icon: MingCuteIcons.time,
                   height: 180,
                 );
               }
@@ -3587,7 +3586,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                         child: FilledButton.icon(
                           onPressed: () =>
                               widget.onEpisodePicked(singleEnriched),
-                          icon: const Icon(Icons.play_arrow_rounded),
+                          icon: const Icon(MingCuteIcons.playFill),
                           label: Text(context.t('Play')),
                         ),
                       ),
@@ -3615,8 +3614,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                               )
                             : Icon(
                                 singleStatus == DownloadStatus.completed
-                                    ? Icons.download_done_rounded
-                                    : Icons.download_rounded,
+                                    ? MingCuteIcons.folderCheck
+                                    : MingCuteIcons.download2,
                                 size: 18,
                               ),
                         label: Text(
@@ -3867,7 +3866,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                       color: scheme.onPrimary,
                     ),
                   )
-                : const Icon(Icons.download_rounded, size: 18),
+                : const Icon(MingCuteIcons.download2, size: 18),
             label: Text(
               _downloadBusy
                   ? context.t('Loading...')
@@ -4027,7 +4026,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               child: _StreamReadySheet(
                 bundle: bundle,
                 actionLabel: context.t('Download'),
-                actionIcon: Icons.download_rounded,
+                actionIcon: MingCuteIcons.download2,
                 onPlay: (NormalizedStreamBundle selected) {
                   Navigator.of(sheetContext).pop(selected);
                 },
@@ -4319,7 +4318,7 @@ class _EpisodeTile extends StatelessWidget {
                 ),
                 if (subtitle.isNotEmpty) ...<Widget>[
                   const SizedBox(height: AppSpacing.xs),
-                  Text(
+                  AppText(
                     subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -4333,8 +4332,8 @@ class _EpisodeTile extends StatelessWidget {
           if (downloadMode)
             Icon(
               selectedForDownload
-                  ? Icons.check_box_rounded
-                  : Icons.check_box_outline_blank_rounded,
+                  ? MingCuteIcons.checkboxFill
+                  : MingCuteIcons.stopFill,
               color: selectedForDownload
                   ? Theme.of(context).colorScheme.primary
                   : null,
@@ -4342,12 +4341,12 @@ class _EpisodeTile extends StatelessWidget {
             )
           else if (downloadStatus == DownloadStatus.completed)
             Icon(
-              Icons.download_done_rounded,
+              MingCuteIcons.folderCheck,
               color: Theme.of(context).colorScheme.primary,
               size: 20,
             )
           else if (downloadStatus == DownloadStatus.failed)
-            const Icon(Icons.error_outline_rounded, size: 20)
+            const Icon(MingCuteIcons.fault, size: 20)
           else if (downloadStatus != null)
             const SizedBox(
               width: 18,
@@ -4356,12 +4355,12 @@ class _EpisodeTile extends StatelessWidget {
             )
           else if (isSelected)
             Icon(
-              Icons.radio_button_checked,
+              MingCuteIcons.circleDotFill,
               color: Theme.of(context).colorScheme.primary,
               size: 20,
             )
           else
-            const Icon(Icons.chevron_right, size: 20),
+            const Icon(MingCuteIcons.right, size: 20),
         ],
       ),
     );
@@ -4652,9 +4651,7 @@ class _StreamResolvingStatus extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : Icon(
-                  hasError
-                      ? Icons.error_outline_rounded
-                      : Icons.check_circle_outline_rounded,
+                  hasError ? MingCuteIcons.fault : MingCuteIcons.checkCircle,
                   color: hasError ? AppColors.danger : AppColors.success,
                 ),
           const SizedBox(width: AppSpacing.md),
@@ -4681,7 +4678,7 @@ class _StreamReadySheet extends StatefulWidget {
     required this.bundle,
     required this.onPlay,
     this.actionLabel,
-    this.actionIcon = Icons.play_arrow_rounded,
+    this.actionIcon = MingCuteIcons.playFill,
   });
 
   final NormalizedStreamBundle bundle;
@@ -4751,7 +4748,7 @@ class _StreamReadySheetState extends State<_StreamReadySheet> {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Icon(Icons.play_circle_outline_rounded),
+                  const Icon(MingCuteIcons.playCircle),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text(
@@ -4761,7 +4758,7 @@ class _StreamReadySheetState extends State<_StreamReadySheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(MingCuteIcons.close),
                   ),
                 ],
               ),
@@ -4915,10 +4912,13 @@ class _ErrorBanner extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          const Icon(Icons.error_outline_rounded, color: AppColors.danger),
+          const Icon(MingCuteIcons.fault, color: AppColors.danger),
           const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Text(message, style: Theme.of(context).textTheme.bodyMedium),
+            child: AppText(
+              message,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
           ),
           if (onRetry != null) ...<Widget>[
             const SizedBox(width: AppSpacing.md),

@@ -10,7 +10,9 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/icons/mingcute_icons.dart';
 import '../../../core/widgets/adaptive_page.dart';
+import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/metadata_chip.dart';
@@ -71,12 +73,12 @@ class _SourceActions extends ConsumerWidget {
       children: [
         FilledButton.icon(
           onPressed: () => _showAddSourceDialog(context),
-          icon: const Icon(Icons.add_link_rounded),
+          icon: const Icon(MingCuteIcons.link),
           label: Text(context.t('Add Source')),
         ),
         TextButton.icon(
           onPressed: () => ref.read(addonSourcesProvider.notifier).refresh(),
-          icon: const Icon(Icons.refresh_rounded),
+          icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
           label: Text(context.t('Refresh All')),
         ),
       ],
@@ -101,10 +103,10 @@ class _SourcesList extends ConsumerWidget {
           'Add a module catalog URL to browse its addons and install them.',
         ),
         height: 280,
-        icon: Icons.travel_explore_rounded,
+        icon: MingCuteIcons.compass,
         action: FilledButton.icon(
           onPressed: () => _showAddSourceDialog(context),
-          icon: const Icon(Icons.add_link_rounded),
+          icon: const Icon(MingCuteIcons.link),
           label: Text(context.t('Add Source')),
         ),
       );
@@ -156,7 +158,7 @@ class _SourceCard extends ConsumerWidget {
                 ).colorScheme.primary.withValues(alpha: 0.14),
                 borderRadius: AppRadius.all(AppRadius.md),
               ),
-              child: const Icon(Icons.travel_explore_rounded),
+              child: const Icon(MingCuteIcons.compass),
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
@@ -201,7 +203,7 @@ class _SourceCard extends ConsumerWidget {
             Builder(
               builder: (BuildContext menuContext) => IconButton(
                 tooltip: context.t('Source actions'),
-                icon: const Icon(Icons.more_vert_rounded),
+                icon: const Icon(MingCuteIcons.more2),
                 onPressed: () => _showSourceMenu(menuContext, ref, source),
               ),
             ),
@@ -423,10 +425,10 @@ class _AddSourceDialogState extends ConsumerState<_AddSourceDialog> {
                 decoration: InputDecoration(
                   labelText: context.t('Catalog URL'),
                   hintText: 'example.com/modules.json',
-                  prefixIcon: const Icon(Icons.link_rounded),
+                  prefixIcon: const Icon(MingCuteIcons.link),
                   suffixIcon: IconButton(
                     tooltip: context.t('Paste'),
-                    icon: const Icon(Icons.content_paste_rounded),
+                    icon: const Icon(MingCuteIcons.clipboard),
                     onPressed: _loading ? null : _pasteFromClipboard,
                   ),
                 ),
@@ -457,7 +459,7 @@ class _AddSourceDialogState extends ConsumerState<_AddSourceDialog> {
                   dimension: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.add_rounded),
+              : const Icon(MingCuteIcons.add),
           label: Text(context.t('Add')),
         ),
       ],
@@ -837,7 +839,7 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
                 ),
                 IconButton(
                   tooltip: context.t('Refresh'),
-                  icon: const Icon(Icons.refresh_rounded),
+                  icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
                   onPressed: () =>
                       ref.invalidate(addonCatalogProvider(widget.source.url)),
                 ),
@@ -853,7 +855,7 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
                       controller: _searchController,
                       decoration: InputDecoration(
                         hintText: context.t('Search addons'),
-                        prefixIcon: const Icon(Icons.search_rounded),
+                        prefixIcon: const Icon(MingCuteIcons.search),
                       ),
                       onChanged: (String value) =>
                           setState(() => _query = value),
@@ -879,11 +881,11 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
                     ? error.message
                     : error.toString(),
                 height: 320,
-                icon: Icons.cloud_off_rounded,
+                icon: MingCuteIcons.cloudOff,
                 action: FilledButton.icon(
                   onPressed: () =>
                       ref.invalidate(addonCatalogProvider(widget.source.url)),
-                  icon: const Icon(Icons.refresh_rounded),
+                  icon: const Icon(MingCuteIcons.refreshAnticlockwise1),
                   label: Text(context.t('Retry')),
                 ),
               ),
@@ -896,7 +898,7 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
                         ? context.t('This source has no modules.')
                         : context.t('No modules match your search.'),
                     height: 280,
-                    icon: Icons.extension_off_rounded,
+                    icon: MingCuteIcons.plugin2,
                   );
                 }
                 return Column(
@@ -945,9 +947,9 @@ class _FilterButton extends StatelessWidget {
     final Widget icon = activeCount > 0
         ? Badge(
             label: Text('$activeCount'),
-            child: const Icon(Icons.tune_rounded),
+            child: const Icon(MingCuteIcons.settingsHorizontal),
           )
-        : const Icon(Icons.tune_rounded);
+        : const Icon(MingCuteIcons.settingsHorizontal);
     return IconButton.filledTonal(
       tooltip: context.t('Filters'),
       onPressed: onPressed,
@@ -1024,7 +1026,7 @@ class _ModuleCard extends StatelessWidget {
                 ),
                 if (entry.note.isNotEmpty) ...<Widget>[
                   const SizedBox(height: AppSpacing.sm),
-                  Text(
+                  AppText(
                     entry.note,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -1090,13 +1092,13 @@ class _ModuleInstallButton extends StatelessWidget {
     if (installed) {
       return OutlinedButton.icon(
         onPressed: null,
-        icon: const Icon(Icons.check_rounded, size: 18),
+        icon: const Icon(MingCuteIcons.check, size: 18),
         label: Text(context.t('Installed')),
       );
     }
     return FilledButton.icon(
       onPressed: installable ? onInstall : null,
-      icon: const Icon(Icons.add_rounded, size: 18),
+      icon: const Icon(MingCuteIcons.add, size: 18),
       label: Text(context.t('Add')),
     );
   }
@@ -1117,7 +1119,7 @@ class _SourceNetworkIcon extends StatelessWidget {
         color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
         borderRadius: AppRadius.all(AppRadius.md),
       ),
-      child: Icon(Icons.extension_rounded, size: size * 0.48),
+      child: Icon(MingCuteIcons.components, size: size * 0.48),
     );
     if (url.trim().isEmpty) {
       return fallback;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_spacing.dart';
+import 'app_text.dart';
 
 /// Primary heading for a workspace, with room for an optional immediate action.
 class PageHeading extends StatelessWidget {
@@ -13,7 +14,7 @@ class PageHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final Widget heading = Semantics(
       header: true,
-      child: Text(
+      child: AppText(
         title,
         style: Theme.of(context).textTheme.headlineLarge?.copyWith(
           fontSize: MediaQuery.sizeOf(context).width < 700 ? 27 : 31,

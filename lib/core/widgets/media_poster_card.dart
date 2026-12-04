@@ -3,11 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_animations.dart';
+import '../../app/theme/app_fonts.dart';
 import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../features/catalog/application/catalog_mode.dart';
 import '../../shared/models/media_item.dart';
+import '../icons/mingcute_icons.dart';
+import 'app_text.dart';
 import 'poster_image.dart';
 import 'skeleton_box.dart';
 import 'tv_focusable.dart';
@@ -158,16 +161,21 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    AppText(
                       item.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: _hovered ? accent : theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.w500,
-                        fontSize: 14,
-                        height: 1.25,
-                        letterSpacing: -0.15,
+                      style: AppFonts.forMediaTitle(
+                        item,
+                        theme.textTheme.titleSmall?.copyWith(
+                          color: _hovered
+                              ? accent
+                              : theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w500,
+                          fontSize: 14,
+                          height: 1.25,
+                          letterSpacing: -0.15,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 1),
@@ -190,7 +198,7 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
                             ),
                             if (rated) ...<Widget>[
                               Icon(
-                                Icons.star_rounded,
+                                MingCuteIcons.starFill,
                                 size: 13,
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
@@ -229,7 +237,7 @@ class _PosterStatusBadge extends StatelessWidget {
           horizontal: AppSpacing.sm,
           vertical: AppSpacing.xs,
         ),
-        child: Text(
+        child: AppText(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -276,7 +284,7 @@ class _PosterFallback extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Icon(
-        Icons.image_outlined,
+        MingCuteIcons.pic,
         size: 26,
         color: AppThemeExtension.of(context).textMutedColor,
       ),

@@ -67,7 +67,6 @@ abstract final class EditorialTheme {
       ),
     );
     final TextTheme type = legacy.textTheme.apply(
-      fontFamily: 'Rubik',
       bodyColor: ink,
       displayColor: ink,
     );
@@ -89,21 +88,20 @@ abstract final class EditorialTheme {
       extensions: <ThemeExtension<dynamic>>[palette],
       textTheme: type.copyWith(
         displayLarge: type.displayLarge?.copyWith(
-          fontFamily: 'Rubik',
-          fontSize: 46,
-          letterSpacing: -1.6,
-          fontWeight: FontWeight.w600,
-          height: 1.04,
+          fontSize: 44,
+          letterSpacing: -1.0,
+          fontWeight: FontWeight.w700,
+          height: 1.12,
         ),
         headlineLarge: type.headlineLarge?.copyWith(
           fontSize: 31,
-          letterSpacing: -1,
-          fontWeight: FontWeight.w600,
+          letterSpacing: -0.65,
+          fontWeight: FontWeight.w700,
           height: 1.12,
         ),
         headlineMedium: type.headlineMedium?.copyWith(
           fontSize: 22,
-          letterSpacing: -0.6,
+          letterSpacing: -0.3,
           fontWeight: FontWeight.w600,
           height: 1.18,
         ),
@@ -112,13 +110,12 @@ abstract final class EditorialTheme {
         bodyLarge: type.bodyLarge?.copyWith(
           height: 1.5,
           color: ink,
-          fontWeight: FontWeight.w400,
-          fontVariations: const [FontVariation.weight(400)],
+          fontWeight: FontWeight.w500,
         ),
         bodyMedium: type.bodyMedium?.copyWith(
           color: muted,
-          fontVariations: const [FontVariation.weight(400)],
-          fontWeight: FontWeight.w400,
+
+          fontWeight: FontWeight.w500,
           height: 1.45,
         ),
         labelLarge: type.labelLarge?.copyWith(fontWeight: FontWeight.w600),
@@ -154,7 +151,7 @@ abstract final class EditorialTheme {
         unselectedLabelColor: muted,
         labelStyle: type.labelLarge?.copyWith(fontWeight: FontWeight.w600),
         unselectedLabelStyle: type.labelLarge?.copyWith(
-          fontWeight: FontWeight.w400,
+          fontWeight: FontWeight.w500,
         ),
       ),
       appBarTheme: legacy.appBarTheme.copyWith(foregroundColor: ink),
@@ -229,20 +226,22 @@ abstract final class EditorialTheme {
         selectedColor: Color.alphaBlend(accent.withValues(alpha: 0.20), raised),
         side: BorderSide.none,
         shape: shape,
-        labelStyle: TextStyle(color: ink, fontWeight: FontWeight.w600),
+        labelStyle: type.labelLarge?.copyWith(
+          color: ink,
+          fontWeight: FontWeight.w500,
+        ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: 60,
         backgroundColor: surface,
         indicatorColor: Colors.transparent,
         labelTextStyle: WidgetStateProperty.resolveWith(
-          (Set<WidgetState> states) => TextStyle(
+          (Set<WidgetState> states) => type.labelSmall!.copyWith(
             color: states.contains(WidgetState.selected) ? accent : muted,
-            fontFamily: 'Rubik',
             fontSize: 11,
             fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w600
-                : FontWeight.w400,
+                : FontWeight.w500,
           ),
         ),
       ),
@@ -261,7 +260,9 @@ abstract final class EditorialTheme {
       ),
       snackBarTheme: legacy.snackBarTheme.copyWith(
         backgroundColor: scheme.inverseSurface,
-        contentTextStyle: TextStyle(color: scheme.onInverseSurface),
+        contentTextStyle: type.bodyMedium?.copyWith(
+          color: scheme.onInverseSurface,
+        ),
         actionTextColor: scheme.inversePrimary,
         shape: shape,
       ),
@@ -296,7 +297,10 @@ abstract final class EditorialTheme {
           color: scheme.inverseSurface,
           borderRadius: BorderRadius.circular(6),
         ),
-        textStyle: TextStyle(color: scheme.onInverseSurface, fontSize: 12),
+        textStyle: type.labelMedium?.copyWith(
+          color: scheme.onInverseSurface,
+          fontSize: 12,
+        ),
       ),
     );
   }
