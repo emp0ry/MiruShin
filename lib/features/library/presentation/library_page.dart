@@ -3411,22 +3411,6 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
               ),
           ],
         ),
-      if (avgScore != null && avgScore > 0)
-        Tooltip(
-          message: context.t('Rating'),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.star_rounded,
-                size: 15,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 3),
-              Text((avgScore / 10).toStringAsFixed(1)),
-            ],
-          ),
-        ),
       if (notes.isNotEmpty)
         Tooltip(
           message: notes,
@@ -3467,6 +3451,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
       child: _LibraryLine(
         media: media,
         metadata: railItems,
+        rating: avgScore != null && avgScore > 0 ? avgScore / 10 : null,
         progress: total == null ? null : frac,
         progressText: _progress == total
             ? '$_progress'
@@ -4159,10 +4144,12 @@ class _LibraryLine extends StatelessWidget {
     required this.statusInfo,
     required this.actionLabel,
     required this.onEdit,
+    this.rating,
   });
   final MediaItem media;
   final Map<String, bool> metadata;
   final double? progress;
+  final double? rating;
   final String progressText, actionLabel;
   final List<Widget> statusInfo;
   final VoidCallback onEdit;
@@ -4223,9 +4210,9 @@ class _LibraryLine extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (facts.isNotEmpty) ...[
+                if (facts.isNotEmpty || rating != null) ...[
                   const SizedBox(height: 3),
-                  _TextRail(facts),
+                  _TextRail(facts, rating: rating),
                 ],
                 if (statusInfo.isNotEmpty) ...[
                   const SizedBox(height: 3),
@@ -4309,37 +4296,62 @@ class _LibraryLine extends StatelessWidget {
 }
 
 class _TextRail extends StatelessWidget {
-  const _TextRail(this.items);
+  const _TextRail(this.items, {this.rating});
+
+  final double? rating;
   final Map<String, bool> items;
 
   @override
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
-    if (items.isEmpty) return const SizedBox.shrink();
-    final TextStyle? base = Theme.of(
-      context,
-    ).textTheme.labelSmall?.copyWith(color: palette.textSecondaryColor);
-    final TextStyle? highlight = base?.copyWith(
-      color: Theme.of(context).colorScheme.primary,
+    final theme = Theme.of(context);
+    final base = theme.textTheme.labelSmall?.copyWith(
+      color: palette.textSecondaryColor,
     );
-    const TextSpan dot = TextSpan(text: ' • ');
-    final List<String> keys = items.keys.toList();
-    return Text.rich(
-      overflow: TextOverflow.fade,
-      maxLines: 1,
-      TextSpan(
-        style: base,
-        children: <TextSpan>[
-          for (int i = 0; i < keys.length - 1; i++) ...<TextSpan>[
-            TextSpan(text: keys[i], style: items[keys[i]]! ? highlight : null),
-            dot,
-          ],
-          TextSpan(
-            text: keys.last,
-            style: items[keys.last]! ? highlight : null,
+    final highlight = base?.copyWith(color: theme.colorScheme.primary);
+    const dot = TextSpan(text: ' • ');
+    final keys = items.keys.toList();
+    final rating = this.rating;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (keys.isNotEmpty)
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                style: base,
+                children: [
+                  for (final (index, key) in keys.indexed) ...[
+                    if (index > 0) dot,
+                    TextSpan(text: key, style: items[key]! ? highlight : null),
+                  ],
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        if (rating != null) ...[
+          if (keys.isNotEmpty) Text(' • ', style: base),
+          Tooltip(
+            message: context.t('Rating'),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.star_rounded,
+                  size: 14,
+                  color: theme.brightness == Brightness.dark
+                      ? AppColors.warning
+                      : Colors.amber.shade800,
+                ),
+                const SizedBox(width: 3),
+                Text(rating.toStringAsFixed(1), style: base),
+              ],
+            ),
           ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -5398,7 +5410,6 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
     };
     rail[typeLabel] = false;
     if (media.year > 0) rail[media.year.toString()] = false;
-    if (media.rating > 0) rail['★ ${media.rating.toStringAsFixed(1)}'] = true;
 
     return Dismissible(
       key: ValueKey<String>(widget.item.id),
@@ -5433,6 +5444,7 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
       child: _LibraryLine(
         media: media,
         metadata: rail,
+        rating: media.rating > 0 ? media.rating : null,
         progress: frac,
         progressText: '${(frac * 100).round()}%',
         statusInfo: [Text(context.t(widget.item.status.label))],

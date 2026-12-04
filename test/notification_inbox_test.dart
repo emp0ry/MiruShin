@@ -11,30 +11,40 @@ import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/profile/presentation/notification_inbox.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 typedef _Batch = ({List<Map<String, dynamic>> items, bool more});
 
 class _InboxClient extends AniListApiClient {
-  _InboxClient(this.fetch);
+  _InboxClient(this.fetch, {this.unread = 0});
 
   final Future<_Batch> Function(int page) fetch;
   final requests = <int>[];
+  final resetRequests = <int>[];
+  int unread;
 
   @override
-  Future<int> unreadNotifications() async => 0;
+  Future<int> unreadNotifications() async => unread;
 
   @override
   Future<_Batch> notifications(int page, {bool markRead = false}) {
     requests.add(page);
+    if (markRead) {
+      resetRequests.add(page);
+      unread = 0;
+    }
     return fetch(page);
   }
 }
 
 class _Connected extends SettingsController {
+  _Connected(this.accountId);
+
+  final int accountId;
   @override
   SettingsState build() => SettingsState(
     anilistAccessToken: 'test-token',
-    anilistViewerId: 1,
+    anilistViewerId: accountId,
     anilistExpiresAt: DateTime.utc(2100),
   );
 }
@@ -56,7 +66,12 @@ Map<String, dynamic> _mediaNotification(
   },
 };
 
-Future<void> _pumpInbox(WidgetTester tester, _InboxClient client) async {
+Future<void> _pumpInbox(
+  WidgetTester tester,
+  _InboxClient client, {
+  int accountId = 1,
+  bool showBadge = false,
+}) async {
   tester.view.physicalSize = const Size(360, 760);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -64,14 +79,17 @@ Future<void> _pumpInbox(WidgetTester tester, _InboxClient client) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        settingsProvider.overrideWith(_Connected.new),
+        settingsProvider.overrideWith(() => _Connected(accountId)),
         anilistApiClientProvider.overrideWithValue(client),
       ],
       child: MaterialApp(
         locale: const Locale('en'),
         localizationsDelegates: const [AppLocalizations.delegate],
         theme: EditorialTheme.fromLegacy(AppTheme.dark()),
-        home: const Scaffold(body: NotificationInbox()),
+        home: Scaffold(
+          appBar: showBadge ? AppBar(actions: const [InboxButton()]) : null,
+          body: const NotificationInbox(),
+        ),
       ),
     ),
   );
@@ -84,6 +102,7 @@ ScrollableState _scrollState(WidgetTester tester) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => AppLocalizations.load(const Locale('en')));
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets('shows artwork and retries appending at the end of the inbox', (
     tester,
@@ -128,7 +147,7 @@ void main() {
           .map((image) => image.imageUrl),
       containsAll([poster, avatar]),
     );
-    expect(find.byIcon(Icons.chevron_right), findsNothing);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsWidgets);
 
     final scroll = _scrollState(tester);
     scroll.position.jumpTo(scroll.position.maxScrollExtent);
@@ -149,6 +168,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.requests, [1, 2, 2]);
   });
+
+  testWidgets(
+    'reads a single message, remembers it and keeps accounts separate',
+    (tester) async {
+      const reason =
+          'The English title was corrected to match the official release.';
+      final client = _InboxClient(
+        (_) async => (
+          items: [
+            {
+              ..._mediaNotification(1, title: 'First anime'),
+              'type': 'MEDIA_DATA_CHANGE',
+              'reason': reason,
+            },
+            _mediaNotification(2, title: 'Second anime'),
+          ],
+          more: false,
+        ),
+        unread: 2,
+      );
+      String badgeLabel() =>
+          (tester.widget<Badge>(find.byType(Badge)).label! as Text).data!;
+      await _pumpInbox(tester, client, showBadge: true);
+      expect(badgeLabel(), '2');
+      expect(find.byTooltip('Mark as read'), findsNWidgets(2));
+      expect(find.text(reason), findsNothing);
+
+      await tester.tap(find.text('First anime'));
+      await tester.pumpAndSettle();
+      expect(find.text(reason, findRichText: true), findsOneWidget);
+      expect(find.text('Open title'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Mark as read'), findsOneWidget);
+      expect(badgeLabel(), '1');
+      expect(client.resetRequests, isEmpty);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await _pumpInbox(tester, client, showBadge: true);
+      expect(find.byTooltip('Mark as read'), findsOneWidget);
+      expect(badgeLabel(), '1');
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await _pumpInbox(tester, client, accountId: 3);
+      expect(find.byTooltip('Mark as read'), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Mark as read').last);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Mark as read'), findsOneWidget);
+      expect(client.resetRequests, isEmpty);
+      await tester.tap(find.text('Mark all as read'));
+      await tester.pumpAndSettle();
+      expect(client.resetRequests, [1]);
+      expect(find.byTooltip('Mark as read'), findsNothing);
+    },
+  );
 
   testWidgets('refresh discards a stale request for older notifications', (
     tester,
