@@ -3468,6 +3468,16 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
       season: widget.seasonNumber,
       episode: episode,
     );
+    final progressNotifier = ref.read(soraEpisodeProgressProvider.notifier);
+    bool isRecordedWatched(SoraEpisode episode, EpisodeProgress? progress) =>
+        progress?.isWatched ??
+        watchedSet.contains(
+          progressNotifier.keyFor(
+            mediaId: widget.item.id,
+            result: widget.source,
+            episode: episode,
+          ),
+        );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -3504,7 +3514,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
           ),
           FutureBuilder<List<SoraEpisode>>(
             future: episodesFuture,
-            builder: (BuildContext context, AsyncSnapshot<List<SoraEpisode>> snapshot) {
+            builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const SkeletonBox(height: 200, radius: AppRadius.lg);
               }
@@ -3632,60 +3642,37 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                 );
               }
 
-              final ({bool found, int progress}) trackerProgress =
-                  _trackerEpisodeProgress(
-                    useTrackerProgress: useAniListProgress,
-                    item: widget.item,
-                  );
-
-              // Compute the max watched episode number from soraEpisodeProgress
-              // as fallback when AniList is not connected.
-              // Exclude episode 0 because it represents a special or prologue
-              // that must not shift the watched range for numbered episodes.
-              int maxLocalWatched = 0;
-              for (final SoraEpisode ep in episodes) {
-                if (ep.number < 1) continue;
-                final String key = ref
-                    .read(soraEpisodeProgressProvider.notifier)
-                    .keyFor(
-                      mediaId: widget.item.id,
-                      result: widget.source,
-                      episode: ep,
-                    );
-                if (progressFor(ep) == null && watchedSet.contains(key)) {
-                  final int n = ep.number.round();
-                  if (n > maxLocalWatched) maxLocalWatched = n;
+              // The tracker and local completions establish a watched range.
+              // An older partial checkpoint in that range still has a seek
+              // position, but no longer determines the row's watched status.
+              double watchedThrough = _trackerEpisodeProgress(
+                useTrackerProgress: useAniListProgress,
+                item: widget.item,
+              ).progress.toDouble();
+              for (final entry in checkpoints.entries) {
+                final (season, number) = entry.key;
+                if (season == widget.seasonNumber &&
+                    number >= 1 &&
+                    number > watchedThrough &&
+                    entry.value.isWatched) {
+                  watchedThrough = number;
                 }
               }
-              // Also check local position-based progress
-              int maxPositionWatched = 0;
-              for (final SoraEpisode ep in episodes) {
-                if (ep.number < 1) continue;
-                final EpisodeProgress? prog = progressFor(ep);
-                if (prog?.isWatched == true) {
-                  final int n = ep.number.round();
-                  if (n > maxPositionWatched) maxPositionWatched = n;
+              for (final SoraEpisode episode in sourceEpisodes) {
+                if (episode.number >= 1 &&
+                    episode.number > watchedThrough &&
+                    isRecordedWatched(episode, progressFor(episode))) {
+                  watchedThrough = episode.number;
                 }
               }
 
-              // In tracker mode, use the provider-neutral local-first state.
-              // It contains fresh remote data when available and queued local
-              // progress while the primary provider is unavailable.
-              final int localProgress = maxLocalWatched > maxPositionWatched
-                  ? maxLocalWatched
-                  : maxPositionWatched;
-              final int effectiveContinued = useAniListProgress
-                  ? (trackerProgress.progress > localProgress
-                        ? trackerProgress.progress
-                        : localProgress)
-                  : localProgress;
-
-              // Find the episode to continue from (next after last watched).
+              final int lastWholeEpisode = watchedThrough.floor();
               SoraEpisode? continueEp;
               AnimeEpisodeMetadata? continueEpMeta;
-              if (effectiveContinued > 0) {
+              if (lastWholeEpisode > 0) {
                 for (final SoraEpisode ep in episodes) {
-                  if (ep.number.round() == effectiveContinued + 1) {
+                  if (ep.number > watchedThrough &&
+                      ep.number.round() == lastWholeEpisode + 1) {
                     continueEp = ep;
                     continueEpMeta = episodeMetadata.forNumber(ep.number);
                     break;
@@ -3699,16 +3686,16 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               // Notify parent about continue episode (deduplicated).
               final String? newHref = continueEp?.href;
               if (newHref != _lastNotifiedHref ||
-                  effectiveContinued != _lastNotifiedNum) {
+                  lastWholeEpisode != _lastNotifiedNum) {
                 _lastNotifiedHref = newHref;
-                _lastNotifiedNum = effectiveContinued;
+                _lastNotifiedNum = lastWholeEpisode;
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted) {
                     widget.onContinueResolved?.call(
                       continueEp,
                       continueEpMeta,
                       continueTmdbMeta,
-                      effectiveContinued,
+                      lastWholeEpisode,
                     );
                   }
                 });
@@ -3726,30 +3713,15 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                       .forNumber(episode.number);
                   final TmdbEpisodeMetadata? tmdbMetadata = tmdbEpisodeMetadata
                       .forNumber(episode.number);
-                  final int epNum = episode.number.round();
-
-                  final String soraKey = ref
-                      .read(soraEpisodeProgressProvider.notifier)
-                      .keyFor(
-                        mediaId: widget.item.id,
-                        result: widget.source,
-                        episode: episode,
-                      );
                   final EpisodeProgress? localProg = progressFor(episode);
-                  // An explicit checkpoint, including an unwatched/reset
-                  // one, takes precedence over older source range hints.
                   final bool isWatched =
-                      localProg?.isWatched ??
-                      (watchedSet.contains(soraKey) ||
-                          (epNum > 0 &&
-                              effectiveContinued > 0 &&
-                              epNum <= effectiveContinued));
-
+                      (episode.number >= 1 &&
+                          episode.number <= watchedThrough) ||
+                      isRecordedWatched(episode, localProg);
                   final bool isContinue =
                       !isWatched &&
                       ((localProg?.positionSeconds ?? 0) > 0 ||
-                          (effectiveContinued > 0 &&
-                              epNum == effectiveContinued + 1));
+                          episode == continueEp);
 
                   final DownloadStatus? downloadStatus =
                       downloadKeys['${widget.source.addonId}|${episode.href}'];
@@ -4259,7 +4231,7 @@ class _EpisodeTile extends StatelessWidget {
 
     final double progressFraction = localProgress?.fraction ?? 0.0;
     final bool showProgressBar =
-        progressFraction > 0.02 && progressFraction < 0.99;
+        !isWatched && progressFraction > 0.02 && progressFraction < 0.99;
 
     final bool highlight = isSelected || (downloadMode && selectedForDownload);
     final hasBadge = episode.number != 0 && (isWatched || isContinue);
@@ -4423,7 +4395,7 @@ class _WatchedBadge extends StatelessWidget {
           vertical: AppSpacing.xs,
         ),
         decoration: const BoxDecoration(
-          color: Colors.black87,
+          color: Color(0xB8000000),
           borderRadius: BorderRadiusDirectional.only(
             topEnd: Radius.circular(6),
           ),

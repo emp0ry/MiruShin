@@ -18,6 +18,7 @@ import 'package:mirushin/features/metadata/domain/anime_episode_metadata.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/features/watch/application/stream_selection_preferences.dart';
+import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/features/watch/presentation/watch_page.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/library_item.dart';
@@ -129,7 +130,11 @@ void main() {
     SharedPreferences.setMockInitialValues({'catalog.mode': 'anilist'});
   });
 
-  for (final size in [const Size(358, 780), const Size(1280, 900)]) {
+  for (final (size, trackerProgress, localProgress) in [
+    (const Size(358, 780), 2, 0.0),
+    (const Size(1280, 900), 0, 3.0),
+    (const Size(1100, 900), 0, 2.5),
+  ]) {
     testWidgets('filled source and episode picker at ${size.width}px', (
       tester,
     ) async {
@@ -138,6 +143,20 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
+      final watchedThrough = trackerProgress > 0
+          ? trackerProgress
+          : localProgress.floor();
+      final nextEpisode = watchedThrough + 1;
+      final checkpoint = EpisodeProgress(
+        positionSeconds: 30,
+        durationSeconds: 1200,
+        updatedAt: DateTime.utc(2026),
+      );
+      final completed = EpisodeProgress(
+        positionSeconds: 0,
+        updatedAt: DateTime.utc(2026),
+        completed: true,
+      );
       final theme = EditorialTheme.fromLegacy(AppTheme.dark());
       await tester.pumpWidget(
         ProviderScope(
@@ -162,12 +181,17 @@ void main() {
             ),
             downloadsProvider.overrideWith(_Downloads.new),
             mediaEpisodeProgressProvider.overrideWith(
-              (ref, id) => Stream.value({}),
+              (ref, id) => Stream.value({
+                (1, 1.0): checkpoint,
+                (1, nextEpisode.toDouble()): checkpoint,
+                if (localProgress > 0) (1, localProgress): completed,
+                (2, 4.0): completed,
+              }),
             ),
             anilistAnimeListProvider.overrideWith(_RemoteLibrary.new),
             anilistAnimePreviewListProvider.overrideWith((ref) async => []),
             trackerLocalAnimeLibraryProvider.overrideWith(
-              (ref) async => const TrackerLocalAnimeLibrary(
+              (ref) async => TrackerLocalAnimeLibrary(
                 folders: [
                   AniListAnimeListFolder(
                     name: 'Watching',
@@ -176,7 +200,7 @@ void main() {
                       AniListAnimeListEntry(
                         id: 1,
                         status: AniListListStatus.current,
-                        progress: 1,
+                        progress: trackerProgress,
                         mediaItem: _item,
                       ),
                     ],
@@ -212,7 +236,22 @@ void main() {
         find.ancestor(of: find.text('Episode 2'), matching: filled),
         findsWidgets,
       );
-      final continueLabel = find.text('Continue EP 2');
+      Finder episodeBadge(int number, String label) {
+        final tile = tester
+            .element(find.text('Episode $number'))
+            .findAncestorWidgetOfExactType<InkWell>()!;
+        return find.descendant(
+          of: find.byWidget(tile),
+          matching: find.text(label),
+        );
+      }
+
+      for (int number = 1; number <= watchedThrough; number++) {
+        expect(episodeBadge(number, 'Watched'), findsOneWidget);
+        expect(episodeBadge(number, 'Continue'), findsNothing);
+      }
+      expect(episodeBadge(nextEpisode, 'Continue'), findsOneWidget);
+      final continueLabel = find.text('Continue EP $nextEpisode');
       expect(continueLabel.hitTestable(), findsOneWidget);
       expect(
         find.ancestor(of: continueLabel, matching: find.byType(FilledButton)),
