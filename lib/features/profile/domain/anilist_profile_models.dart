@@ -227,6 +227,10 @@ class AniListUserProfile {
     this.isFollowing = false,
     this.isFollower = false,
     this.isBlocked = false,
+    this.restrictMessagesToFollowing = false,
+    this.followers,
+    this.following,
+    this.activityHistory = const [],
     this.scoreFormat,
     this.animeStats = const AniListUserStatistics(),
     this.mangaStats = const AniListUserStatistics(),
@@ -241,10 +245,16 @@ class AniListUserProfile {
   final bool isFollowing;
   final bool isFollower;
   final bool isBlocked;
+  final bool restrictMessagesToFollowing;
+  final int? followers;
+  final int? following;
+  final List<AniListActivityDay> activityHistory;
   final String? scoreFormat;
   final AniListUserStatistics animeStats;
   final AniListUserStatistics mangaStats;
 }
+
+typedef AniListActivityDay = ({int date, int count, int level});
 
 class AniListUserStatistics {
   const AniListUserStatistics({
@@ -260,6 +270,7 @@ class AniListUserStatistics {
     this.formats = const <AniListStatisticValue>[],
     this.statuses = const <AniListStatisticValue>[],
     this.countries = const <AniListStatisticValue>[],
+    this.genres = const <AniListStatisticValue>[],
   });
 
   final int count;
@@ -274,6 +285,7 @@ class AniListUserStatistics {
   final List<AniListStatisticValue> formats;
   final List<AniListStatisticValue> statuses;
   final List<AniListStatisticValue> countries;
+  final List<AniListStatisticValue> genres;
 }
 
 class AniListStatisticValue {

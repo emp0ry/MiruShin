@@ -15,7 +15,6 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
@@ -51,10 +50,10 @@ import '../application/anilist_user_settings_provider.dart';
 import '../domain/anilist_profile_models.dart';
 import '../domain/statistics_scores.dart';
 import 'notification_inbox.dart';
-import 'widgets/profile_action_button.dart';
 
 part 'activities_page.dart';
 part 'favourites_page.dart';
+part 'profile_overview.dart';
 part 'statistics_page.dart';
 
 class ProfilePage extends ConsumerWidget {
@@ -64,10 +63,6 @@ class ProfilePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final CatalogMode mode = ref.watch(catalogModeProvider);
     final SettingsState settings = ref.watch(settingsProvider);
-    final AsyncValue<AniListUserProfile?> profileAsync = ref.watch(
-      aniListViewerProfileProvider,
-    );
-
     if (mode != CatalogMode.anilist) {
       return AdaptivePage(
         child: NeutralPlaceholder(
@@ -135,101 +130,7 @@ class ProfilePage extends ConsumerWidget {
       );
     }
 
-    final AniListUserProfile? profile = profileAsync.maybeWhen(
-      data: (AniListUserProfile? value) => value,
-      orElse: () => null,
-    );
-    final String displayName =
-        profile?.name ?? settings.anilistViewerName ?? 'AniList User';
-    return AdaptivePage(
-      maxWidth: 1120,
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            PageHeading(context.t('Profile'), action: const InboxButton()),
-            const SizedBox(height: AppSpacing.md),
-            _ProfileHero(
-              profile: profile,
-              fallbackName: displayName,
-              avatarUrl: settings.anilistAvatarUrl,
-              onOpenSite: profile?.siteUrl == null
-                  ? null
-                  : () => _openExternal(profile!.siteUrl!),
-              onSignOut: () async {
-                await ref.read(settingsProvider.notifier).disconnectAniList();
-                await _invalidateAniListScope(ref, clearMetadataCache: false);
-              },
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            if (profile == null && profileAsync.hasError)
-              TextButton.icon(
-                onPressed: () => ref.invalidate(aniListViewerProfileProvider),
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(context.t('Retry')),
-              ),
-            if (profile != null) ...[
-              _ProfileTotals(profile: profile),
-              const SizedBox(height: AppSpacing.lg),
-            ],
-            if (profile != null) const _ViewerListActivity(),
-            LayoutBuilder(
-              builder: (context, box) {
-                final columns = box.maxWidth >= 720 ? 2 : 1;
-                return Wrap(
-                  spacing: 24,
-                  children: [
-                    for (final action in _profileActions)
-                      SizedBox(
-                        width: (box.maxWidth - 24 * (columns - 1)) / columns,
-                        child: ProfileActionButton(
-                          title: action.title,
-                          subtitle: action.subtitle,
-                          icon: action.icon,
-                          compact: true,
-                          onTap: () => context.push(action.route),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ViewerListActivity extends ConsumerWidget {
-  const _ViewerListActivity();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final activity = ref.watch(viewerListActivityProvider);
-    final rows =
-        activity.asData?.value.where((item) => item.media != null).toList() ??
-        [];
-    if (rows.isEmpty) return const SizedBox.shrink();
-    final locale = MaterialLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(title: 'Recent Activity'),
-          for (final row in rows)
-            _ActivityMediaRow(
-              item: row.media!,
-              subtitle: [
-                _activityStatus(context, row),
-                if (row.createdAt != null)
-                  locale.formatShortDate(row.createdAt!.toLocal()),
-              ].where((text) => text.isNotEmpty).join(' · '),
-            ),
-        ],
-      ),
-    );
+    return const _ProfileLoader();
   }
 }
 
@@ -243,60 +144,68 @@ class ProfileUserPage extends ConsumerWidget {
     if (userId <= 0 || !ref.watch(aniListSignedInProvider)) {
       return const _SignedOutProfilePage(title: 'Profile');
     }
+    final own = ref.watch(aniListViewerIdProvider) == userId;
+    return _ProfileLoader(userId: own ? null : userId);
+  }
+}
 
-    final AsyncValue<AniListUserProfile?> profileAsync = ref.watch(
-      aniListUserProfileProvider(userId),
-    );
-    final AniListActivitiesQuery activitiesQuery = AniListActivitiesQuery(
-      userId: userId,
-      typeIn: const <String>['TEXT', 'ANIME_LIST', 'MANGA_LIST', 'MESSAGE'],
-    );
-    final AsyncValue<AniListPagedChunk<AniListActivity>> activities = ref.watch(
-      aniListActivitiesProvider(activitiesQuery),
-    );
+class _ProfileLoader extends ConsumerWidget {
+  const _ProfileLoader({this.userId});
+  final int? userId;
 
-    return _ProfileSubpage(
-      title: 'Profile',
-      subtitle: 'AniList user profile.',
-      child: profileAsync.when(
-        data: (AniListUserProfile? profile) {
-          if (profile == null) {
-            return const _EmptyPlaceholder(
-              title: 'User not found',
-              message: 'AniList did not return a profile for this user.',
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              _ProfileHero(
-                profile: profile,
-                fallbackName: profile.name,
-                avatarUrl: profile.avatarUrl,
-                onOpenSite: profile.siteUrl == null
-                    ? null
-                    : () => _openExternal(profile.siteUrl!),
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              _ProfileTotals(profile: profile),
-              const SizedBox(height: AppSpacing.xl),
-              SectionHeader(
-                title: 'Recent Activity',
-                subtitle: 'Profile activity from AniList.',
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _AsyncActivitiesView(
-                query: activitiesQuery,
-                asyncActivities: activities,
-              ),
-            ],
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (Object error, StackTrace stackTrace) =>
-            _ErrorPlaceholder(message: error.toString()),
-      ),
-    );
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final userId = this.userId;
+    final own = userId == null;
+    final provider = own
+        ? aniListViewerProfileProvider
+        : aniListUserProfileProvider(userId);
+    return ref
+        .watch(provider)
+        .when(
+          skipLoadingOnRefresh: true,
+          data: (profile) => profile == null
+              ? const AdaptivePage(
+                  child: _EmptyPlaceholder(
+                    title: 'User not found',
+                    message: 'AniList did not return a profile for this user.',
+                  ),
+                )
+              : _ProfileOverview(profile: profile, own: own),
+          loading: () => const AdaptivePage(
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          error: (_, _) => AdaptivePage(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (!own)
+                      PageBackButton(
+                        onPressed: () => goBackOrGo(context, AppRoutes.profile),
+                      ),
+                    Expanded(child: PageHeading(context.t('Profile'))),
+                    if (own) ...[
+                      const InboxButton(),
+                      IconButton(
+                        tooltip: context.t('AniList Settings'),
+                        onPressed: () =>
+                            context.push(AppRoutes.profileSettings),
+                        icon: const Icon(Icons.settings_outlined),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 16),
+                _ProfileRetry(
+                  label: 'Could not load the profile',
+                  onRetry: () => ref.invalidate(provider),
+                ),
+              ],
+            ),
+          ),
+        );
   }
 }
 
@@ -510,14 +419,19 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
 }
 
 class ProfileSocialPage extends ConsumerStatefulWidget {
-  const ProfileSocialPage({super.key});
+  const ProfileSocialPage({this.userId, this.followers = false, super.key});
+
+  final int? userId;
+  final bool followers;
 
   @override
   ConsumerState<ProfileSocialPage> createState() => _ProfileSocialPageState();
 }
 
 class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
-  int _tab = 0;
+  late int _tab = widget.followers ? 1 : 0;
+  final _startedTabs = <int>{};
+  final _failedTabs = <int>{};
 
   // Following
   final List<AniListUserSnippet> _followingItems = <AniListUserSnippet>[];
@@ -543,19 +457,28 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
   bool _commentLoading = false;
   bool _commentHasMore = true;
 
-  int? _viewerId;
+  int? get _viewerId => widget.userId ?? ref.read(aniListViewerIdProvider);
+
+  void _loadTab(int tab, {bool reset = false}) {
+    if (!mounted || _viewerId == null) return;
+    switch (tab) {
+      case 0:
+        unawaited(_loadFollowing(reset ? 1 : _followingPage + 1, reset: reset));
+      case 1:
+        unawaited(_loadFollowers(reset ? 1 : _followerPage + 1, reset: reset));
+      case 2:
+        unawaited(_loadThreads(reset ? 1 : _threadPage + 1, reset: reset));
+      case 3:
+        unawaited(_loadComments(reset ? 1 : _commentPage + 1, reset: reset));
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _viewerId = ref.read(aniListViewerIdProvider);
-      if (_viewerId != null) {
-        _loadFollowing(1, reset: true);
-        _loadFollowers(1, reset: true);
-        _loadThreads(1, reset: true);
-        _loadComments(1, reset: true);
-      }
+      if (!mounted) return;
+      _loadTab(_tab, reset: true);
     });
   }
 
@@ -563,6 +486,8 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
     final int? userId = _viewerId;
     if (userId == null || !mounted) return;
     setState(() {
+      _startedTabs.add(0);
+      _failedTabs.remove(0);
       _followingLoading = true;
       if (reset) {
         _followingItems.clear();
@@ -582,7 +507,12 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
         _followingLoading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _followingLoading = false);
+      if (mounted) {
+        setState(() {
+          _followingLoading = false;
+          _failedTabs.add(0);
+        });
+      }
     }
   }
 
@@ -590,6 +520,8 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
     final int? userId = _viewerId;
     if (userId == null || !mounted) return;
     setState(() {
+      _startedTabs.add(1);
+      _failedTabs.remove(1);
       _followerLoading = true;
       if (reset) {
         _followerItems.clear();
@@ -609,7 +541,12 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
         _followerLoading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _followerLoading = false);
+      if (mounted) {
+        setState(() {
+          _followerLoading = false;
+          _failedTabs.add(1);
+        });
+      }
     }
   }
 
@@ -617,6 +554,8 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
     final int? userId = _viewerId;
     if (userId == null || !mounted) return;
     setState(() {
+      _startedTabs.add(2);
+      _failedTabs.remove(2);
       _threadLoading = true;
       if (reset) {
         _threadItems.clear();
@@ -636,7 +575,12 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
         _threadLoading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _threadLoading = false);
+      if (mounted) {
+        setState(() {
+          _threadLoading = false;
+          _failedTabs.add(2);
+        });
+      }
     }
   }
 
@@ -644,6 +588,8 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
     final int? userId = _viewerId;
     if (userId == null || !mounted) return;
     setState(() {
+      _startedTabs.add(3);
+      _failedTabs.remove(3);
       _commentLoading = true;
       if (reset) {
         _commentItems.clear();
@@ -663,7 +609,12 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
         _commentLoading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _commentLoading = false);
+      if (mounted) {
+        setState(() {
+          _commentLoading = false;
+          _failedTabs.add(3);
+        });
+      }
     }
   }
 
@@ -676,6 +627,9 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
     return _ProfileSubpage(
       title: 'Social',
       subtitle: 'Following, followers, forum threads, and comments.',
+      backTo: widget.userId == null
+          ? AppRoutes.profile
+          : AppRoutes.profileUserPath(widget.userId!),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -706,45 +660,52 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
               ],
               selected: <int>{_tab},
               onSelectionChanged: (Set<int> value) {
-                setState(() => _tab = value.first);
+                final tab = value.first;
+                setState(() => _tab = tab);
+                if (!_startedTabs.contains(tab)) _loadTab(tab, reset: true);
               },
             ),
           ),
           const SizedBox(height: AppSpacing.xl),
           AnimatedSwitcher(
             duration: const Duration(milliseconds: 180),
-            child: switch (_tab) {
-              0 => _SocialSection(
-                key: const ValueKey<String>('following'),
-                title: 'Following',
-                items: _followingItems,
-                loading: _followingLoading,
-                hasMore: _followingHasMore,
-                onLoadMore: () => _loadFollowing(_followingPage + 1),
-              ),
-              1 => _SocialSection(
-                key: const ValueKey<String>('followers'),
-                title: 'Followers',
-                items: _followerItems,
-                loading: _followerLoading,
-                hasMore: _followerHasMore,
-                onLoadMore: () => _loadFollowers(_followerPage + 1),
-              ),
-              2 => _ForumThreadSection(
-                key: const ValueKey<String>('threads'),
-                items: _threadItems,
-                loading: _threadLoading,
-                hasMore: _threadHasMore,
-                onLoadMore: () => _loadThreads(_threadPage + 1),
-              ),
-              _ => _ForumCommentSection(
-                key: const ValueKey<String>('comments'),
-                items: _commentItems,
-                loading: _commentLoading,
-                hasMore: _commentHasMore,
-                onLoadMore: () => _loadComments(_commentPage + 1),
-              ),
-            },
+            child: _failedTabs.contains(_tab)
+                ? _ProfileRetry(
+                    label: 'Could not load social activity',
+                    onRetry: () => _loadTab(_tab),
+                  )
+                : switch (_tab) {
+                    0 => _SocialSection(
+                      key: const ValueKey<String>('following'),
+                      title: 'Following',
+                      items: _followingItems,
+                      loading: _followingLoading || !_startedTabs.contains(0),
+                      hasMore: _followingHasMore,
+                      onLoadMore: () => _loadFollowing(_followingPage + 1),
+                    ),
+                    1 => _SocialSection(
+                      key: const ValueKey<String>('followers'),
+                      title: 'Followers',
+                      items: _followerItems,
+                      loading: _followerLoading || !_startedTabs.contains(1),
+                      hasMore: _followerHasMore,
+                      onLoadMore: () => _loadFollowers(_followerPage + 1),
+                    ),
+                    2 => _ForumThreadSection(
+                      key: const ValueKey<String>('threads'),
+                      items: _threadItems,
+                      loading: _threadLoading || !_startedTabs.contains(2),
+                      hasMore: _threadHasMore,
+                      onLoadMore: () => _loadThreads(_threadPage + 1),
+                    ),
+                    _ => _ForumCommentSection(
+                      key: const ValueKey<String>('comments'),
+                      items: _commentItems,
+                      loading: _commentLoading || !_startedTabs.contains(3),
+                      hasMore: _commentHasMore,
+                      onLoadMore: () => _loadComments(_commentPage + 1),
+                    ),
+                  },
           ),
         ],
       ),
@@ -752,10 +713,10 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
   }
 }
 
-const bool _profileReviewsEnabled = false;
-
 class ProfileReviewsPage extends ConsumerStatefulWidget {
-  const ProfileReviewsPage({super.key});
+  const ProfileReviewsPage({this.userId, super.key});
+
+  final int? userId;
 
   @override
   ConsumerState<ProfileReviewsPage> createState() => _ProfileReviewsPageState();
@@ -767,26 +728,29 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
 
   final List<AniListReviewItem> _items = <AniListReviewItem>[];
   int _currentPage = 0;
-  bool _loading = false;
+  bool _loading = true;
+  bool _failed = false;
+  int _request = 0;
   bool _hasMore = true;
   int? _viewerId;
 
   @override
   void initState() {
     super.initState();
-    if (_profileReviewsEnabled) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _viewerId = ref.read(aniListViewerIdProvider);
-        if (_viewerId != null) _loadPage(1, reset: true);
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _viewerId = widget.userId ?? ref.read(aniListViewerIdProvider);
+      if (_viewerId != null) _loadPage(1, reset: true);
+    });
   }
 
   Future<void> _loadPage(int page, {bool reset = false}) async {
     final int? userId = _viewerId;
     if (userId == null || !mounted) return;
+    final request = ++_request;
     setState(() {
       _loading = true;
+      _failed = false;
       if (reset) {
         _items.clear();
         _currentPage = 0;
@@ -802,7 +766,7 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
             mediaType: _mediaType,
             page: page,
           );
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
         _items.addAll(chunk.items);
         _currentPage = page;
@@ -810,7 +774,12 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
         _loading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _request) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
     }
   }
 
@@ -826,16 +795,6 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_profileReviewsEnabled) {
-      return AdaptivePage(
-        child: NeutralPlaceholder(
-          title: context.t('Reviews'),
-          message: context.t('Disabled'),
-          icon: Icons.rate_review_outlined,
-          height: 360,
-        ),
-      );
-    }
     final int? viewerId = ref.watch(aniListViewerIdProvider);
     if (viewerId == null) {
       return const _SignedOutProfilePage(title: 'Reviews');
@@ -843,6 +802,9 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
     return _ProfileSubpage(
       title: 'Reviews',
       subtitle: 'Recent reviews published on AniList.',
+      backTo: widget.userId == null
+          ? AppRoutes.profile
+          : AppRoutes.profileUserPath(widget.userId!),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -904,10 +866,15 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
           const SizedBox(height: AppSpacing.xl),
           if (_loading && _items.isEmpty)
             const Center(child: CircularProgressIndicator())
+          else if (_failed && _items.isEmpty)
+            _ProfileRetry(
+              label: 'Could not load reviews',
+              onRetry: () => _loadPage(1, reset: true),
+            )
           else if (_items.isEmpty)
             const _EmptyPlaceholder(
               title: 'No reviews yet',
-              message: 'Your AniList reviews will appear here.',
+              message: 'Published AniList reviews will appear here.',
             )
           else
             Column(
@@ -928,6 +895,11 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
                           width: 24,
                           height: 24,
                           child: CircularProgressIndicator(strokeWidth: 3),
+                        )
+                      : _failed
+                      ? _ProfileRetry(
+                          label: 'Could not load reviews',
+                          onRetry: () => _loadPage(_currentPage + 1),
                         )
                       : _hasMore
                       ? OutlinedButton.icon(
@@ -1540,12 +1512,14 @@ class _ProfileSubpage extends StatelessWidget {
     required this.subtitle,
     required this.child,
     this.scrollController,
+    this.backTo = AppRoutes.profile,
   });
 
   final String title;
   final String subtitle;
   final Widget child;
   final ScrollController? scrollController;
+  final String backTo;
 
   @override
   Widget build(BuildContext context) {
@@ -1555,7 +1529,11 @@ class _ProfileSubpage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            _ProfileBackHeader(title: title, subtitle: subtitle),
+            _ProfileBackHeader(
+              title: title,
+              subtitle: subtitle,
+              backTo: backTo,
+            ),
             const SizedBox(height: AppSpacing.xl),
             child,
           ],
@@ -1566,17 +1544,22 @@ class _ProfileSubpage extends StatelessWidget {
 }
 
 class _ProfileBackHeader extends StatelessWidget {
-  const _ProfileBackHeader({required this.title, required this.subtitle});
+  const _ProfileBackHeader({
+    required this.title,
+    required this.subtitle,
+    this.backTo = AppRoutes.profile,
+  });
 
   final String title;
   final String subtitle;
+  final String backTo;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        PageBackButton(onPressed: () => goBackOrGo(context, AppRoutes.profile)),
+        PageBackButton(onPressed: () => goBackOrGo(context, backTo)),
         const SizedBox(width: AppSpacing.md),
         Expanded(
           child: SectionHeader(
@@ -1585,191 +1568,6 @@ class _ProfileBackHeader extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ProfileHero extends StatelessWidget {
-  const _ProfileHero({
-    required this.profile,
-    required this.fallbackName,
-    required this.avatarUrl,
-    this.onOpenSite,
-    this.onSignOut,
-  });
-
-  final AniListUserProfile? profile;
-  final String fallbackName;
-  final String? avatarUrl;
-  final VoidCallback? onOpenSite;
-  final VoidCallback? onSignOut;
-
-  @override
-  Widget build(BuildContext context) {
-    final String bannerUrl = profile?.bannerUrl ?? '';
-    final bool hasBanner = bannerUrl.isNotEmpty;
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    final Color foreground = hasBanner
-        ? Colors.white
-        : palette.textPrimaryColor;
-    final Color muted = hasBanner ? Colors.white70 : palette.textSecondaryColor;
-    final rawAvatar = (profile?.avatarUrl ?? avatarUrl)?.trim();
-    final resolvedAvatarUrl = rawAvatar == null || rawAvatar.isEmpty
-        ? null
-        : rawAvatar;
-    final identity = Row(
-      children: [
-        CircleAvatar(
-          radius: hasBanner ? 29 : 24,
-          backgroundColor: palette.surfaceSoftColor,
-          backgroundImage: resolvedAvatarUrl == null
-              ? null
-              : CachedNetworkImageProvider(resolvedAvatarUrl),
-          child: resolvedAvatarUrl == null
-              ? const Icon(Icons.person_rounded, size: 25)
-              : null,
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                fallbackName,
-                style: Theme.of(
-                  context,
-                ).textTheme.headlineSmall?.copyWith(color: foreground),
-              ),
-              if (profile?.about.trim().isNotEmpty == true) ...[
-                const SizedBox(height: 4),
-                Text(
-                  profile!.about,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(color: muted),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-    final actions = Wrap(
-      spacing: AppSpacing.sm,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (profile?.isFollowing == true)
-          _HeroChip(
-            icon: Icons.favorite_rounded,
-            label: context.t('Following'),
-            onImage: hasBanner,
-          ),
-        if (onOpenSite != null)
-          TextButton.icon(
-            onPressed: onOpenSite,
-            style: TextButton.styleFrom(
-              foregroundColor: foreground,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-            ),
-            icon: const Icon(Icons.open_in_new_rounded, size: 17),
-            label: Text(context.t('Open AniList')),
-          ),
-        if (onSignOut != null)
-          TextButton.icon(
-            onPressed: onSignOut,
-            style: TextButton.styleFrom(
-              foregroundColor: muted,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-            ),
-            icon: const Icon(Icons.logout_rounded, size: 17),
-            label: Text(context.t('Sign out')),
-          ),
-      ],
-    );
-    final hasActions =
-        profile?.isFollowing == true || onOpenSite != null || onSignOut != null;
-    return Container(
-      width: double.infinity,
-      padding: hasBanner
-          ? const EdgeInsets.all(AppSpacing.lg)
-          : const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      decoration: hasBanner
-          ? BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              color: palette.surfaceColor,
-              image: DecorationImage(
-                image: CachedNetworkImageProvider(bannerUrl),
-                fit: BoxFit.cover,
-                colorFilter: const ColorFilter.mode(
-                  Color(0xBB101015),
-                  BlendMode.srcOver,
-                ),
-              ),
-            )
-          : null,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          if (!hasActions) return identity;
-          if (box.maxWidth >=
-              570 * MediaQuery.textScalerOf(context).scale(14) / 14) {
-            return Row(
-              children: [
-                Expanded(flex: 3, child: identity),
-                const SizedBox(width: 16),
-                Flexible(
-                  flex: 2,
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: actions,
-                  ),
-                ),
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [identity, const SizedBox(height: 2), actions],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _HeroChip extends StatelessWidget {
-  const _HeroChip({
-    required this.icon,
-    required this.label,
-    required this.onImage,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool onImage;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    final Color color = onImage ? Colors.white : palette.textPrimaryColor;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: onImage ? Colors.black45 : palette.surfaceSoftColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: AppSpacing.xs),
-          AppText(label, style: TextStyle(color: color)),
-        ],
-      ),
     );
   }
 }
@@ -1801,48 +1599,6 @@ class _MetricPill extends StatelessWidget {
           AppText(label, style: Theme.of(context).textTheme.bodySmall),
         ],
       ),
-    );
-  }
-}
-
-class _AsyncActivitiesView extends StatelessWidget {
-  const _AsyncActivitiesView({
-    required this.query,
-    required this.asyncActivities,
-  });
-
-  final AniListActivitiesQuery query;
-  final AsyncValue<AniListPagedChunk<AniListActivity>> asyncActivities;
-
-  @override
-  Widget build(BuildContext context) {
-    return asyncActivities.when(
-      data: (AniListPagedChunk<AniListActivity> chunk) {
-        if (chunk.items.isEmpty) {
-          return const _EmptyPlaceholder(
-            title: 'Nothing here yet',
-            message:
-                'AniList activity will appear here once something is posted or tracked.',
-          );
-        }
-        return Column(
-          children: chunk.items
-              .map(
-                (AniListActivity item) => Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                  child: _ActivityTile(
-                    key: ValueKey(item.id),
-                    query: query,
-                    item: item,
-                  ),
-                ),
-              )
-              .toList(growable: false),
-        );
-      },
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (Object error, StackTrace stackTrace) =>
-          _ErrorPlaceholder(message: error.toString()),
     );
   }
 }
@@ -1937,64 +1693,6 @@ String _activityStatus(BuildContext context, AniListActivity item) {
     if (key.isNotEmpty) context.t(key),
     if (progress.isNotEmpty) progress,
   ].join(' ');
-}
-
-class _ActivityMediaRow extends StatelessWidget {
-  const _ActivityMediaRow({required this.item, required this.subtitle});
-
-  final MediaItem item;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      borderRadius: AppRadius.all(AppRadius.md),
-      onTap: () =>
-          context.push(AppRoutes.mediaDetailsPath(item.id), extra: item),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 3),
-        child: Row(
-          children: [
-            _ActivityPoster(item: item, width: 38, height: 53),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AppText(
-                    item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppFonts.forMediaTitle(
-                      item,
-                      theme.textTheme.titleSmall,
-                    ),
-                  ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 18,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _SocialSection extends StatelessWidget {
@@ -2321,79 +2019,6 @@ class _ForumCommentTile extends StatelessWidget {
   }
 }
 
-class _ProfileTotals extends StatelessWidget {
-  const _ProfileTotals({required this.profile});
-  final AniListUserProfile profile;
-  @override
-  Widget build(BuildContext context) {
-    final integer = NumberFormat.decimalPattern(
-      Localizations.localeOf(context).toString(),
-    );
-    return _StatTotals(
-      values: {
-        'Anime count': integer.format(profile.animeStats.count),
-        'Minutes watched': integer.format(profile.animeStats.minutesWatched),
-        'Manga count': integer.format(profile.mangaStats.count),
-        'Chapters read': integer.format(profile.mangaStats.chaptersRead),
-      },
-    );
-  }
-}
-
-class _StatTotals extends StatelessWidget {
-  const _StatTotals({required this.values});
-  final Map<String, String> values;
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return LayoutBuilder(
-      builder: (context, box) {
-        var columns =
-            (box.maxWidth /
-                    (128 * MediaQuery.textScalerOf(context).scale(14) / 14))
-                .floor()
-                .clamp(1, values.length);
-        if (columns == 4 && values.length == 5) columns = 3;
-        return Wrap(
-          spacing: 16,
-          runSpacing: 18,
-          children: [
-            for (final item in values.entries)
-              SizedBox(
-                width: (box.maxWidth - 16 * (columns - 1)) / columns,
-                child: Semantics(
-                  container: true,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        item.value,
-                        style: theme.textTheme.headlineLarge?.copyWith(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        context.t(item.key),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          letterSpacing: 0,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
 class _ReviewTile extends StatelessWidget {
   const _ReviewTile({required this.item});
 
@@ -2531,53 +2156,6 @@ class _ErrorPlaceholder extends StatelessWidget {
     );
   }
 }
-
-class _ProfileAction {
-  const _ProfileAction({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.route,
-  });
-
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final String route;
-}
-
-const List<_ProfileAction> _profileActions = <_ProfileAction>[
-  _ProfileAction(
-    title: 'Activities',
-    subtitle: 'Your profile activity and tracking timeline.',
-    icon: Icons.dynamic_feed_rounded,
-    route: AppRoutes.profileActivities,
-  ),
-  _ProfileAction(
-    title: 'Favourites',
-    subtitle: 'Anime, manga, characters, staff, and studios.',
-    icon: Icons.favorite_outline_rounded,
-    route: AppRoutes.profileFavourites,
-  ),
-  _ProfileAction(
-    title: 'Social',
-    subtitle: 'Followers and following lists.',
-    icon: Icons.groups_rounded,
-    route: AppRoutes.profileSocial,
-  ),
-  _ProfileAction(
-    title: 'Statistics',
-    subtitle: 'Anime and manga account totals.',
-    icon: Icons.bar_chart_rounded,
-    route: AppRoutes.profileStatistics,
-  ),
-  _ProfileAction(
-    title: 'AniList Settings',
-    subtitle: 'Content and list preferences.',
-    icon: Icons.tune_rounded,
-    route: AppRoutes.profileSettings,
-  ),
-];
 
 String _emptyKindMessage(BuildContext context, String label) {
   final String translated = context.t(label).toLowerCase();

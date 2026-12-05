@@ -17,7 +17,8 @@ void main() {
                 request.data['query'],
                 contains('score(format: POINT_100)'),
               );
-              expect(request.data['query'], contains('perPage: 25'));
+              expect(request.data['variables']['pageSize'], 25);
+              expect(request.data['query'], contains(r'perPage: $pageSize'));
               handler.resolve(
                 Response(
                   requestOptions: request,

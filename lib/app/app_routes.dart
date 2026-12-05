@@ -22,6 +22,7 @@ abstract final class AppRoutes {
   static const String profileReviews = '/profile/reviews';
   static const String profileSettings = '/profile/settings';
   static const String profileUser = '/profile/user/:id';
+  static const String profileUserSection = '/profile/user/:id/:section';
   static const String settings = '/settings';
   static const String librarySync = '/settings/library-sync';
   static const String libraryImport = '/settings/library-import';
@@ -57,6 +58,9 @@ abstract final class AppRoutes {
   static String profileUserPath(int id) {
     return '/profile/user/$id';
   }
+
+  static String profileUserSectionPath(int id, String section) =>
+      '${profileUserPath(id)}/$section';
 
   static String watchPath(String id) {
     return '/watch/${Uri.encodeComponent(id)}';

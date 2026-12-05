@@ -1,7 +1,10 @@
 part of 'profile_page.dart';
 
 class ProfileFavouritesPage extends ConsumerWidget {
-  const ProfileFavouritesPage({super.key});
+  const ProfileFavouritesPage({this.userId, this.initialCategory, super.key});
+
+  final int? userId;
+  final String? initialCategory;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -9,7 +12,15 @@ class ProfileFavouritesPage extends ConsumerWidget {
     if (viewerId == null) {
       return const _SignedOutProfilePage(title: 'Favourites');
     }
-    return _FavouritesView(key: ValueKey(viewerId), viewerId: viewerId);
+    final target = userId ?? viewerId;
+    return _FavouritesView(
+      key: ValueKey((target, viewerId, initialCategory)),
+      userId: target,
+      own: target == viewerId,
+      initialCategory: AniListFavouriteKind.values
+          .where((kind) => kind.name == initialCategory)
+          .firstOrNull,
+    );
   }
 }
 
@@ -87,9 +98,16 @@ class _FavouriteCollection {
 }
 
 class _FavouritesView extends ConsumerStatefulWidget {
-  const _FavouritesView({required this.viewerId, super.key});
+  const _FavouritesView({
+    required this.userId,
+    required this.own,
+    this.initialCategory,
+    super.key,
+  });
 
-  final int viewerId;
+  final int userId;
+  final bool own;
+  final AniListFavouriteKind? initialCategory;
 
   @override
   ConsumerState<_FavouritesView> createState() => _FavouritesViewState();
@@ -97,7 +115,7 @@ class _FavouritesView extends ConsumerStatefulWidget {
 
 class _FavouritesViewState extends ConsumerState<_FavouritesView> {
   late final _FavouritePreferences _preferences = ref.read(
-    _favouritesPreferencesProvider(widget.viewerId),
+    _favouritesPreferencesProvider(widget.userId),
   );
   final _search = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: 'Favourites search');
@@ -113,6 +131,9 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    if (widget.initialCategory != null) {
+      _preferences.kind = widget.initialCategory;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_refresh());
     });
@@ -162,7 +183,7 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
       final page = await ref
           .read(aniListProfileClientProvider)
           .fetchFavouritePage(
-            userId: widget.viewerId,
+            userId: widget.userId,
             kind: kind,
             page: collection.page + 1,
           );
@@ -229,8 +250,12 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
       : visible.keys.firstOrNull;
 
   void _updateVisibleCategory() {
-    final local = ref.read(anilistFavoriteProvider);
-    final additions = ref.read(aniListRecentlyFavouritedItemsProvider);
+    final local = widget.own
+        ? ref.read(anilistFavoriteProvider)
+        : const <String, bool>{};
+    final additions = widget.own
+        ? ref.read(aniListRecentlyFavouritedItemsProvider)
+        : const <String, MediaItem>{};
     final visible = _visibleCategories(local, additions);
     final selected = _selectedKind(visible);
     if (_shownKind != selected) {
@@ -371,13 +396,19 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
 
   @override
   Widget build(BuildContext context) {
-    final local = ref.watch(anilistFavoriteProvider);
-    final additions = ref.watch(aniListRecentlyFavouritedItemsProvider);
-    ref.listen(anilistFavoriteProvider, (_, _) => _scheduleSelectionUpdate());
-    ref.listen(
-      aniListRecentlyFavouritedItemsProvider,
-      (_, _) => _scheduleSelectionUpdate(),
-    );
+    final local = widget.own
+        ? ref.watch(anilistFavoriteProvider)
+        : const <String, bool>{};
+    final additions = widget.own
+        ? ref.watch(aniListRecentlyFavouritedItemsProvider)
+        : const <String, MediaItem>{};
+    if (widget.own) {
+      ref.listen(anilistFavoriteProvider, (_, _) => _scheduleSelectionUpdate());
+      ref.listen(
+        aniListRecentlyFavouritedItemsProvider,
+        (_, _) => _scheduleSelectionUpdate(),
+      );
+    }
     ref.listen(aniListProfileClientProvider, (_, _) {
       unawaited(
         Future<void>.microtask(() async {
@@ -420,7 +451,12 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
                   Row(
                     children: [
                       PageBackButton(
-                        onPressed: () => goBackOrGo(context, AppRoutes.profile),
+                        onPressed: () => goBackOrGo(
+                          context,
+                          widget.own
+                              ? AppRoutes.profile
+                              : AppRoutes.profileUserPath(widget.userId),
+                        ),
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(child: PageHeading(context.t('Favourites'))),
@@ -451,11 +487,18 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
                       direction:
                           preferences.direction ??
                           preferences.sort.defaultDirection,
-                      availableSorts: _availableSorts(
-                        kind,
-                        items,
-                        hasMore: collection!.hasMore,
-                      ),
+                      availableSorts:
+                          _availableSorts(
+                                kind,
+                                items,
+                                hasMore: collection!.hasMore,
+                              )
+                              .where(
+                                (option) =>
+                                    widget.own ||
+                                    option != _FavouriteSort.personalScore,
+                              )
+                              .toList(),
                       onSort: (sort) => _changeSort(kind, sort),
                     ),
                   ],

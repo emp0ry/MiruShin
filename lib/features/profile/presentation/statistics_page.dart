@@ -1,7 +1,9 @@
 part of 'profile_page.dart';
 
 class ProfileStatisticsPage extends ConsumerStatefulWidget {
-  const ProfileStatisticsPage({super.key});
+  const ProfileStatisticsPage({this.userId, super.key});
+
+  final int? userId;
 
   @override
   ConsumerState<ProfileStatisticsPage> createState() =>
@@ -13,7 +15,11 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final profile = ref.watch(aniListViewerProfileProvider);
+    final userId = widget.userId;
+    final provider = userId == null
+        ? aniListViewerProfileProvider
+        : aniListUserProfileProvider(userId);
+    final profile = ref.watch(provider);
     return AdaptivePage(
       maxWidth: 1230,
       child: SingleChildScrollView(
@@ -23,6 +29,9 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
           children: [
             _StatisticsHeader(
               anime: _anime,
+              backTo: userId == null
+                  ? AppRoutes.profile
+                  : AppRoutes.profileUserPath(userId),
               onChanged: profile.asData?.value == null
                   ? null
                   : (anime) => setState(() => _anime = anime),
@@ -38,7 +47,10 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
                       accountFormat: value.scoreFormat,
                     ),
               loading: () => const Center(child: CircularProgressIndicator()),
-              error: (error, _) => _ErrorPlaceholder(message: error.toString()),
+              error: (_, _) => _ProfileRetry(
+                label: 'Could not load statistics',
+                onRetry: () => ref.invalidate(provider),
+              ),
             ),
           ],
         ),
@@ -48,10 +60,15 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
 }
 
 class _StatisticsHeader extends StatelessWidget {
-  const _StatisticsHeader({required this.anime, required this.onChanged});
+  const _StatisticsHeader({
+    required this.anime,
+    required this.onChanged,
+    required this.backTo,
+  });
 
   final bool anime;
   final ValueChanged<bool>? onChanged;
+  final String backTo;
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +77,7 @@ class _StatisticsHeader extends StatelessWidget {
     final heading = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        PageBackButton(onPressed: () => goBackOrGo(context, AppRoutes.profile)),
+        PageBackButton(onPressed: () => goBackOrGo(context, backTo)),
         const SizedBox(width: 6),
         Expanded(
           child: Padding(
@@ -77,9 +94,7 @@ class _StatisticsHeader extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  context.t(
-                    'Anime and manga totals from your AniList account.',
-                  ),
+                  context.t('Anime and manga totals from AniList.'),
                   style: theme.textTheme.bodyMedium,
                 ),
               ],

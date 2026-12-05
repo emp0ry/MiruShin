@@ -3,7 +3,9 @@ part of 'profile_page.dart';
 const double _activityActionExtent = 36;
 
 class ProfileActivitiesPage extends ConsumerWidget {
-  const ProfileActivitiesPage({super.key});
+  const ProfileActivitiesPage({this.userId, super.key});
+
+  final int? userId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -11,7 +13,12 @@ class ProfileActivitiesPage extends ConsumerWidget {
     if (viewerId == null) {
       return const _SignedOutProfilePage(title: 'Activities');
     }
-    return _ActivitiesTimeline(key: ValueKey(viewerId), viewerId: viewerId);
+    final target = userId ?? viewerId;
+    return _ActivitiesTimeline(
+      key: ValueKey((target, viewerId)),
+      userId: target,
+      own: target == viewerId,
+    );
   }
 }
 
@@ -36,9 +43,14 @@ enum _ActivityCategory {
 }
 
 class _ActivitiesTimeline extends ConsumerStatefulWidget {
-  const _ActivitiesTimeline({required this.viewerId, super.key});
+  const _ActivitiesTimeline({
+    required this.userId,
+    required this.own,
+    super.key,
+  });
 
-  final int viewerId;
+  final int userId;
+  final bool own;
 
   @override
   ConsumerState<_ActivitiesTimeline> createState() =>
@@ -91,7 +103,7 @@ class _ActivitiesTimelineState extends ConsumerState<_ActivitiesTimeline> {
       final chunk = await ref
           .read(aniListProfileClientProvider)
           .fetchActivities(
-            userId: widget.viewerId,
+            userId: widget.userId,
             typeIn: _category.types,
             page: page,
           );
@@ -123,13 +135,23 @@ class _ActivitiesTimelineState extends ConsumerState<_ActivitiesTimeline> {
   void _updateActivity(AniListActivity item) {
     if (mounted && _items.containsKey(item.id)) {
       setState(() => _items[item.id] = item);
+      _refreshProfileActivity();
     }
   }
 
   Future<void> _compose() async {
     if (await _showStatusComposer(context, ref) && mounted) {
+      _refreshProfileActivity();
       await _load(reset: true);
     }
+  }
+
+  void _refreshProfileActivity() {
+    ref.invalidate(
+      aniListActivitiesProvider(
+        AniListActivitiesQuery.profilePreview(widget.userId),
+      ),
+    );
   }
 
   @override
@@ -156,7 +178,10 @@ class _ActivitiesTimelineState extends ConsumerState<_ActivitiesTimeline> {
                 child: _ActivityToolbar(
                   category: _category,
                   onCategory: _selectCategory,
-                  onCompose: _compose,
+                  onCompose: widget.own ? _compose : null,
+                  backTo: widget.own
+                      ? AppRoutes.profile
+                      : AppRoutes.profileUserPath(widget.userId),
                   search: CatalogSearchField(
                     controller: _search,
                     focusNode: _searchFocus,
@@ -273,12 +298,14 @@ class _ActivityToolbar extends StatelessWidget {
     required this.onCategory,
     required this.onCompose,
     required this.search,
+    required this.backTo,
   });
 
   final _ActivityCategory category;
   final ValueChanged<_ActivityCategory> onCategory;
-  final VoidCallback onCompose;
+  final VoidCallback? onCompose;
   final Widget search;
+  final String backTo;
 
   @override
   Widget build(BuildContext context) {
@@ -371,14 +398,14 @@ class _ActivityToolbar extends StatelessWidget {
               children: [
                 PageBackButton(
                   compact: true,
-                  onPressed: () => goBackOrGo(context, AppRoutes.profile),
+                  onPressed: () => goBackOrGo(context, backTo),
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: PageHeading(context.t('Activities'), compact: compact),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                if (compact)
+                if (onCompose != null) const SizedBox(width: AppSpacing.sm),
+                if (onCompose != null && compact)
                   IconButton.filledTonal(
                     tooltip: composeLabel,
                     style: IconButton.styleFrom(
@@ -391,7 +418,7 @@ class _ActivityToolbar extends StatelessWidget {
                     iconSize: 17,
                     icon: const Icon(Icons.edit_outlined),
                   )
-                else
+                else if (onCompose != null)
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 36),
@@ -999,11 +1026,10 @@ class _ActivityActions extends StatelessWidget {
 }
 
 class _ActivityPoster extends StatelessWidget {
-  const _ActivityPoster({required this.item, required this.width, this.height});
+  const _ActivityPoster({required this.item, required this.width});
 
   final MediaItem item;
   final double width;
-  final double? height;
 
   @override
   Widget build(BuildContext context) {
@@ -1021,7 +1047,7 @@ class _ActivityPoster extends StatelessWidget {
       borderRadius: AppRadius.all(AppRadius.sm),
       child: SizedBox(
         width: width,
-        height: height ?? width * 1.5,
+        height: width * 1.5,
         child: ColoredBox(
           color: colors.surfaceContainerHigh,
           child: item.posterUrl.isEmpty

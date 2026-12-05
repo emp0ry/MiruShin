@@ -117,7 +117,13 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
             context,
             state,
-            const LibraryPage(),
+            LibraryPage(
+              initialManga: switch (state.uri.queryParameters['type']) {
+                'anime' => false,
+                'manga' => true,
+                _ => null,
+              },
+            ),
             motion: AppPageMotion.fadeThrough,
           ),
         ),
@@ -187,8 +193,13 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         ),
         GoRoute(
           path: AppRoutes.profileFavourites,
-          pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const ProfileFavouritesPage()),
+          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
+            context,
+            state,
+            ProfileFavouritesPage(
+              initialCategory: state.uri.queryParameters['category'],
+            ),
+          ),
         ),
         GoRoute(
           path: AppRoutes.profileFeed,
@@ -197,8 +208,13 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         ),
         GoRoute(
           path: AppRoutes.profileSocial,
-          pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const ProfileSocialPage()),
+          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
+            context,
+            state,
+            ProfileSocialPage(
+              followers: state.uri.queryParameters['tab'] == 'followers',
+            ),
+          ),
         ),
         GoRoute(
           path: AppRoutes.profileStatistics,
@@ -221,6 +237,47 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
             final int userId =
                 int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
             return _appPage(context, state, ProfileUserPage(userId: userId));
+          },
+        ),
+        GoRoute(
+          path: AppRoutes.profileUserSection,
+          pageBuilder: (context, state) {
+            final userId = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+            final section = state.pathParameters['section'];
+            final params = state.uri.queryParameters;
+            final page = userId <= 0
+                ? ProfileUserPage(userId: userId)
+                : switch (section) {
+                    'activities' => ProfileActivitiesPage(userId: userId),
+                    'favourites' => ProfileFavouritesPage(
+                      userId: userId,
+                      initialCategory: params['category'],
+                    ),
+                    'social' => ProfileSocialPage(
+                      userId: userId,
+                      followers: params['tab'] == 'followers',
+                    ),
+                    'statistics' => ProfileStatisticsPage(userId: userId),
+                    'reviews' => ProfileReviewsPage(userId: userId),
+                    'anime-list' || 'manga-list' => ProfileMediaListPage(
+                      userId: userId,
+                      anime: section == 'anime-list',
+                    ),
+                    _ => ProfileUserPage(userId: userId),
+                  };
+            return _appPage(
+              context,
+              state,
+              KeyedSubtree(
+                key: ValueKey((
+                  userId,
+                  section,
+                  params['tab'],
+                  params['category'],
+                )),
+                child: page,
+              ),
+            );
           },
         ),
         GoRoute(

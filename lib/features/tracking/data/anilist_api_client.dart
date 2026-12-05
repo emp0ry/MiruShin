@@ -1150,7 +1150,15 @@ class AniListApiClient {
     final int resolvedUserId = userId ?? (await fetchViewer()).id;
     final Map<String, dynamic> data = await _post(
       '''
-      query UserProfile(\$id: Int) {
+      query UserProfile(\$id: Int!) {
+        followerCount: Page(page: 1, perPage: 1) {
+          pageInfo { total }
+          followers(userId: \$id) { id }
+        }
+        followingCount: Page(page: 1, perPage: 1) {
+          pageInfo { total }
+          following(userId: \$id) { id }
+        }
         User(id: \$id) {
           id
           name
@@ -1162,6 +1170,8 @@ class AniListApiClient {
           isBlocked
           siteUrl
           mediaListOptions { scoreFormat }
+          options { restrictMessagesToFollowing }
+          stats { activityHistory { date amount level } }
           statistics {
             anime {
               count
@@ -1176,6 +1186,7 @@ class AniListApiClient {
               formats { count meanScore minutesWatched chaptersRead format }
               statuses { count meanScore minutesWatched chaptersRead status }
               countries { count meanScore minutesWatched chaptersRead country }
+              genres(sort: COUNT_DESC, limit: 5) { genre count }
             }
             manga {
               count
@@ -1190,6 +1201,7 @@ class AniListApiClient {
               formats { count meanScore minutesWatched chaptersRead format }
               statuses { count meanScore minutesWatched chaptersRead status }
               countries { count meanScore minutesWatched chaptersRead country }
+              genres(sort: COUNT_DESC, limit: 5) { genre count }
             }
           }
         }
@@ -1202,7 +1214,53 @@ class AniListApiClient {
     if (user is! Map<String, dynamic>) {
       throw StateError('AniList profile response was empty.');
     }
-    return _userProfileFromJson(user);
+    return _userProfileFromJson(
+      user,
+      followers: _profileConnectionTotal(data['followerCount']),
+      following: _profileConnectionTotal(data['followingCount']),
+    );
+  }
+
+  int? _profileConnectionTotal(Object? value) =>
+      value is Map<String, dynamic> ? _pageTotal(value['pageInfo']) : null;
+
+  Future<bool> toggleProfileFollow(int userId) async {
+    final data = await _post(
+      r'''
+      mutation FollowProfile($id: Int!) {
+        ToggleFollow(userId: $id) { isFollowing }
+      }
+      ''',
+      {'id': userId},
+      authenticated: true,
+    );
+    final result = data['ToggleFollow'];
+    if (result is! Map<String, dynamic> || result['isFollowing'] is! bool) {
+      throw StateError('AniList did not confirm the follow change.');
+    }
+    return result['isFollowing'] as bool;
+  }
+
+  Future<void> sendPrivateProfileMessage(int userId, String text) async {
+    final message = text.trim();
+    if (message.length < 2 || message.length > 10000) {
+      throw ArgumentError.value(message.length, 'message length');
+    }
+    final data = await _post(
+      r'''
+      mutation MessageProfile($id: Int!, $message: String!) {
+        SaveMessageActivity(recipientId: $id, message: $message, private: true) {
+          id
+        }
+      }
+      ''',
+      {'id': userId, 'message': message},
+      authenticated: true,
+    );
+    final result = data['SaveMessageActivity'];
+    if (result is! Map<String, dynamic> || _int(result['id']) <= 0) {
+      throw StateError('AniList did not confirm the message.');
+    }
   }
 
   Future<AniListPagedChunk<AniListActivity>> fetchActivities({
@@ -1285,30 +1343,26 @@ class AniListApiClient {
       }
       ''',
       <String, dynamic>{
-        'userId': userId,
-        'userIdNot': userIdNot,
+        'userId': ?userId,
+        'userIdNot': ?userIdNot,
         'page': page,
         'perPage': perPage,
-        'isFollowing': isFollowing,
-        'hasRepliesOrText': hasRepliesOrText,
-        'typeIn': typeIn,
+        'isFollowing': ?isFollowing,
+        'hasRepliesOrText': ?hasRepliesOrText,
+        'typeIn': ?typeIn,
       },
       authenticated: authenticated,
     );
     final Object? pageData = data['Page'];
-    if (pageData is! Map<String, dynamic>) {
-      return const AniListPagedChunk<AniListActivity>(
-        items: <AniListActivity>[],
-        hasNextPage: false,
-      );
+    if (pageData is! Map<String, dynamic> ||
+        pageData['activities'] is! List<dynamic>) {
+      throw StateError('AniList did not return an activity page.');
     }
-    final Object? items = pageData['activities'];
-    final List<AniListActivity> mapped = items is List<dynamic>
-        ? items
-              .whereType<Map<String, dynamic>>()
-              .map(_activityFromJson)
-              .toList(growable: false)
-        : const <AniListActivity>[];
+    final mapped = (pageData['activities'] as List<dynamic>)
+        .whereType<Map<String, dynamic>>()
+        .map(_activityFromJson)
+        .where((activity) => activity.id > 0)
+        .toList(growable: false);
     return AniListPagedChunk<AniListActivity>(
       items: mapped,
       hasNextPage: _pageHasNext(pageData['pageInfo']),
@@ -1321,18 +1375,43 @@ class AniListApiClient {
     required AniListFavouriteKind kind,
     int page = 1,
   }) async {
-    final Map<String, dynamic> flags = <String, dynamic>{
-      'withAnime': kind == AniListFavouriteKind.anime,
-      'withManga': kind == AniListFavouriteKind.manga,
-      'withCharacters': kind == AniListFavouriteKind.characters,
-      'withStaff': kind == AniListFavouriteKind.staff,
-      'withStudios': kind == AniListFavouriteKind.studios,
+    final favourites = await _fetchFavouriteCollections(
+      userId: userId,
+      kinds: {kind},
+      page: page,
+      pageSize: 25,
+    );
+    return favourites[kind]!;
+  }
+
+  Future<Map<AniListFavouriteKind, AniListPagedChunk<MediaItem>>>
+  fetchProfileFavourites(int userId) => _fetchFavouriteCollections(
+    userId: userId,
+    kinds: AniListFavouriteKind.values.toSet(),
+    page: 1,
+    pageSize: 4,
+  );
+
+  Future<Map<AniListFavouriteKind, AniListPagedChunk<MediaItem>>>
+  _fetchFavouriteCollections({
+    required int userId,
+    required Set<AniListFavouriteKind> kinds,
+    required int page,
+    required int pageSize,
+  }) async {
+    final flags = <String, dynamic>{
+      'withAnime': kinds.contains(AniListFavouriteKind.anime),
+      'withManga': kinds.contains(AniListFavouriteKind.manga),
+      'withCharacters': kinds.contains(AniListFavouriteKind.characters),
+      'withStaff': kinds.contains(AniListFavouriteKind.staff),
+      'withStudios': kinds.contains(AniListFavouriteKind.studios),
     };
     final Map<String, dynamic> data = await _post(
       '''
       query Favorites(
         \$userId: Int,
         \$page: Int,
+        \$pageSize: Int,
         \$withAnime: Boolean = false,
         \$withManga: Boolean = false,
         \$withCharacters: Boolean = false,
@@ -1341,19 +1420,19 @@ class AniListApiClient {
       ) {
         User(id: \$userId) {
           favourites {
-            anime(page: \$page, perPage: 25) @include(if: \$withAnime) {
+            anime(page: \$page, perPage: \$pageSize) @include(if: \$withAnime) {
               pageInfo { hasNextPage total }
               nodes {
                 $_favouriteMediaFields
               }
             }
-            manga(page: \$page, perPage: 25) @include(if: \$withManga) {
+            manga(page: \$page, perPage: \$pageSize) @include(if: \$withManga) {
               pageInfo { hasNextPage total }
               nodes {
                 $_favouriteMediaFields
               }
             }
-            characters(page: \$page, perPage: 25) @include(if: \$withCharacters) {
+            characters(page: \$page, perPage: \$pageSize) @include(if: \$withCharacters) {
               pageInfo { hasNextPage total }
               nodes {
                 id
@@ -1362,7 +1441,7 @@ class AniListApiClient {
                 siteUrl
               }
             }
-            staff(page: \$page, perPage: 25) @include(if: \$withStaff) {
+            staff(page: \$page, perPage: \$pageSize) @include(if: \$withStaff) {
               pageInfo { hasNextPage total }
               nodes {
                 id
@@ -1371,7 +1450,7 @@ class AniListApiClient {
                 siteUrl
               }
             }
-            studios(page: \$page, perPage: 25) @include(if: \$withStudios) {
+            studios(page: \$page, perPage: \$pageSize) @include(if: \$withStudios) {
               pageInfo { hasNextPage total }
               nodes {
                 id
@@ -1383,36 +1462,34 @@ class AniListApiClient {
         }
       }
       ''',
-      <String, dynamic>{'userId': userId, 'page': page, ...flags},
+      <String, dynamic>{
+        'userId': userId,
+        'page': page,
+        'pageSize': pageSize,
+        ...flags,
+      },
       authenticated: true,
     );
-    final Object? user = data['User'];
-    if (user is! Map<String, dynamic>) {
-      return const AniListPagedChunk<MediaItem>(
-        items: <MediaItem>[],
-        hasNextPage: false,
-      );
-    }
-    final Object? favourites = user['favourites'];
+    final user = data['User'];
+    final favourites = user is Map<String, dynamic> ? user['favourites'] : null;
     if (favourites is! Map<String, dynamic>) {
-      return const AniListPagedChunk<MediaItem>(
-        items: <MediaItem>[],
-        hasNextPage: false,
-      );
+      throw StateError('AniList did not return the favourites collection.');
     }
-    final Object? connection =
-        favourites[switch (kind) {
-          AniListFavouriteKind.anime => 'anime',
-          AniListFavouriteKind.manga => 'manga',
-          AniListFavouriteKind.characters => 'characters',
-          AniListFavouriteKind.staff => 'staff',
-          AniListFavouriteKind.studios => 'studios',
-        }];
+    return Map.fromEntries(
+      await Future.wait([
+        for (final kind in kinds)
+          _parseFavouriteCollection(favourites[kind.name], kind),
+      ]),
+    );
+  }
+
+  Future<MapEntry<AniListFavouriteKind, AniListPagedChunk<MediaItem>>>
+  _parseFavouriteCollection(
+    Object? connection,
+    AniListFavouriteKind kind,
+  ) async {
     if (connection is! Map<String, dynamic>) {
-      return const AniListPagedChunk<MediaItem>(
-        items: <MediaItem>[],
-        hasNextPage: false,
-      );
+      throw StateError('AniList did not return ${kind.name} favourites.');
     }
     final Object? nodes = connection['nodes'];
     final List<MediaItem> items = nodes is! List<dynamic>
@@ -1438,14 +1515,17 @@ class AniListApiClient {
                 };
               })
               .toList(growable: false);
-    return AniListPagedChunk<MediaItem>(
-      items:
-          kind == AniListFavouriteKind.anime ||
-              kind == AniListFavouriteKind.manga
-          ? await localizeCatalogTitles(items)
-          : items,
-      hasNextPage: _pageHasNext(connection['pageInfo']),
-      total: _pageTotal(connection['pageInfo']),
+    return MapEntry(
+      kind,
+      AniListPagedChunk<MediaItem>(
+        items:
+            kind == AniListFavouriteKind.anime ||
+                kind == AniListFavouriteKind.manga
+            ? await localizeCatalogTitles(items)
+            : items,
+        hasNextPage: _pageHasNext(connection['pageInfo']),
+        total: _pageTotal(connection['pageInfo']),
+      ),
     );
   }
 
@@ -3284,7 +3364,16 @@ class AniListApiClient {
     );
   }
 
-  AniListUserProfile _userProfileFromJson(Map<String, dynamic> json) {
+  AniListUserProfile _userProfileFromJson(
+    Map<String, dynamic> json, {
+    int? followers,
+    int? following,
+  }) {
+    final options = json['options'];
+    final stats = json['stats'];
+    final history = stats is Map<String, dynamic>
+        ? stats['activityHistory']
+        : null;
     final Object? statistics = json['statistics'];
     final Map<String, dynamic> statisticsMap =
         statistics is Map<String, dynamic>
@@ -3300,6 +3389,21 @@ class AniListApiClient {
       isFollowing: json['isFollowing'] == true,
       isFollower: json['isFollower'] == true,
       isBlocked: json['isBlocked'] == true,
+      restrictMessagesToFollowing:
+          options is Map<String, dynamic> &&
+          options['restrictMessagesToFollowing'] == true,
+      followers: followers,
+      following: following,
+      activityHistory: [
+        if (history is List<dynamic>)
+          for (final day in history.whereType<Map<String, dynamic>>())
+            if (_int(day['date']) > 0 && _int(day['amount']) > 0)
+              (
+                date: _int(day['date']),
+                count: _int(day['amount']),
+                level: _int(day['level']),
+              ),
+      ],
       scoreFormat: _nestedString(json, ['mediaListOptions', 'scoreFormat']),
       animeStats: _userStatisticsFromJson(statisticsMap['anime']),
       mangaStats: _userStatisticsFromJson(statisticsMap['manga']),
@@ -3323,6 +3427,7 @@ class AniListApiClient {
       formats: _statValues(value['formats'], 'format'),
       statuses: _statValues(value['statuses'], 'status'),
       countries: _statValues(value['countries'], 'country'),
+      genres: _statValues(value['genres'], 'genre'),
     );
   }
 

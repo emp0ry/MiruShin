@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
@@ -17,6 +18,7 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
+import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/tv_focusable.dart';
@@ -222,7 +224,9 @@ class _AniListTabViewState {
 // Root page
 
 class LibraryPage extends ConsumerStatefulWidget {
-  const LibraryPage({super.key});
+  const LibraryPage({this.initialManga, super.key});
+
+  final bool? initialManga;
 
   @override
   ConsumerState<LibraryPage> createState() => _LibraryPageState();
@@ -239,7 +243,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
   @override
   void initState() {
     super.initState();
-    _mainTab = TabController(length: 2, vsync: this);
+    _mainTab = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialManga == true ? 1 : 0,
+    );
     _driveLifecycle = AppLifecycleListener(
       onResume: () {
         _foreground = true;
@@ -403,7 +411,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
       key: const ValueKey<String>('library-page-scroll-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const _LibraryHeading(),
+        _LibraryHeading(fromProfile: widget.initialManga != null),
         CatalogOfflineBanner(
           horizontalInset: AppSpacing.lg,
           noticeProvider: libraryOfflineNoticeProvider,
@@ -461,13 +469,25 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
 }
 
 class _LibraryHeading extends StatelessWidget {
-  const _LibraryHeading();
+  const _LibraryHeading({this.fromProfile = false});
+
+  final bool fromProfile;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-      child: PageHeading(context.t('Library')),
+      child: fromProfile
+          ? Row(
+              children: [
+                PageBackButton(
+                  onPressed: () => goBackOrGo(context, AppRoutes.profile),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(child: PageHeading(context.t('Library'))),
+              ],
+            )
+          : PageHeading(context.t('Library')),
     );
   }
 }

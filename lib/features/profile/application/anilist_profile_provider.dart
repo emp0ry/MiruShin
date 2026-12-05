@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../shared/models/anilist_models.dart';
+import '../../../shared/models/media_item.dart';
 import '../../metadata/data/shikimori_client.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/data/anilist_api_client.dart';
@@ -49,20 +51,6 @@ final aniListViewerProfileProvider = FutureProvider<AniListUserProfile?>((
       .fetchUserProfile(userId: viewerId);
 });
 
-final viewerListActivityProvider =
-    FutureProvider.autoDispose<List<AniListActivity>>((ref) async {
-      final id = ref.watch(aniListViewerIdProvider);
-      if (id == null || !ref.watch(aniListSignedInProvider)) return const [];
-      final page = await ref
-          .watch(aniListProfileClientProvider)
-          .fetchActivities(
-            userId: id,
-            perPage: 3,
-            typeIn: const ['ANIME_LIST', 'MANGA_LIST'],
-          );
-      return page.items;
-    });
-
 final aniListUserProfileProvider =
     FutureProvider.family<AniListUserProfile?, int>((
       Ref ref,
@@ -75,11 +63,28 @@ final aniListUserProfileProvider =
           .fetchUserProfile(userId: userId);
     });
 
-final aniListActivitiesProvider =
-    FutureProvider.family<
-      AniListPagedChunk<AniListActivity>,
-      AniListActivitiesQuery
-    >((Ref ref, AniListActivitiesQuery query) async {
+final aniListProfileFavouritesProvider = FutureProvider.autoDispose
+    .family<Map<AniListFavouriteKind, AniListPagedChunk<MediaItem>>, int>(
+      (ref, userId) => ref
+          .watch(aniListProfileClientProvider)
+          .fetchProfileFavourites(userId),
+    );
+
+final aniListPublicMediaListProvider = FutureProvider.autoDispose
+    .family<List<AniListAnimeListFolder>, ({int userId, bool anime})>(
+      (ref, query) => ref
+          .watch(aniListProfileClientProvider)
+          .fetchMediaListCollection(
+            userId: query.userId,
+            type: query.anime ? 'ANIME' : 'MANGA',
+          ),
+    );
+
+final aniListActivitiesProvider = FutureProvider.autoDispose
+    .family<AniListPagedChunk<AniListActivity>, AniListActivitiesQuery>((
+      Ref ref,
+      AniListActivitiesQuery query,
+    ) async {
       return ref
           .watch(aniListProfileClientProvider)
           .fetchActivities(
@@ -89,6 +94,7 @@ final aniListActivitiesProvider =
             hasRepliesOrText: query.hasRepliesOrText,
             typeIn: query.typeIn,
             page: query.page,
+            perPage: query.perPage,
           );
     });
 
@@ -130,21 +136,26 @@ final aniListSocialCommentsProvider =
     });
 
 class AniListActivitiesQuery {
+  const AniListActivitiesQuery.profilePreview(int userId)
+    : this(userId: userId, perPage: 4);
+
   const AniListActivitiesQuery({
     this.userId,
     this.userIdNot,
     this.isFollowing,
-    this.hasRepliesOrText = true,
+    this.hasRepliesOrText,
     this.typeIn,
     this.page = 1,
+    this.perPage = 50,
   });
 
   final int? userId;
   final int? userIdNot;
   final bool? isFollowing;
-  final bool hasRepliesOrText;
+  final bool? hasRepliesOrText;
   final List<String>? typeIn;
   final int page;
+  final int perPage;
 
   @override
   bool operator ==(Object other) {
@@ -154,6 +165,7 @@ class AniListActivitiesQuery {
         other.isFollowing == isFollowing &&
         other.hasRepliesOrText == hasRepliesOrText &&
         other.page == page &&
+        other.perPage == perPage &&
         _listEquals(other.typeIn, typeIn);
   }
 
@@ -164,6 +176,7 @@ class AniListActivitiesQuery {
     isFollowing,
     hasRepliesOrText,
     page,
+    perPage,
     Object.hashAll(typeIn ?? const <String>[]),
   );
 }
