@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/widgets/neutral_placeholder.dart';
@@ -185,6 +186,12 @@ void main() {
         findsNothing,
       );
       expect(find.byType(GridView), findsWidgets);
+      final stars = find.byIcon(Icons.star_rounded);
+      expect(stars, findsWidgets);
+      expect(
+        tester.widgetList<Icon>(stars).map((icon) => icon.color),
+        everyElement(AppColors.warning),
+      );
 
       container.read(settingsProvider.notifier).setCompactCards(true);
       await tester.pumpAndSettle();
@@ -195,6 +202,11 @@ void main() {
         findsWidgets,
       );
       expect(find.byType(GridView), findsNothing);
+      expect(stars, findsWidgets);
+      expect(
+        tester.widgetList<Icon>(stars).map((icon) => icon.color),
+        everyElement(AppColors.warning),
+      );
       expect(find.text('Load more'), findsNothing);
       expect(tester.takeException(), isNull);
     },

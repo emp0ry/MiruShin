@@ -54,7 +54,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final List<AniListAnimeListFolder> folders = <AniListAnimeListFolder>[
-        _folder(AniListListStatus.current, 1),
+        _folder(AniListListStatus.current, 1, avgScore: 80),
         _folder(AniListListStatus.completed, 101),
       ];
 
@@ -114,6 +114,12 @@ void main() {
 
       await tester.tap(find.text('Watching  20'));
       await tester.pumpAndSettle();
+      final stars = find.byIcon(Icons.star_rounded);
+      expect(stars, findsWidgets);
+      expect(
+        tester.widgetList<Icon>(stars).map((icon) => icon.color),
+        everyElement(Colors.white),
+      );
       expect(find.byTooltip('Increase progress'), findsNothing);
       expect(find.byTooltip('Edit'), findsWidgets);
       await tester.tap(find.text('Completed  20'));
@@ -1633,7 +1639,11 @@ class _UnmountingRefreshHarnessState extends State<_UnmountingRefreshHarness> {
   }
 }
 
-AniListAnimeListFolder _folder(AniListListStatus status, int firstId) {
+AniListAnimeListFolder _folder(
+  AniListListStatus status,
+  int firstId, {
+  int? avgScore,
+}) {
   return AniListAnimeListFolder(
     name: status.label,
     status: status,
@@ -1643,6 +1653,7 @@ AniListAnimeListFolder _folder(AniListListStatus status, int firstId) {
         id: id,
         status: status,
         progress: status == AniListListStatus.completed ? 12 : 4,
+        avgScore: avgScore,
         mediaItem: MediaItem(
           id: 'anilist:$id',
           title: 'Anime $id',

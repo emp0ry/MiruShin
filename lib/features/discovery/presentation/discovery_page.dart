@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/platform/tv_platform.dart';
@@ -1046,6 +1047,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                         key: ValueKey(item.id),
                         item: item,
                         statusBadgeLabel: statusBadges[item.id],
+                        ratingStarColor: AppColors.warning,
                         onTap: () => context.push(
                           AppRoutes.mediaDetailsPath(item.id),
                           extra: item,

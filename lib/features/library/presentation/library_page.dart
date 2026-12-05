@@ -4074,7 +4074,7 @@ class _GridCell extends ConsumerWidget {
                           const Icon(
                             Icons.star_rounded,
                             size: 11,
-                            color: Colors.amber,
+                            color: Colors.white,
                           ),
                           const SizedBox(width: 2),
                           Text(
@@ -4342,8 +4342,8 @@ class _TextRail extends StatelessWidget {
                   Icons.star_rounded,
                   size: 14,
                   color: theme.brightness == Brightness.dark
-                      ? AppColors.warning
-                      : Colors.amber.shade800,
+                      ? Colors.white
+                      : theme.colorScheme.onSurface,
                 ),
                 const SizedBox(width: 3),
                 Text(rating.toStringAsFixed(1), style: base),

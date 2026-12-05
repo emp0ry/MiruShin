@@ -907,7 +907,7 @@ class _HeroFact extends StatelessWidget {
             icon,
             size: 13,
             color: Theme.of(context).brightness == Brightness.dark
-                ? AppColors.accentAmber
+                ? AppColors.warning
                 : const Color(0xFF895D08),
           ),
           const SizedBox(width: 3),
@@ -1239,6 +1239,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                             compact: false,
                             watchProgress: widget.progressMap[item.id],
                             statusBadgeLabel: widget.statusBadgeMap[item.id],
+                            ratingStarColor: AppColors.warning,
                             onTap: () => context.push(
                               AppRoutes.mediaDetailsPath(item.id),
                               extra: item,
@@ -1281,6 +1282,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                       item: item,
                       watchProgress: widget.progressMap[item.id],
                       statusBadgeLabel: widget.statusBadgeMap[item.id],
+                      ratingStarColor: AppColors.warning,
                       onTap: () => context.push(
                         AppRoutes.mediaDetailsPath(item.id),
                         extra: item,

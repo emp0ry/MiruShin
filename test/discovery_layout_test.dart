@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/widgets/include_exclude_filter_chip.dart';
@@ -118,6 +119,12 @@ void main() {
 
     expect(find.byType(SliverGrid), findsOneWidget);
     expect(find.byType(GridView), findsNothing);
+    final stars = find.byIcon(Icons.star_rounded);
+    expect(stars, findsWidgets);
+    expect(
+      tester.widgetList<Icon>(stars).map((icon) => icon.color),
+      everyElement(AppColors.warning),
+    );
     expect(
       tester
           .widget<CustomScrollView>(

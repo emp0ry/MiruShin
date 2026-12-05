@@ -22,6 +22,7 @@ class MediaPosterCard extends ConsumerStatefulWidget {
     this.compact = false,
     this.watchProgress,
     this.statusBadgeLabel,
+    this.ratingStarColor = Colors.white,
     this.onTap,
     this.onLongPress,
     this.onSecondaryTap,
@@ -33,6 +34,7 @@ class MediaPosterCard extends ConsumerStatefulWidget {
   final bool compact;
   final double? watchProgress;
   final String? statusBadgeLabel;
+  final Color ratingStarColor;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onSecondaryTap;
@@ -103,7 +105,7 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
                       _PosterFact(
                         label: NumberFormat('0.0', locale).format(item.rating),
                         color: overlay,
-                        icon: Icons.star_rounded,
+                        ratingStarColor: widget.ratingStarColor,
                       ),
                   ];
                   if (box.maxWidth <
@@ -253,11 +255,15 @@ class _PosterStatusBadge extends StatelessWidget {
 }
 
 class _PosterFact extends StatelessWidget {
-  const _PosterFact({required this.label, required this.color, this.icon});
+  const _PosterFact({
+    required this.label,
+    required this.color,
+    this.ratingStarColor,
+  });
 
   final String label;
   final Color color;
-  final IconData? icon;
+  final Color? ratingStarColor;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
@@ -267,8 +273,8 @@ class _PosterFact extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Icon(icon, color: Colors.white, size: 11),
+          if (ratingStarColor != null) ...[
+            Icon(Icons.star_rounded, color: ratingStarColor, size: 11),
             const SizedBox(width: 2),
           ],
           Text(
