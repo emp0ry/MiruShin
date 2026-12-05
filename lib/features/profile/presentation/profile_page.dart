@@ -19,8 +19,11 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/catalog_search_field.dart';
 import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/glass_card.dart';
+import '../../../core/widgets/include_exclude_filter_chip.dart';
+import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
@@ -38,8 +41,10 @@ import '../../player/application/player_settings.dart';
 import '../../player/domain/player_models.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/presentation/widgets/settings_widgets.dart';
+import '../../tracking/application/anilist_favorite_provider.dart';
 import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/data/anilist_api_client.dart';
+import '../../tracking/domain/tracking_sync_models.dart';
 import '../../tracking/presentation/anilist_login_flow.dart';
 import '../application/anilist_profile_provider.dart';
 import '../application/anilist_user_settings_provider.dart';
@@ -48,6 +53,7 @@ import '../domain/statistics_scores.dart';
 import 'notification_inbox.dart';
 import 'widgets/profile_action_button.dart';
 
+part 'favourites_page.dart';
 part 'statistics_page.dart';
 
 class ProfilePage extends ConsumerWidget {
@@ -687,132 +693,6 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
             automaticLoading: true,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class ProfileFavouritesPage extends ConsumerStatefulWidget {
-  const ProfileFavouritesPage({super.key});
-
-  @override
-  ConsumerState<ProfileFavouritesPage> createState() =>
-      _ProfileFavouritesPageState();
-}
-
-class _ProfileFavouritesPageState extends ConsumerState<ProfileFavouritesPage> {
-  final Map<AniListFavouriteKind, List<MediaItem>> _items =
-      <AniListFavouriteKind, List<MediaItem>>{};
-  final Map<AniListFavouriteKind, int> _pages = <AniListFavouriteKind, int>{};
-  final Map<AniListFavouriteKind, bool> _loading =
-      <AniListFavouriteKind, bool>{};
-  final Map<AniListFavouriteKind, bool> _hasMore =
-      <AniListFavouriteKind, bool>{};
-
-  late final ScrollController _scrollController;
-  int? _viewerId;
-
-  @override
-  void initState() {
-    super.initState();
-    _scrollController = ScrollController()..addListener(_onScroll);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _viewerId = ref.read(aniListViewerIdProvider);
-      if (_viewerId != null) {
-        for (final AniListFavouriteKind kind in AniListFavouriteKind.values) {
-          _loadFavourites(kind, 1, reset: true);
-        }
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _scrollController
-      ..removeListener(_onScroll)
-      ..dispose();
-    super.dispose();
-  }
-
-  // Infinite scroll: when nearing the bottom, grow the bottom-most section
-  // that still has more, so new cards appear right where the user is looking.
-  void _onScroll() {
-    if (!_scrollController.hasClients) return;
-    final ScrollPosition position = _scrollController.position;
-    if (position.maxScrollExtent - position.pixels >= 900) return;
-    for (final AniListFavouriteKind kind
-        in AniListFavouriteKind.values.reversed) {
-      final bool busy = _loading[kind] ?? false;
-      final bool hasMore = _hasMore[kind] ?? true;
-      final bool hasItems = (_items[kind] ?? const <MediaItem>[]).isNotEmpty;
-      if (hasItems && hasMore && !busy) {
-        _loadFavourites(kind, (_pages[kind] ?? 0) + 1);
-        return;
-      }
-    }
-  }
-
-  Future<void> _loadFavourites(
-    AniListFavouriteKind kind,
-    int page, {
-    bool reset = false,
-  }) async {
-    final int? userId = _viewerId;
-    if (userId == null || !mounted) return;
-    setState(() {
-      _loading[kind] = true;
-      if (reset) {
-        _items[kind] = <MediaItem>[];
-        _pages[kind] = 0;
-        _hasMore[kind] = true;
-      }
-    });
-    try {
-      final AniListPagedChunk<MediaItem> chunk = await ref
-          .read(aniListProfileClientProvider)
-          .fetchFavouritePage(userId: userId, kind: kind, page: page);
-      if (!mounted) return;
-      setState(() {
-        _items[kind] = <MediaItem>[
-          ...(_items[kind] ?? <MediaItem>[]),
-          ...chunk.items,
-        ];
-        _pages[kind] = page;
-        _hasMore[kind] = chunk.hasNextPage;
-        _loading[kind] = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _loading[kind] = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final int? viewerId = ref.watch(aniListViewerIdProvider);
-    if (viewerId == null) {
-      return const _SignedOutProfilePage(title: 'Favourites');
-    }
-    return _ProfileSubpage(
-      title: 'Favourites',
-      subtitle: 'Favourite anime, manga, characters, staff, and studios.',
-      scrollController: _scrollController,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: AniListFavouriteKind.values
-            .map((AniListFavouriteKind kind) {
-              return Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-                child: _FavouriteSection(
-                  kind: kind,
-                  items: _items[kind] ?? const <MediaItem>[],
-                  loading: _loading[kind] ?? false,
-                  hasMore: _hasMore[kind] ?? true,
-                  onLoadMore: () =>
-                      _loadFavourites(kind, (_pages[kind] ?? 0) + 1),
-                ),
-              );
-            })
-            .toList(growable: false),
       ),
     );
   }
@@ -2511,119 +2391,6 @@ class _ActivityMediaRow extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _FavouriteSection extends StatelessWidget {
-  const _FavouriteSection({
-    required this.kind,
-    required this.items,
-    required this.loading,
-    required this.hasMore,
-    required this.onLoadMore,
-  });
-
-  final AniListFavouriteKind kind;
-  final List<MediaItem> items;
-  final bool loading;
-  final bool hasMore;
-  final VoidCallback onLoadMore;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        SectionHeader(title: kind.label),
-        if (loading && items.isEmpty)
-          const Center(child: CircularProgressIndicator())
-        else if (items.isEmpty)
-          Text(
-            _emptyKindMessage(context, kind.label),
-            style: Theme.of(context).textTheme.bodyMedium,
-          )
-        else
-          Column(
-            children: <Widget>[
-              ResponsiveGrid(
-                itemCount: items.length,
-                minItemWidth: 150,
-                maxColumns: 5,
-                childAspectRatio: 0.72,
-                itemBuilder: (BuildContext context, int index) {
-                  return _FavouriteCard(item: items[index]);
-                },
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Center(
-                child: loading
-                    ? const SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(strokeWidth: 3),
-                      )
-                    : hasMore
-                    ? OutlinedButton.icon(
-                        onPressed: onLoadMore,
-                        icon: const Icon(Icons.expand_more_rounded),
-                        label: Text(context.t('Load more')),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ],
-          ),
-      ],
-    );
-  }
-}
-
-class _FavouriteCard extends StatelessWidget {
-  const _FavouriteCard({required this.item});
-
-  final MediaItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    return GlassCard(
-      padding: EdgeInsets.zero,
-      onTap: () =>
-          context.push(AppRoutes.mediaDetailsPath(item.id), extra: item),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(AppRadius.lg),
-              ),
-              child: Container(
-                width: double.infinity,
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: item.posterUrl.isEmpty
-                    ? const Icon(Icons.image_not_supported_outlined)
-                    : PosterImage(
-                        imageUrl: item.posterUrl,
-                        errorWidget: (_, _, _) =>
-                            const Icon(Icons.image_not_supported_outlined),
-                      ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: AppText(
-              item.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppFonts.forMediaTitle(
-                item,
-                Theme.of(context).textTheme.titleSmall,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }

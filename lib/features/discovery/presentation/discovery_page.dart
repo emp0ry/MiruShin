@@ -11,16 +11,13 @@ import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/platform/tv_platform.dart';
-import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
-import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/catalog_search_field.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
-import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
-import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
@@ -50,19 +47,6 @@ const List<_AniListDiscoveryKind> _kVisibleAniListDiscoveryKinds =
       _AniListDiscoveryKind.anime,
       _AniListDiscoveryKind.manga,
     ];
-
-const double _kDiscoveryWidePosterWidth = 166;
-
-int _discoveryMaxColumnsForWidth(double availableWidth) {
-  const double spacing = AppSpacing.lg;
-  const double sevenColumnsWidth =
-      (7 * _kDiscoveryWidePosterWidth) + (6 * spacing);
-  const double eightColumnsWidth =
-      (8 * _kDiscoveryWidePosterWidth) + (7 * spacing);
-  if (availableWidth >= eightColumnsWidth) return 8;
-  if (availableWidth >= sevenColumnsWidth) return 7;
-  return 6;
-}
 
 class _AniListDiscoveryFilter {
   const _AniListDiscoveryFilter({
@@ -869,33 +853,14 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         ),
       ],
     );
-    final Widget search = TvTextFieldFocus(
-      releaseHorizontal: true,
-      child: TextField(
-        controller: _searchController,
-        focusNode: _searchFocus,
-        onChanged: _setQuery,
-        onSubmitted: (_) {
-          _searchDebounce?.cancel();
-          unawaited(_reload());
-        },
-        textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: context.t('Search titles'),
-          prefixIcon: const Icon(Icons.search_rounded),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: context.t('Clear search'),
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () {
-                    _searchController.clear();
-                    _setQuery('');
-                    _searchFocus.requestFocus();
-                  },
-                ),
-        ),
-      ),
+    final Widget search = CatalogSearchField(
+      controller: _searchController,
+      focusNode: _searchFocus,
+      onChanged: _setQuery,
+      onSubmitted: (_) {
+        _searchDebounce?.cancel();
+        unawaited(_reload());
+      },
     );
     final Widget page = AdaptivePage(
       child: CustomScrollView(
@@ -960,16 +925,19 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
           ),
           SliverLayoutBuilder(
             builder: (BuildContext context, SliverConstraints constraints) {
-              final int columns = responsiveGridColumnCount(
-                availableWidth: constraints.crossAxisExtent,
-                minItemWidth: constraints.crossAxisExtent < 350 ? 126 : 168,
-                maxColumns: 8,
-                maxColumnsForWidth: _discoveryMaxColumnsForWidth,
+              final grid = MediaPosterCard.gridDelegateFor(
+                context,
+                constraints.crossAxisExtent,
               );
-              _schedulePageSize(columns * 4);
+              _schedulePageSize(grid.crossAxisCount * 4);
               if (_loadingInitial || _pageSize == 0) {
-                return const SliverToBoxAdapter(
-                  child: _DiscoverySkeletonGrid(),
+                return SliverGrid(
+                  key: const ValueKey<String>('discovery-skeleton-grid'),
+                  gridDelegate: grid,
+                  delegate: SliverChildBuilderDelegate(
+                    (_, _) => const MediaPosterCardSkeleton(),
+                    childCount: grid.crossAxisCount * 2,
+                  ),
                 );
               }
               if (_error != null && items.isEmpty) {
@@ -1014,17 +982,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                 slivers: [
                   SliverGrid(
                     key: const ValueKey<String>('discovery-grid'),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: columns,
-                      crossAxisSpacing: AppSpacing.lg,
-                      mainAxisSpacing: AppSpacing.lg,
-                      mainAxisExtent: MediaPosterCard.extentFor(
-                        context,
-                        (constraints.crossAxisExtent -
-                                (columns - 1) * AppSpacing.lg) /
-                            columns,
-                      ),
-                    ),
+                    gridDelegate: grid,
                     delegate: SliverChildBuilderDelegate((
                       BuildContext context,
                       int index,
@@ -1454,23 +1412,6 @@ class _FilterBar extends StatelessWidget {
   }
 }
 
-class _DiscoverySkeletonGrid extends StatelessWidget {
-  const _DiscoverySkeletonGrid();
-
-  @override
-  Widget build(BuildContext context) {
-    return ResponsiveGrid(
-      key: const ValueKey<String>('discovery-skeleton-grid'),
-      itemCount: 8,
-      minItemWidth: MediaQuery.sizeOf(context).width < 380 ? 126 : 168,
-      maxColumns: 8,
-      maxColumnsForWidth: _discoveryMaxColumnsForWidth,
-      itemBuilder: (BuildContext context, int index) =>
-          const SkeletonBox(radius: 18),
-    );
-  }
-}
-
 // Advanced filter sheet
 
 class _DiscoveryAdvancedFilterSheet extends StatefulWidget {
@@ -1662,7 +1603,8 @@ class _DiscoveryAdvancedFilterSheetState
               children: <Widget>[
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: _IncludeExcludeChips<String>(
+                  child: IncludeExcludeFilterGroup<String>(
+                    runSpacing: AppSpacing.xs,
                     options: entry.value.map((AniListMediaTagInfo tag) {
                       final String label = context.t(tag.name);
                       return (
@@ -1720,8 +1662,9 @@ class _DiscoveryAdvancedFilterSheetState
           ),
           children: <Widget>[
             // Format
-            _FilterSectionHeader(context.t('Format')),
-            _IncludeExcludeChips<String>(
+            CatalogFilterSectionHeader(context.t('Format')),
+            IncludeExcludeFilterGroup<String>(
+              runSpacing: AppSpacing.xs,
               options: formats,
               included: _draft.formatIn.toSet(),
               excluded: _draft.formatNotIn.toSet(),
@@ -1737,8 +1680,9 @@ class _DiscoveryAdvancedFilterSheetState
             const SizedBox(height: AppSpacing.lg),
 
             // Status
-            _FilterSectionHeader(context.t('Status')),
-            _IncludeExcludeChips<String>(
+            CatalogFilterSectionHeader(context.t('Status')),
+            IncludeExcludeFilterGroup<String>(
+              runSpacing: AppSpacing.xs,
               options: _statuses,
               included: _draft.statusIn.toSet(),
               excluded: _draft.statusNotIn.toSet(),
@@ -1754,8 +1698,9 @@ class _DiscoveryAdvancedFilterSheetState
             const SizedBox(height: AppSpacing.lg),
 
             // Source
-            _FilterSectionHeader(context.t('Source')),
-            _IncludeExcludeChips<String>(
+            CatalogFilterSectionHeader(context.t('Source')),
+            IncludeExcludeFilterGroup<String>(
+              runSpacing: AppSpacing.xs,
               options: _sources,
               included: _draft.sourceIn.toSet(),
               excluded: _draft.sourceNotIn.toSet(),
@@ -1772,7 +1717,7 @@ class _DiscoveryAdvancedFilterSheetState
 
             // Season (anime only)
             if (isAnime) ...<Widget>[
-              _FilterSectionHeader(context.t('Season')),
+              CatalogFilterSectionHeader(context.t('Season')),
               _SingleSelectChips(
                 options: _seasons,
                 selected: _draft.season,
@@ -1783,7 +1728,7 @@ class _DiscoveryAdvancedFilterSheetState
             ],
 
             // Year range
-            _FilterSectionHeader(context.t('Year Range')),
+            CatalogFilterSectionHeader(context.t('Year Range')),
             Row(
               children: <Widget>[
                 Expanded(
@@ -1844,7 +1789,7 @@ class _DiscoveryAdvancedFilterSheetState
             const SizedBox(height: AppSpacing.lg),
 
             // Country
-            _FilterSectionHeader(context.t('Country of Origin')),
+            CatalogFilterSectionHeader(context.t('Country of Origin')),
             _SingleSelectChips(
               options: _countries,
               selected: _draft.countryOfOrigin,
@@ -1855,12 +1800,13 @@ class _DiscoveryAdvancedFilterSheetState
             const SizedBox(height: AppSpacing.lg),
 
             if (widget.loadingGenres) ...[
-              _FilterSectionHeader(context.t('Genres')),
+              CatalogFilterSectionHeader(context.t('Genres')),
               const LinearProgressIndicator(),
             ],
             if (widget.genres.isNotEmpty) ...<Widget>[
-              _FilterSectionHeader(context.t('Genres')),
-              _IncludeExcludeChips<String>(
+              CatalogFilterSectionHeader(context.t('Genres')),
+              IncludeExcludeFilterGroup<String>(
+                runSpacing: AppSpacing.xs,
                 options: widget.genres
                     .map((String g) => (value: g, label: g))
                     .toList(),
@@ -1879,7 +1825,7 @@ class _DiscoveryAdvancedFilterSheetState
             ],
 
             // Flags
-            _FilterSectionHeader(context.t('Flags')),
+            CatalogFilterSectionHeader(context.t('Flags')),
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.xs,
@@ -1959,69 +1905,6 @@ class _DiscoveryAdvancedFilterSheetState
           ],
         );
       },
-    );
-  }
-}
-
-class _FilterSectionHeader extends StatelessWidget {
-  const _FilterSectionHeader(this.title);
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: AppText(
-        title,
-        style: Theme.of(
-          context,
-        ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-      ),
-    );
-  }
-}
-
-class _IncludeExcludeChips<T> extends StatelessWidget {
-  const _IncludeExcludeChips({
-    required this.options,
-    required this.included,
-    required this.excluded,
-    required this.onChanged,
-  });
-
-  final List<({T value, String label})> options;
-  final Set<T> included;
-  final Set<T> excluded;
-  final void Function(Set<T> included, Set<T> excluded) onChanged;
-
-  void _update(T value, IncludeExcludeState state) {
-    final Set<T> nextIncluded = Set<T>.from(included);
-    final Set<T> nextExcluded = Set<T>.from(excluded);
-    setIncludeExcludeSelection<T>(
-      included: nextIncluded,
-      excluded: nextExcluded,
-      value: value,
-      state: state,
-    );
-    onChanged(nextIncluded, nextExcluded);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.xs,
-      children: options
-          .map(
-            (({T value, String label}) opt) => IncludeExcludeFilterChip(
-              label: context.t(opt.label),
-              state: includeExcludeStateOf<T>(opt.value, included, excluded),
-              onInclude: () => _update(opt.value, IncludeExcludeState.included),
-              onExclude: () => _update(opt.value, IncludeExcludeState.excluded),
-              onClear: () => _update(opt.value, IncludeExcludeState.neutral),
-            ),
-          )
-          .toList(),
     );
   }
 }
@@ -2198,8 +2081,9 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
           ),
           children: <Widget>[
             // Genres
-            _FilterSectionHeader(context.t('Genres')),
-            _IncludeExcludeChips<int>(
+            CatalogFilterSectionHeader(context.t('Genres')),
+            IncludeExcludeFilterGroup<int>(
+              runSpacing: AppSpacing.xs,
               options: genres
                   .map(
                     (({int id, String label}) g) =>
@@ -2219,7 +2103,7 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
             ),
             const SizedBox(height: AppSpacing.lg),
 
-            _FilterSectionHeader(context.t('Age restriction')),
+            CatalogFilterSectionHeader(context.t('Age restriction')),
             IncludeExcludeFilterChip(
               label: context.t('Adult'),
               state: _adultState(),
@@ -2233,7 +2117,7 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
             const SizedBox(height: AppSpacing.lg),
 
             // Min Rating
-            _FilterSectionHeader(context.t('Min Rating')),
+            CatalogFilterSectionHeader(context.t('Min Rating')),
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.xs,
@@ -2254,7 +2138,7 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
             const SizedBox(height: AppSpacing.lg),
 
             // Year range
-            _FilterSectionHeader(context.t('Year Range')),
+            CatalogFilterSectionHeader(context.t('Year Range')),
             Row(
               children: <Widget>[
                 Expanded(
@@ -2316,7 +2200,7 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
 
             // Language (not for anime type)
             if (showLanguage) ...<Widget>[
-              _FilterSectionHeader(context.t('Original Language')),
+              CatalogFilterSectionHeader(context.t('Original Language')),
               Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.xs,

@@ -1728,5 +1728,20 @@
   "Rated titles": "Rated titles",
   "Titles by length": "Titles by length",
   "Mark as read": "Mark as read",
-  "Open title": "Open title"
+  "Open title": "Open title",
+  "Favourite order": "Favourite order",
+  "Title": "Title",
+  "Release date": "Release date",
+  "Release year": "Release year",
+  "Average score": "Average score",
+  "Personal score": "Personal score",
+  "Ascending": "Ascending",
+  "Descending": "Descending",
+  "Could not load favourites": "Could not load favourites",
+  "Try again to load your AniList favourites.": "Try again to load your AniList favourites.",
+  "No favourites yet": "No favourites yet",
+  "Favourites you add on MiruShin or AniList will appear here.": "Favourites you add on MiruShin or AniList will appear here.",
+  "No matching favourites": "No matching favourites",
+  "Clear search and filters": "Clear search and filters",
+  "Retry loading favourites": "Retry loading favourites"
 }

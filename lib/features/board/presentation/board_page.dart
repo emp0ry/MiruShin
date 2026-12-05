@@ -38,17 +38,7 @@ import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 
-const double _kBoardWidePosterWidth = 166;
 const double _kPosterRowVerticalOverflow = AppSpacing.xxl + AppSpacing.sm;
-
-int _boardMaxColumnsForWidth(double availableWidth) {
-  const double spacing = AppSpacing.lg;
-  const double sevenColumnsWidth = (7 * _kBoardWidePosterWidth) + (6 * spacing);
-  const double eightColumnsWidth = (8 * _kBoardWidePosterWidth) + (7 * spacing);
-  if (availableWidth >= eightColumnsWidth) return 8;
-  if (availableWidth >= sevenColumnsWidth) return 7;
-  return 6;
-}
 
 class BoardPage extends ConsumerStatefulWidget {
   const BoardPage({super.key});
@@ -1113,7 +1103,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
           availableWidth: constraints.maxWidth,
           minItemWidth: 168,
           maxColumns: 8,
-          maxColumnsForWidth: _boardMaxColumnsForWidth,
+          maxColumnsForWidth: MediaPosterCard.maxGridColumns,
         );
         final int pageSize = compact ? 20 : columns * 3;
         _schedulePageSize(pageSize);
@@ -1256,7 +1246,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                 ResponsiveGrid(
                   itemCount: items.length,
                   maxColumns: 8,
-                  maxColumnsForWidth: _boardMaxColumnsForWidth,
+                  maxColumnsForWidth: MediaPosterCard.maxGridColumns,
                   mainAxisExtent: MediaPosterCard.extentFor(
                     context,
                     (constraints.maxWidth - (columns - 1) * AppSpacing.lg) /

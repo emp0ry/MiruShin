@@ -1,8 +1,87 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/features/profile/domain/anilist_profile_models.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
 
 void main() {
+  test(
+    'favourite media exposes searchable metadata and viewer scores',
+    () async {
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              expect(request.data['variables']['page'], 2);
+              expect(request.data['variables']['withManga'], isTrue);
+              expect(
+                request.data['query'],
+                contains('score(format: POINT_100)'),
+              );
+              expect(request.data['query'], contains('perPage: 25'));
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  data: {
+                    'data': {
+                      'User': {
+                        'favourites': {
+                          'manga': {
+                            'pageInfo': {'hasNextPage': true, 'total': 49},
+                            'nodes': [
+                              {
+                                'id': 42,
+                                'type': 'MANGA',
+                                'title': {'english': 'Example', 'native': '例'},
+                                'synonyms': ['Alternate title'],
+                                'coverImage': {
+                                  'extraLarge': 'large',
+                                  'medium': 'medium',
+                                },
+                                'startDate': {
+                                  'year': 2008,
+                                  'month': 3,
+                                  'day': 19,
+                                },
+                                'averageScore': 83,
+                                'format': 'MANGA',
+                                'status': 'FINISHED',
+                                'genres': ['Drama'],
+                                'countryOfOrigin': 'JP',
+                                'popularity': 402,
+                                'mediaListEntry': {'score': 94},
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    },
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      final result = await AniListApiClient(dio: dio, accessToken: 'fixture')
+          .fetchFavouritePage(
+            userId: 1,
+            kind: AniListFavouriteKind.manga,
+            page: 2,
+          );
+      final item = result.items.single;
+      expect(result.hasNextPage, isTrue);
+      expect(item.id, 'anilist:manga:42');
+      expect(item.posterUrl, 'large');
+      expect(item.aliases, containsAll(['例', 'Alternate title']));
+      expect(item.rating, 8.3);
+      expect(item.genres, ['Drama']);
+      expect(item.externalIds['anilist_format'], 'MANGA');
+      expect(item.externalIds['anilist_country'], 'JP');
+      expect(item.externalIds['anilist_start_date'], '2008-03-19');
+      expect(item.externalIds['anilist_popularity'], '402');
+      expect(item.externalIds[aniListFavouritePersonalScoreKey], '94');
+    },
+  );
+
   test(
     'title services preserve streaming links and filter mature recommendations',
     () async {

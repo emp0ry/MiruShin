@@ -6,9 +6,11 @@ import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_animations.dart';
 import '../../app/theme/app_fonts.dart';
 import '../../app/theme/app_radius.dart';
+import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../features/catalog/application/catalog_mode.dart';
 import '../../shared/models/media_item.dart';
+import '../responsive/responsive_grid.dart';
 import 'app_text.dart';
 import 'poster_image.dart';
 import 'skeleton_box.dart';
@@ -23,6 +25,8 @@ class MediaPosterCard extends ConsumerStatefulWidget {
     this.watchProgress,
     this.statusBadgeLabel,
     this.ratingStarColor = Colors.white,
+    this.showMediaFacts = true,
+    this.placeholderIcon = Icons.image_outlined,
     this.onTap,
     this.onLongPress,
     this.onSecondaryTap,
@@ -35,6 +39,8 @@ class MediaPosterCard extends ConsumerStatefulWidget {
   final double? watchProgress;
   final String? statusBadgeLabel;
   final Color ratingStarColor;
+  final bool showMediaFacts;
+  final IconData placeholderIcon;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onSecondaryTap;
@@ -43,6 +49,36 @@ class MediaPosterCard extends ConsumerStatefulWidget {
   static double extentFor(BuildContext context, double width) {
     final TextScaler scale = MediaQuery.textScalerOf(context);
     return width * 1.48 + 7 + _titleHeight(scale);
+  }
+
+  static int maxGridColumns(double width) {
+    const posterWidth = 166.0;
+    const spacing = AppSpacing.lg;
+    if (width >= 8 * posterWidth + 7 * spacing) return 8;
+    if (width >= 7 * posterWidth + 6 * spacing) return 7;
+    return 6;
+  }
+
+  static SliverGridDelegateWithFixedCrossAxisCount gridDelegateFor(
+    BuildContext context,
+    double width,
+  ) {
+    final columns = responsiveGridColumnCount(
+      availableWidth: width,
+      minItemWidth: width < 350 ? 126 : 168,
+      maxColumns: 8,
+      maxColumnsForWidth: maxGridColumns,
+    );
+    const spacing = AppSpacing.lg;
+    return SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: columns,
+      crossAxisSpacing: spacing,
+      mainAxisSpacing: spacing,
+      mainAxisExtent: extentFor(
+        context,
+        (width - (columns - 1) * spacing) / columns,
+      ),
+    );
   }
 
   static double _titleHeight(TextScaler scale) => scale.scale(14) * 2.65;
@@ -66,8 +102,9 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
     );
     final theme = Theme.of(context);
     final String locale = Localizations.localeOf(context).toString();
-    final bool rated = item.rating > 0 && item.rating <= 10;
-    final bool hasYear = item.year > 0;
+    final bool rated =
+        widget.showMediaFacts && item.rating > 0 && item.rating <= 10;
+    final bool hasYear = widget.showMediaFacts && item.year > 0;
     final Color overlay = Colors.black.withValues(alpha: .66);
     final Widget art = ClipRRect(
       key: const ValueKey<String>('media-poster-clip'),
@@ -80,13 +117,14 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
         children: <Widget>[
           ColoredBox(color: theme.colorScheme.surfaceContainerHigh),
           if (item.posterUrl.isEmpty)
-            const _PosterFallback()
+            _PosterFallback(icon: widget.placeholderIcon)
           else
             PosterImage(
               imageUrl: item.posterUrl,
               fit: BoxFit.cover,
               placeholder: (_, _) => const SkeletonBox(radius: _posterCorner),
-              errorWidget: (_, _, _) => const _PosterFallback(),
+              errorWidget: (_, _, _) =>
+                  _PosterFallback(icon: widget.placeholderIcon),
             ),
           if (hasYear || rated)
             Positioned(
@@ -200,7 +238,8 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
                 ),
                 child: AppText(
                   item.title,
-                  semanticsLabel: mode == CatalogMode.anilist
+                  semanticsLabel:
+                      !widget.showMediaFacts || mode == CatalogMode.anilist
                       ? null
                       : '${item.title}, ${context.t(item.type.labelKey)}',
                   maxLines: 2,
@@ -320,16 +359,45 @@ class _ProgressBar extends StatelessWidget {
 }
 
 class _PosterFallback extends StatelessWidget {
-  const _PosterFallback();
+  const _PosterFallback({required this.icon});
+
+  final IconData icon;
 
   @override
   Widget build(BuildContext context) {
     return Center(
       child: Icon(
-        Icons.image_outlined,
+        icon,
         size: 26,
         color: AppThemeExtension.of(context).textMutedColor,
       ),
+    );
+  }
+}
+
+class MediaPosterCardSkeleton extends StatelessWidget {
+  const MediaPosterCardSkeleton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Expanded(child: SkeletonBox(radius: _posterCorner)),
+        const SizedBox(height: 7),
+        SizedBox(
+          height: MediaPosterCard._titleHeight(
+            MediaQuery.textScalerOf(context),
+          ),
+          child: const Align(
+            alignment: AlignmentDirectional.topStart,
+            child: FractionallySizedBox(
+              widthFactor: .7,
+              child: SkeletonBox(radius: 3, height: 11),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

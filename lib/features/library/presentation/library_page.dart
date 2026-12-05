@@ -2246,7 +2246,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                 children: <Widget>[
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: _FilterTriStateChips<String>(
+                    child: IncludeExcludeFilterGroup<String>(
                       options: entry.value.map((
                         ({String category, String name}) tag,
                       ) {
@@ -2411,7 +2411,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                           spacing: AppSpacing.sm,
                           runSpacing: AppSpacing.sm,
                           children: <Widget>[
-                            _FilterTriStateChips<AniListListStatus>(
+                            IncludeExcludeFilterGroup<AniListListStatus>(
                               options: allStatuses
                                   .map(
                                     (AniListListStatus status) =>
@@ -2447,7 +2447,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                           spacing: AppSpacing.sm,
                           runSpacing: AppSpacing.sm,
                           children: <Widget>[
-                            _FilterTriStateChips<String>(
+                            IncludeExcludeFilterGroup<String>(
                               options: allMediaStatuses
                                   .map(
                                     (String status) =>
@@ -2483,7 +2483,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                           spacing: AppSpacing.sm,
                           runSpacing: AppSpacing.sm,
                           children: <Widget>[
-                            _FilterTriStateChips<String>(
+                            IncludeExcludeFilterGroup<String>(
                               options: allFormats
                                   .map(
                                     (String f) => (
@@ -2517,7 +2517,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                           style: Theme.of(context).textTheme.labelLarge,
                         ),
                         const SizedBox(height: AppSpacing.xs),
-                        _FilterTriStateChips<String>(
+                        IncludeExcludeFilterGroup<String>(
                           options: allSources
                               .map(
                                 (String source) => (
@@ -2550,7 +2550,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                         spacing: AppSpacing.sm,
                         runSpacing: AppSpacing.sm,
                         children: <Widget>[
-                          _FilterTriStateChips<_LibraryFlag>(
+                          IncludeExcludeFilterGroup<_LibraryFlag>(
                             options: _LibraryFlag.values
                                 .map(
                                   (_LibraryFlag flag) => (
@@ -2646,7 +2646,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                       if (allGenres.isEmpty)
                         Text(context.t('No genres available'))
                       else
-                        _FilterTriStateChips<String>(
+                        IncludeExcludeFilterGroup<String>(
                           options: allGenres
                               .map((String g) => (value: g, label: g))
                               .toList(),
@@ -4451,53 +4451,6 @@ class _BarIcon extends StatelessWidget {
   }
 }
 
-class _FilterTriStateChips<T> extends StatelessWidget {
-  const _FilterTriStateChips({
-    required this.options,
-    required this.included,
-    required this.excluded,
-    required this.onChanged,
-  });
-
-  final List<({T value, String label})> options;
-  final Set<T> included;
-  final Set<T> excluded;
-  final void Function(Set<T> included, Set<T> excluded) onChanged;
-
-  void _update(T value, IncludeExcludeState state) {
-    final Set<T> nextIncluded = Set<T>.from(included);
-    final Set<T> nextExcluded = Set<T>.from(excluded);
-    setIncludeExcludeSelection<T>(
-      included: nextIncluded,
-      excluded: nextExcluded,
-      value: value,
-      state: state,
-    );
-    onChanged(nextIncluded, nextExcluded);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: options
-          .map(
-            (({T value, String label}) option) => IncludeExcludeFilterChip(
-              label: context.t(option.label),
-              state: includeExcludeStateOf<T>(option.value, included, excluded),
-              onInclude: () =>
-                  _update(option.value, IncludeExcludeState.included),
-              onExclude: () =>
-                  _update(option.value, IncludeExcludeState.excluded),
-              onClear: () => _update(option.value, IncludeExcludeState.neutral),
-            ),
-          )
-          .toList(),
-    );
-  }
-}
-
 // Local library view
 
 const List<LibraryStatus> _kLocalStatuses = <LibraryStatus>[
@@ -4997,7 +4950,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                               style: Theme.of(context).textTheme.labelLarge,
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            _FilterTriStateChips<LibraryStatus>(
+                            IncludeExcludeFilterGroup<LibraryStatus>(
                               options: allStatuses
                                   .map(
                                     (LibraryStatus status) =>
@@ -5027,7 +4980,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                               style: Theme.of(context).textTheme.labelLarge,
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            _FilterTriStateChips<String>(
+                            IncludeExcludeFilterGroup<String>(
                               options: allTypes
                                   .map(
                                     (String type) => (value: type, label: type),
@@ -5056,7 +5009,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                               style: Theme.of(context).textTheme.labelLarge,
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            _FilterTriStateChips<String>(
+                            IncludeExcludeFilterGroup<String>(
                               options: allProviders
                                   .map(
                                     (String provider) =>
@@ -5114,7 +5067,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                               style: Theme.of(context).textTheme.labelLarge,
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            _FilterTriStateChips<String>(
+                            IncludeExcludeFilterGroup<String>(
                               options: allGenres
                                   .map(
                                     (String genre) =>

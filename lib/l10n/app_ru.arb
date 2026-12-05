@@ -1733,5 +1733,20 @@
   "Rated titles": "Тайтлы с оценкой",
   "Titles by length": "Тайтлы по длительности",
   "Mark as read": "Отметить прочитанным",
-  "Open title": "Открыть тайтл"
+  "Open title": "Открыть тайтл",
+  "Favourite order": "Порядок избранного",
+  "Title": "Название",
+  "Release date": "Дата выхода",
+  "Release year": "Год выхода",
+  "Average score": "Средняя оценка",
+  "Personal score": "Моя оценка",
+  "Ascending": "По возрастанию",
+  "Descending": "По убыванию",
+  "Could not load favourites": "Не удалось загрузить избранное",
+  "Try again to load your AniList favourites.": "Попробуйте снова загрузить избранное AniList.",
+  "No favourites yet": "Пока нет избранного",
+  "Favourites you add on MiruShin or AniList will appear here.": "Здесь появится избранное из MiruShin и AniList.",
+  "No matching favourites": "Ничего не найдено в избранном",
+  "Clear search and filters": "Сбросить поиск и фильтры",
+  "Retry loading favourites": "Повторить загрузку избранного"
 }

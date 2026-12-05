@@ -1728,5 +1728,20 @@
   "Rated titles": "評価済み作品",
   "Titles by length": "長さ別の作品数",
   "Mark as read": "既読にする",
-  "Open title": "作品を開く"
+  "Open title": "作品を開く",
+  "Favourite order": "お気に入り順",
+  "Title": "タイトル",
+  "Release date": "公開日",
+  "Release year": "公開年",
+  "Average score": "平均スコア",
+  "Personal score": "自分のスコア",
+  "Ascending": "昇順",
+  "Descending": "降順",
+  "Could not load favourites": "お気に入りを読み込めませんでした",
+  "Try again to load your AniList favourites.": "AniList のお気に入りをもう一度読み込んでください。",
+  "No favourites yet": "お気に入りはまだありません",
+  "Favourites you add on MiruShin or AniList will appear here.": "MiruShin や AniList で追加したお気に入りがここに表示されます。",
+  "No matching favourites": "条件に一致するお気に入りがありません",
+  "Clear search and filters": "検索とフィルターをクリア",
+  "Retry loading favourites": "お気に入りの読み込みを再試行"
 }

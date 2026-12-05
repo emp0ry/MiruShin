@@ -26,6 +26,9 @@ class AniListMediaTagInfo {
   final bool isAdult;
 }
 
+/// Personal score on the viewer's favourite media, normalized to 100 points.
+const aniListFavouritePersonalScoreKey = 'anilist_favourite_personal_score';
+
 class AniListApiClient {
   static const Duration defaultReceiveTimeout = Duration(seconds: 30);
   static const Duration defaultTimeoutRetryDelay = Duration(seconds: 1);
@@ -1338,49 +1341,37 @@ class AniListApiClient {
       ) {
         User(id: \$userId) {
           favourites {
-            anime(page: \$page) @include(if: \$withAnime) {
+            anime(page: \$page, perPage: 25) @include(if: \$withAnime) {
               pageInfo { hasNextPage total }
               nodes {
-                id
-                idMal
-                type
-                title { romaji english native userPreferred }
-                coverImage { extraLarge large }
-                isFavourite
-                siteUrl
+                $_favouriteMediaFields
               }
             }
-            manga(page: \$page) @include(if: \$withManga) {
+            manga(page: \$page, perPage: 25) @include(if: \$withManga) {
               pageInfo { hasNextPage total }
               nodes {
-                id
-                idMal
-                type
-                title { romaji english native userPreferred }
-                coverImage { extraLarge large }
-                isFavourite
-                siteUrl
+                $_favouriteMediaFields
               }
             }
-            characters(page: \$page) @include(if: \$withCharacters) {
+            characters(page: \$page, perPage: 25) @include(if: \$withCharacters) {
               pageInfo { hasNextPage total }
               nodes {
                 id
-                name { userPreferred full native }
+                name { userPreferred full native alternative }
                 image { large }
                 siteUrl
               }
             }
-            staff(page: \$page) @include(if: \$withStaff) {
+            staff(page: \$page, perPage: 25) @include(if: \$withStaff) {
               pageInfo { hasNextPage total }
               nodes {
                 id
-                name { userPreferred full native }
+                name { userPreferred full native alternative }
                 image { large }
                 siteUrl
               }
             }
-            studios(page: \$page) @include(if: \$withStudios) {
+            studios(page: \$page, perPage: 25) @include(if: \$withStudios) {
               pageInfo { hasNextPage total }
               nodes {
                 id
@@ -1431,7 +1422,7 @@ class AniListApiClient {
               .map((Map<String, dynamic> json) {
                 return switch (kind) {
                   AniListFavouriteKind.anime ||
-                  AniListFavouriteKind.manga => _mediaFromJson(json),
+                  AniListFavouriteKind.manga => _favouriteMediaFromJson(json),
                   AniListFavouriteKind.characters => _namedNodeFromJson(
                     json,
                     'character',
@@ -1448,7 +1439,11 @@ class AniListApiClient {
               })
               .toList(growable: false);
     return AniListPagedChunk<MediaItem>(
-      items: items,
+      items:
+          kind == AniListFavouriteKind.anime ||
+              kind == AniListFavouriteKind.manga
+          ? await localizeCatalogTitles(items)
+          : items,
       hasNextPage: _pageHasNext(connection['pageInfo']),
       total: _pageTotal(connection['pageInfo']),
     );
@@ -3056,6 +3051,24 @@ class AniListApiClient {
     );
   }
 
+  MediaItem _favouriteMediaFromJson(Map<String, dynamic> json) {
+    final item = _mediaFromJson(json);
+    final personalScore = _int(_nested(json, ['mediaListEntry', 'score']));
+    final preferred = _nestedString(json, ['title', 'userPreferred']).trim();
+    return item.copyWith(
+      title: item.title.isEmpty ? preferred : item.title,
+      aliases: {
+        ...item.aliases,
+        if (preferred.isNotEmpty) preferred,
+      }.toList(growable: false),
+      externalIds: {
+        ...item.externalIds,
+        if (personalScore > 0)
+          aniListFavouritePersonalScoreKey: personalScore.toString(),
+      },
+    );
+  }
+
   MediaItem _namedNodeFromJson(Map<String, dynamic> json, String kind) {
     final int id = _int(json['id']);
     final String preferred = _nestedString(json, const <String>[
@@ -3072,6 +3085,7 @@ class AniListApiClient {
     final List<String> aliases = <String>{
       full,
       native,
+      ..._stringList(_nested(json, ['name', 'alternative'])),
       ..._stringList(json['primaryOccupations']),
     }.where((String value) => value.trim().isNotEmpty).toList(growable: false);
     return MediaItem(
@@ -3480,6 +3494,25 @@ class AniListApiClient {
         .whereType<MediaSeason>()
         .toList(growable: false);
   }
+
+  static const String _favouriteMediaFields = '''
+    id
+    idMal
+    type
+    title { romaji english native userPreferred }
+    coverImage { extraLarge large medium }
+    synonyms
+    averageScore
+    genres
+    format
+    status
+    popularity
+    countryOfOrigin
+    startDate { year month day }
+    mediaListEntry { score(format: POINT_100) }
+    isFavourite
+    siteUrl
+  ''';
 
   static const String _mediaFields = '''
     id

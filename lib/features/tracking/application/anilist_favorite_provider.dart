@@ -12,6 +12,32 @@ final anilistFavoriteProvider =
       AniListFavoriteController.new,
     );
 
+/// Newly favourited media can appear immediately while AniList is syncing.
+final aniListRecentlyFavouritedItemsProvider =
+    NotifierProvider<AniListRecentlyFavouritedItems, Map<String, MediaItem>>(
+      AniListRecentlyFavouritedItems.new,
+    );
+
+class AniListRecentlyFavouritedItems extends Notifier<Map<String, MediaItem>> {
+  @override
+  Map<String, MediaItem> build() {
+    ref.watch(settingsProvider.select((settings) => settings.anilistViewerId));
+    return const {};
+  }
+
+  void record(MediaItem item, bool favourite) {
+    final id = aniListMediaIdOf(item);
+    if (id == null) return;
+    final next = Map<String, MediaItem>.of(state);
+    if (favourite) {
+      next[id.toString()] = item;
+    } else {
+      next.remove(id.toString());
+    }
+    state = next;
+  }
+}
+
 final _canonicalFavoritesProvider =
     StreamProvider<List<LocalMediaFavoriteState>>((ref) async* {
       final repository = ref.watch(canonicalLibraryRepositoryProvider);
@@ -70,6 +96,9 @@ class AniListFavoriteController extends Notifier<Map<String, bool>> {
     };
     final int? mediaId = aniListMediaIdOf(item);
     if (mediaId != null) {
+      ref
+          .read(aniListRecentlyFavouritedItemsProvider.notifier)
+          .record(item, next);
       ref.invalidate(anilistMediaFavoriteStatusProvider(mediaId));
     }
   }
