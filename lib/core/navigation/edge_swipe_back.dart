@@ -3,15 +3,9 @@ import 'package:flutter/material.dart';
 /// Adds an iOS-style "swipe from the left edge to go back" gesture on top of
 /// [child].
 ///
-/// The app's routes use a custom fade/slide transition (see `_fadePage` in the
-/// router) rather than [CupertinoPageRoute], so Flutter's built-in interactive
-/// back-swipe is not available. This widget restores that affordance on touch
-/// devices: a horizontal drag that *starts* within [edgeWidth] of the left edge
-/// and travels far enough (or fast enough) to the right invokes [onBack].
-///
-/// Only the thin left-edge strip claims the horizontal-drag gesture, so
-/// horizontally scrolling content (carousels, sliders) elsewhere on the page is
-/// left untouched.
+/// This is the shell's fallback for top-level destinations and routes with
+/// motion disabled. Native iOS routes handle their own interactive back swipe.
+/// Only drags that start within [edgeWidth] of the leading edge are captured.
 class EdgeSwipeBack extends StatefulWidget {
   const EdgeSwipeBack({
     required this.child,
@@ -44,21 +38,23 @@ class _EdgeSwipeBackState extends State<EdgeSwipeBack> {
   static const double _velocityThreshold = 700;
 
   double _dragExtent = 0;
+  double _direction = 1;
   bool _tracking = false;
 
   void _onStart(DragStartDetails details) {
     _tracking = true;
     _dragExtent = 0;
+    _direction = Directionality.of(context) == TextDirection.rtl ? -1 : 1;
   }
 
   void _onUpdate(DragUpdateDetails details) {
-    if (_tracking) _dragExtent += details.delta.dx;
+    if (_tracking) _dragExtent += _direction * details.delta.dx;
   }
 
   void _onEnd(DragEndDetails details) {
     if (!_tracking) return;
     _tracking = false;
-    final double velocity = details.velocity.pixelsPerSecond.dx;
+    final double velocity = _direction * details.velocity.pixelsPerSecond.dx;
     final bool farEnough = _dragExtent >= _distanceThreshold;
     final bool fastEnough = velocity >= _velocityThreshold && _dragExtent > 0;
     if (farEnough || fastEnough) {
@@ -73,8 +69,8 @@ class _EdgeSwipeBackState extends State<EdgeSwipeBack> {
     return Stack(
       children: <Widget>[
         widget.child,
-        Positioned(
-          left: 0,
+        PositionedDirectional(
+          start: 0,
           top: 0,
           bottom: 0,
           width: widget.edgeWidth,

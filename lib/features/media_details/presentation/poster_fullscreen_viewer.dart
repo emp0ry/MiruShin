@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation/app_page_transition.dart';
 import 'artwork_export.dart';
 
 const ValueKey<String> posterFullscreenViewerKey = ValueKey<String>(
@@ -112,7 +113,7 @@ Future<void> _showNetworkImageFullscreenViewer(
 }) {
   final source = imageUrl.trim();
   final preview = previewImageUrl?.trim();
-  return _showArtworkDialog(
+  return showImmersiveArtwork(
     context,
     (_) => _NetworkArtworkViewer(
       title: title,
@@ -225,7 +226,7 @@ Future<void> showPosterFullscreenViewer(
   required String title,
   required Widget poster,
   PosterDownloadCallback? onDownload,
-}) => _showArtworkDialog(
+}) => showImmersiveArtwork(
   context,
   (_) => PosterFullscreenViewer(
     title: title,
@@ -233,27 +234,6 @@ Future<void> showPosterFullscreenViewer(
     onDownload: onDownload,
   ),
 );
-
-Future<void> _showArtworkDialog(BuildContext context, WidgetBuilder content) {
-  return showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    barrierColor: Colors.black,
-    transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (dialogContext, _, _) => Material(
-      color: Colors.black,
-      child: Builder(builder: content),
-    ),
-    transitionBuilder:
-        (
-          BuildContext context,
-          Animation<double> animation,
-          Animation<double> secondaryAnimation,
-          Widget child,
-        ) => FadeTransition(opacity: animation, child: child),
-  );
-}
 
 class PosterFullscreenViewer extends StatefulWidget {
   const PosterFullscreenViewer({

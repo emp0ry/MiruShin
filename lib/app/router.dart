@@ -28,7 +28,6 @@ import '../features/watch_party/presentation/watch_party_screen.dart';
 import '../shared/models/media_item.dart';
 import 'app_routes.dart';
 import 'navigation/app_page_transition.dart';
-import 'theme/app_animations.dart';
 import 'theme/app_theme.dart';
 
 /// Root navigator key, so context-less services (e.g. the Cloudflare challenge
@@ -48,22 +47,21 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
     GoRoute(
       path: AppRoutes.watchPlay,
       pageBuilder: (BuildContext context, GoRouterState state) =>
-          _playerPage(context, state),
+          _playerPage(state),
     ),
     GoRoute(
       path: AppRoutes.watchParty,
       pageBuilder: (BuildContext context, GoRouterState state) =>
-          _appPage(context, state, const WatchPartyScreen()),
+          _appPage(state, const WatchPartyScreen()),
     ),
     GoRoute(
       path: AppRoutes.watchPartyCreate,
       pageBuilder: (BuildContext context, GoRouterState state) =>
-          _appPage(context, state, const CreateRoomScreen()),
+          _appPage(state, const CreateRoomScreen()),
     ),
     GoRoute(
       path: AppRoutes.watchPartyJoin,
       pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-        context,
         state,
         JoinRoomScreen(
           invite: state.extra is WatchPartyInvite
@@ -73,33 +71,35 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
       ),
     ),
     ShellRoute(
-      builder: (BuildContext context, GoRouterState state, Widget child) {
+      pageBuilder: (BuildContext context, GoRouterState state, Widget child) {
         final String currentLocation = state.uri.path;
-        return ResponsiveScaffold(
-          currentLocation: currentLocation,
-          topOverlay: const StartupUpdatePopup(),
-          onDestinationSelected: (String location) {
-            if (currentLocation != location) {
-              context.go(location);
-            }
-          },
-          child: child,
+        return AppPage<void>(
+          key: state.pageKey,
+          motion: AppPageMotion.destination,
+          child: ResponsiveScaffold(
+            currentLocation: currentLocation,
+            topOverlay: const StartupUpdatePopup(),
+            onDestinationSelected: (String location) {
+              if (currentLocation != location) {
+                context.go(location);
+              }
+            },
+            child: child,
+          ),
         );
       },
       routes: <RouteBase>[
         GoRoute(
           path: AppRoutes.board,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             const BoardPage(),
-            motion: AppPageMotion.fadeThrough,
+            motion: AppPageMotion.destination,
           ),
         ),
         GoRoute(
           path: AppRoutes.discovery,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             DiscoveryPage(
               initialType: _mediaTypeFromQuery(
@@ -109,13 +109,12 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
               focusSearch: state.uri.queryParameters['focus'] == 'search',
               initialAniListKind: state.uri.queryParameters['kind'],
             ),
-            motion: AppPageMotion.fadeThrough,
+            motion: AppPageMotion.destination,
           ),
         ),
         GoRoute(
           path: AppRoutes.library,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             LibraryPage(
               initialManga: switch (state.uri.queryParameters['type']) {
@@ -124,77 +123,69 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
                 _ => null,
               },
             ),
-            motion: AppPageMotion.fadeThrough,
+            motion: AppPageMotion.destination,
           ),
         ),
         GoRoute(
           path: AppRoutes.calendar,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             const CalendarPage(),
-            motion: AppPageMotion.fadeThrough,
+            motion: AppPageMotion.destination,
           ),
         ),
         GoRoute(
           path: AppRoutes.addons,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             const AddonsPage(),
-            motion: AppPageMotion.fadeThrough,
+            motion: AppPageMotion.destination,
           ),
         ),
         GoRoute(
           path: AppRoutes.addonsSources,
           pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const SourcesPage()),
+              _appPage(state, const SourcesPage()),
         ),
         GoRoute(
           path: AppRoutes.settings,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             const SettingsPage(),
-            motion: AppPageMotion.fadeThrough,
+            motion: AppPageMotion.destination,
           ),
         ),
         GoRoute(
           path: AppRoutes.librarySync,
           pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const LibrarySyncPage()),
+              _appPage(state, const LibrarySyncPage()),
         ),
         GoRoute(
           path: AppRoutes.libraryImport,
-          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
-            state,
-            const LibrarySyncPage(accountReview: true),
-          ),
+          pageBuilder: (BuildContext context, GoRouterState state) =>
+              _appPage(state, const LibrarySyncPage(accountReview: true)),
         ),
         GoRoute(
           path: AppRoutes.profile,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             const ProfilePage(),
-            motion: AppPageMotion.fadeThrough,
+            motion: AppPageMotion.destination,
           ),
         ),
         GoRoute(
           path: AppRoutes.notifications,
           pageBuilder: (context, state) =>
-              _appPage(context, state, const NotificationInbox()),
+              _appPage(state, const NotificationInbox()),
         ),
         GoRoute(
           path: AppRoutes.profileActivities,
           pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const ProfileActivitiesPage()),
+              _appPage(state, const ProfileActivitiesPage()),
         ),
         GoRoute(
           path: AppRoutes.profileFavourites,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             ProfileFavouritesPage(
               initialCategory: state.uri.queryParameters['category'],
@@ -204,12 +195,11 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         GoRoute(
           path: AppRoutes.profileFeed,
           pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const ProfileFeedPage()),
+              _appPage(state, const ProfileFeedPage()),
         ),
         GoRoute(
           path: AppRoutes.profileSocial,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
-            context,
             state,
             ProfileSocialPage(
               followers: state.uri.queryParameters['tab'] == 'followers',
@@ -219,24 +209,24 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         GoRoute(
           path: AppRoutes.profileStatistics,
           pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const ProfileStatisticsPage()),
+              _appPage(state, const ProfileStatisticsPage()),
         ),
         GoRoute(
           path: AppRoutes.profileReviews,
           pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const ProfileReviewsPage()),
+              _appPage(state, const ProfileReviewsPage()),
         ),
         GoRoute(
           path: AppRoutes.profileSettings,
           pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(context, state, const ProfileAniListSettingsPage()),
+              _appPage(state, const ProfileAniListSettingsPage()),
         ),
         GoRoute(
           path: AppRoutes.profileUser,
           pageBuilder: (BuildContext context, GoRouterState state) {
             final int userId =
                 int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-            return _appPage(context, state, ProfileUserPage(userId: userId));
+            return _appPage(state, ProfileUserPage(userId: userId));
           },
         ),
         GoRoute(
@@ -266,7 +256,6 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
                     _ => ProfileUserPage(userId: userId),
                   };
             return _appPage(
-              context,
               state,
               KeyedSubtree(
                 key: ValueKey((
@@ -287,7 +276,6 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
               state.pathParameters['id'] ?? '',
             );
             return _appPage(
-              context,
               state,
               MediaDetailsPage(
                 id: id,
@@ -305,7 +293,6 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
               state.pathParameters['id'] ?? '',
             );
             return _appPage(
-              context,
               state,
               WatchPage(
                 id: id,
@@ -323,7 +310,6 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
               state.pathParameters['id'] ?? '',
             );
             return _appPage(
-              context,
               state,
               OfflineTitlePage(
                 mediaId: id,
@@ -337,14 +323,10 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
   ],
 );
 
-CustomTransitionPage<void> _playerPage(
-  BuildContext context,
-  GoRouterState state,
-) {
+Page<void> _playerPage(GoRouterState state) {
   if (state.extra is DirectPlayerRouteArgs) {
     final DirectPlayerRouteArgs args = state.extra! as DirectPlayerRouteArgs;
     return _appPage(
-      context,
       state,
       _PlaybackTheme(
         child: PlayerPage(
@@ -352,17 +334,16 @@ CustomTransitionPage<void> _playerPage(
           startInFullscreen: args.startInFullscreen,
         ),
       ),
-      motion: AppPageMotion.immersiveFade,
+      motion: AppPageMotion.immersive,
     );
   }
   if (state.extra is MediaPlaybackItem) {
     return _appPage(
-      context,
       state,
       _PlaybackTheme(
         child: PlayerPage(item: state.extra! as MediaPlaybackItem),
       ),
-      motion: AppPageMotion.immersiveFade,
+      motion: AppPageMotion.immersive,
     );
   }
   final PlayerRouteArgs? args = state.extra is PlayerRouteArgs
@@ -370,10 +351,9 @@ CustomTransitionPage<void> _playerPage(
       : null;
   if (args == null) {
     return _appPage(
-      context,
       state,
       const SizedBox.shrink(),
-      motion: AppPageMotion.immersiveFade,
+      motion: AppPageMotion.immersive,
     );
   }
   final MediaPlaybackItem item = MediaPlaybackItem.fromBundle(
@@ -387,7 +367,6 @@ CustomTransitionPage<void> _playerPage(
     initialQualityId: args.initialQualityId,
   );
   return _appPage(
-    context,
     state,
     _PlaybackTheme(
       child: PlayerPage(
@@ -397,7 +376,7 @@ CustomTransitionPage<void> _playerPage(
         preferredPlaybackRoute: args.preferredPlaybackRoute,
       ),
     ),
-    motion: AppPageMotion.immersiveFade,
+    motion: AppPageMotion.immersive,
   );
 }
 
@@ -435,36 +414,11 @@ MediaType? _mediaTypeFromQuery(String? value) {
   return null;
 }
 
-CustomTransitionPage<void> _appPage(
-  BuildContext context,
+Page<void> _appPage(
   GoRouterState state,
   Widget child, {
-  AppPageMotion motion = AppPageMotion.sharedAxis,
-}) {
-  final bool reduceMotion = AppAnimations.reduceMotion(context);
-  return CustomTransitionPage<void>(
-    key: state.pageKey,
-    child: child,
-    transitionDuration: reduceMotion ? Duration.zero : AppAnimations.page,
-    reverseTransitionDuration: reduceMotion
-        ? Duration.zero
-        : AppAnimations.pageReverse,
-    transitionsBuilder:
-        (
-          BuildContext context,
-          Animation<double> animation,
-          Animation<double> secondaryAnimation,
-          Widget child,
-        ) {
-          return AppPageTransition(
-            animation: animation,
-            secondaryAnimation: secondaryAnimation,
-            motion: motion,
-            child: child,
-          );
-        },
-  );
-}
+  AppPageMotion motion = AppPageMotion.drillIn,
+}) => AppPage<void>(key: state.pageKey, motion: motion, child: child);
 
 class PlayerRouteArgs {
   const PlayerRouteArgs({

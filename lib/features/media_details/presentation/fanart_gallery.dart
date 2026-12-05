@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation/app_page_transition.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
@@ -246,29 +247,13 @@ Future<void> showFanartGalleryViewer(
   required String mediaTitle,
 }) {
   if (images.isEmpty) return Future<void>.value();
-  return showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    barrierColor: Colors.black,
-    transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder:
-        (
-          BuildContext context,
-          Animation<double> animation,
-          Animation<double> secondaryAnimation,
-        ) => FanartGalleryViewer(
-          images: images,
-          initialIndex: initialIndex,
-          mediaTitle: mediaTitle,
-        ),
-    transitionBuilder:
-        (
-          BuildContext context,
-          Animation<double> animation,
-          Animation<double> secondaryAnimation,
-          Widget child,
-        ) => FadeTransition(opacity: animation, child: child),
+  return showImmersiveArtwork(
+    context,
+    (_) => FanartGalleryViewer(
+      images: images,
+      initialIndex: initialIndex,
+      mediaTitle: mediaTitle,
+    ),
   );
 }
 

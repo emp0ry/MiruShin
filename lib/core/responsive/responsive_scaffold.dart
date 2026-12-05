@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/app_routes.dart';
+import '../../app/navigation/app_page_transition.dart';
 import '../../app/theme/app_animations.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../features/catalog/application/catalog_mode.dart';
@@ -130,20 +131,23 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
             Positioned(top: 0, left: 0, right: 0, child: widget.topOverlay),
           ],
         );
-        // On touch phones/tablets, let a swipe from the left edge navigate back
-        // (the routes use a custom transition, so Flutter's interactive
-        // back-swipe isn't available). Mirrors the BACK behaviour in the
-        // PopScope below: pop a pushed route, otherwise return to the home tab.
+        final GoRouter router = GoRouter.of(context);
+        final bool atHome =
+            currentLocation == AppRoutes.board || currentLocation == '/';
+        // iOS routes handle their own interactive pop. The shell still
+        // handles an edge swipe from a top-level tab or with reduced motion.
         final bool swipeBackEnabled =
             !isTv &&
-            (defaultTargetPlatform == TargetPlatform.android ||
-                defaultTargetPlatform == TargetPlatform.iOS);
+            !kIsWeb &&
+            switch (Theme.of(context).platform) {
+              TargetPlatform.android => true,
+              TargetPlatform.iOS =>
+                !router.canPop() || !usesInteractiveAppBack(context),
+              _ => false,
+            };
         content = EdgeSwipeBack(
           enabled: swipeBackEnabled,
           onBack: () {
-            final GoRouter router = GoRouter.of(context);
-            final bool atHome =
-                currentLocation == AppRoutes.board || currentLocation == '/';
             if (router.canPop()) {
               router.pop();
             } else if (!atHome) {
@@ -177,10 +181,6 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
             Expanded(child: content),
           ],
         );
-
-        final GoRouter router = GoRouter.of(context);
-        final bool atHome =
-            currentLocation == AppRoutes.board || currentLocation == '/';
 
         return PopScope<void>(
           // Only let the system pop (which exits the app) when we are on the

@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
-import '../../../app/theme/app_animations.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
@@ -140,34 +139,7 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const CatalogOfflineBanner(),
-            AnimatedSwitcher(
-              duration: AppAnimations.duration(context, AppAnimations.medium),
-              switchInCurve: AppAnimations.emphasized,
-              switchOutCurve: AppAnimations.exit,
-              layoutBuilder:
-                  (Widget? currentChild, List<Widget> previousChildren) {
-                    return Stack(
-                      alignment: Alignment.topCenter,
-                      children: <Widget>[...previousChildren, ?currentChild],
-                    );
-                  },
-              transitionBuilder: (Widget child, Animation<double> animation) {
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.012),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
-                  ),
-                );
-              },
-              child: pageState,
-            ),
-          ],
+          children: <Widget>[const CatalogOfflineBanner(), pageState],
         ),
       ),
     );

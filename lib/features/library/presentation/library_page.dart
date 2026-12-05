@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
+import '../../../app/theme/app_animations.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
@@ -233,8 +234,9 @@ class LibraryPage extends ConsumerStatefulWidget {
 }
 
 class _LibraryPageState extends ConsumerState<LibraryPage>
-    with SingleTickerProviderStateMixin {
-  late final TabController _mainTab;
+    with TickerProviderStateMixin {
+  TabController? _mainTabController;
+  TabController get _mainTab => _mainTabController!;
   Timer? _drivePoll;
   late final AppLifecycleListener _driveLifecycle;
   bool _foreground = true;
@@ -243,11 +245,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
   @override
   void initState() {
     super.initState();
-    _mainTab = TabController(
-      length: 2,
-      vsync: this,
-      initialIndex: widget.initialManga == true ? 1 : 0,
-    );
     _driveLifecycle = AppLifecycleListener(
       onResume: () {
         _foreground = true;
@@ -260,6 +257,21 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
       const Duration(seconds: 12),
       (_) => _pullDriveChanges(),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final duration = AppAnimations.duration(context, AppAnimations.quick);
+    final previous = _mainTabController;
+    if (previous?.animationDuration == duration) return;
+    _mainTabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: previous?.index ?? (widget.initialManga == true ? 1 : 0),
+      animationDuration: duration,
+    );
+    previous?.dispose();
   }
 
   Future<void> _refreshLibrary(String kind) async {
@@ -1326,7 +1338,8 @@ class _AniListView extends ConsumerStatefulWidget {
 
 class _AniListViewState extends ConsumerState<_AniListView>
     with TickerProviderStateMixin {
-  late TabController _tab;
+  TabController? _tabController;
+  TabController get _tab => _tabController!;
   int _activeTabIndex = 0;
 
   // Downloads are videos, so the Downloaded tab is only meaningful for anime.
@@ -1361,37 +1374,54 @@ class _AniListViewState extends ConsumerState<_AniListView>
   }
 
   @override
-  void initState() {
-    super.initState();
-    final List<AniListAnimeListFolder> folders = _viewFolders;
-    _activeTabIndex = _defaultFolderIndex(folders, widget.defaultPage);
-    _tab = TabController(
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final duration = AppAnimations.duration(context, AppAnimations.quick);
+    final previous = _tabController;
+    if (previous?.animationDuration == duration) return;
+    final folders = _viewFolders;
+    _replaceTabController(
       length: folders.length + _extraTabCount,
-      vsync: this,
-      initialIndex: _activeTabIndex,
+      index:
+          previous?.index ?? _defaultFolderIndex(folders, widget.defaultPage),
+      duration: duration,
     );
-    _tab.addListener(_handleTabChanged);
   }
 
   @override
   void didUpdateWidget(_AniListView old) {
     super.didUpdateWidget(old);
-    final List<AniListAnimeListFolder> folders = _viewFolders;
-    final int nextLength = folders.length + _extraTabCount;
+    final folders = _viewFolders;
+    final nextLength = folders.length + _extraTabCount;
+    final defaultChanged = old.defaultPage != widget.defaultPage;
     if (_tab.length != nextLength) {
-      final int prev = old.defaultPage != widget.defaultPage
-          ? _defaultFolderIndex(folders, widget.defaultPage)
-          : _tab.index.clamp(0, nextLength - 1);
-      _tab.removeListener(_handleTabChanged);
-      _tab.dispose();
-      _tab = TabController(length: nextLength, vsync: this, initialIndex: prev);
-      _activeTabIndex = prev;
-      _tab.addListener(_handleTabChanged);
-    } else if (old.defaultPage != widget.defaultPage) {
+      _replaceTabController(
+        length: nextLength,
+        index: defaultChanged
+            ? _defaultFolderIndex(folders, widget.defaultPage)
+            : _tab.index.clamp(0, nextLength - 1),
+        duration: _tab.animationDuration,
+      );
+    } else if (defaultChanged) {
       _tab.animateTo(_defaultFolderIndex(folders, widget.defaultPage));
-    } else if (_activeTabIndex >= nextLength) {
-      _activeTabIndex = nextLength - 1;
     }
+  }
+
+  void _replaceTabController({
+    required int length,
+    required int index,
+    required Duration duration,
+  }) {
+    _tabController
+      ?..removeListener(_handleTabChanged)
+      ..dispose();
+    _tabController = TabController(
+      length: length,
+      vsync: this,
+      initialIndex: index,
+      animationDuration: duration,
+    )..addListener(_handleTabChanged);
+    _activeTabIndex = index;
   }
 
   @override

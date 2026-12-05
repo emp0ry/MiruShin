@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation/app_page_transition.dart';
 import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
@@ -1145,8 +1146,8 @@ void _showSnack(BuildContext context, String message) {
 extension _OpenSourceModules on BuildContext {
   void openSourceModules(AddonSource source) {
     Navigator.of(this).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext context) => SourceModulesPage(source: source),
+      appPageRoute<void>(
+        (BuildContext context) => SourceModulesPage(source: source),
       ),
     );
   }

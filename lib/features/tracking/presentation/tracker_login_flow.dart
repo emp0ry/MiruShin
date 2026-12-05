@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation/app_page_transition.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../settings/application/settings_state.dart';
 import '../application/tracker_library_provider.dart';
@@ -215,8 +216,8 @@ Future<OAuthCodeResult?> _obtainAuthCode({
     );
   } else if (_isMobile) {
     result = await Navigator.of(context).push<OAuthCodeResult>(
-      MaterialPageRoute<OAuthCodeResult>(
-        builder: (BuildContext ctx) => OAuthCodeWebViewPage(
+      appPageRoute<OAuthCodeResult>(
+        (BuildContext ctx) => OAuthCodeWebViewPage(
           authUrl: authUri.toString(),
           redirectUri: redirectUri,
           title: title,

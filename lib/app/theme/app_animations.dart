@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 abstract final class AppAnimations {
   static const Duration quick = Duration(milliseconds: 140);
   static const Duration medium = Duration(milliseconds: 240);
-  static const Duration page = Duration(milliseconds: 340);
-  static const Duration pageReverse = Duration(milliseconds: 260);
 
   static const Curve standard = Curves.easeOutCubic;
   static const Curve emphasized = Cubic(0.16, 1, 0.3, 1);

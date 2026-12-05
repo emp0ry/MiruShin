@@ -667,46 +667,43 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
             ),
           ),
           const SizedBox(height: AppSpacing.xl),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            child: _failedTabs.contains(_tab)
-                ? _ProfileRetry(
-                    label: 'Could not load social activity',
-                    onRetry: () => _loadTab(_tab),
-                  )
-                : switch (_tab) {
-                    0 => _SocialSection(
-                      key: const ValueKey<String>('following'),
-                      title: 'Following',
-                      items: _followingItems,
-                      loading: _followingLoading || !_startedTabs.contains(0),
-                      hasMore: _followingHasMore,
-                      onLoadMore: () => _loadFollowing(_followingPage + 1),
-                    ),
-                    1 => _SocialSection(
-                      key: const ValueKey<String>('followers'),
-                      title: 'Followers',
-                      items: _followerItems,
-                      loading: _followerLoading || !_startedTabs.contains(1),
-                      hasMore: _followerHasMore,
-                      onLoadMore: () => _loadFollowers(_followerPage + 1),
-                    ),
-                    2 => _ForumThreadSection(
-                      key: const ValueKey<String>('threads'),
-                      items: _threadItems,
-                      loading: _threadLoading || !_startedTabs.contains(2),
-                      hasMore: _threadHasMore,
-                      onLoadMore: () => _loadThreads(_threadPage + 1),
-                    ),
-                    _ => _ForumCommentSection(
-                      key: const ValueKey<String>('comments'),
-                      items: _commentItems,
-                      loading: _commentLoading || !_startedTabs.contains(3),
-                      hasMore: _commentHasMore,
-                      onLoadMore: () => _loadComments(_commentPage + 1),
-                    ),
-                  },
-          ),
+          _failedTabs.contains(_tab)
+              ? _ProfileRetry(
+                  label: 'Could not load social activity',
+                  onRetry: () => _loadTab(_tab),
+                )
+              : switch (_tab) {
+                  0 => _SocialSection(
+                    key: const ValueKey<String>('following'),
+                    title: 'Following',
+                    items: _followingItems,
+                    loading: _followingLoading || !_startedTabs.contains(0),
+                    hasMore: _followingHasMore,
+                    onLoadMore: () => _loadFollowing(_followingPage + 1),
+                  ),
+                  1 => _SocialSection(
+                    key: const ValueKey<String>('followers'),
+                    title: 'Followers',
+                    items: _followerItems,
+                    loading: _followerLoading || !_startedTabs.contains(1),
+                    hasMore: _followerHasMore,
+                    onLoadMore: () => _loadFollowers(_followerPage + 1),
+                  ),
+                  2 => _ForumThreadSection(
+                    key: const ValueKey<String>('threads'),
+                    items: _threadItems,
+                    loading: _threadLoading || !_startedTabs.contains(2),
+                    hasMore: _threadHasMore,
+                    onLoadMore: () => _loadThreads(_threadPage + 1),
+                  ),
+                  _ => _ForumCommentSection(
+                    key: const ValueKey<String>('comments'),
+                    items: _commentItems,
+                    loading: _commentLoading || !_startedTabs.contains(3),
+                    hasMore: _commentHasMore,
+                    onLoadMore: () => _loadComments(_commentPage + 1),
+                  ),
+                },
         ],
       ),
     );

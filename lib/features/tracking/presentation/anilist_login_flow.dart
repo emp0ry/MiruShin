@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation/app_page_transition.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../settings/application/settings_state.dart';
@@ -42,8 +43,8 @@ Future<void> loginAniList(BuildContext context, WidgetRef ref) async {
       oauth = await _loginOnWeb(context, oauthService, clientId);
     } else if (isMobile) {
       oauth = await Navigator.of(context).push<AniListOAuthResult>(
-        MaterialPageRoute<AniListOAuthResult>(
-          builder: (BuildContext ctx) => AniListLoginPage(
+        appPageRoute<AniListOAuthResult>(
+          (BuildContext ctx) => AniListLoginPage(
             authUrl: oauthService
                 .buildImplicitAuthUri(clientId: clientId)
                 .toString(),
