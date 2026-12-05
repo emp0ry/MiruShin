@@ -1,0 +1,419 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mirushin/app/app_routes.dart';
+import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
+import 'package:mirushin/features/profile/domain/anilist_profile_models.dart';
+import 'package:mirushin/features/profile/presentation/profile_page.dart';
+import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
+import 'package:mirushin/shared/models/media_item.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUpAll(() async => AppLocalizations.load(const Locale('en')));
+
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'puts activity metadata above distinct tracking, post, and message cards',
+    (tester) async {
+      await _pumpPage(tester, _ActivityClient(), size: const Size(1280, 900));
+      final item = find.byKey(const ValueKey(30));
+      final header = find.descendant(
+        of: item,
+        matching: find.byKey(const ValueKey('activity-header')),
+      );
+      final card = find.descendant(
+        of: item,
+        matching: find.byKey(const ValueKey('activity-content')),
+      );
+      expect(
+        tester.getBottomLeft(header).dy,
+        lessThan(tester.getTopLeft(card).dy),
+      );
+      expect(
+        find.descendant(
+          of: header,
+          matching: find.textContaining('Anime update'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('Watched episode 8')),
+        findsOneWidget,
+      );
+      expect(find.text('Far Horizon'), findsOneWidget);
+      expect(find.text('Read chapter 42'), findsOneWidget);
+      expect(find.byTooltip('Pinned activity'), findsOneWidget);
+      expect(find.byTooltip('Private message'), findsOneWidget);
+      final actions = find.descendant(
+        of: item,
+        matching: find.byKey(const ValueKey('activity-actions')),
+      );
+      final title = find.text('Far Horizon');
+      expect(
+        tester.getTopLeft(actions).dx,
+        greaterThan(tester.getTopLeft(title).dx),
+      );
+      expect(
+        tester.getBottomRight(actions).dy,
+        lessThanOrEqualTo(tester.getBottomRight(card).dy),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey(10)),
+          matching: find.text('Haru'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Far Horizon'));
+      await tester.pumpAndSettle();
+      expect(find.text('Opened anilist:30'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'uses the latest category response and searches loaded and older activities',
+    (tester) async {
+      final lateAnime = Completer<AniListPagedChunk<AniListActivity>>();
+      final client = _ActivityClient()..animeOverride = lateAnime.future;
+      await _pumpPage(tester, client, size: const Size(1280, 900));
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Anime'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Manga'));
+      await tester.pumpAndSettle();
+      expect(find.text('Moon Letters'), findsOneWidget);
+      lateAnime.complete(_chunk([_anime]));
+      await tester.pumpAndSettle();
+      expect(find.text('Moon Letters'), findsOneWidget);
+      expect(find.text('Far Horizon'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'tsuki 42');
+      await tester.pumpAndSettle();
+      expect(find.text('Moon Letters'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'long ago');
+      await tester.pumpAndSettle();
+      expect(find.text('No matching activities'), findsOneWidget);
+      expect(client.calls, isNot(contains(('MANGA_LIST', 2))));
+      await tester.tap(find.text('Search older activities'));
+      await tester.pumpAndSettle();
+      expect(client.calls, contains(('MANGA_LIST', 2)));
+      expect(find.text('Long Ago'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'updates reactions and keeps the composer available on a narrow screen',
+    (tester) async {
+      final client = _ActivityClient();
+      await _pumpPage(tester, client);
+      final item = find.byKey(const ValueKey(30));
+      Finder within(Finder child) => find.descendant(of: item, matching: child);
+
+      await tester.tap(within(find.byTooltip('Like')));
+      await tester.pumpAndSettle();
+      expect(client.liked, [30]);
+      expect(within(find.byTooltip('Unlike')), findsOneWidget);
+      expect(within(find.text('5')), findsOneWidget);
+
+      await tester.tap(within(find.byTooltip('Subscribe')));
+      await tester.pumpAndSettle();
+      expect(client.subscriptions, [(30, true)]);
+      expect(within(find.byTooltip('Unsubscribe')), findsOneWidget);
+
+      await tester.tap(find.byTooltip('New Post'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        '  A new update  ',
+      );
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Post'));
+      await tester.pumpAndSettle();
+      expect(client.post, 'A new update');
+      expect(find.text('A new update'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('keeps compact filters level with search on a short phone', (
+    tester,
+  ) async {
+    final client = _ActivityClient();
+    await _pumpPage(tester, client, size: const Size(320, 620));
+    final filter = find.byTooltip('Filter activities');
+    final search = find.byType(TextField);
+    expect(
+      tester.getSize(filter).height,
+      closeTo(tester.getSize(search).height, 1),
+    );
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Messages'));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains(('MESSAGE', 1)));
+    expect(find.text('That chapter was wonderful.'), findsOneWidget);
+    expect(find.text('Far Horizon'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'long media titles and wrapped actions leave older pages reachable',
+    (tester) async {
+      const longTitle =
+          'Far Horizon and the Unfinished Chronicle of the Northern Plateau';
+      final longUpdate = AniListActivity(
+        id: 70,
+        type: 'ANIME_LIST',
+        primaryUser: const AniListUserSnippet(
+          id: 4,
+          name: 'Haru of the Midnight Library',
+        ),
+        media: _media(70, longTitle),
+        statusLabel: 'watched episode',
+        progressLabel: '42–49',
+        likeCount: 34567,
+        replyCount: 156,
+        createdAt: _date,
+        siteUrl: 'https://anilist.co/activity/70',
+      );
+      final client = _ActivityClient()
+        ..allOverride = _chunk([longUpdate, _post, _message], more: true);
+      await _pumpPage(
+        tester,
+        client,
+        size: const Size(320, 560),
+        textScale: 1.55,
+      );
+      final item = find.byKey(const ValueKey(70));
+      final actions = find.descendant(
+        of: item,
+        matching: find.byKey(const ValueKey('activity-actions')),
+      );
+      final title = find.text(longTitle);
+      expect(tester.widget<Text>(title).maxLines, isNull);
+      expect(
+        tester.getBottomLeft(title).dy,
+        lessThan(tester.getTopLeft(actions).dy),
+      );
+      expect(tester.takeException(), isNull);
+
+      final load = find.text('Load more');
+      await tester.scrollUntilVisible(
+        load,
+        140,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(load.hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomRight(load).dy,
+        lessThan(tester.getBottomRight(find.byType(CustomScrollView)).dy),
+      );
+      await tester.tap(load);
+      await tester.pumpAndSettle();
+      expect(client.calls, contains((null, 2)));
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+Future<void> _pumpPage(
+  WidgetTester tester,
+  _ActivityClient client, {
+  Size size = const Size(390, 844),
+  double textScale = 1,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final router = GoRouter(
+    initialLocation: AppRoutes.profileActivities,
+    overridePlatformDefaultLocation: true,
+    routes: [
+      GoRoute(
+        path: AppRoutes.profileActivities,
+        builder: (_, _) => const Scaffold(body: ProfileActivitiesPage()),
+      ),
+      GoRoute(
+        path: AppRoutes.mediaDetails,
+        builder: (_, state) =>
+            Scaffold(body: Text('Opened ${(state.extra! as MediaItem).id}')),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        aniListViewerIdProvider.overrideWithValue(1),
+        aniListProfileClientProvider.overrideWithValue(client),
+      ],
+      child: MaterialApp.router(
+        routerConfig: router,
+        theme: AppTheme.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const [
+          AppLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+AniListPagedChunk<AniListActivity> _chunk(
+  List<AniListActivity> items, {
+  bool more = false,
+}) => AniListPagedChunk(items: items, hasNextPage: more);
+
+final _date = DateTime.utc(2025, 10, 23, 18, 45);
+const _haru = AniListUserSnippet(id: 1, name: 'Haru');
+const _mika = AniListUserSnippet(id: 2, name: 'Mika');
+
+MediaItem _media(
+  int id,
+  String title, {
+  bool manga = false,
+  List<String> aliases = const [],
+}) => MediaItem(
+  id: 'anilist:$id',
+  title: title,
+  originalTitle: title,
+  overview: '',
+  type: manga ? MediaType.manga : MediaType.anime,
+  year: 2024,
+  posterUrl: '',
+  backdropUrl: '',
+  rating: 0,
+  genres: [],
+  aliases: aliases,
+  sourceProvider: 'AniList',
+  externalIds: {'anilist': '$id'},
+  statusLabel: 'RELEASING',
+);
+
+final _anime = AniListActivity(
+  id: 30,
+  type: 'ANIME_LIST',
+  primaryUser: _haru,
+  media: _media(30, 'Far Horizon'),
+  statusLabel: 'watched episode',
+  progressLabel: '8',
+  likeCount: 4,
+  replyCount: 2,
+  createdAt: _date,
+);
+
+final _manga = AniListActivity(
+  id: 20,
+  type: 'MANGA_LIST',
+  primaryUser: _haru,
+  media: _media(20, 'Moon Letters', manga: true, aliases: ['Tsuki no Tegami']),
+  statusLabel: 'read chapter',
+  progressLabel: '42',
+  createdAt: _date,
+);
+
+final _oldManga = AniListActivity(
+  id: 5,
+  type: 'MANGA_LIST',
+  primaryUser: _haru,
+  media: _media(5, 'Long Ago', manga: true),
+);
+
+final _message = AniListActivity(
+  id: 10,
+  type: 'MESSAGE',
+  primaryUser: _mika,
+  secondaryUser: _haru,
+  text: 'That chapter was wonderful.',
+  isPrivate: true,
+  createdAt: _date,
+);
+
+final _post = AniListActivity(
+  id: 31,
+  type: 'TEXT',
+  primaryUser: _haru,
+  text: 'My weekend watchlist',
+  isPinned: true,
+  createdAt: _date,
+);
+
+class _ActivityClient extends AniListApiClient {
+  Future<AniListPagedChunk<AniListActivity>>? animeOverride;
+  AniListPagedChunk<AniListActivity>? allOverride;
+  final calls = <(String?, int)>[];
+  final liked = <int>[];
+  final subscriptions = <(int, bool)>[];
+  String? post;
+
+  @override
+  Future<AniListPagedChunk<AniListActivity>> fetchActivities({
+    int? userId,
+    int? userIdNot,
+    bool? isFollowing,
+    bool? hasRepliesOrText,
+    List<String>? typeIn,
+    int page = 1,
+    int perPage = 50,
+    bool authenticated = true,
+  }) async {
+    final category = typeIn?.length == 1 ? typeIn!.single : null;
+    calls.add((category, page));
+    if (category == null && allOverride != null) {
+      return page == 1 ? allOverride! : _chunk([_oldManga]);
+    }
+    return switch (category) {
+      'ANIME_LIST' => animeOverride ?? _chunk([_anime]),
+      'MANGA_LIST' =>
+        page == 1 ? _chunk([_manga], more: true) : _chunk([_oldManga]),
+      'TEXT' => _chunk([_post]),
+      'MESSAGE' => _chunk([_message]),
+      _ => _chunk([
+        if (post case final text?)
+          AniListActivity(id: 32, type: 'TEXT', primaryUser: _haru, text: text),
+        _post,
+        _anime,
+        _manga,
+        _message,
+      ]),
+    };
+  }
+
+  @override
+  Future<void> toggleActivityLike(int id) async => liked.add(id);
+
+  @override
+  Future<void> toggleActivitySubscription({
+    required int id,
+    required bool subscribe,
+  }) async => subscriptions.add((id, subscribe));
+
+  @override
+  Future<void> saveTextActivity({String? text, int? id}) async => post = text;
+}

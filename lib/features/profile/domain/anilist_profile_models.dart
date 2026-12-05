@@ -432,6 +432,31 @@ class AniListActivity {
   final bool isPrivate;
   final DateTime? createdAt;
   final String? siteUrl;
+
+  AniListActivity copyWith({
+    int? likeCount,
+    bool? isLiked,
+    bool? isSubscribed,
+  }) {
+    return AniListActivity(
+      id: id,
+      type: type,
+      primaryUser: primaryUser,
+      secondaryUser: secondaryUser,
+      media: media,
+      text: text,
+      progressLabel: progressLabel,
+      statusLabel: statusLabel,
+      replyCount: replyCount,
+      likeCount: likeCount ?? this.likeCount,
+      isLiked: isLiked ?? this.isLiked,
+      isSubscribed: isSubscribed ?? this.isSubscribed,
+      isPinned: isPinned,
+      isPrivate: isPrivate,
+      createdAt: createdAt,
+      siteUrl: siteUrl,
+    );
+  }
 }
 
 class AniListPagedChunk<T> {

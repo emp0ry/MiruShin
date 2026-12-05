@@ -1748,5 +1748,20 @@
   "Favourites you add on MiruShin or AniList will appear here.": "Здесь появится избранное из MiruShin и AniList.",
   "No matching favourites": "Ничего не найдено в избранном",
   "Clear search and filters": "Сбросить поиск и фильтры",
-  "Retry loading favourites": "Повторить загрузку избранного"
+  "Retry loading favourites": "Повторить загрузку избранного",
+  "Anime update": "Обновление аниме",
+  "Manga update": "Обновление манги",
+  "Message": "Сообщение",
+  "Posts": "Публикации",
+  "Search activities": "Поиск по активности",
+  "Search older activities": "Искать в более ранней активности",
+  "No matching activities": "Подходящих событий нет",
+  "Load older activities to keep searching.": "Загрузите более ранние события, чтобы продолжить поиск.",
+  "Try a different search or category.": "Измените запрос или выберите другую категорию.",
+  "Pinned activity": "Закреплённое событие",
+  "Private message": "Личное сообщение",
+  "Replies: {count}": "Ответы: {count}",
+  "Like": "Нравится",
+  "Unlike": "Убрать отметку «Нравится»",
+  "Filter activities": "Фильтр активности"
 }

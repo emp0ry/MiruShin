@@ -1743,5 +1743,20 @@
   "Favourites you add on MiruShin or AniList will appear here.": "Favourites you add on MiruShin or AniList will appear here.",
   "No matching favourites": "No matching favourites",
   "Clear search and filters": "Clear search and filters",
-  "Retry loading favourites": "Retry loading favourites"
+  "Retry loading favourites": "Retry loading favourites",
+  "Anime update": "Anime update",
+  "Manga update": "Manga update",
+  "Message": "Message",
+  "Posts": "Posts",
+  "Search activities": "Search activities",
+  "Search older activities": "Search older activities",
+  "No matching activities": "No matching activities",
+  "Load older activities to keep searching.": "Load older activities to keep searching.",
+  "Try a different search or category.": "Try a different search or category.",
+  "Pinned activity": "Pinned activity",
+  "Private message": "Private message",
+  "Replies: {count}": "Replies: {count}",
+  "Like": "Like",
+  "Unlike": "Unlike",
+  "Filter activities": "Filter activities"
 }

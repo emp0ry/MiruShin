@@ -6,10 +6,16 @@ import '../../features/settings/application/settings_state.dart';
 import '../responsive/app_breakpoints.dart';
 
 class AdaptivePage extends ConsumerWidget {
-  const AdaptivePage({required this.child, this.maxWidth = 1504, super.key});
+  const AdaptivePage({
+    required this.child,
+    this.maxWidth = 1504,
+    this.bottomPadding,
+    super.key,
+  });
 
   final Widget child;
   final double maxWidth;
+  final double? bottomPadding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,7 +54,10 @@ class AdaptivePage extends ConsumerWidget {
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Padding(padding: padding, child: child),
+        child: Padding(
+          padding: padding.copyWith(bottom: bottomPadding),
+          child: child,
+        ),
       ),
     );
   }

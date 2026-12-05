@@ -1743,5 +1743,20 @@
   "Favourites you add on MiruShin or AniList will appear here.": "MiruShin や AniList で追加したお気に入りがここに表示されます。",
   "No matching favourites": "条件に一致するお気に入りがありません",
   "Clear search and filters": "検索とフィルターをクリア",
-  "Retry loading favourites": "お気に入りの読み込みを再試行"
+  "Retry loading favourites": "お気に入りの読み込みを再試行",
+  "Anime update": "アニメの記録",
+  "Manga update": "マンガの記録",
+  "Message": "メッセージ",
+  "Posts": "投稿",
+  "Search activities": "アクティビティを検索",
+  "Search older activities": "過去のアクティビティを検索",
+  "No matching activities": "一致するアクティビティがありません",
+  "Load older activities to keep searching.": "過去のアクティビティを読み込んで検索を続けられます。",
+  "Try a different search or category.": "検索語やカテゴリを変更してください。",
+  "Pinned activity": "固定されたアクティビティ",
+  "Private message": "非公開メッセージ",
+  "Replies: {count}": "返信：{count}",
+  "Like": "いいね",
+  "Unlike": "いいねを取り消す",
+  "Filter activities": "アクティビティを絞り込む"
 }

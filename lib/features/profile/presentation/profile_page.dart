@@ -53,6 +53,7 @@ import '../domain/statistics_scores.dart';
 import 'notification_inbox.dart';
 import 'widgets/profile_action_button.dart';
 
+part 'activities_page.dart';
 part 'favourites_page.dart';
 part 'statistics_page.dart';
 
@@ -299,195 +300,6 @@ class ProfileUserPage extends ConsumerWidget {
   }
 }
 
-class ProfileActivitiesPage extends ConsumerStatefulWidget {
-  const ProfileActivitiesPage({super.key});
-
-  @override
-  ConsumerState<ProfileActivitiesPage> createState() =>
-      _ProfileActivitiesPageState();
-}
-
-class _ProfileActivitiesPageState extends ConsumerState<ProfileActivitiesPage> {
-  static const List<({String label, String? type})> _typeOptions =
-      <({String label, String? type})>[
-        (label: 'All', type: null),
-        (label: 'Text', type: 'TEXT'),
-        (label: 'Anime List', type: 'ANIME_LIST'),
-        (label: 'Manga List', type: 'MANGA_LIST'),
-        (label: 'Messages', type: 'MESSAGE'),
-      ];
-
-  String? _selectedType;
-  final List<AniListActivity> _items = <AniListActivity>[];
-  int _currentPage = 0;
-  bool _loading = false;
-  bool _hasMore = true;
-  Object? _error;
-  int? _viewerId;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _initialLoad());
-  }
-
-  void _initialLoad() {
-    _viewerId = ref.read(aniListViewerIdProvider);
-    if (_viewerId != null) {
-      _loadPage(1, reset: true);
-    }
-  }
-
-  Future<void> _loadPage(int page, {bool reset = false}) async {
-    final int? userId = _viewerId ?? ref.read(aniListViewerIdProvider);
-    if (userId == null) return;
-    if (!mounted) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-      if (reset) {
-        _items.clear();
-        _currentPage = 0;
-        _hasMore = true;
-      }
-    });
-    try {
-      final List<String> typeIn = _selectedType == null
-          ? const <String>['TEXT', 'ANIME_LIST', 'MANGA_LIST', 'MESSAGE']
-          : <String>[_selectedType!];
-      final AniListPagedChunk<AniListActivity> chunk = await ref
-          .read(aniListProfileClientProvider)
-          .fetchActivities(userId: userId, typeIn: typeIn, page: page);
-      if (!mounted) return;
-      setState(() {
-        _items.addAll(chunk.items);
-        _currentPage = page;
-        _hasMore = chunk.hasNextPage;
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error;
-        _loading = false;
-      });
-    }
-  }
-
-  void _setTypeFilter(String? type) {
-    if (_selectedType == type) return;
-    setState(() => _selectedType = type);
-    _loadPage(1, reset: true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final int? viewerId = ref.watch(aniListViewerIdProvider);
-    if (viewerId == null) {
-      return const _SignedOutProfilePage(title: 'Activities');
-    }
-    return _ProfileSubpage(
-      title: 'Activities',
-      subtitle: 'Recent AniList activity from your profile.',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Wrap(
-                    spacing: AppSpacing.sm,
-                    children: _typeOptions
-                        .map(
-                          (({String label, String? type}) opt) => ChoiceChip(
-                            label: Text(context.t(opt.label)),
-                            selected: _selectedType == opt.type,
-                            onSelected: (_) => _setTypeFilter(opt.type),
-                          ),
-                        )
-                        .toList(growable: false),
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              FilledButton.icon(
-                onPressed: () async {
-                  await _showStatusComposerDirect(context);
-                },
-                icon: const Icon(Icons.edit_outlined),
-                label: Text(context.t('New Post')),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          _PaginatedActivitiesView(
-            items: _items,
-            loading: _loading,
-            hasMore: _hasMore,
-            error: _error,
-            onLoadMore: () => _loadPage(_currentPage + 1),
-            onRetry: () => _loadPage(1, reset: true),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showStatusComposerDirect(BuildContext context) async {
-    final TextEditingController controller = TextEditingController();
-    final String? text = await showDialog<String>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text(context.t('New Post')),
-          content: TextField(
-            controller: controller,
-            minLines: 3,
-            maxLines: 8,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: context.t('Share an AniList status update...'),
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(context.t('Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(controller.text),
-              child: Text(context.t('Post')),
-            ),
-          ],
-        );
-      },
-    );
-    controller.dispose();
-    final String trimmed = text?.trim() ?? '';
-    if (trimmed.isEmpty || !context.mounted) return;
-    try {
-      await ref
-          .read(aniListProfileClientProvider)
-          .saveTextActivity(text: trimmed);
-      _loadPage(1, reset: true);
-    } catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tf('Failed to post: {error}', <String, Object?>{
-              'error': error,
-            }),
-          ),
-        ),
-      );
-    }
-  }
-}
-
 const bool _profileFeedEnabled = false;
 
 class ProfileFeedPage extends ConsumerStatefulWidget {
@@ -672,8 +484,7 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
               ),
               FilledButton.icon(
                 onPressed: () async {
-                  await _showStatusComposer(context, ref);
-                  if (mounted) {
+                  if (await _showStatusComposer(context, ref) && mounted) {
                     await _loadPage(1, reset: true);
                   }
                 },
@@ -2019,7 +1830,11 @@ class _AsyncActivitiesView extends StatelessWidget {
               .map(
                 (AniListActivity item) => Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                  child: _ActivityTile(query: query, item: item),
+                  child: _ActivityTile(
+                    key: ValueKey(item.id),
+                    query: query,
+                    item: item,
+                  ),
                 ),
               )
               .toList(growable: false),
@@ -2072,7 +1887,7 @@ class _PaginatedActivitiesView extends StatelessWidget {
         ...items.map(
           (AniListActivity item) => Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: _ActivityTile(item: item),
+            child: _ActivityTile(key: ValueKey(item.id), item: item),
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -2099,196 +1914,6 @@ class _PaginatedActivitiesView extends StatelessWidget {
         const SizedBox(height: AppSpacing.lg),
       ],
     );
-  }
-}
-
-class _ActivityTile extends ConsumerStatefulWidget {
-  const _ActivityTile({required this.item, this.query});
-
-  final AniListActivitiesQuery? query;
-  final AniListActivity item;
-
-  @override
-  ConsumerState<_ActivityTile> createState() => _ActivityTileState();
-}
-
-class _ActivityTileState extends ConsumerState<_ActivityTile> {
-  bool _busy = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final AniListActivity item = widget.item;
-    final String timestamp = item.createdAt == null
-        ? context.t('Unknown time')
-        : MaterialLocalizations.of(
-            context,
-          ).formatShortDate(item.createdAt!.toLocal());
-    final String title = _activityTitle(context, item);
-    final String body = item.text.isNotEmpty
-        ? item.text
-        : item.media == null
-        ? _activityStatus(context, item)
-        : '';
-
-    return GlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => context.push(
-                  AppRoutes.profileUserPath(item.primaryUser.id),
-                ),
-                child: CircleAvatar(
-                  backgroundImage: item.primaryUser.avatarUrl == null
-                      ? null
-                      : CachedNetworkImageProvider(item.primaryUser.avatarUrl!),
-                  child: item.primaryUser.avatarUrl == null
-                      ? const Icon(Icons.person_rounded)
-                      : null,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    AppText(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    Text(
-                      timestamp,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (item.secondaryUser != null) ...<Widget>[
-                const SizedBox(width: AppSpacing.sm),
-                const Icon(Icons.arrow_forward_rounded, size: 18),
-                const SizedBox(width: AppSpacing.sm),
-                InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () => context.push(
-                    AppRoutes.profileUserPath(item.secondaryUser!.id),
-                  ),
-                  child: CircleAvatar(
-                    radius: 18,
-                    backgroundImage: item.secondaryUser!.avatarUrl == null
-                        ? null
-                        : CachedNetworkImageProvider(
-                            item.secondaryUser!.avatarUrl!,
-                          ),
-                    child: item.secondaryUser!.avatarUrl == null
-                        ? const Icon(Icons.person_rounded, size: 18)
-                        : null,
-                  ),
-                ),
-              ],
-              if (item.isPinned) ...<Widget>[
-                const SizedBox(width: AppSpacing.sm),
-                const Icon(Icons.push_pin_outlined, size: 18),
-              ],
-            ],
-          ),
-          if (body.isNotEmpty) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            AppText(body, style: Theme.of(context).textTheme.bodyMedium),
-          ],
-          if (item.media != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            _ActivityMediaRow(
-              item: item.media!,
-              subtitle: _activityStatus(context, item),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: <Widget>[
-              if (item.siteUrl != null && item.siteUrl!.isNotEmpty)
-                IconButton(
-                  tooltip: context.t('Open on AniList'),
-                  onPressed: _busy ? null : () => _openExternal(item.siteUrl!),
-                  icon: const Icon(Icons.open_in_new_rounded),
-                ),
-              TextButton.icon(
-                onPressed: null,
-                icon: const Icon(Icons.reply_all_rounded),
-                label: Text(item.replyCount.toString()),
-              ),
-              TextButton.icon(
-                onPressed: _busy ? null : _toggleLike,
-                icon: Icon(
-                  item.isLiked
-                      ? Icons.favorite_rounded
-                      : Icons.favorite_outline_rounded,
-                ),
-                label: Text(item.likeCount.toString()),
-              ),
-              IconButton(
-                tooltip: item.isSubscribed
-                    ? context.t('Unsubscribe')
-                    : context.t('Subscribe'),
-                onPressed: _busy ? null : _toggleSubscription,
-                icon: Icon(
-                  item.isSubscribed
-                      ? Icons.notifications_active_rounded
-                      : Icons.notifications_none_rounded,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _toggleLike() async {
-    await _runActivityMutation(
-      () => ref
-          .read(aniListProfileClientProvider)
-          .toggleActivityLike(widget.item.id),
-    );
-  }
-
-  Future<void> _toggleSubscription() async {
-    await _runActivityMutation(
-      () => ref
-          .read(aniListProfileClientProvider)
-          .toggleActivitySubscription(
-            id: widget.item.id,
-            subscribe: !widget.item.isSubscribed,
-          ),
-    );
-  }
-
-  Future<void> _runActivityMutation(Future<void> Function() mutation) async {
-    setState(() => _busy = true);
-    try {
-      await mutation();
-      if (widget.query != null) {
-        ref.invalidate(aniListActivitiesProvider(widget.query!));
-      }
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tf('AniList action failed: {error}', <String, Object?>{
-              'error': error,
-            }),
-          ),
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 }
 
@@ -2323,15 +1948,6 @@ class _ActivityMediaRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final fallback = Center(
-      child: Icon(
-        item.type == MediaType.manga
-            ? Icons.menu_book_rounded
-            : Icons.live_tv_rounded,
-        size: 18,
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
-    );
     return InkWell(
       borderRadius: AppRadius.all(AppRadius.md),
       onTap: () =>
@@ -2340,22 +1956,7 @@ class _ActivityMediaRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 3),
         child: Row(
           children: [
-            ClipRRect(
-              borderRadius: AppRadius.all(AppRadius.sm),
-              child: SizedBox(
-                width: 38,
-                height: 53,
-                child: ColoredBox(
-                  color: theme.colorScheme.surfaceContainerHigh,
-                  child: item.posterUrl.isEmpty
-                      ? fallback
-                      : PosterImage(
-                          imageUrl: item.posterUrl,
-                          errorWidget: (_, _, _) => fallback,
-                        ),
-                ),
-              ),
-            ),
+            _ActivityPoster(item: item, width: 38, height: 53),
             const SizedBox(width: AppSpacing.md),
             Expanded(
               child: Column(
@@ -2978,21 +2579,6 @@ const List<_ProfileAction> _profileActions = <_ProfileAction>[
   ),
 ];
 
-String _activityTitle(BuildContext context, AniListActivity item) {
-  final String name = item.primaryUser.name;
-  return switch ((Localizations.localeOf(context).languageCode, item.type)) {
-    ('ru', 'TEXT') => '$name опубликовал(а) обновление',
-    ('ru', 'MESSAGE') => '$name отправил(а) сообщение',
-    ('ru', _) => '$name обновил(а) ${item.media?.title ?? context.t('media')}',
-    ('ja', 'TEXT') => '$name が更新を投稿しました',
-    ('ja', 'MESSAGE') => '$name がメッセージを送信しました',
-    ('ja', _) => '$name が ${item.media?.title ?? context.t('media')} を記録しました',
-    (_, 'TEXT') => '$name posted an update',
-    (_, 'MESSAGE') => '$name sent a message',
-    _ => '$name tracked ${item.media?.title ?? 'media'}',
-  };
-}
-
 String _emptyKindMessage(BuildContext context, String label) {
   final String translated = context.t(label).toLowerCase();
   return switch (Localizations.localeOf(context).languageCode) {
@@ -3028,52 +2614,76 @@ String _formatShortDate(DateTime value) {
   return '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 }
 
-Future<void> _showStatusComposer(BuildContext context, WidgetRef ref) async {
-  final TextEditingController controller = TextEditingController();
-  final String? text = await showDialog<String>(
+Future<bool> _showStatusComposer(BuildContext context, WidgetRef ref) async {
+  final text = await showDialog<String>(
     context: context,
-    builder: (BuildContext context) {
-      return AlertDialog(
-        title: Text(context.t('New Post')),
-        content: TextField(
-          controller: controller,
-          minLines: 3,
-          maxLines: 8,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: context.t('Share an AniList status update...'),
+    builder: (_) => const _ActivityComposer(),
+  );
+  if (text == null || !context.mounted) return false;
+  try {
+    await ref.read(aniListProfileClientProvider).saveTextActivity(text: text);
+    return true;
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tf('Failed to post: {error}', {'error': error}),
           ),
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text),
-            child: Text(context.t('Post')),
-          ),
-        ],
       );
-    },
-  );
-  controller.dispose();
-  final String trimmed = text?.trim() ?? '';
-  if (trimmed.isEmpty || !context.mounted) return;
-  try {
-    await ref
-        .read(aniListProfileClientProvider)
-        .saveTextActivity(text: trimmed);
-  } catch (error) {
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          context.tf('Failed to post: {error}', <String, Object?>{
-            'error': error,
-          }),
+    }
+    return false;
+  }
+}
+
+class _ActivityComposer extends StatefulWidget {
+  const _ActivityComposer();
+
+  @override
+  State<_ActivityComposer> createState() => _ActivityComposerState();
+}
+
+class _ActivityComposerState extends State<_ActivityComposer> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(context.t('New Post')),
+      content: TextField(
+        controller: _controller,
+        minLines: 3,
+        maxLines: 8,
+        autofocus: true,
+        decoration: InputDecoration(
+          hintText: context.t('Share an AniList status update...'),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.t('Cancel')),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _controller,
+          builder: (context, value, _) {
+            final text = value.text.trim();
+            return FilledButton(
+              onPressed: text.isEmpty
+                  ? null
+                  : () => Navigator.of(context).pop(text),
+              child: Text(context.t('Post')),
+            );
+          },
+        ),
+      ],
     );
   }
 }
