@@ -27,6 +27,7 @@ import '../application/addon_sources_provider.dart';
 import '../application/sora_addons_provider.dart';
 import '../domain/addon_source_models.dart';
 import '../domain/sora_models.dart';
+import 'legacy_warning.dart';
 
 class SourcesPage extends ConsumerWidget {
   const SourcesPage({super.key});
@@ -539,10 +540,14 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
   }
 
   Future<void> _install(AddonCatalogEntry entry) async {
+    if (!await confirmLegacyAddon(context, action: 'Install Legacy addon') ||
+        !mounted) {
+      return;
+    }
     setState(() => _installing.add(entry.manifestUrl));
     final SoraInstalledAddon? installed = await ref
         .read(soraAddonsProvider.notifier)
-        .installFromUrl(entry.installUrl);
+        .installFromUrl(entry.installUrl, acknowledged: true);
     if (!mounted) return;
     setState(() => _installing.remove(entry.manifestUrl));
     if (installed != null) {

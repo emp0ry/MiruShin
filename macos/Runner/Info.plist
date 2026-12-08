@@ -22,11 +22,14 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>mirushin</string>
+				<string>stremio</string>
 			</array>
 		</dict>
 	</array>
 	<key>NSUserNotificationUsageDescription</key>
 	<string>MiruShin can notify you when new anime episodes air.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MiruShin connects to self-hosted addons on your local network when you authorize them.</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

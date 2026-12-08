@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../domain/player_models.dart';
+import '../domain/video_segments.dart';
 
 enum PlayerEngineUiCommand {
   showControls,
@@ -181,6 +182,8 @@ abstract class PlayerEngine implements Listenable {
   ValueListenable<PlayerEngineState> get state;
 
   PlayerEngineState get value => state.value;
+
+  List<VideoSegment> get embeddedSegments => const [];
 
   Stream<PlayerEngineUiCommand> get uiCommands =>
       const Stream<PlayerEngineUiCommand>.empty();

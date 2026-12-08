@@ -30,6 +30,8 @@
 MiruShin lets you browse trending titles, build your library, keep your progress in sync, and watch everything in a polished player, on your phone, TV, or computer.
 </p>
 
+[Universal Addon Engine developer guide](docs/addon-engine/README.md)
+
 ## Screenshots
 
 <div align="center">

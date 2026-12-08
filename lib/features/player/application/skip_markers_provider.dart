@@ -1,29 +1,30 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../features/metadata/data/anilist_anime_client.dart';
-import '../../../features/metadata/data/anira_client.dart';
-import '../../../features/metadata/domain/anira_models.dart';
+import '../../addons/application/universal_addons.dart';
+import '../../addons/data/addon_transport.dart';
+import '../../addons/protocol/addon_protocol.dart';
+import '../../addons/protocol/addon_urls.dart';
+import '../../addons/protocol/media_identity.dart';
+import '../../metadata/data/anilist_anime_client.dart';
+import '../../metadata/data/anira_client.dart';
+import '../../metadata/domain/anira_models.dart';
 import '../data/aniskip_client.dart';
 import '../domain/player_models.dart';
+import '../domain/video_segments.dart';
 import 'playback_controller.dart';
 import 'player_settings.dart';
 
 final _aniSkipForPlayerProvider = Provider<AniSkipClient>(
   (Ref ref) => AniSkipClient(),
 );
-
 final _aniListForSkipProvider = Provider<AniListAnimeClient>(
   (Ref ref) => AniListAnimeClient(),
 );
-
 final _aniraForPlayerProvider = Provider<AniraClient>(
   (Ref ref) => AniraClient(),
 );
 
-/// Fetches OP/ED timeskips for the current playback item.
-///
-/// Addon-provided markers take priority per field. Remote databases
-/// (AniSkip -> Anira) fill in whichever fields the addon left empty.
 final skipMarkersProvider = FutureProvider.autoDispose<SkipMarkers>((
   Ref ref,
 ) async {
@@ -32,152 +33,261 @@ final skipMarkersProvider = FutureProvider.autoDispose<SkipMarkers>((
   );
   final MediaPlaybackItem? item = request.item;
   if (item == null) return const SkipMarkers();
-
-  final SkipMarkers addonMarkers = item.skipMarkers;
-  if (item.externalIds.containsKey('mirushin_offline_download_id')) {
-    return addonMarkers;
-  }
-
   final PlayerSettings settings =
       ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
-  final bool useAniSkip = settings.useAniSkip;
-  final SkipMarkersSource source = settings.skipMarkersSource;
+  final AddonProtocol protocol = ref.watch(addonProtocolProvider);
+  final AddonCancellation cancellation = AddonCancellation();
+  ref.onDispose(cancellation.cancel);
+  final AniSkipClient aniskip = ref.watch(_aniSkipForPlayerProvider);
+  final AniListAnimeClient anilist = ref.watch(_aniListForSkipProvider);
+  final AniraClient anira = ref.watch(_aniraForPlayerProvider);
+  const SegmentResolver resolver = SegmentResolver();
+  final StreamTiming? timing = request.server?.timing;
+  if (request.duration <= Duration.zero) return const SkipMarkers();
 
-  // When addon is the primary source and already has both markers, skip remote.
-  if (source == SkipMarkersSource.addon &&
-      addonMarkers.hasOpening &&
-      addonMarkers.hasEnding) {
-    return addonMarkers;
+  final List<VideoSegment> embedded = request.embedded;
+  if (timing != null) {
+    final List<NetworkAddon> addons =
+        ref.watch(universalAddonsProvider).value ?? const [];
+    final List<VideoSegment> manual = await ref.watch(
+      manualVideoSegmentsProvider(request.server!.id).future,
+    );
+    final List<VideoSegment> direct =
+        timing.duration == null ||
+            resolver.sameDuration(timing.duration!, request.duration)
+        ? timing.segments
+        : const [];
+    final List<NetworkAddon> providers = addons
+        .where(
+          (NetworkAddon addon) =>
+              addon.enabled &&
+              addon.capabilities?.versions['timing'] == 1 &&
+              AddonContentPolicy.current.allows([addon.rating]),
+        )
+        .take(8)
+        .toList();
+    final results = timing.releaseId.isEmpty
+        ? const <List<VideoSegment>>[]
+        : await Future.wait([
+            for (final NetworkAddon addon in providers)
+              _loadIndependentSegments(
+                AddonLibrary(protocol, addon, cancellation),
+                timing,
+                request.duration,
+              ),
+          ]);
+    return SkipMarkers.fromSegments(
+      resolver.resolve(
+        duration: request.duration,
+        sources: [manual, direct, embedded, ...results],
+      ),
+    );
   }
 
-  if (!useAniSkip) return addonMarkers;
-
-  final int? malId = await _resolveMalId(ref, item);
-  if (malId == null) return addonMarkers;
-
-  final int episode = item.episodeNumber.round();
-
-  // Try AniSkip first.
-  final SkipMarkers aniSkipMarkers = await ref
-      .watch(_aniSkipForPlayerProvider)
-      .getSkipMarkers(
-        malId: malId,
-        episode: episode,
-        episodeLength: request.episodeLength,
-      );
-
-  // Try Anira for any fields still missing after AniSkip.
-  SkipMarkers remoteMarkers = aniSkipMarkers;
-  if (!remoteMarkers.hasOpening || !remoteMarkers.hasEnding) {
-    final AniraClient anira = ref.watch(_aniraForPlayerProvider);
-    final AniraEpisodeTimeskips? timeskips = await anira.getEpisodeTimeskips(
-      malId.toString(),
-      episode,
+  final List<VideoSegment> direct = item.skipMarkers.segments;
+  List<VideoSegment> remote = const [];
+  final double episode = item.episodeNumber;
+  if (settings.useAniSkip &&
+      !item.externalIds.containsKey('mirushin_offline_download_id') &&
+      episode.isFinite &&
+      episode > 0 &&
+      episode == episode.truncateToDouble() &&
+      (settings.skipMarkersSource == SkipMarkersSource.mirushin ||
+          !item.skipMarkers.hasOpening ||
+          !item.skipMarkers.hasEnding)) {
+    final MediaIdentity identity = MediaIdentity(
+      item.externalIds,
+      scope: '',
+      id: item.id,
     );
-    if (timeskips != null) {
-      Duration? sec(double? v) =>
-          v != null ? Duration(milliseconds: (v * 1000).round()) : null;
-      final SkipMarkers aniraMarkers = SkipMarkers(
-        openingStart: sec(timeskips.openingStart),
-        openingEnd: sec(timeskips.openingEnd),
-        endingStart: sec(timeskips.endingStart),
-        endingEnd: sec(timeskips.endingEnd),
+    final String? aniId =
+        identity.providerId('anilist') ??
+        (item.id.startsWith('anilist:') ? item.id.split(':').last : null);
+    final int? malId =
+        int.tryParse(identity.providerId('mal') ?? '') ??
+        await _lookupMal(anilist, int.tryParse(aniId ?? ''));
+    if (malId != null && !cancellation.isCancelled) {
+      final SkipMarkers ani = await aniskip.getSkipMarkers(
+        malId: malId,
+        episode: episode.toInt(),
+        episodeLength: request.duration,
       );
-      remoteMarkers = remoteMarkers.withFallback(aniraMarkers);
+      remote = ani.segments;
+      // The original Anira fallback is scoped to legacy anime with a trusted
+      // metadata runtime. Anira itself does not identify a particular release.
+      final int? minutes = int.tryParse(
+        item.externalIds['runtime_minutes'] ?? '',
+      );
+      if ((!ani.hasOpening || !ani.hasEnding) &&
+          minutes != null &&
+          (Duration(minutes: minutes) - request.duration).abs() <
+              const Duration(seconds: 30)) {
+        final AniraEpisodeTimeskips? times = await anira.getEpisodeTimeskips(
+          malId.toString(),
+          episode.toInt(),
+        );
+        if (times != null) {
+          remote = [...remote, ..._legacyAniraSegments(times, ani)];
+        }
+      }
     }
   }
-
-  // Primary source wins per field; the other fills any gaps.
-  if (source == SkipMarkersSource.mirushin) {
-    return remoteMarkers.withFallback(addonMarkers);
-  }
-  return addonMarkers.withFallback(remoteMarkers);
+  return SkipMarkers.fromSegments(
+    resolver.resolve(
+      duration: request.duration,
+      sources: [
+        embedded,
+        if (settings.skipMarkersSource == SkipMarkersSource.mirushin) remote,
+        direct,
+        if (settings.skipMarkersSource == SkipMarkersSource.addon) remote,
+      ],
+    ),
+  );
 });
 
-Future<int?> _resolveMalId(Ref ref, MediaPlaybackItem item) async {
-  final int? directMalId = int.tryParse(item.externalIds['mal'] ?? '');
-  if (directMalId != null) return directMalId;
+final manualVideoSegmentsProvider = FutureProvider.autoDispose
+    .family<List<VideoSegment>, String>((Ref ref, String serverId) async {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final List<String> data =
+          prefs.getStringList('addonSegments.v1.$serverId') ?? const [];
+      return [
+        for (int index = 0; index + 2 < data.length; index += 3)
+          if (VideoSegment.fromJson({
+                'type': data[index],
+                'startMs': int.tryParse(data[index + 1]),
+                'endMs': int.tryParse(data[index + 2]),
+              })
+              case final VideoSegment segment)
+            segment,
+      ];
+    });
 
-  final int? anilistId = _anilistIdFromItem(item);
-  if (anilistId == null) return null;
+Future<void> saveManualVideoSegments(
+  String serverId,
+  List<VideoSegment> segments,
+) async {
+  final SharedPreferences prefs = await SharedPreferences.getInstance();
+  final bool saved = await prefs.setStringList('addonSegments.v1.$serverId', [
+    for (final VideoSegment segment in segments) ...[
+      segment.type,
+      '${segment.start.inMilliseconds}',
+      '${segment.end.inMilliseconds}',
+    ],
+  ]);
+  if (!saved) throw StateError('Could not save the video segments.');
+}
 
+Future<List<VideoSegment>> _loadIndependentSegments(
+  AddonLibrary library,
+  StreamTiming timing,
+  Duration measured,
+) async {
   try {
-    final AniListAnimeDetails? details = await ref
-        .watch(_aniListForSkipProvider)
-        .getById(anilistId);
-    return details?.malId;
+    final AddonJson result = await library.resource(
+      'segments',
+      timing.mediaType,
+      timing.videoId,
+      extended: true,
+      extras: {
+        'release': timing.releaseId,
+        'durationMs': '${measured.inMilliseconds}',
+      },
+    );
+    final Object? duration = result['durationMs'];
+    if (result['videoId'] != timing.videoId ||
+        result['releaseId'] != timing.releaseId ||
+        duration is! int ||
+        duration <= 0 ||
+        duration > const Duration(hours: 48).inMilliseconds ||
+        !const SegmentResolver().sameDuration(
+          Duration(milliseconds: duration),
+          measured,
+        )) {
+      return const [];
+    }
+    return addonObjects(
+      result['segments'],
+    ).map(VideoSegment.fromJson).whereType<VideoSegment>().toList();
+  } on AddonException {
+    return const [];
+  }
+}
+
+Future<int?> _lookupMal(AniListAnimeClient anilist, int? id) async {
+  if (id == null) return null;
+  try {
+    return (await anilist.getById(id))?.malId;
   } on Object {
     return null;
   }
 }
 
-int? _anilistIdFromItem(MediaPlaybackItem item) {
-  final int? fromExternal = int.tryParse(item.externalIds['anilist'] ?? '');
-  if (fromExternal != null) return fromExternal;
-
-  final List<String> parts = item.id.split(':');
-  if (parts.length >= 2 && parts.first == 'anilist') {
-    return int.tryParse(parts.last);
-  }
-  return null;
-}
-
-class _SkipMarkerRequest {
-  const _SkipMarkerRequest({
-    required this.item,
-    required this.mediaId,
-    required this.currentEpisodeId,
-    required this.seasonNumber,
-    required this.episodeNumber,
-    required this.malId,
-    required this.anilistId,
-    required this.episodeLength,
-  });
-
-  final MediaPlaybackItem? item;
-  final String mediaId;
-  final String currentEpisodeId;
-  final int seasonNumber;
-  final double episodeNumber;
-  final String malId;
-  final String anilistId;
-  final Duration episodeLength;
-
-  factory _SkipMarkerRequest.fromState(PlaybackState state) {
-    final MediaPlaybackItem? item = state.item;
-    final bool hasDuration = state.engine?.value.isInitialized == true;
-    return _SkipMarkerRequest(
-      item: item,
-      mediaId: item?.id ?? '',
-      currentEpisodeId: item?.currentEpisodeId ?? '',
-      seasonNumber: item?.seasonNumber ?? 0,
-      episodeNumber: item?.episodeNumber ?? 0,
-      malId: item?.externalIds['mal'] ?? '',
-      anilistId: item?.externalIds['anilist'] ?? '',
-      episodeLength: hasDuration ? state.engine!.value.duration : Duration.zero,
+List<VideoSegment> _legacyAniraSegments(
+  AniraEpisodeTimeskips times,
+  SkipMarkers primary,
+) {
+  VideoSegment? segment(String type, double? start, double? end) {
+    if (start == null || end == null || !start.isFinite || !end.isFinite) {
+      return null;
+    }
+    return VideoSegment(
+      type,
+      Duration(milliseconds: (start * 1000).round()),
+      Duration(milliseconds: (end * 1000).round()),
     );
   }
 
-  @override
-  bool operator ==(Object other) {
-    return other is _SkipMarkerRequest &&
-        mediaId == other.mediaId &&
-        currentEpisodeId == other.currentEpisodeId &&
-        seasonNumber == other.seasonNumber &&
-        episodeNumber == other.episodeNumber &&
-        malId == other.malId &&
-        anilistId == other.anilistId &&
-        episodeLength.inSeconds == other.episodeLength.inSeconds;
+  return [
+    if (!primary.hasOpening)
+      ?segment('opening', times.openingStart, times.openingEnd),
+    if (!primary.hasEnding)
+      ?segment('ending', times.endingStart, times.endingEnd),
+  ];
+}
+
+class _SkipMarkerRequest {
+  const _SkipMarkerRequest(
+    this.item,
+    this.server,
+    this.quality,
+    this.duration,
+    this.embedded,
+  );
+
+  factory _SkipMarkerRequest.fromState(PlaybackState state) {
+    final bool ready =
+        !state.loading && state.engine?.value.isInitialized == true;
+    return _SkipMarkerRequest(
+      state.item,
+      state.server,
+      state.quality,
+      ready ? state.engine!.value.duration : Duration.zero,
+      ready ? state.engine!.embeddedSegments : const [],
+    );
   }
+
+  final MediaPlaybackItem? item;
+  final MediaServer? server;
+  final StreamQuality? quality;
+  final Duration duration;
+  final List<VideoSegment> embedded;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _SkipMarkerRequest &&
+      identical(item, other.item) &&
+      identical(server, other.server) &&
+      identical(quality, other.quality) &&
+      duration.inSeconds == other.duration.inSeconds &&
+      embedded.length == other.embedded.length &&
+      embedded.indexed.every((entry) => entry.$2 == other.embedded[entry.$1]);
 
   @override
   int get hashCode => Object.hash(
-    mediaId,
-    currentEpisodeId,
-    seasonNumber,
-    episodeNumber,
-    malId,
-    anilistId,
-    episodeLength.inSeconds,
+    item,
+    server,
+    quality,
+    duration.inSeconds,
+    Object.hashAll(embedded),
   );
 }

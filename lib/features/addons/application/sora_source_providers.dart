@@ -14,6 +14,7 @@ import '../data/anime_titles_service.dart';
 import '../data/sora_js_runtime.dart';
 import '../domain/sora_models.dart';
 import '../domain/sora_parsers.dart';
+import 'legacy_addon_access.dart';
 import 'sora_addons_provider.dart';
 import 'title_variant_session.dart';
 
@@ -262,14 +263,31 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
       Ref ref,
       SoraSourceSearchRequest request,
     ) async {
+      final LegacyAddonConsent consent =
+          ref.watch(legacyAddonAccessProvider).value ??
+          const LegacyAddonConsent();
+      if (!consent.enabled) {
+        return const SoraSourceSearchBundle(
+          variants: [],
+          results: [],
+          errors: [],
+        );
+      }
       final String cacheKey = _soraSearchCacheKey(request);
+
       final SoraSourceSearchBundle? cached =
           _soraSearchCompletedCache[cacheKey];
       if (cached != null) {
         debugPrint(
           '[Addons] Search loading cache hit ${_soraSearchDebugLabel(request)}',
         );
-        return cached;
+        return SoraSourceSearchBundle(
+          variants: cached.variants,
+          results: cached.results
+              .where((result) => consent.allows(result.addonId))
+              .toList(),
+          errors: cached.errors,
+        );
       }
       final Stopwatch searchStopwatch = Stopwatch()..start();
       final String searchLabel = _soraSearchDebugLabel(request);
@@ -294,7 +312,8 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
         final List<SoraInstalledAddon> addons = addonsState.enabled
             .where(
               (SoraInstalledAddon addon) =>
-                  request.addonId == null || addon.id == request.addonId,
+                  consent.allows(addon.id) &&
+                  (request.addonId == null || addon.id == request.addonId),
             )
             .toList(growable: false);
         final TitleVariantSession titleSession = ref.watch(

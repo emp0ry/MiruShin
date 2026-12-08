@@ -63,6 +63,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="mirushin"/>
+                <data android:scheme="stremio"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

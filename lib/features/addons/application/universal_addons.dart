@@ -1,0 +1,371 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/security/app_secure_storage.dart';
+import '../data/addon_transport.dart';
+import '../protocol/addon_media.dart';
+import '../protocol/addon_protocol.dart';
+import '../protocol/addon_urls.dart';
+
+final addonProtocolProvider = Provider<AddonProtocol>((Ref ref) {
+  return AddonProtocol(AddonTransport());
+});
+
+final universalAddonsProvider =
+    AsyncNotifierProvider<UniversalAddons, List<NetworkAddon>>(
+      UniversalAddons.new,
+    );
+
+class NetworkAddon {
+  NetworkAddon({
+    required this.key,
+    required this.url,
+    required this.rawManifest,
+    required this.rawCapabilities,
+    required this.allowLocal,
+    this.enabled = true,
+  }) : manifest = StremioManifest(rawManifest),
+       capabilities = rawCapabilities == null
+           ? null
+           : MiruShinCapabilities(rawCapabilities);
+
+  final String key;
+  final Uri url;
+  final AddonJson rawManifest;
+  final AddonJson? rawCapabilities;
+  final bool allowLocal;
+  final bool enabled;
+  final StremioManifest manifest;
+  final MiruShinCapabilities? capabilities;
+
+  AddonRating get rating => capabilities?.rating ?? AddonRating.unknown;
+
+  Uri get configureUrl => Uri.parse(url.origin).resolve('/configure');
+
+  bool permitsLocal(Uri target) => allowLocal && target.origin == url.origin;
+
+  Uri mediaUrl(String value) {
+    final Uri target = addonHttpUri(value);
+    if (isLocalAddonHost(target.host) && !permitsLocal(target)) {
+      throw const AddonException(
+        'This media URL needs authorization for its local origin.',
+      );
+    }
+    return target;
+  }
+
+  NetworkAddon withEnabled(bool value) => NetworkAddon(
+    key: key,
+    url: url,
+    rawManifest: rawManifest,
+    rawCapabilities: rawCapabilities,
+    allowLocal: allowLocal,
+    enabled: value,
+  );
+
+  factory NetworkAddon.fromJson(AddonJson json) {
+    return NetworkAddon(
+      key: json['key']! as String,
+      url: addonManifestUri(json['url']! as String),
+      rawManifest: json['manifest']! as AddonJson,
+      rawCapabilities: json['capabilities'] as AddonJson?,
+      allowLocal: json['allowLocal'] == true,
+      enabled: json['enabled'] == true,
+    );
+  }
+
+  AddonJson toJson() => {
+    'key': key,
+    'url': url.toString(),
+    'manifest': rawManifest,
+    'capabilities': rawCapabilities,
+    'allowLocal': allowLocal,
+    'enabled': enabled,
+  };
+}
+
+final addonStorageProvider = Provider<AppSecureStorage>(
+  (Ref ref) => const AppSecureStorage(),
+);
+
+class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
+  Future<void> _writes = Future<void>.value();
+
+  @override
+  Future<List<NetworkAddon>> build() async {
+    if (!addonTransportAvailable) return const [];
+    try {
+      final String? raw = await ref
+          .watch(addonStorageProvider)
+          .readAddonRegistry();
+      if (raw == null) return const [];
+      final AddonJson json = jsonDecode(raw) as AddonJson;
+      if (json['version'] != 1 || json['addons'] is! List) {
+        throw const FormatException();
+      }
+      return List.unmodifiable(
+        (json['addons']! as List).map(
+          (Object? entry) => NetworkAddon.fromJson(entry! as AddonJson),
+        ),
+      );
+    } on Object {
+      throw const AddonException(
+        'Could not read the addon registry. Unlock secure storage and reopen MiruShin.',
+      );
+    }
+  }
+
+  Future<NetworkAddon> inspect(
+    String input, {
+    required bool allowLocal,
+    required AddonCancellation cancellation,
+  }) async {
+    final Uri url = addonManifestUri(input);
+    final AddonProtocol protocol = ref.read(addonProtocolProvider);
+    final AddonJson manifest = await protocol.manifest(
+      url,
+      allowLocal,
+      cancellation,
+      refresh: true,
+    );
+    final StremioManifest standard = StremioManifest(manifest);
+    AddonJson? capabilities;
+    try {
+      capabilities = await protocol.capabilities(
+        url,
+        allowLocal,
+        cancellation,
+        refresh: true,
+      );
+    } on AddonException {
+      // Optional extension discovery must not make the base addon unavailable.
+      cancellation.check();
+    }
+    return NetworkAddon(
+      key: sha256
+          .convert(utf8.encode('${url.origin}\u0000${standard.id}'))
+          .toString(),
+      url: url,
+      rawManifest: {
+        for (final String key in [
+          'id',
+          'name',
+          'version',
+          'description',
+          'types',
+          'resources',
+          'idPrefixes',
+          'catalogs',
+          'behaviorHints',
+        ])
+          if (manifest.containsKey(key)) key: manifest[key],
+      },
+      rawCapabilities: capabilities,
+      allowLocal: allowLocal,
+    );
+  }
+
+  Future<void> install(NetworkAddon addon) {
+    if (addon.manifest.configurationRequired) {
+      throw const AddonException(
+        'Configure this addon and use the install URL it provides.',
+      );
+    }
+    return _change((List<NetworkAddon> current) {
+      final int position = current.indexWhere(
+        (NetworkAddon old) => old.key == addon.key,
+      );
+      if (position < 0) {
+        if (current.length >= 50) {
+          throw const AddonException(
+            'Remove an addon before installing another.',
+          );
+        }
+        return [...current, addon];
+      }
+      return current..[position] = addon.withEnabled(current[position].enabled);
+    });
+  }
+
+  Future<void> refresh(
+    NetworkAddon previous,
+    AddonCancellation cancellation,
+  ) async {
+    final NetworkAddon updated = await inspect(
+      previous.url.toString(),
+      allowLocal: previous.allowLocal,
+      cancellation: cancellation,
+    );
+    if (updated.key != previous.key) {
+      throw const AddonException(
+        'The addon changed its identity. Review the new addon before installing.',
+      );
+    }
+    if (updated.manifest.configurationRequired) {
+      throw const AddonException('The addon needs configuration again.');
+    }
+    await _change((List<NetworkAddon> entries) {
+      cancellation.check();
+      return [
+        for (final NetworkAddon current in entries)
+          if (identical(current, previous))
+            updated.withEnabled(current.enabled)
+          else
+            current,
+      ];
+    });
+    ref.read(addonProtocolProvider).transport.clearCache();
+  }
+
+  Future<void> setEnabled(String key, bool enabled) => _change(
+    (List<NetworkAddon> current) => [
+      for (final NetworkAddon addon in current)
+        if (addon.key == key) addon.withEnabled(enabled) else addon,
+    ],
+  );
+
+  Future<void> remove(String key) => _change(
+    (List<NetworkAddon> current) =>
+        current.where((addon) => addon.key != key).toList(),
+  );
+
+  Future<void> move(String key, int step) =>
+      _change((List<NetworkAddon> current) {
+        final int from = current.indexWhere((addon) => addon.key == key);
+        final int to = from + step;
+        if (from >= 0 && to >= 0 && to < current.length) {
+          current.insert(to, current.removeAt(from));
+        }
+        return current;
+      });
+
+  Future<void> _change(List<NetworkAddon> Function(List<NetworkAddon>) update) {
+    final Future<void> operation = _writes.then((_) async {
+      final List<NetworkAddon> current = await future;
+      final List<NetworkAddon> entries = List.unmodifiable(
+        update(current.toList()),
+      );
+      try {
+        await ref
+            .read(addonStorageProvider)
+            .writeAddonRegistry(
+              jsonEncode({
+                'version': 1,
+                'addons': entries
+                    .map((NetworkAddon addon) => addon.toJson())
+                    .toList(),
+              }),
+            );
+      } on Object {
+        throw const AddonException(
+          'Could not save addons. Unlock secure storage and try again.',
+        );
+      }
+      state = AsyncData(entries);
+    });
+    _writes = operation.then((_) {}, onError: (Object _, StackTrace _) {});
+    return operation;
+  }
+}
+
+class AddonLibrary {
+  AddonLibrary(this.protocol, this.addon, this.cancellation);
+
+  final AddonProtocol protocol;
+  final NetworkAddon addon;
+  final AddonCancellation cancellation;
+
+  bool allows(List<AddonRating> ratings) =>
+      AddonContentPolicy.current.allows([addon.rating, ...ratings]);
+
+  Future<List<AddonMedia>> catalog(
+    AddonCatalog catalog, {
+    required bool extended,
+    Map<String, String> extras = const {},
+  }) async {
+    if (catalog.extras.entries.any(
+      (entry) => entry.value.required && (extras[entry.key]?.isEmpty ?? true),
+    )) {
+      throw const AddonException('Fill in the required catalog filters.');
+    }
+    final AddonJson json = await resource(
+      'catalog',
+      catalog.type,
+      catalog.id,
+      extras: extras,
+      extended: extended,
+    );
+    if (json['metas'] is! List) {
+      throw const AddonException('The addon returned an invalid catalog.');
+    }
+    final List<AddonMedia> items = [];
+    for (final AddonJson entry in addonObjects(json['metas'])) {
+      try {
+        final AddonMedia media = AddonMedia(
+          entry,
+          expectedType: catalog.type,
+          extended: extended,
+        );
+        if (allows([media.rating])) items.add(media);
+      } on AddonException {
+        // One invalid preview must not discard the rest of the catalog.
+      }
+    }
+    return items;
+  }
+
+  Future<AddonMedia> metadata(
+    AddonMedia preview, {
+    required bool extended,
+  }) async {
+    if (!extended &&
+        !addon.manifest.supports('meta', preview.type, preview.id)) {
+      return preview;
+    }
+    final AddonJson response = await resource(
+      'meta',
+      preview.type,
+      preview.id,
+      extended: extended,
+    );
+    final Object? value = response['meta'];
+    if (value is! AddonJson || value['id'] != preview.id) {
+      throw const AddonException('The addon could not identify this title.');
+    }
+    final AddonMedia media = AddonMedia(
+      value,
+      expectedType: preview.type,
+      extended: extended,
+    );
+    if (!allows([preview.rating, media.rating])) {
+      throw const AddonException(
+        'This title is restricted by your edition’s content policy.',
+      );
+    }
+    return media;
+  }
+
+  Future<AddonJson> resource(
+    String name,
+    String type,
+    String id, {
+    bool extended = false,
+    Map<String, String> extras = const {},
+  }) {
+    if (!addon.enabled || !allows(const [])) {
+      throw const AddonException('Enable this addon to use it.');
+    }
+    return protocol.resource(
+      manifest: addon.url,
+      name: name,
+      type: type,
+      id: id,
+      allowLocal: addon.allowLocal,
+      cancellation: cancellation,
+      extras: extras,
+      extended: extended,
+    );
+  }
+}

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/domain/anime_episode_metadata.dart';
 import '../../watch/domain/normalized_models.dart';
+import 'video_segments.dart';
 
 enum StreamType { mp4, hls, dash, unknown }
 
@@ -154,6 +155,7 @@ class SubtitleTrack {
     required this.label,
     required this.url,
     this.language = '',
+    this.readText,
     this.format = SubtitleFormat.unknown,
     this.headers = const <String, String>{},
   });
@@ -162,6 +164,7 @@ class SubtitleTrack {
   final String label;
   final String url;
   final String language;
+  final Future<String> Function()? readText;
   final SubtitleFormat format;
   final Map<String, String> headers;
 }
@@ -191,16 +194,46 @@ class SkipMarkers {
     this.openingEnd,
     this.endingStart,
     this.endingEnd,
+    this.otherSegments = const [],
   });
 
   final Duration? openingStart;
   final Duration? openingEnd;
   final Duration? endingStart;
   final Duration? endingEnd;
+  final List<VideoSegment> otherSegments;
+
+  factory SkipMarkers.fromSegments(List<VideoSegment> segments) {
+    VideoSegment? opening;
+    VideoSegment? ending;
+    final List<VideoSegment> other = [];
+    for (final VideoSegment segment in segments) {
+      if (segment.type == 'opening') {
+        opening = segment;
+      } else if (segment.type == 'ending') {
+        ending = segment;
+      } else {
+        other.add(segment);
+      }
+    }
+    return SkipMarkers(
+      openingStart: opening?.start,
+      openingEnd: opening?.end,
+      endingStart: ending?.start,
+      endingEnd: ending?.end,
+      otherSegments: other,
+    );
+  }
+
+  List<VideoSegment> get segments => [
+    if (hasOpening) VideoSegment('opening', openingStart!, openingEnd!),
+    if (hasEnding) VideoSegment('ending', endingStart!, endingEnd!),
+    ...otherSegments,
+  ];
 
   bool get hasOpening => openingStart != null && openingEnd != null;
   bool get hasEnding => endingStart != null && endingEnd != null;
-  bool get isEmpty => !hasOpening && !hasEnding;
+  bool get isEmpty => !hasOpening && !hasEnding && otherSegments.isEmpty;
 
   SkipMarkers withFallback(SkipMarkers fallback) {
     return SkipMarkers(
@@ -208,6 +241,9 @@ class SkipMarkers {
       openingEnd: hasOpening ? openingEnd : fallback.openingEnd,
       endingStart: hasEnding ? endingStart : fallback.endingStart,
       endingEnd: hasEnding ? endingEnd : fallback.endingEnd,
+      otherSegments: otherSegments.isEmpty
+          ? fallback.otherSegments
+          : otherSegments,
     );
   }
 }
@@ -250,6 +286,8 @@ class MediaServer {
     required this.url,
     this.headers = const <String, String>{},
     this.streamType = StreamType.unknown,
+    this.timing,
+    this.validateNetworkSource,
     this.qualities = const <StreamQuality>[],
     this.voiceovers = const <VoiceOverTrack>[],
     this.subtitles = const <SubtitleTrack>[],
@@ -261,6 +299,8 @@ class MediaServer {
   final String url;
   final Map<String, String> headers;
   final StreamType streamType;
+  final StreamTiming? timing;
+  final Future<void> Function()? validateNetworkSource;
   final List<StreamQuality> qualities;
   final List<VoiceOverTrack> voiceovers;
   final List<SubtitleTrack> subtitles;
@@ -763,6 +803,8 @@ class MediaPlaybackItem {
         ...item.externalIds,
         'sora_addon_id': bundle.addonId,
         'sora_episode_href': bundle.episode.href,
+        if (item.runtimeMinutes case final int minutes)
+          'runtime_minutes': minutes.toString(),
       },
       servers: servers,
       seasons: seasons,

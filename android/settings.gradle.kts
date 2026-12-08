@@ -25,6 +25,8 @@ plugins {
 }
 
 include(":app")
-include(":fastdev-jsruntimes-quickjs")
-project(":fastdev-jsruntimes-quickjs").projectDir =
-    file("vendor/android-js-runtimes/quickjs")
+val legacyRuntimeDirectory = file("vendor/android-js-runtimes/quickjs")
+if (legacyRuntimeDirectory.isDirectory) {
+    include(":fastdev-jsruntimes-quickjs")
+    project(":fastdev-jsruntimes-quickjs").projectDir = legacyRuntimeDirectory
+}

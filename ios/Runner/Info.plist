@@ -48,12 +48,15 @@
 				<key>CFBundleURLSchemes</key>
 				<array>
 					<string>mirushin</string>
+					<string>stremio</string>
 				</array>
 			</dict>
 		</array>
 		<key>FlutterDeepLinkingEnabled</key>
 		<false/>
-		<key>CFBundlePackageType</key>
+		<key>NSLocalNetworkUsageDescription</key>
+	<string>MiruShin connects to self-hosted addons on your local network when you authorize them.</string>
+	<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
 		<string>$(FLUTTER_BUILD_NAME)</string>

@@ -31,9 +31,12 @@ import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
+import '../application/legacy_addon_access.dart';
 import '../application/sora_addons_provider.dart';
 import '../data/sora_addon_clipboard.dart';
 import '../domain/sora_models.dart';
+import 'legacy_warning.dart';
+import 'network_addons_section.dart';
 
 class AddonsPage extends ConsumerStatefulWidget {
   const AddonsPage({super.key});
@@ -44,24 +47,74 @@ class AddonsPage extends ConsumerStatefulWidget {
 
 class _AddonsPageState extends ConsumerState<AddonsPage> {
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(soraAddonsProvider.notifier).autoUpdateStale();
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final SoraAddonsState state = ref.watch(soraAddonsProvider);
+    final AsyncValue<LegacyAddonConsent> access = ref.watch(
+      legacyAddonAccessProvider,
+    );
+    final bool enabled = access.value?.enabled == true;
     return AdaptivePage(
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            _AddonHero(state: state),
+            PageHeading(context.t('Addons')),
+            const SizedBox(height: AppSpacing.lg),
+            const NetworkAddonsSection(),
             const SizedBox(height: AppSpacing.xxl),
-            _InstalledAddons(state: state),
+            SectionHeader(title: context.t('Legacy Addons')),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              context.t(
+                'Deprecated · untrusted JavaScript runs on this device.',
+              ),
+            ),
+            if (legacyAddonBuildAvailable)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: enabled,
+                title: Text(context.t('Enable Legacy Engine')),
+                subtitle: Text(
+                  context.t(
+                    'Your installed Sora addons and their settings are preserved.',
+                  ),
+                ),
+                onChanged: access.isLoading || state.loading
+                    ? null
+                    : (bool value) async {
+                        if (value &&
+                            !await confirmLegacyAddon(
+                              context,
+                              action: 'Enable Legacy Engine',
+                            )) {
+                          return;
+                        }
+                        if (!context.mounted) return;
+                        try {
+                          await ref
+                              .read(legacyAddonAccessProvider.notifier)
+                              .setEnabled(
+                                value,
+                                acknowledged: state.installed.map(
+                                  (addon) => addon.id,
+                                ),
+                              );
+                        } on Object {
+                          if (context.mounted) {
+                            _showSnack(
+                              context,
+                              context.t(
+                                'Could not save Legacy addon settings.',
+                              ),
+                            );
+                          }
+                        }
+                      },
+              ),
+            if (enabled) _AddonHero(state: state),
+            const SizedBox(height: AppSpacing.lg),
+            if (state.installed.isNotEmpty || enabled)
+              _InstalledAddons(state: state),
           ],
         ),
       ),
@@ -79,8 +132,6 @@ class _AddonHero extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        PageHeading(context.t('Addons')),
-        const SizedBox(height: AppSpacing.lg),
         Wrap(
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
@@ -206,7 +257,7 @@ class _InstalledAddons extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         SectionHeader(
-          title: context.t('Installed Addons'),
+          title: context.t('Installed Legacy Addons'),
           subtitle:
               '${state.installed.where((SoraInstalledAddon addon) => addon.enabled).length}/${state.installed.length} ${context.t('enabled')}',
         ),
@@ -633,6 +684,10 @@ Future<void> _exportAddons(BuildContext context, WidgetRef ref) async {
 }
 
 Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
+  if (!await confirmLegacyAddon(context, action: 'Import Legacy addons') ||
+      !context.mounted) {
+    return;
+  }
   try {
     final String raw;
     if (_useTvFileFallback) {
@@ -667,6 +722,12 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
     final result = await ref
         .read(soraAddonsProvider.notifier)
         .importInstalledJson(raw);
+    if (!context.mounted) return;
+    await ref
+        .read(legacyAddonAccessProvider.notifier)
+        .acknowledge(
+          ref.read(soraAddonsProvider).installed.map((addon) => addon.id),
+        );
     if (!context.mounted) return;
     final String message = result.hasFailures
         ? context.tf(
@@ -1105,13 +1166,17 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     if (current == null) {
       return;
     }
+    if (!await confirmLegacyAddon(context, action: 'Install Legacy addon') ||
+        !mounted) {
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
     });
     final SoraInstalledAddon? installed = await ref
         .read(soraAddonsProvider.notifier)
-        .installPreview(current);
+        .installPreview(current, acknowledged: true);
     if (!mounted) {
       return;
     }

@@ -67,7 +67,20 @@ async function extractStreamUrl(url) {
     final SoraAddonStore store = SoraAddonStore(
       supportDirectoryProvider: () async => temp,
     );
-    final SoraJsRuntime runtime = SoraJsRuntime(store: store);
+    final SoraJsRuntime blocked = SoraJsRuntime(store: store);
+    await expectLater(
+      blocked.searchResults(
+        addon: addon,
+        keyword: 'Demo',
+        languageCode: 'en',
+        titleVariants: const [],
+      ),
+      throwsA(isA<SoraAddonException>()),
+    );
+    final SoraJsRuntime runtime = SoraJsRuntime(
+      canExecute: (_) => true,
+      store: store,
+    );
     addTearDown(runtime.invalidateAll);
 
     final List<SoraSearchResult> results = await runtime.searchResults(
@@ -167,7 +180,11 @@ async function extractStreamUrl(url) {
     final SoraAddonStore store = SoraAddonStore(
       supportDirectoryProvider: () async => temp,
     );
-    final SoraJsRuntime runtime = SoraJsRuntime(store: store, dio: dio);
+    final SoraJsRuntime runtime = SoraJsRuntime(
+      canExecute: (_) => true,
+      store: store,
+      dio: dio,
+    );
     addTearDown(runtime.invalidateAll);
 
     final List<SoraSearchResult> results = await runtime.searchResults(
@@ -241,7 +258,11 @@ async function extractDetails(url) {
       final SoraAddonStore store = SoraAddonStore(
         supportDirectoryProvider: () async => temp,
       );
-      final SoraJsRuntime runtime = SoraJsRuntime(store: store, dio: dio);
+      final SoraJsRuntime runtime = SoraJsRuntime(
+        canExecute: (_) => true,
+        store: store,
+        dio: dio,
+      );
       addTearDown(runtime.invalidateAll);
 
       final List<SoraSearchResult> results = await runtime.searchResults(
@@ -344,7 +365,11 @@ async function searchResults(keyword) {
       final SoraAddonStore store = SoraAddonStore(
         supportDirectoryProvider: () async => temp,
       );
-      final SoraJsRuntime runtime = SoraJsRuntime(store: store, dio: dio);
+      final SoraJsRuntime runtime = SoraJsRuntime(
+        canExecute: (_) => true,
+        store: store,
+        dio: dio,
+      );
       addTearDown(runtime.invalidateAll);
 
       final List<SoraSearchResult> results = await runtime.searchResults(
@@ -456,7 +481,11 @@ async function searchResults(keyword) {
       final SoraAddonStore store = SoraAddonStore(
         supportDirectoryProvider: () async => temp,
       );
-      final SoraJsRuntime runtime = SoraJsRuntime(store: store, dio: dio);
+      final SoraJsRuntime runtime = SoraJsRuntime(
+        canExecute: (_) => true,
+        store: store,
+        dio: dio,
+      );
       addTearDown(runtime.invalidateAll);
 
       final List<SoraSearchResult> first = await runtime.searchResults(
@@ -565,7 +594,11 @@ async function searchResults(keyword) {
       final SoraAddonStore store = SoraAddonStore(
         supportDirectoryProvider: () async => temp,
       );
-      final SoraJsRuntime runtime = SoraJsRuntime(store: store, dio: dio);
+      final SoraJsRuntime runtime = SoraJsRuntime(
+        canExecute: (_) => true,
+        store: store,
+        dio: dio,
+      );
       addTearDown(runtime.invalidateAll);
 
       final List<SoraTitleVariant> variants = const <SoraTitleVariant>[

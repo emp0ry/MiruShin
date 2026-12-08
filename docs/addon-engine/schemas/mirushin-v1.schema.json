@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MiruShin Extended Protocol v1",
+  "$comment": "Select the definition for the endpoint being validated. SPDX-License-Identifier: MIT",
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"},
+    "httpUrl": {"type": "string", "maxLength": 8192, "format": "uri", "pattern": "^https?://"},
+    "rating": {"enum": ["general", "teen", "mature", "explicit", "unknown", "prohibited"]},
+    "classification": {
+      "type": "object",
+      "properties": {
+        "classification": {"$ref": "#/$defs/rating"},
+        "contentDescriptors": {"type": "array", "items": {"type": "string"}},
+        "ageRatings": {"type": "array", "items": {
+          "type": "object",
+          "required": ["system", "value"],
+          "properties": {
+            "system": {"type": "string"},
+            "value": {"type": "string"},
+            "region": {"type": "string"}
+          }
+        }}
+      }
+    },
+    "capabilities": {
+      "allOf": [{"$ref": "#/$defs/classification"}],
+      "type": "object",
+      "required": ["namespace", "version", "capabilities"],
+      "properties": {
+        "namespace": {"const": "org.mirushin.addon"},
+        "version": {"const": 1},
+        "capabilities": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+        "catalogs": {"type": "array", "maxItems": 100, "items": {
+          "type": "object",
+          "required": ["id", "type", "name"],
+          "properties": {
+            "id": {"$ref": "#/$defs/id"},
+            "type": {"$ref": "#/$defs/id"},
+            "name": {"type": "string"},
+            "extra": {"type": "array", "items": {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": {"$ref": "#/$defs/id"},
+                "isRequired": {"type": "boolean"},
+                "options": {"type": "array", "items": {"type": "string"}},
+                "optionsLimit": {"type": "integer", "minimum": 1}
+              }
+            }}
+          }
+        }}
+      }
+    },
+    "episodeMapping": {
+      "allOf": [{"$ref": "#/$defs/classification"}],
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "season": {"type": "integer", "minimum": 0},
+        "episode": {"type": "integer", "minimum": 0},
+        "absolute": {"type": "integer", "minimum": 1},
+        "cour": {"type": "integer", "minimum": 1},
+        "kind": {"enum": ["regular", "special", "ova", "ona"]},
+        "externalIds": {"type": "object", "additionalProperties": {"$ref": "#/$defs/id"}}
+      }
+    },
+    "media": {
+      "allOf": [{"$ref": "#/$defs/classification"}],
+      "type": "object",
+      "required": ["id", "type", "name"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "type": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 512},
+        "readingDirection": {"enum": ["ltr", "rtl"]},
+        "alternateTitles": {"type": "object", "additionalProperties": {"type": "string"}},
+        "externalIds": {"type": "object", "additionalProperties": {"$ref": "#/$defs/id"}},
+        "videos": {"type": "array", "items": {"$ref": "#/$defs/episodeMapping"}}
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "required": ["metas"],
+      "properties": {"metas": {"type": "array", "maxItems": 2000, "items": {"$ref": "#/$defs/media"}}}
+    },
+    "meta": {
+      "type": "object",
+      "required": ["meta"],
+      "properties": {"meta": {"$ref": "#/$defs/media"}}
+    },
+    "chapter": {
+      "allOf": [{"$ref": "#/$defs/classification"}],
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "name": {"type": "string"}, "number": {"type": "number"}}
+    },
+    "chapters": {
+      "type": "object",
+      "required": ["chapters"],
+      "properties": {"chapters": {"type": "array", "maxItems": 2000, "items": {"$ref": "#/$defs/chapter"}}}
+    },
+    "pages": {
+      "allOf": [{"$ref": "#/$defs/classification"}],
+      "type": "object",
+      "required": ["chapterId", "pages"],
+      "properties": {
+        "chapterId": {"$ref": "#/$defs/id"},
+        "pages": {"type": "array", "maxItems": 500, "items": {
+          "type": "object",
+          "required": ["url"],
+          "properties": {"url": {"$ref": "#/$defs/httpUrl"}, "format": {"type": "string"}}
+        }}
+      }
+    },
+    "durationMs": {"type": "integer", "minimum": 1, "maximum": 172800000},
+    "segment": {
+      "type": "object",
+      "required": ["type", "startMs", "endMs"],
+      "properties": {
+        "type": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$"},
+        "startMs": {"type": "integer", "minimum": 0, "maximum": 172799999},
+        "endMs": {"$ref": "#/$defs/durationMs"}
+      }
+    },
+    "segments": {
+      "type": "object",
+      "required": ["videoId", "releaseId", "durationMs", "segments"],
+      "properties": {
+        "videoId": {"$ref": "#/$defs/id"},
+        "releaseId": {"$ref": "#/$defs/id"},
+        "durationMs": {"$ref": "#/$defs/durationMs"},
+        "segments": {"type": "array", "items": {"$ref": "#/$defs/segment"}}
+      }
+    },
+    "streamDetails": {
+      "type": "object",
+      "required": ["streams"],
+      "properties": {"streams": {"type": "array", "items": {
+        "allOf": [{"$ref": "#/$defs/classification"}],
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": {"$ref": "#/$defs/httpUrl"},
+          "releaseId": {"$ref": "#/$defs/id"},
+          "durationMs": {"$ref": "#/$defs/durationMs"},
+          "resolution": {"type": "string"},
+          "width": {"type": "integer", "minimum": 1},
+          "height": {"type": "integer", "minimum": 1},
+          "hdr": {"type": "string"},
+          "videoCodec": {"type": "string"},
+          "audio": {"type": "array", "items": {
+            "type": "object",
+            "required": ["language"],
+            "properties": {"language": {"type": "string"}, "codec": {"type": "string"}, "dubbed": {"type": "boolean"}}
+          }},
+          "segments": {"type": "array", "items": {"$ref": "#/$defs/segment"}}
+        }
+      }}}
+    }
+  }
+}

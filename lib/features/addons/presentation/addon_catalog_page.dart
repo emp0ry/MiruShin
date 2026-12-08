@@ -1,0 +1,708 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../app/app_routes.dart';
+import '../../../app/localization/app_localizations.dart';
+import '../../../app/theme/app_spacing.dart';
+import '../../player/domain/player_models.dart';
+import '../application/addon_playback.dart';
+import '../application/universal_addons.dart';
+import '../data/addon_transport.dart';
+import '../protocol/addon_media.dart';
+import '../protocol/addon_protocol.dart';
+import '../protocol/addon_urls.dart';
+
+class AddonCatalogPage extends ConsumerStatefulWidget {
+  const AddonCatalogPage({super.key, required this.addon});
+
+  final NetworkAddon addon;
+
+  @override
+  ConsumerState<AddonCatalogPage> createState() => _AddonCatalogPageState();
+}
+
+class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
+  final GlobalKey<FormState> _form = GlobalKey<FormState>();
+  final Map<String, String> _filters = {};
+  final List<AddonMedia> _results = [];
+  AddonCancellation _cancellation = AddonCancellation();
+  late final catalogs = [
+    for (final AddonCatalog catalog in widget.addon.manifest.catalogs)
+      (catalog: catalog, extended: false),
+    for (final AddonCatalog catalog
+        in widget.addon.capabilities?.catalogs ?? const <AddonCatalog>[])
+      (catalog: catalog, extended: true),
+  ];
+  int _catalog = 0;
+
+  Set<String> get _directTypes => {
+    ...widget.addon.manifest.typesFor('meta'),
+    ...widget.addon.manifest.typesFor('stream'),
+  };
+  bool _busy = false;
+  bool _hasSearched = false;
+  bool _hasMore = false;
+  int _offset = 0;
+  String? _error;
+
+  @override
+  void dispose() {
+    _cancellation.cancel();
+    super.dispose();
+  }
+
+  void _changeCatalog(int index) {
+    _cancellation.cancel();
+    setState(() {
+      _catalog = index;
+      _filters.clear();
+      _results.clear();
+      _offset = 0;
+      _error = null;
+      _hasSearched = false;
+      _hasMore = false;
+      _busy = false;
+    });
+  }
+
+  Future<void> _search({bool more = false}) async {
+    if (!_form.currentState!.validate()) return;
+    _form.currentState!.save();
+    _cancellation.cancel();
+    final AddonCancellation cancellation = _cancellation = AddonCancellation();
+    final AddonProtocol protocol = ref.read(addonProtocolProvider);
+    final (catalog: catalog, extended: extended) = catalogs[_catalog];
+    final int offset = more ? _offset : 0;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final List<AddonMedia> results =
+          await AddonLibrary(protocol, widget.addon, cancellation).catalog(
+            catalog,
+            extended: extended,
+            extras: {
+              for (final MapEntry<String, String> filter in _filters.entries)
+                if (filter.value.isNotEmpty) filter.key: filter.value,
+              if (more) 'skip': '$offset',
+            },
+          );
+      if (!mounted || cancellation.isCancelled) return;
+      setState(() {
+        if (!more) _results.clear();
+        final Set<String> known = _results.map((item) => item.id).toSet();
+        final int previous = _results.length;
+        _results.addAll(results.where((item) => known.add(item.id)));
+        _offset = offset + results.length;
+        _hasMore =
+            catalog.extras.containsKey('skip') && _results.length > previous;
+        _hasSearched = true;
+      });
+    } on AddonException catch (error) {
+      if (mounted && !cancellation.isCancelled) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted && !cancellation.isCancelled) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _findById() async {
+    final (String type, String id)? selected =
+        await showDialog<(String, String)>(
+          context: context,
+          builder: (_) => _AddonIdDialog(types: _directTypes.toList()),
+        );
+    if (selected == null || !mounted) return;
+    final (String type, String id) = selected;
+    final AddonMedia preview = AddonMedia({
+      'id': id,
+      'type': type,
+      'name': id,
+    }, expectedType: type);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => _AddonTitlePage(
+          addon: widget.addon,
+          preview: preview,
+          extended: false,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (catalogs.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.addon.manifest.name)),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: FilledButton(
+              onPressed: _directTypes.isEmpty ? null : _findById,
+              child: Text(context.t('Open by media ID')),
+            ),
+          ),
+        ),
+      );
+    }
+    final (catalog: catalog, extended: extended) = catalogs[_catalog];
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.addon.manifest.name)),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            if (_directTypes.isNotEmpty)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: _findById,
+                  child: Text(context.t('Open by media ID')),
+                ),
+              ),
+            DropdownButtonFormField<int>(
+              initialValue: _catalog,
+              decoration: InputDecoration(labelText: context.t('Catalog')),
+              items: [
+                for (final (int index, entry) in catalogs.indexed)
+                  DropdownMenuItem(
+                    value: index,
+                    child: Text(entry.catalog.name),
+                  ),
+              ],
+              onChanged: (int? index) {
+                if (index != null) _changeCatalog(index);
+              },
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Form(
+              key: _form,
+              child: Column(
+                key: ValueKey(_catalog),
+                children: [
+                  for (final MapEntry<String, CatalogExtra> extra
+                      in catalog.extras.entries)
+                    if (extra.key != 'skip') ...[
+                      if (extra.value.options.isNotEmpty)
+                        DropdownButtonFormField<String>(
+                          decoration: InputDecoration(labelText: extra.key),
+                          items: [
+                            for (final String option
+                                in extra.value.options.toSet())
+                              DropdownMenuItem(
+                                value: option,
+                                child: Text(option),
+                              ),
+                          ],
+                          onChanged: _busy ? null : (_) {},
+                          validator: (String? value) =>
+                              extra.value.required && (value?.isEmpty ?? true)
+                              ? context.t('Required')
+                              : null,
+                          onSaved: (String? value) =>
+                              _filters[extra.key] = value ?? '',
+                        )
+                      else
+                        TextFormField(
+                          decoration: InputDecoration(labelText: extra.key),
+                          maxLength: 256,
+                          enabled: !_busy,
+                          validator: (String? value) =>
+                              extra.value.required &&
+                                  (value?.trim().isEmpty ?? true)
+                              ? context.t('Required')
+                              : null,
+                          onSaved: (String? value) =>
+                              _filters[extra.key] = value?.trim() ?? '',
+                        ),
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
+                ],
+              ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton(
+                onPressed: _busy ? null : _search,
+                child: Text(
+                  context.t(
+                    catalog.extras.containsKey('search')
+                        ? 'Search'
+                        : 'Load catalog',
+                  ),
+                ),
+              ),
+            ),
+            if (_busy) const LinearProgressIndicator(),
+            if (_error case final String error) Text(error),
+            if (_hasSearched && _results.isEmpty)
+              Text(context.t('No results.')),
+            for (final AddonMedia item in _results)
+              ListTile(
+                title: Text(item.title),
+                subtitle: item.release.isEmpty ? null : Text(item.release),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => _AddonTitlePage(
+                      addon: widget.addon,
+                      preview: item,
+                      extended: extended,
+                    ),
+                  ),
+                ),
+              ),
+            if (_hasMore)
+              TextButton(
+                onPressed: _busy ? null : () => _search(more: true),
+                child: Text(context.t('Load more')),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddonIdDialog extends StatefulWidget {
+  const _AddonIdDialog({required this.types});
+  final List<String> types;
+
+  @override
+  State<_AddonIdDialog> createState() => _AddonIdDialogState();
+}
+
+class _AddonIdDialogState extends State<_AddonIdDialog> {
+  final TextEditingController _id = TextEditingController();
+  late String _type = widget.types.first;
+
+  @override
+  void dispose() {
+    _id.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.t('Open by media ID')),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DropdownButtonFormField<String>(
+          initialValue: _type,
+          items: [
+            for (final String type in widget.types)
+              DropdownMenuItem(value: type, child: Text(type)),
+          ],
+          onChanged: (value) {
+            if (value != null) setState(() => _type = value);
+          },
+          decoration: InputDecoration(labelText: context.t('Media type')),
+        ),
+        TextField(
+          controller: _id,
+          onChanged: (_) => setState(() {}),
+          autocorrect: false,
+          decoration: InputDecoration(labelText: context.t('Media ID')),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.t('Cancel')),
+      ),
+      FilledButton(
+        onPressed: safeAddonRouteValue(_id.text.trim())
+            ? () => Navigator.pop(context, (_type, _id.text.trim()))
+            : null,
+        child: Text(context.t('Open')),
+      ),
+    ],
+  );
+}
+
+class _AddonTitlePage extends ConsumerStatefulWidget {
+  const _AddonTitlePage({
+    required this.addon,
+    required this.preview,
+    required this.extended,
+  });
+  final NetworkAddon addon;
+  final AddonMedia preview;
+  final bool extended;
+
+  @override
+  ConsumerState<_AddonTitlePage> createState() => _AddonTitlePageState();
+}
+
+class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
+  final AddonCancellation _cancellation = AddonCancellation();
+  late final AddonLibrary _library = AddonLibrary(
+    ref.read(addonProtocolProvider),
+    widget.addon,
+    _cancellation,
+  );
+  late final Future<AddonMedia> _media = _library.metadata(
+    widget.preview,
+    extended: widget.extended,
+  );
+  late final Future<List<AddonJson>> _chapters = _library
+      .resource(
+        'chapters',
+        widget.preview.type,
+        widget.preview.id,
+        extended: true,
+      )
+      .then((response) => addonObjects(response['chapters']));
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _cancellation.cancel();
+    super.dispose();
+  }
+
+  Future<void> _play(AddonMedia media, AddonEpisode episode) async {
+    setState(() => _busy = true);
+    final List<NetworkAddon> addons =
+        ref.read(universalAddonsProvider).value ?? [widget.addon];
+    try {
+      var selectedEpisode = episode;
+      var fullscreen = false;
+      final List<AddonEpisode> episodes = AddonEpisode.fromMedia(media);
+      while (mounted && !_cancellation.isCancelled) {
+        final result = await AddonPlayback(
+          _library.protocol,
+          addons,
+          _cancellation,
+        ).resolve(widget.addon, media, selectedEpisode);
+        if (!mounted) return;
+        if (result.item != null) {
+          final Object? selection = await context.push(
+            AppRoutes.watchPlay,
+            extra: DirectPlayerRouteArgs(
+              item: result.item!,
+              startInFullscreen: fullscreen,
+            ),
+          );
+          if (selection is PlayerEpisodeSelectionResult) {
+            final List<AddonEpisode> matches = episodes
+                .where((entry) => entry.id == selection.episodeHref)
+                .toList();
+            if (matches.length != 1) break;
+            selectedEpisode = matches.single;
+            fullscreen = selection.startInFullscreen;
+            continue;
+          }
+          if (selection is PlayerNextEpisodeResult) {
+            final int index = episodes.indexOf(selectedEpisode);
+            // Episode objects can come from a different render of the title list.
+            final int current = index < 0
+                ? episodes.indexWhere((entry) => entry.id == selectedEpisode.id)
+                : index;
+            if (current < 0 || current + 1 >= episodes.length) break;
+            selectedEpisode = episodes[current + 1];
+            fullscreen = selection.startInFullscreen;
+            continue;
+          }
+        } else if (result.external.isNotEmpty) {
+          await showDialog<void>(
+            context: context,
+            builder: (BuildContext context) => SimpleDialog(
+              title: Text(context.t('Open external stream')),
+              children: [
+                for (final Uri url in result.external.toSet())
+                  SimpleDialogOption(
+                    onPressed: () async {
+                      if (await launchUrl(
+                            url,
+                            mode: LaunchMode.externalApplication,
+                          ) &&
+                          context.mounted) {
+                        Navigator.pop(context);
+                      }
+                    },
+                    child: Text(url.host),
+                  ),
+              ],
+            ),
+          );
+        } else {
+          _showError(
+            context,
+            result.unsupported > 0
+                ? 'The addon returned stream types this build cannot play.'
+                : 'No enabled addon returned a stream for this video.',
+          );
+        }
+        break;
+      }
+    } on AddonException catch (error) {
+      if (mounted) _showError(context, error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _showError(BuildContext context, String error) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(context.t(error))));
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.preview.title)),
+      body: SafeArea(
+        child: FutureBuilder<AddonMedia>(
+          future: _media,
+          builder: (BuildContext context, AsyncSnapshot<AddonMedia> snapshot) {
+            if (snapshot.hasError) {
+              return Center(child: Text('${snapshot.error}'));
+            }
+            final AddonMedia? media = snapshot.data;
+            if (media == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                if (media.description.isNotEmpty) Text(media.description),
+                if (_busy) const LinearProgressIndicator(),
+                if (widget.extended &&
+                    widget.addon.capabilities?.versions['reader'] == 1 &&
+                    const {'manga', 'manhwa', 'manhua'}.contains(media.type))
+                  FutureBuilder<List<AddonJson>>(
+                    future: _chapters,
+                    builder:
+                        (
+                          BuildContext context,
+                          AsyncSnapshot<List<AddonJson>> snapshot,
+                        ) {
+                          if (snapshot.hasError) {
+                            return Text('${snapshot.error}');
+                          }
+                          if (!snapshot.hasData) {
+                            return const LinearProgressIndicator();
+                          }
+                          return Column(
+                            children: [
+                              for (final AddonJson chapter in snapshot.data!)
+                                if (_library.allows([
+                                  media.rating,
+                                  AddonContentPolicy.rating(
+                                    chapter['classification'],
+                                  ),
+                                ]))
+                                  if (addonText(chapter['id'])
+                                      case final String id
+                                      when safeAddonRouteValue(id))
+                                    ListTile(
+                                      title: Text(
+                                        addonText(chapter['name']) ?? id,
+                                      ),
+                                      trailing: const Icon(
+                                        Icons.menu_book_outlined,
+                                      ),
+                                      onTap: () =>
+                                          Navigator.of(context).push<void>(
+                                            MaterialPageRoute<void>(
+                                              builder: (_) => _AddonReader(
+                                                addon: widget.addon,
+                                                media: media,
+                                                chapter: id,
+                                                label:
+                                                    addonText(
+                                                      chapter['name'],
+                                                    ) ??
+                                                    id,
+                                              ),
+                                            ),
+                                          ),
+                                    ),
+                            ],
+                          );
+                        },
+                  )
+                else
+                  for (final AddonEpisode episode in AddonEpisode.fromMedia(
+                    media,
+                  ))
+                    ListTile(
+                      title: Text(episode.title),
+                      subtitle: media.type == 'series'
+                          ? Text('S${episode.season} · E${episode.number}')
+                          : null,
+                      trailing: const Icon(Icons.play_arrow_rounded),
+                      onTap: _busy ? null : () => _play(media, episode),
+                    ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _AddonReader extends ConsumerStatefulWidget {
+  const _AddonReader({
+    required this.addon,
+    required this.media,
+    required this.chapter,
+    required this.label,
+  });
+
+  final NetworkAddon addon;
+  final AddonMedia media;
+  final String chapter;
+  final String label;
+
+  @override
+  ConsumerState<_AddonReader> createState() => _AddonReaderState();
+}
+
+class _AddonReaderState extends ConsumerState<_AddonReader> {
+  final AddonCancellation _cancellation = AddonCancellation();
+  late final AddonLibrary _library = AddonLibrary(
+    ref.read(addonProtocolProvider),
+    widget.addon,
+    _cancellation,
+  );
+  late final Future<List<Uri>> _urls = _loadPages();
+  int _index = 0;
+  Future<Uint8List>? _image;
+
+  Future<List<Uri>> _loadPages() async {
+    final AddonJson result = await _library.resource(
+      'pages',
+      widget.media.type,
+      widget.chapter,
+      extended: true,
+    );
+    if (result['chapterId'] != widget.chapter ||
+        !_library.allows([
+          widget.media.rating,
+          AddonContentPolicy.rating(result['classification']),
+        ])) {
+      throw const AddonException(
+        'The addon returned invalid or restricted reader pages.',
+      );
+    }
+    final List<Uri> urls = [
+      for (final AddonJson page in addonObjects(result['pages']).take(500))
+        if (addonText(page['url'], max: 8192) case final String value)
+          widget.addon.mediaUrl(value),
+    ];
+    if (urls.isEmpty) {
+      throw const AddonException('The addon did not return any pages.');
+    }
+    return urls;
+  }
+
+  Future<Uint8List> _read(Uri url) => _library.protocol.transport.image(
+    url,
+    allowLocal: widget.addon.permitsLocal(url),
+    cancellation: _cancellation,
+  );
+
+  @override
+  void dispose() {
+    _cancellation.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.label)),
+    body: SafeArea(
+      child: FutureBuilder<List<Uri>>(
+        future: _urls,
+        builder: (BuildContext context, AsyncSnapshot<List<Uri>> snapshot) {
+          if (snapshot.hasError) {
+            return Center(child: Text('${snapshot.error}'));
+          }
+          final List<Uri>? urls = snapshot.data;
+          if (urls == null) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final bool rtl = widget.media.direction == 'rtl';
+          return Column(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onHorizontalDragEnd: (DragEndDetails details) {
+                    final double velocity = details.primaryVelocity ?? 0;
+                    if (velocity.abs() < 100) return;
+                    _move(
+                      urls,
+                      _index + (velocity < 0 ? (rtl ? -1 : 1) : (rtl ? 1 : -1)),
+                    );
+                  },
+                  child: FutureBuilder<Uint8List>(
+                    key: ValueKey(_index),
+                    future: _image ??= _read(urls[_index]),
+                    builder: (context, image) {
+                      if (image.hasError) {
+                        return Center(
+                          child: Text(context.t('Could not load this page.')),
+                        );
+                      }
+                      if (!image.hasData) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      return Center(
+                        child: InteractiveViewer(
+                          child: Image.memory(
+                            image.data!,
+                            cacheWidth: 1800,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: context.t('Previous page'),
+                    onPressed: _index == 0
+                        ? null
+                        : () => _move(urls, _index - 1),
+                    icon: Icon(rtl ? Icons.chevron_right : Icons.chevron_left),
+                  ),
+                  Text('${_index + 1} / ${urls.length}'),
+                  IconButton(
+                    tooltip: context.t('Next page'),
+                    onPressed: _index == urls.length - 1
+                        ? null
+                        : () => _move(urls, _index + 1),
+                    icon: Icon(rtl ? Icons.chevron_left : Icons.chevron_right),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+
+  void _move(List<Uri> urls, int index) {
+    if (index < 0 || index >= urls.length) return;
+    setState(() {
+      _index = index;
+      _image = _read(urls[index]);
+    });
+  }
+}

@@ -1,4 +1,9 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 import '../../core/utils/mirushin_web_opener.dart';
+import '../../features/addons/protocol/addon_urls.dart';
 import '../../features/watch_party/domain/watch_party_qr.dart';
 import '../../shared/models/media_item.dart';
 
@@ -21,6 +26,19 @@ sealed class MiruShinDeepLink {
     try {
       final Uri? parsedUri = Uri.tryParse(value);
       if (parsedUri == null) return null;
+      if (parsedUri.scheme == 'stremio') {
+        return MiruShinAddonDeepLink(addonManifestUri(value));
+      }
+      if (parsedUri.scheme == 'mirushin' &&
+          parsedUri.host == 'addons' &&
+          parsedUri.path == '/install' &&
+          parsedUri.userInfo.isEmpty &&
+          !parsedUri.hasFragment &&
+          parsedUri.queryParametersAll['url']?.length == 1) {
+        return MiruShinAddonDeepLink(
+          addonManifestUri(parsedUri.queryParameters['url']!),
+        );
+      }
       final MiruShinMediaDeepLink? publicMedia = _tryParsePublicMedia(
         parsedUri,
       );
@@ -35,6 +53,8 @@ sealed class MiruShinDeepLink {
         uri.toString(),
       );
       return invite == null ? null : MiruShinWatchPartyDeepLink(invite);
+    } on AddonException {
+      return null;
     } on FormatException {
       return null;
     } on ArgumentError {
@@ -259,4 +279,14 @@ MiruShinMediaDeepLink? _mediaLinkFromInternalId(String raw) {
     ),
     _ => null,
   };
+}
+
+class MiruShinAddonDeepLink extends MiruShinDeepLink {
+  const MiruShinAddonDeepLink(this.url);
+
+  final Uri url;
+
+  @override
+  String get deduplicationKey =>
+      'addon:${sha256.convert(utf8.encode(url.toString()))}';
 }

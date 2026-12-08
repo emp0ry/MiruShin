@@ -1282,6 +1282,25 @@ class PlaybackController extends Notifier<PlaybackState> {
         .read(playerSettingsProvider.future)
         .timeout(_engineCommandTimeout, onTimeout: PlayerSettings.new);
     if (generation != _playbackGeneration) return;
+    if (server.validateNetworkSource
+        case final Future<void> Function() validate) {
+      try {
+        await validate();
+      } on Object {
+        if (generation == _playbackGeneration) {
+          state = state.copyWith(
+            loading: false,
+            error: const PlayerError(
+              title: 'Stream unavailable',
+              message: 'MiruShin could not verify this addon media address.',
+              canRetry: true,
+            ),
+          );
+        }
+        return;
+      }
+      if (generation != _playbackGeneration) return;
+    }
     final bool youtubeEmbed = _isYoutubeTrailerServer(server);
     final List<PlaybackAttempt> attempts = youtubeEmbed
         ? const <PlaybackAttempt>[]
@@ -1312,7 +1331,9 @@ class PlaybackController extends Notifier<PlaybackState> {
         : attempts[attemptIndex];
     final PlayerBackend backend = attempt?.backend ?? PlayerBackend.auto;
     final PlayerBackend engineBackend = resolvePlayerEngineBackend(backend);
-    final bool disableProxy = attempt?.disableProxy ?? false;
+    final bool disableProxy =
+        server.validateNetworkSource != null ||
+        (attempt?.disableProxy ?? false);
     final SeekThumbnailPlan thumbnailPlan = buildSeekThumbnailPlan(
       item: item,
       server: server,

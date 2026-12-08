@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../domain/player_models.dart';
+import '../domain/video_segments.dart';
 
 class AniSkipClient {
   AniSkipClient({Dio? dio})
@@ -26,25 +27,21 @@ class AniSkipClient {
     required int episode,
     required Duration episodeLength,
   }) async {
-    if (malId <= 0 || episode <= 0) return const SkipMarkers();
-
-    final int episodeLengthSeconds = episodeLength.inSeconds > 0
-        ? episodeLength.inSeconds
-        : 0;
-    final String key = '$malId/$episode/$episodeLengthSeconds';
+    if (malId <= 0 || episode <= 0 || episodeLength <= Duration.zero) {
+      return const SkipMarkers();
+    }
+    final String measured = (episodeLength.inMilliseconds / 1000)
+        .toStringAsFixed(3);
+    final String key = '$malId/$episode/$measured';
     final SkipMarkers? cached = _fromCache(key);
     if (cached != null) return cached;
 
     try {
-      final String episodeLengthQuery = episodeLengthSeconds > 0
-          ? '&episodeLength=$episodeLengthSeconds'
-          : '';
       final Response<dynamic> response = await _dio.get<dynamic>(
         '/v2/skip-times/$malId/$episode'
-        '?types=op&types=ed&types=mixed-op&types=mixed-ed'
-        '$episodeLengthQuery',
+        '?types=op&types=ed&types=mixed-op&types=mixed-ed&episodeLength=$measured',
       );
-      final SkipMarkers markers = _parseMarkers(response.data);
+      final SkipMarkers markers = _parseMarkers(response.data, episodeLength);
       _toCache(key, markers);
       return markers;
     } on DioException {
@@ -52,42 +49,32 @@ class AniSkipClient {
     }
   }
 
-  SkipMarkers _parseMarkers(Object? data) {
+  SkipMarkers _parseMarkers(Object? data, Duration measured) {
     final Map<String, dynamic> root = _asMap(data);
     final Object? results = root['results'];
     if (results is! List<dynamic>) return const SkipMarkers();
-
-    Duration? openingStart;
-    Duration? openingEnd;
-    Duration? endingStart;
-    Duration? endingEnd;
-
+    const SegmentResolver resolver = SegmentResolver();
+    final List<VideoSegment> candidates = [];
     for (final Object? item in results) {
       final Map<String, dynamic> json = _asMap(item);
-      final String type = _string(json['skipType']).toLowerCase();
+      final Duration? duration = _seconds(json['episodeLength']);
+      if (duration == null || !resolver.sameDuration(duration, measured)) {
+        continue;
+      }
+      final String? type = switch (json['skipType']) {
+        'op' || 'mixed-op' => 'opening',
+        'ed' || 'mixed-ed' => 'ending',
+        _ => null,
+      };
       final Map<String, dynamic> interval = _asMap(json['interval']);
       final Duration? start = _seconds(interval['startTime']);
       final Duration? end = _seconds(interval['endTime']);
-      if (start == null || end == null || end <= start) continue;
-
-      if (type == 'op' || type == 'mixed-op') {
-        if (openingStart == null || start < openingStart) {
-          openingStart = start;
-          openingEnd = end;
-        }
-      } else if (type == 'ed' || type == 'mixed-ed') {
-        if (endingStart == null || start > endingStart) {
-          endingStart = start;
-          endingEnd = end;
-        }
+      if (start != null && end != null && type != null) {
+        candidates.add(VideoSegment(type, start, end));
       }
     }
-
-    return SkipMarkers(
-      openingStart: openingStart,
-      openingEnd: openingEnd,
-      endingStart: endingStart,
-      endingEnd: endingEnd,
+    return SkipMarkers.fromSegments(
+      resolver.resolve(duration: measured, sources: [candidates]),
     );
   }
 
@@ -122,19 +109,17 @@ class AniSkipClient {
     return const <String, dynamic>{};
   }
 
-  String _string(Object? value) => value is String ? value : '';
-
   Duration? _seconds(Object? value) {
-    if (value is num) {
-      return Duration(milliseconds: (value.toDouble() * 1000).round());
+    final double? seconds = value is num
+        ? value.toDouble()
+        : double.tryParse('$value');
+    if (seconds == null ||
+        !seconds.isFinite ||
+        seconds < 0 ||
+        seconds > 172800) {
+      return null;
     }
-    if (value is String) {
-      final double? parsed = double.tryParse(value);
-      if (parsed != null) {
-        return Duration(milliseconds: (parsed * 1000).round());
-      }
-    }
-    return null;
+    return Duration(milliseconds: (seconds * 1000).round());
   }
 }
 

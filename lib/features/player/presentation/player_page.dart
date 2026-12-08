@@ -30,6 +30,7 @@ import '../domain/playback_attempt_plan.dart';
 import '../domain/player_fullscreen_layout.dart';
 import '../domain/player_models.dart';
 import '../domain/player_volume_policy.dart';
+import '../domain/video_segments.dart';
 import '../engine/player_engine.dart';
 import '../engine/seek_thumbnail.dart';
 import 'widgets/auto_next_overlay.dart';
@@ -530,7 +531,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         : sourceHeaders;
 
     final SkipMarkers markers = _effectiveSkipMarkers(
-      ref.read(skipMarkersProvider).value,
+      ref.read(skipMarkersProvider).asData?.value,
       s.item?.skipMarkers ?? const SkipMarkers(),
     );
     final PlayerSettings settings =
@@ -1595,7 +1596,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final PlayerSettings settings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
     final SkipMarkers markers = _effectiveSkipMarkers(
-      ref.read(skipMarkersProvider).value,
+      ref.read(skipMarkersProvider).asData?.value,
       (state.item ?? widget.item).skipMarkers,
     );
     final Duration pos = state.engine?.state.value.position ?? Duration.zero;
@@ -1665,7 +1666,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       },
     );
     final SkipMarkers markers = _effectiveSkipMarkers(
-      ref.watch(skipMarkersProvider).value,
+      ref.watch(skipMarkersProvider).asData?.value,
       state.item?.skipMarkers ?? widget.item.skipMarkers,
     );
     final bool isYoutubeTrailer = _isYoutubeTrailerPlayback(state, widget.item);
@@ -2355,10 +2356,7 @@ class _TrailerCircleButton extends StatelessWidget {
 }
 
 SkipMarkers _effectiveSkipMarkers(SkipMarkers? resolved, SkipMarkers fallback) {
-  if (resolved == null || resolved.isEmpty) {
-    return fallback;
-  }
-  return fallback.withFallback(resolved);
+  return resolved ?? fallback;
 }
 
 bool _isPositionBuffered(PlayerEngine controller, Duration position) {
@@ -2428,7 +2426,8 @@ class _AutoSkipWorkerState extends ConsumerState<_AutoSkipWorker> {
     final MediaPlaybackItem? item = widget.state.item;
     final String next =
         '${item?.id ?? ''}|${item?.seasonNumber ?? 0}|'
-        '${item?.episodeNumber ?? 0}|${item?.currentEpisodeId ?? ''}';
+        '${item?.episodeNumber ?? 0}|${item?.currentEpisodeId ?? ''}|'
+        '${widget.state.server?.timing == null ? '' : widget.state.server?.id}';
     if (next != _itemKey) {
       _itemKey = next;
       _skippedRanges.clear();
@@ -2638,7 +2637,7 @@ class _PlayerChrome extends ConsumerWidget {
     final MediaPlaybackItem? item = state.item;
     final PlayerEngine? controller = state.engine;
     final SkipMarkers markers = _effectiveSkipMarkers(
-      ref.watch(skipMarkersProvider).value,
+      ref.watch(skipMarkersProvider).asData?.value,
       item?.skipMarkers ?? const SkipMarkers(),
     );
     final bool seekPreviewBuffered =
@@ -3562,6 +3561,7 @@ class _PositionBarState extends ConsumerState<_PositionBar> {
                         painter: _SkipMarkerPainter(
                           markers: widget.skipMarkers!,
                           totalMs: duration.inMilliseconds,
+                          secondary: Theme.of(context).colorScheme.secondary,
                         ),
                       ),
                     ),
@@ -3812,9 +3812,14 @@ class _TimelineHoverRegionState extends State<_TimelineHoverRegion> {
 }
 
 class _SkipMarkerPainter extends CustomPainter {
-  const _SkipMarkerPainter({required this.markers, required this.totalMs});
+  const _SkipMarkerPainter({
+    required this.markers,
+    required this.totalMs,
+    required this.secondary,
+  });
   final SkipMarkers markers;
   final int totalMs;
+  final Color secondary;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -3838,6 +3843,10 @@ class _SkipMarkerPainter extends CustomPainter {
       canvas.drawLine(Offset(x2, cy - 1), Offset(x2, cy + 1), tickPaint);
     }
 
+    for (final segment in markers.otherSegments) {
+      drawTicks(segment.start, segment.end, secondary);
+    }
+
     if (markers.hasOpening) {
       drawTicks(
         markers.openingStart!,
@@ -3856,7 +3865,9 @@ class _SkipMarkerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SkipMarkerPainter old) =>
-      old.markers != markers || old.totalMs != totalMs;
+      old.markers != markers ||
+      old.totalMs != totalMs ||
+      old.secondary != secondary;
 }
 
 class _SeekPreviewBubble extends StatelessWidget {
@@ -4203,7 +4214,7 @@ class _SkipButtonsState extends ConsumerState<_SkipButtons> {
     final PlayerSettings settings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
     final SkipMarkers markers = _effectiveSkipMarkers(
-      ref.read(skipMarkersProvider).value,
+      ref.read(skipMarkersProvider).asData?.value,
       widget.item.skipMarkers,
     );
     final PlayerEngine? controller = state.engine;
@@ -4264,7 +4275,7 @@ class _SkipButtonsState extends ConsumerState<_SkipButtons> {
     final PlayerSettings settings =
         ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
     final SkipMarkers markers = _effectiveSkipMarkers(
-      ref.watch(skipMarkersProvider).value,
+      ref.watch(skipMarkersProvider).asData?.value,
       widget.item.skipMarkers,
     );
 
@@ -4766,6 +4777,143 @@ Future<void> _showSettings(
   ]);
 }
 
+Future<void> _editSegments(
+  BuildContext context,
+  WidgetRef ref,
+  MediaServer server,
+  Duration duration,
+) async {
+  final provider = manualVideoSegmentsProvider(server.id);
+  final List<VideoSegment> existing = await ref.read(provider.future);
+  if (!context.mounted) return;
+  final List<VideoSegment>? update = await showDialog<List<VideoSegment>>(
+    context: context,
+    builder: (_) => _EditSegmentsDialog(existing: existing, duration: duration),
+  );
+  if (update == null || !context.mounted) return;
+  try {
+    await saveManualVideoSegments(server.id, update);
+    if (context.mounted) ref.invalidate(provider);
+  } on Object {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.t('Could not save video segments.'))),
+      );
+    }
+  }
+}
+
+class _EditSegmentsDialog extends StatefulWidget {
+  const _EditSegmentsDialog({required this.existing, required this.duration});
+
+  final List<VideoSegment> existing;
+  final Duration duration;
+
+  @override
+  State<_EditSegmentsDialog> createState() => _EditSegmentsDialogState();
+}
+
+class _EditSegmentsDialogState extends State<_EditSegmentsDialog> {
+  final TextEditingController _start = TextEditingController();
+  final TextEditingController _end = TextEditingController();
+  String _type = 'opening';
+  bool _invalid = false;
+
+  @override
+  void dispose() {
+    _start.dispose();
+    _end.dispose();
+    super.dispose();
+  }
+
+  VideoSegment? _input() {
+    final double? start = double.tryParse(_start.text);
+    final double? end = double.tryParse(_end.text);
+    if (start == null ||
+        end == null ||
+        !start.isFinite ||
+        !end.isFinite ||
+        start < 0 ||
+        end <= start ||
+        end > widget.duration.inMilliseconds / 1000) {
+      return null;
+    }
+    return VideoSegment.fromJson({
+      'type': _type,
+      'startMs': (start * 1000).round(),
+      'endMs': (end * 1000).round(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: Text(context.t('Correct video segments')),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DropdownButton<String>(
+          value: _type,
+          items: [
+            for (final String type in [
+              'opening',
+              'ending',
+              'intro',
+              'recap',
+              'preview',
+              'credits',
+            ])
+              DropdownMenuItem(value: type, child: Text(context.t(type))),
+          ],
+          onChanged: (String? value) {
+            if (value != null) setState(() => _type = value);
+          },
+        ),
+        TextField(
+          controller: _start,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: context.t('Start in seconds')),
+        ),
+        TextField(
+          controller: _end,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: context.t('End in seconds')),
+        ),
+        if (_invalid)
+          Text(context.t('Enter a valid interval within this video.')),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(context.t('Cancel')),
+      ),
+      if (widget.existing.any((segment) => segment.type == _type))
+        TextButton(
+          onPressed: () => Navigator.pop(
+            context,
+            widget.existing.where((s) => s.type != _type).toList(),
+          ),
+          child: Text(context.t('Remove correction')),
+        ),
+      FilledButton(
+        onPressed: () {
+          final VideoSegment? segment = _input();
+          if (segment == null) {
+            setState(() => _invalid = true);
+          } else {
+            Navigator.pop(context, [
+              ...widget.existing.where((s) => s.type != _type),
+              segment,
+            ]);
+          }
+        },
+        child: Text(context.t('Save')),
+      ),
+    ],
+  );
+}
+
 class _PlayerSettingsTiles extends ConsumerWidget {
   const _PlayerSettingsTiles({required this.volumeControlsEnabled});
 
@@ -4779,9 +4927,21 @@ class _PlayerSettingsTiles extends ConsumerWidget {
     final PlayerBackend selectedBackend = visiblePlayerBackend(
       settings.playerBackend,
     );
+    final (MediaServer? server, Duration duration) = ref.watch(
+      playbackControllerProvider.select(
+        (state) =>
+            (state.server, state.engine?.value.duration ?? Duration.zero),
+      ),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        if (server?.timing != null && duration > Duration.zero)
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: Text(context.t('Correct video segments')),
+            onTap: () => _editSegments(context, ref, server!, duration),
+          ),
         ListTile(
           leading: const Icon(Icons.smart_display_rounded),
           title: Text(context.t('Player engine')),

@@ -15,6 +15,9 @@ Future<List<SubtitleCue>> loadSubtitleCues(SubtitleTrack track) async {
 }
 
 Future<String> readSubtitleSource(SubtitleTrack track) async {
+  if (track.readText case final Future<String> Function() readText) {
+    return readText();
+  }
   final Uri? uri = Uri.tryParse(track.url);
   if (!isRemoteSubtitleTrack(track)) {
     final String path = uri != null && uri.scheme == 'file'

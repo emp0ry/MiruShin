@@ -15,16 +15,18 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
-subprojects {
-    configurations.configureEach {
-        resolutionStrategy.dependencySubstitution {
-            // JitPack serves this transitive flutter_js artifact behind a
-            // Cloudflare challenge in CI, so build the same QuickJS runtime
-            // from the vendored source instead.
-            substitute(
-                module("com.github.fast-development.android-js-runtimes:fastdev-jsruntimes-quickjs")
-            )
-                .using(project(":fastdev-jsruntimes-quickjs"))
+if (rootProject.findProject(":fastdev-jsruntimes-quickjs") != null) {
+    subprojects {
+        configurations.configureEach {
+            resolutionStrategy.dependencySubstitution {
+                // JitPack serves this transitive flutter_js artifact behind a
+                // Cloudflare challenge in CI, so build the same QuickJS runtime
+                // from the vendored source instead.
+                substitute(
+                    module("com.github.fast-development.android-js-runtimes:fastdev-jsruntimes-quickjs")
+                )
+                    .using(project(":fastdev-jsruntimes-quickjs"))
+            }
         }
     }
 }

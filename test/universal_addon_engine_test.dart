@@ -1,0 +1,489 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/app/deep_links/mirushin_deep_link.dart';
+import 'package:mirushin/features/addons/application/addon_playback.dart';
+import 'package:mirushin/features/addons/application/legacy_addon_access.dart';
+import 'package:mirushin/features/addons/application/universal_addons.dart';
+import 'package:mirushin/features/addons/data/addon_transport.dart';
+import 'package:mirushin/features/addons/protocol/addon_media.dart';
+import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
+import 'package:mirushin/features/addons/protocol/addon_urls.dart';
+import 'package:mirushin/features/addons/protocol/media_identity.dart';
+import 'package:mirushin/features/player/domain/video_segments.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const AddonJson _manifest = {
+  'id': 'org.example.video',
+  'name': 'Mock video addon',
+  'version': '1.0.0',
+  'description': 'Deterministic fixture',
+  'types': ['movie'],
+  'resources': [
+    'meta',
+    'stream',
+    {
+      'name': 'subtitles',
+      'types': ['movie'],
+    },
+  ],
+  'idPrefixes': ['mock:'],
+  'catalogs': [
+    {
+      'id': 'all',
+      'type': 'movie',
+      'name': 'Library',
+      'extra': [
+        {'name': 'search'},
+        {'name': 'skip'},
+      ],
+    },
+  ],
+};
+
+const AddonJson _capabilities = {
+  'namespace': 'org.mirushin.addon',
+  'version': 1,
+  'capabilities': {'streamDetails': 1, 'reader': 1, 'timing': 2},
+};
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'configured paths, escaped custom IDs and standard extras use the SDK route',
+    () async {
+      Uri? requested;
+      final AddonProtocol client = AddonProtocol(
+        AddonTransport(
+          fetch:
+              (
+                uri, {
+                required allowLocal,
+                required cancellation,
+                required maxBytes,
+                required accept,
+              }) async {
+                requested = uri;
+                return AddonPayload(
+                  Uint8List.fromList(utf8.encode('{"metas":[]}')),
+                );
+              },
+        ),
+      );
+      final Uri url = addonManifestUri(
+        'stremio://test.example/private%2Fvalue/manifest.json?key=redacted',
+      );
+      await client.resource(
+        manifest: url,
+        type: 'movie',
+        name: 'catalog',
+        id: 'custom:scene/slash',
+        extras: {'search': 'a&b / 50%', 'skip': '20'},
+        allowLocal: false,
+        cancellation: AddonCancellation(),
+      );
+      expect(
+        requested.toString(),
+        'https://test.example/private%2Fvalue/catalog/movie/custom%3Ascene%2Fslash/search=a%26b%20%2F%2050%25&skip=20.json?key=redacted',
+      );
+      final MiruShinDeepLink? parsed = MiruShinDeepLink.tryParse(
+        url.replace(scheme: 'stremio').toString(),
+      );
+      expect(parsed, isA<MiruShinAddonDeepLink>());
+      expect(parsed!.deduplicationKey, isNot(contains('redacted')));
+      expect(
+        () => addonManifestUri('https://me:secret@example.test/manifest.json'),
+        throwsA(isA<AddonException>()),
+      );
+    },
+  );
+
+  test(
+    'capability versions and per-resource ID prefix rules follow the manifest',
+    () {
+      final StremioManifest manifest = StremioManifest(_manifest);
+      expect(manifest.supports('catalog', 'movie', 'all'), isTrue);
+      expect(manifest.supports('stream', 'movie', 'mock:movie'), isTrue);
+      expect(manifest.supports('stream', 'movie', 'other:movie'), isFalse);
+      expect(manifest.supports('subtitles', 'movie', 'other:movie'), isTrue);
+      expect(manifest.supports('subtitles', 'series', 'mock:movie'), isFalse);
+      expect(MiruShinCapabilities(_capabilities).versions, {
+        'reader': 1,
+        'streamDetails': 1,
+      });
+      expect(
+        () => StremioManifest({
+          ..._manifest,
+          'resources': [42],
+        }),
+        throwsA(isA<AddonException>()),
+      );
+    },
+  );
+
+  test(
+    'native transport requires local authorization and bounds HTTP responses',
+    () async {
+      final HttpServer server = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(() => server.close(force: true));
+      final Completer<void> entered = Completer<void>();
+      server.listen((HttpRequest request) async {
+        expect(request.headers.value('authorization'), isNull);
+        switch (request.uri.path) {
+          case '/manifest.json':
+            request.response.write(jsonEncode(_manifest));
+          case '/bad.json':
+            request.response.write('{ not json');
+          case '/huge.json':
+            request.response.add(Uint8List(3 * 1024 * 1024));
+          case '/redirect.json':
+            request.response.statusCode = 307;
+            request.response.headers.set(
+              'Location',
+              'http://localhost:${server.port}/manifest.json',
+            );
+          case '/slow.json':
+            entered.complete();
+            return;
+          default:
+            request.response.statusCode = 404;
+        }
+        await request.response.close();
+      });
+      final Uri base = Uri.http('127.0.0.1:${server.port}');
+      await HttpOverrides.runZoned(
+        () async {
+          final AddonTransport transport = AddonTransport();
+          final AddonCancellation cancel = AddonCancellation();
+          Future<AddonJson> get(String path, {bool allow = true}) =>
+              transport.json(
+                base.resolve(path),
+                allowLocal: allow,
+                cancellation: cancel,
+              );
+          await expectLater(
+            get('/manifest.json', allow: false),
+            throwsA(isA<AddonException>()),
+          );
+          expect((await get('/manifest.json'))['id'], _manifest['id']);
+          for (final String path in [
+            '/bad.json',
+            '/huge.json',
+            '/redirect.json',
+            '/missing.json',
+          ]) {
+            await expectLater(get(path), throwsA(isA<AddonException>()));
+          }
+          final Future<void> checked = expectLater(
+            get('/slow.json'),
+            throwsA(isA<AddonException>()),
+          );
+          await entered.future;
+          cancel.cancel();
+          await checked;
+        },
+        createHttpClient: (SecurityContext? context) =>
+            _RealHttpOverrides().createHttpClient(context),
+      );
+    },
+  );
+
+  test(
+    'failed addon is isolated and resolved durations stay with their source',
+    () async {
+      final NetworkAddon good = NetworkAddon(
+        key: 'good',
+        url: Uri.https('good.example', '/manifest.json'),
+        rawManifest: _manifest,
+        rawCapabilities: _capabilities,
+        allowLocal: false,
+      );
+      final NetworkAddon failed = NetworkAddon(
+        key: 'failed',
+        url: Uri.https('failed.example', '/manifest.json'),
+        rawManifest: _manifest,
+        rawCapabilities: null,
+        allowLocal: false,
+      );
+      final AddonProtocol protocol = AddonProtocol(
+        AddonTransport(
+          fetch:
+              (
+                uri, {
+                required allowLocal,
+                required cancellation,
+                required maxBytes,
+                required accept,
+              }) async {
+                if (uri.host == 'failed.example') {
+                  throw const AddonException('Unavailable');
+                }
+                final AddonJson payload = uri.path.contains('stream-details')
+                    ? {
+                        'streams': [
+                          {
+                            'url': 'https://video.example/first.mp4',
+                            'releaseId': 'a',
+                            'segments': [
+                              {
+                                'type': 'opening',
+                                'startMs': 1000,
+                                'endMs': 4000,
+                              },
+                            ],
+                          },
+                          {
+                            'url': 'https://video.example/second.m3u8',
+                            'releaseId': 'b',
+                            'segments': [
+                              {
+                                'type': 'opening',
+                                'startMs': 5000,
+                                'endMs': 9000,
+                              },
+                            ],
+                          },
+                        ],
+                      }
+                    : uri.path.contains('subtitles')
+                    ? {'subtitles': []}
+                    : {
+                        'streams': [
+                          {
+                            'url': 'https://video.example/first.mp4',
+                            'behaviorHints': {
+                              'notWebReady': true,
+                              'proxyHeaders': {
+                                'request': {
+                                  'Authorization': 'untrusted',
+                                  'user-agent': 'test',
+                                  'X-Injected': 'value',
+                                },
+                              },
+                            },
+                          },
+                          {'url': 'https://video.example/second.m3u8'},
+                          {'url': 'file:///restricted'},
+                        ],
+                      };
+                return AddonPayload(
+                  Uint8List.fromList(utf8.encode(jsonEncode(payload))),
+                );
+              },
+        ),
+      );
+      final AddonMedia media = AddonMedia({
+        'id': 'mock:one',
+        'type': 'movie',
+        'name': 'Mock video',
+      }, expectedType: 'movie');
+      final result = await AddonPlayback(
+        protocol,
+        [failed, good],
+        AddonCancellation(),
+      ).resolve(good, media, AddonEpisode.fromMedia(media).single);
+      final servers = result.item!.servers;
+      expect(servers, hasLength(2));
+      expect(result.unsupported, 1);
+      expect(servers.first.headers, {'user-agent': 'test'});
+      expect(
+        servers.first.timing!.segments.single.start,
+        const Duration(seconds: 1),
+      );
+      expect(
+        servers.last.timing!.segments.single.start,
+        const Duration(seconds: 5),
+      );
+      expect(servers.first.id, isNot(servers.last.id));
+    },
+  );
+
+  test(
+    'segment resolver rejects out-of-bounds times and conflicting same-priority ranges',
+    () {
+      const SegmentResolver resolver = SegmentResolver();
+      const VideoSegment corrected = VideoSegment(
+        'opening',
+        Duration(seconds: 5),
+        Duration(seconds: 10),
+      );
+      expect(
+        resolver.resolve(
+          duration: const Duration(minutes: 2),
+          sources: const [
+            [corrected],
+            [
+              VideoSegment(
+                'opening',
+                Duration(seconds: 3),
+                Duration(seconds: 6),
+              ),
+              VideoSegment(
+                'recap',
+                Duration(seconds: 8),
+                Duration(seconds: 12),
+              ),
+              VideoSegment(
+                'ending',
+                Duration(seconds: 80),
+                Duration(seconds: 100),
+              ),
+              VideoSegment(
+                'ending',
+                Duration(seconds: 81),
+                Duration(seconds: 101),
+              ),
+              VideoSegment(
+                'preview',
+                Duration(seconds: 100),
+                Duration(seconds: 121),
+              ),
+            ],
+          ],
+        ),
+        [corrected],
+      );
+      expect(
+        resolver.sameDuration(
+          const Duration(seconds: 110),
+          const Duration(seconds: 121),
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test('episode mapping never guesses across cours or specials', () {
+    const episodes = [
+      EpisodeMapping(
+        videoId: 'one',
+        cour: 1,
+        season: 1,
+        episode: 1,
+        absolute: 1,
+      ),
+      EpisodeMapping(
+        videoId: 'two',
+        cour: 2,
+        season: 1,
+        episode: 1,
+        absolute: 13,
+      ),
+      EpisodeMapping(videoId: 'three', kind: 'ova', season: 1, episode: 1),
+    ];
+    expect(
+      EpisodeMapping.resolve(
+        episodes,
+        const EpisodeMapping(videoId: '', season: 1, episode: 1),
+      ),
+      isNull,
+    );
+    expect(
+      EpisodeMapping.resolve(
+        episodes,
+        const EpisodeMapping(videoId: '', season: 1, episode: 1, cour: 2),
+      ),
+      'two',
+    );
+    expect(
+      EpisodeMapping.resolve(
+        episodes,
+        const EpisodeMapping(videoId: '', kind: 'ova', season: 1, episode: 1),
+      ),
+      'three',
+    );
+    expect(
+      MediaIdentity(
+        {'anilist': '1', 'imdb': 'tt1'},
+        scope: 'a',
+        id: 'one',
+      ).matches(
+        MediaIdentity({'anilist': '1', 'imdb': 'tt2'}, scope: 'b', id: 'two'),
+      ),
+      isFalse,
+    );
+  });
+
+  test(
+    'upgrade leaves Sora storage intact and gates execution for unacknowledged addon IDs',
+    () async {
+      const String oldConfig = '{"original":"kept"}';
+      SharedPreferences.setMockInitialValues({'sora.moduleSources': oldConfig});
+      final ProviderContainer container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(
+        (await container.read(
+          legacyAddonAccessProvider.future,
+        )).allows('existing'),
+        isFalse,
+      );
+      final LegacyAddonAccess access = container.read(
+        legacyAddonAccessProvider.notifier,
+      );
+      await access.setEnabled(true, acknowledged: ['existing']);
+      expect(
+        container.read(legacyAddonAccessProvider).value!.allows('existing'),
+        isTrue,
+      );
+      expect(
+        container.read(legacyAddonAccessProvider).value!.allows('unreviewed'),
+        isFalse,
+      );
+      await access.setEnabled(false);
+      expect(
+        container.read(legacyAddonAccessProvider).value!.allows('existing'),
+        isFalse,
+      );
+      expect(
+        (await SharedPreferences.getInstance()).getString('sora.moduleSources'),
+        oldConfig,
+      );
+    },
+  );
+
+  test(
+    'registry persists configured URLs securely and serializes priority updates',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({});
+      final ProviderContainer container = ProviderContainer();
+      addTearDown(container.dispose);
+      final UniversalAddons controller = container.read(
+        universalAddonsProvider.notifier,
+      );
+      await container.read(universalAddonsProvider.future);
+      NetworkAddon addon(String id) => NetworkAddon(
+        key: id,
+        url: Uri.https('addon.example', '/secret/config/manifest.json'),
+        rawManifest: {..._manifest, 'id': id},
+        rawCapabilities: null,
+        allowLocal: false,
+      );
+      await Future.wait([
+        controller.install(addon('A')),
+        controller.install(addon('B')),
+      ]);
+      await controller.move('B', -1);
+      await controller.setEnabled('A', false);
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      final ProviderContainer restarted = ProviderContainer();
+      addTearDown(restarted.dispose);
+      final List<NetworkAddon> reloaded = await restarted.read(
+        universalAddonsProvider.future,
+      );
+      expect(reloaded.map((entry) => entry.key), ['B', 'A']);
+      expect(reloaded.last.enabled, isFalse);
+    },
+  );
+}
+
+class _RealHttpOverrides extends HttpOverrides {}

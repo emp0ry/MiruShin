@@ -7,6 +7,7 @@ import '../data/sora_addon_clipboard.dart';
 import '../data/sora_addon_store.dart';
 import '../data/sora_js_runtime.dart';
 import '../domain/sora_models.dart';
+import 'legacy_addon_access.dart';
 
 final soraAddonStoreProvider = Provider<SoraAddonStore>((Ref ref) {
   return SoraAddonStore(
@@ -25,10 +26,18 @@ final soraAddonClipboardProvider = Provider<SoraAddonClipboardReader>((
 final soraJsRuntimeProvider = Provider<SoraJsRuntime>((Ref ref) {
   final SoraJsRuntime runtime = SoraJsRuntime(
     store: ref.watch(soraAddonStoreProvider),
+    canExecute: (String addonId) =>
+        ref.read(legacyAddonAccessProvider).value?.allows(addonId) == true &&
+        ref.read(soraAddonsProvider).byId(addonId)?.enabled == true,
     webProxyUrl: ref.watch(
       settingsProvider.select((SettingsState s) => s.soraWebProxyUrl),
     ),
   );
+  ref.listen(legacyAddonAccessProvider, (previous, next) {
+    if (previous?.value?.enabled == true && next.value?.enabled != true) {
+      runtime.invalidateAll();
+    }
+  });
   ref.onDispose(runtime.invalidateAll);
   return runtime;
 });
@@ -118,7 +127,7 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
       final SoraAddonStore store = ref.read(soraAddonStoreProvider);
       final List<SoraInstalledAddon> installed = await store.loadInstalled();
       state = state.copyWith(installed: installed, loading: false);
-      if (autoUpdate && installed.isNotEmpty) {
+      if (autoUpdate && installed.isNotEmpty && _legacyEnabled) {
         unawaited(autoUpdateStale());
       }
     } on Object catch (error) {
@@ -164,12 +173,19 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
     }
   }
 
-  Future<SoraInstalledAddon?> installPreview(SoraAddonPreview preview) async {
+  Future<SoraInstalledAddon?> installPreview(
+    SoraAddonPreview preview, {
+    required bool acknowledged,
+  }) async {
     state = state.copyWith(updating: true, clearError: true);
     try {
+      _requireConsent(acknowledged);
       final SoraInstalledAddon addon = await ref
           .read(soraAddonStoreProvider)
           .installFromPreview(preview);
+      await ref.read(legacyAddonAccessProvider.notifier).acknowledge([
+        addon.id,
+      ]);
       ref.read(soraJsRuntimeProvider).invalidate(addon.id);
       await load();
       state = state.copyWith(updating: false, clearPreview: true);
@@ -182,12 +198,19 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
 
   /// Previews and installs an addon directly from a manifest (or script) URL in
   /// one step. Used by the Sources browser where the URL is already known.
-  Future<SoraInstalledAddon?> installFromUrl(String url) async {
+  Future<SoraInstalledAddon?> installFromUrl(
+    String url, {
+    required bool acknowledged,
+  }) async {
     state = state.copyWith(updating: true, clearError: true);
     try {
+      _requireConsent(acknowledged);
       final SoraAddonStore store = ref.read(soraAddonStoreProvider);
       final SoraAddonPreview preview = await store.previewFromUrl(url);
       final SoraInstalledAddon addon = await store.installFromPreview(preview);
+      await ref.read(legacyAddonAccessProvider.notifier).acknowledge([
+        addon.id,
+      ]);
       ref.read(soraJsRuntimeProvider).invalidate(addon.id);
       await load();
       state = state.copyWith(updating: false, clearPreview: true);
@@ -263,7 +286,7 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
   }
 
   Future<void> autoUpdateStale() async {
-    if (state.autoUpdating) {
+    if (state.autoUpdating || !_legacyEnabled) {
       return;
     }
     state = state.copyWith(autoUpdating: true);
@@ -307,6 +330,17 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
         current.id == addon.id ? addon : current,
     ];
     state = state.copyWith(installed: installed);
+  }
+
+  bool get _legacyEnabled =>
+      ref.read(legacyAddonAccessProvider).value?.enabled == true;
+
+  void _requireConsent(bool acknowledged) {
+    if (!_legacyEnabled || !acknowledged) {
+      throw const SoraAddonException(
+        'Legacy addon installation requires explicit acknowledgment.',
+      );
+    }
   }
 
   String _friendlyError(Object error) {

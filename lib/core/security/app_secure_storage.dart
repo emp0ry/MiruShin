@@ -305,6 +305,15 @@ class AppSecureStorage {
     await _delete(googleDriveAccountProfileKey);
   }
 
+  // Configured manifest paths and queries can contain credentials. This
+  // registry must persist successfully in the OS store before changing state.
+  static const String _addonRegistryKey = 'universalAddons.registry.v1';
+
+  Future<String?> readAddonRegistry() => _readPlatformValue(_addonRegistryKey);
+
+  Future<void> writeAddonRegistry(String value) =>
+      _writePlatformValue(_addonRegistryKey, value);
+
   Future<void> _writeOrDelete(String key, String value) {
     final String trimmed = value.trim();
     if (trimmed.isEmpty) {

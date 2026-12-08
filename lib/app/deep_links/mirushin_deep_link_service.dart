@@ -27,6 +27,9 @@ class MiruShinDeepLinkService {
   MiruShinCatalogModeSetter? _setCatalogMode;
   int _activation = 0;
 
+  // A configured URL may contain credentials. Keep it out of routes and extras.
+  final ValueNotifier<Uri?> pendingAddonInstall = ValueNotifier<Uri?>(null);
+
   void initialize() {
     _subscription ??= AppLinks().stringLinkStream.listen(
       accept,
@@ -65,6 +68,9 @@ class MiruShinDeepLinkService {
     if (router == null) return;
     _activation++;
     switch (link) {
+      case MiruShinAddonDeepLink():
+        pendingAddonInstall.value = link.url;
+        router.go(AppRoutes.addons);
       case MiruShinMediaDeepLink():
         final MiruShinCatalogModeSetter? setCatalogMode = _setCatalogMode;
         if (setCatalogMode != null) {

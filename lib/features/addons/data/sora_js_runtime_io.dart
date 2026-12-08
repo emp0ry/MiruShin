@@ -15,18 +15,23 @@ import 'cloudflare_challenge.dart';
 import 'sora_addon_store.dart';
 
 class SoraJsRuntime {
-  SoraJsRuntime({required SoraAddonStore store, Dio? dio, String? webProxyUrl})
-    : _store = store,
-      _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              connectTimeout: const Duration(seconds: 16),
-              receiveTimeout: const Duration(seconds: 28),
-              followRedirects: true,
-              validateStatus: (_) => true,
-            ),
-          );
+  SoraJsRuntime({
+    required SoraAddonStore store,
+    Dio? dio,
+    String? webProxyUrl,
+    bool Function(String addonId)? canExecute,
+  }) : _store = store,
+       _canExecute = canExecute,
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: const Duration(seconds: 16),
+               receiveTimeout: const Duration(seconds: 28),
+               followRedirects: true,
+               validateStatus: (_) => true,
+             ),
+           );
 
   static const String _userAgent =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
@@ -38,6 +43,18 @@ class SoraJsRuntime {
   static const Duration _appleCloudflareFailureCooldown = Duration(seconds: 30);
 
   final SoraAddonStore _store;
+  final bool Function(String addonId)? _canExecute;
+
+  bool _allowed(String id) => _canExecute?.call(id) == true;
+
+  void _requireAccess(String id) {
+    if (!_allowed(id)) {
+      throw const SoraAddonException(
+        'Legacy addon execution requires explicit acknowledgment.',
+      );
+    }
+  }
+
   final Dio _dio;
   final CloudflareChallengeService _cf = CloudflareChallengeService.instance;
   final Map<String, _CloudflareWebViewSession> _cloudflareWebViewSessions =
@@ -190,6 +207,7 @@ class SoraJsRuntime {
     required SoraSearchResult result,
   }) {
     return _serialized(() async {
+      _requireAccess(addon.id);
       final List<Object?> args = await _episodeCallArgs(addon, result);
       final Object? payload = await _call(
         addon: addon,
@@ -365,7 +383,9 @@ class SoraJsRuntime {
     bool settlePending = true,
     bool Function()? shouldCancel,
   }) async {
+    _requireAccess(addon.id);
     final _LoadedSoraModule module = await _load(addon);
+    _requireAccess(addon.id);
     final JavascriptRuntime rt = _runtime();
 
     // Set per-call addon context so message-bridge handlers know which addon
@@ -659,6 +679,7 @@ class SoraJsRuntime {
         };
       })();
     ''';
+    _requireAccess(addon.id);
     final JsEvalResult result = rt.evaluate(
       wrapper,
       sourceUrl: addon.scriptPath,
@@ -769,7 +790,7 @@ class SoraJsRuntime {
   ) async {
     final _LoadedSoraModule? module = _loaded[addonId];
     String body;
-    if (module == null || module._disposed) {
+    if (!_allowed(addonId) || module == null || module._disposed) {
       body = jsonEncode(<String, dynamic>{
         '__miruResponse': true,
         'status': 0,
@@ -803,7 +824,7 @@ class SoraJsRuntime {
       fallback: 16,
     ).clamp(0, 60000).toInt();
     final _LoadedSoraModule? module = _loaded[addonId];
-    if (module == null || module._disposed) {
+    if (!_allowed(addonId) || module == null || module._disposed) {
       _resolveJs(reqId, 'cancelled');
       return;
     }
@@ -828,7 +849,7 @@ class SoraJsRuntime {
   ) async {
     final _LoadedSoraModule? module = _loaded[addonId];
     String body;
-    if (module == null || module._disposed) {
+    if (!_allowed(addonId) || module == null || module._disposed) {
       body = jsonEncode(<String, Object?>{
         'originalUrl': _string(payload['url']),
         'requests': <String>[],
@@ -1222,7 +1243,6 @@ class SoraJsRuntime {
       final String htmlContent = _string(payload['htmlContent']);
       final String body;
       Uri responseUri = uri;
-      String? capturedCookies;
       if (htmlContent.isNotEmpty) {
         body = htmlContent;
       } else {
@@ -1274,11 +1294,6 @@ class SoraJsRuntime {
           reqUserAgent,
           send,
         );
-        final Uri cookieUri =
-            _usesCloudflareBrowserTransport && response.realUri.host.isNotEmpty
-            ? response.realUri
-            : uri;
-        capturedCookies = await _cf.cookies.cookieFor(cookieUri);
         responseUri = response.realUri;
         requests.add(responseUri.toString());
         body = response.data ?? '';
@@ -1297,12 +1312,12 @@ class SoraJsRuntime {
         'originalUrl': originalUrl,
         'requests': requests.toList(),
         'html': _bool(payload['returnHTML']) ? body : null,
-        'cookies': capturedCookies,
+        'cookies': null,
         'success': true,
         'cutoffTriggered': cutoffUrl.isNotEmpty,
         'cutoffUrl': cutoffUrl.isEmpty ? null : cutoffUrl,
         'htmlCaptured': _bool(payload['returnHTML']),
-        'cookiesCaptured': capturedCookies != null,
+        'cookiesCaptured': false,
         'elementsClicked': const <String>[],
         'waitResults': const <String, bool>{},
       });

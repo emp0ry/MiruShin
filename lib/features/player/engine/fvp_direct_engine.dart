@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fvp/mdk.dart' as mdk;
 
+import '../domain/video_segments.dart';
 import 'player_engine.dart';
 
 const mdk.SeekFlag _vodSeekFlag = mdk.SeekFlag(
@@ -14,6 +15,11 @@ const Duration _seekAcceptanceTolerance = Duration(milliseconds: 1500);
 
 class FvpDirectEngine extends PlayerEngine {
   FvpDirectEngine();
+
+  List<VideoSegment> _embeddedSegments = const [];
+
+  @override
+  List<VideoSegment> get embeddedSegments => _embeddedSegments;
 
   final ValueNotifier<PlayerEngineState> _state =
       ValueNotifier<PlayerEngineState>(const PlayerEngineState());
@@ -257,6 +263,25 @@ class FvpDirectEngine extends PlayerEngine {
     final mdk.PlaybackState playbackState = _player.state;
     final mdk.MediaStatus status = _player.mediaStatus;
     final mdk.MediaInfo info = _player.mediaInfo;
+    _embeddedSegments = [
+      for (final chapter in info.chapters ?? const <mdk.ChapterInfo>[])
+        if (switch (chapter.title?.trim().toLowerCase()) {
+              'op' || 'opening' => 'opening',
+              'ed' || 'ending' => 'ending',
+              'intro' => 'intro',
+              'recap' => 'recap',
+              'preview' => 'preview',
+              'credits' => 'credits',
+              _ => null,
+            }
+            case final String type)
+          VideoSegment(
+            type,
+            Duration(milliseconds: chapter.startTime),
+            Duration(milliseconds: chapter.endTime),
+          ),
+    ];
+
     final Size size = _videoSize(info);
     final mdk.VideoStreamInfo? video = _firstVideo(info);
     final double reportedAspectRatio = video == null
