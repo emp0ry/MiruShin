@@ -27,41 +27,57 @@ final _viewerId = Provider<int?>(
   (ref) => ref.watch(settingsProvider.select((state) => state.anilistViewerId)),
 );
 
-final _readIds =
-    AsyncNotifierProvider.autoDispose<_ReadNotifications, Set<int>>(
-      _ReadNotifications.new,
-    );
+final _readIds = NotifierProvider.autoDispose
+    .family<_ReadNotifications, Set<int>, int>(_ReadNotifications.new);
 
-class _ReadNotifications extends AsyncNotifier<Set<int>> {
-  String _key(int accountId) => 'anilist.notificationReadIds.$accountId';
+class _ReadNotifications extends Notifier<Set<int>> {
+  _ReadNotifications(this.accountId);
+
+  final int accountId;
+  Future<void> _saving = Future<void>.value();
+
+  String get _key => 'anilist.notificationReadIds.$accountId';
 
   @override
-  Future<Set<int>> build() async {
-    final accountId = ref.watch(_viewerId);
-    if (accountId == null) return const {};
-    final preferences = await SharedPreferences.getInstance();
+  Set<int> build() {
+    unawaited(_restore());
+    return const {};
+  }
+
+  Set<int> _savedIds(SharedPreferences preferences) {
+    final saved = preferences.get(_key);
     return {
-      for (final value
-          in preferences.getStringList(_key(accountId)) ?? <String>[])
-        ?int.tryParse(value),
+      if (saved is List)
+        for (final value in saved.whereType<String>()) ?int.tryParse(value),
     };
   }
 
-  Future<void> mark(Iterable<int> ids) async {
-    final accountId = ref.read(_viewerId);
-    if (accountId == null) return;
+  Future<void> _restore() async {
     try {
-      final loaded = await future;
-      if (!ref.mounted || ref.read(_viewerId) != accountId) return;
-      final current = state.asData?.value ?? loaded;
-      final next = {...current, ...ids};
-      if (next.length == current.length) return;
-      state = AsyncData(next);
       final preferences = await SharedPreferences.getInstance();
-      await preferences.setStringList(
-        _key(accountId),
-        next.map((id) => '$id').toList(),
+      if (!ref.mounted) return;
+      final saved = _savedIds(preferences);
+      if (!state.containsAll(saved)) state = {...saved, ...state};
+    } on Object catch (error) {
+      debugPrint('Could not load local notification read state: $error');
+    }
+  }
+
+  void mark(Iterable<int> ids) {
+    final next = {...state, ...ids};
+    if (next.length == state.length) return;
+    state = next;
+    _saving = _saving.then((_) => _save(next));
+  }
+
+  Future<void> _save(Set<int> ids) async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      final saved = await preferences.setStringList(
+        _key,
+        {..._savedIds(preferences), ...ids}.map((id) => '$id').toList(),
       );
+      if (!saved) debugPrint('Could not save local notification read state');
     } on Object catch (error) {
       debugPrint('Could not save local notification read state: $error');
     }
@@ -100,10 +116,11 @@ class _InboxPageCache {
 // per notification. Locate local reads in the current unread prefix.
 final _unreadWindow = FutureProvider.autoDispose<Set<int>>((ref) async {
   final cache = ref.watch(_pageCache);
-  final hasLocalReads = ref.watch(
-    _readIds.select((value) => value.asData?.value.isNotEmpty ?? false),
-  );
-  if (!hasLocalReads) return const {};
+  final accountId = ref.watch(_viewerId);
+  if (accountId == null ||
+      !ref.watch(_readIds(accountId).select((ids) => ids.isNotEmpty))) {
+    return const {};
+  }
   var remaining = await ref.watch(_count.future);
   final ids = <int>{};
   var page = 1;
@@ -123,9 +140,12 @@ class InboxButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final serverCount = ref.watch(_count).asData?.value ?? 0;
-    final read = ref.watch(_readIds).asData?.value ?? const <int>{};
-    final window = ref.watch(_unreadWindow).asData?.value ?? const <int>{};
+    final accountId = ref.watch(_viewerId);
+    final serverCount = ref.watch(_count).value ?? 0;
+    final read = accountId == null
+        ? const <int>{}
+        : ref.watch(_readIds(accountId));
+    final window = ref.watch(_unreadWindow).value ?? const <int>{};
     final count = (serverCount - window.intersection(read).length).clamp(
       0,
       serverCount,
@@ -245,7 +265,8 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
     }
   }
 
-  void _refresh() {
+  Future<void> _refresh() async {
+    if (_markingRead) return;
     setState(() {
       _generation++;
       _nextPage = 1;
@@ -255,9 +276,12 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
       _ids.clear();
     });
     ref.read(_pageCache).clear();
-    ref.invalidate(_count);
+    final count = ref.refresh(_count.future);
     ref.invalidate(_unreadWindow);
-    unawaited(_loadNextPage());
+    await Future.wait<void>([
+      _loadNextPage(),
+      count.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+    ]);
   }
 
   Future<void> _markAllRead() async {
@@ -266,13 +290,14 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
     try {
       await widget.client.notifications(1, markRead: true);
       if (mounted) {
-        final count = ref.read(_count).asData?.value ?? 0;
-        unawaited(
-          ref.read(_readIds.notifier).mark([
+        final count = ref.read(_count).value ?? 0;
+        final accountId = ref.read(_viewerId);
+        if (accountId != null) {
+          ref.read(_readIds(accountId).notifier).mark([
             for (final item in _items.take(count))
               if (item['id'] case final int id) id,
-          ]),
-        );
+          ]);
+        }
         ref.invalidate(_count);
       }
     } on Object {
@@ -289,100 +314,109 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
   Widget _retryButton(BuildContext context) =>
       OutlinedButton(onPressed: _loadNextPage, child: Text(context.t('Retry')));
 
-  Widget _buildFeed(
-    BuildContext context,
-    int unread,
-    Set<int> readIds,
-    bool canMarkIndividually,
-  ) {
+  Widget _buildFeed(int unread, Set<int> readIds, int? accountId) {
     if (_items.isEmpty) {
-      return Center(
-        child: _loadFailed
-            ? _retryButton(context)
-            : _hasMore
-            ? const CircularProgressIndicator()
-            : Text(context.t('No notifications')),
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: Center(
+          child: _loadFailed
+              ? _retryButton(context)
+              : _hasMore
+              ? const CircularProgressIndicator()
+              : Text(context.t('No notifications')),
+        ),
       );
     }
-    return ListView.separated(
-      controller: _scroll,
+    return SliverPadding(
       padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-      itemCount: _items.length + (_loading || _loadFailed ? 1 : 0),
-      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
-      itemBuilder: (context, i) {
-        if (i < _items.length) {
-          final notice = _InboxNotice(_items[i]);
-          final id = notice.id;
-          return _NotificationTile(
-            notice: notice,
-            unread: id != null && i < unread && !readIds.contains(id),
-            markRead: id == null || !canMarkIndividually
-                ? null
-                : () => unawaited(ref.read(_readIds.notifier).mark([id])),
+      sliver: SliverList.separated(
+        itemCount: _items.length + (_loading || _loadFailed ? 1 : 0),
+        separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
+        itemBuilder: (context, i) {
+          if (i < _items.length) {
+            final notice = _InboxNotice(_items[i]);
+            final id = notice.id;
+            final unreadItem =
+                id != null && i < unread && !readIds.contains(id);
+            return _NotificationTile(
+              notice: notice,
+              unread: unreadItem,
+              markRead: unreadItem && accountId != null
+                  ? () => ref.read(_readIds(accountId).notifier).mark([id])
+                  : null,
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: Center(
+              child: _loadFailed
+                  ? _retryButton(context)
+                  : const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+            ),
           );
-        }
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-          child: Center(
-            child: _loadFailed
-                ? _retryButton(context)
-                : const SizedBox.square(
-                    dimension: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     ref.watch(_pageCache);
-    final unread = ref.watch(_count).asData?.value ?? 0;
-    final readIds = ref.watch(_readIds).asData?.value ?? const <int>{};
-    final canMarkIndividually = ref.watch(_viewerId) != null;
+    final unread = ref.watch(_count).value ?? 0;
+    final accountId = ref.watch(_viewerId);
+    final readIds = accountId == null
+        ? const <int>{}
+        : ref.watch(_readIds(accountId));
     return AdaptivePage(
       maxWidth: 840,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              PageBackButton(
-                onPressed: () => goBackOrGo(context, AppRoutes.profile),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    context.t('Notifications'),
-                    style: Theme.of(context).textTheme.headlineLarge,
+      child: RefreshIndicator(
+        onRefresh: _refresh,
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      PageBackButton(
+                        onPressed: () => goBackOrGo(context, AppRoutes.profile),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            context.t('Notifications'),
+                            style: Theme.of(context).textTheme.headlineLarge,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ),
-              IconButton(
-                tooltip: context.t('Refresh'),
-                icon: const Icon(Icons.refresh_rounded),
-                onPressed: _markingRead ? null : _refresh,
-              ),
-            ],
-          ),
-          if (unread > 0 || _markingRead)
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: AppSpacing.xs),
-              child: TextButton.icon(
-                icon: const Icon(Icons.done_all_rounded, size: 20),
-                label: Text(context.t('Mark all as read')),
-                onPressed: _markingRead ? null : _markAllRead,
+                  if (unread > 0 || _markingRead)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(
+                        start: AppSpacing.xs,
+                      ),
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.done_all_rounded, size: 20),
+                        label: Text(context.t('Mark all as read on AniList')),
+                        onPressed: _markingRead ? null : _markAllRead,
+                      ),
+                    ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
               ),
             ),
-          const SizedBox(height: AppSpacing.sm),
-          Expanded(
-            child: _buildFeed(context, unread, readIds, canMarkIndividually),
-          ),
-        ],
+            _buildFeed(unread, readIds, accountId),
+          ],
+        ),
       ),
     );
   }
@@ -576,7 +610,7 @@ class _NotificationTile extends StatelessWidget {
           ),
           if (unread && markRead != null)
             IconButton(
-              tooltip: context.t('Mark as read'),
+              tooltip: context.t('Mark as read in MiruShin'),
               color: colors.primary,
               onPressed: markRead,
               icon: const Icon(Icons.done_rounded, size: 19),

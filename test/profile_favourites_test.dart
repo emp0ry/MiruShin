@@ -37,6 +37,16 @@ void main() {
         (AniListFavouriteKind.manga, 1): _page([manga]),
       });
       final container = await _pumpPage(tester, client);
+      expect(find.byTooltip('Refresh'), findsNothing);
+      final mangaRequests = client.calls
+          .where((call) => call == (AniListFavouriteKind.manga, 1))
+          .length;
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(
+        client.calls.where((call) => call == (AniListFavouriteKind.manga, 1)),
+        hasLength(mangaRequests + 1),
+      );
       expect(find.widgetWithText(ChoiceChip, 'Anime'), findsOneWidget);
       expect(find.widgetWithText(ChoiceChip, 'Manga'), findsOneWidget);
       expect(find.widgetWithText(ChoiceChip, 'Characters'), findsNothing);

@@ -192,7 +192,7 @@ void main() {
           (tester.widget<Badge>(find.byType(Badge)).label! as Text).data!;
       await _pumpInbox(tester, client, showBadge: true);
       expect(badgeLabel(), '2');
-      expect(find.byTooltip('Mark as read'), findsNWidgets(2));
+      expect(find.byTooltip('Mark as read in MiruShin'), findsNWidgets(2));
       expect(find.text(reason), findsNothing);
 
       await tester.tap(find.text('First anime'));
@@ -201,30 +201,73 @@ void main() {
       expect(find.text('Open title'), findsOneWidget);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Mark as read'), findsOneWidget);
+      expect(find.byTooltip('Mark as read in MiruShin'), findsOneWidget);
       expect(badgeLabel(), '1');
       expect(client.resetRequests, isEmpty);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       await _pumpInbox(tester, client, showBadge: true);
-      expect(find.byTooltip('Mark as read'), findsOneWidget);
+      expect(find.byTooltip('Mark as read in MiruShin'), findsOneWidget);
       expect(badgeLabel(), '1');
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       await _pumpInbox(tester, client, accountId: 3);
-      expect(find.byTooltip('Mark as read'), findsNWidgets(2));
-      await tester.tap(find.byTooltip('Mark as read').last);
+      expect(find.byTooltip('Mark as read in MiruShin'), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Mark as read in MiruShin').last);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Mark as read'), findsOneWidget);
+      expect(find.byTooltip('Mark as read in MiruShin'), findsOneWidget);
       expect(client.resetRequests, isEmpty);
-      await tester.tap(find.text('Mark all as read'));
+      await tester.tap(find.text('Mark all as read on AniList'));
       await tester.pumpAndSettle();
       expect(client.resetRequests, [1]);
-      expect(find.byTooltip('Mark as read'), findsNothing);
+      expect(find.byTooltip('Mark as read in MiruShin'), findsNothing);
     },
   );
+
+  testWidgets(
+    'a single mark repairs invalid saved read state for that account',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'anilist.notificationReadIds.1': 'invalid saved value',
+        'anilist.notificationReadIds.2': ['2'],
+      });
+      final client = _InboxClient(
+        (_) async => (
+          items: [_mediaNotification(1), _mediaNotification(2)],
+          more: false,
+        ),
+        unread: 2,
+      );
+      await _pumpInbox(tester, client, showBadge: true);
+
+      await tester.tap(find.byTooltip('Mark as read in MiruShin').first);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Mark as read in MiruShin'), findsOneWidget);
+      final badge = tester.widget<Badge>(find.byType(Badge));
+      expect((badge.label! as Text).data, '1');
+      expect(client.resetRequests, isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('anilist.notificationReadIds.1'), ['1']);
+      expect(prefs.getStringList('anilist.notificationReadIds.2'), ['2']);
+    },
+  );
+
+  testWidgets('pull to refresh works from an empty inbox', (tester) async {
+    var filled = false;
+    final client = _InboxClient(
+      (_) async => (items: [if (filled) _mediaNotification(1)], more: false),
+    );
+    await _pumpInbox(tester, client);
+    expect(find.text('No notifications'), findsOneWidget);
+
+    filled = true;
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(client.requests, [1, 1]);
+    expect(find.text('Series 1'), findsOneWidget);
+  });
 
   testWidgets('refresh discards a stale request for older notifications', (
     tester,
@@ -250,7 +293,10 @@ void main() {
     await tester.pump();
     expect(client.requests, [1, 2]);
 
-    await tester.tap(find.byTooltip('Refresh'));
+    expect(find.byTooltip('Refresh'), findsNothing);
+    scroll.position.jumpTo(0);
+    await tester.pump();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 400));
     await tester.pumpAndSettle();
     expect(client.requests, [1, 2, 1]);
     expect(find.text('Refreshed notification'), findsOneWidget);

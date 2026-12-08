@@ -22,37 +22,43 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
     final profile = ref.watch(provider);
     return AdaptivePage(
       maxWidth: 1230,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.only(bottom: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _StatisticsHeader(
-              anime: _anime,
-              backTo: userId == null
-                  ? AppRoutes.profile
-                  : AppRoutes.profileUserPath(userId),
-              onChanged: profile.asData?.value == null
-                  ? null
-                  : (anime) => setState(() => _anime = anime),
-            ),
-            const SizedBox(height: 20),
-            profile.when(
-              data: (value) => value == null
-                  ? const _SignedOutBody()
-                  : _StatisticsContent(
-                      key: ValueKey(_anime),
-                      stats: _anime ? value.animeStats : value.mangaStats,
-                      anime: _anime,
-                      accountFormat: value.scoreFormat,
-                    ),
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (_, _) => _ProfileRetry(
-                label: 'Could not load statistics',
-                onRetry: () => ref.invalidate(provider),
+      child: RefreshIndicator(
+        onRefresh: () => ref
+            .refresh(provider.future)
+            .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _StatisticsHeader(
+                anime: _anime,
+                backTo: userId == null
+                    ? AppRoutes.profile
+                    : AppRoutes.profileUserPath(userId),
+                onChanged: profile.asData?.value == null
+                    ? null
+                    : (anime) => setState(() => _anime = anime),
               ),
-            ),
-          ],
+              const SizedBox(height: 20),
+              profile.when(
+                data: (value) => value == null
+                    ? const _SignedOutBody()
+                    : _StatisticsContent(
+                        key: ValueKey(_anime),
+                        stats: _anime ? value.animeStats : value.mangaStats,
+                        anime: _anime,
+                        accountFormat: value.scoreFormat,
+                      ),
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, _) => _ProfileRetry(
+                  label: 'Could not load statistics',
+                  onRetry: () => ref.invalidate(provider),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

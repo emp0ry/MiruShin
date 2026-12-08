@@ -53,6 +53,8 @@ import 'notification_inbox.dart';
 
 part 'activities_page.dart';
 part 'favourites_page.dart';
+part 'profile_collection_widgets.dart';
+part 'profile_media_list_page.dart';
 part 'profile_overview.dart';
 part 'statistics_page.dart';
 

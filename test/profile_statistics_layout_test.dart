@@ -46,15 +46,16 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      var profileLoads = 0;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             aniListViewerProfileProvider.overrideWith(
-              (ref) async => const AniListUserProfile(
+              (ref) async => AniListUserProfile(
                 id: 1,
                 name: 'Viewer',
                 scoreFormat: 'POINT_3',
-                animeStats: AniListUserStatistics(
+                animeStats: const AniListUserStatistics(
                   count: 26,
                   minutesWatched: 7536,
                   episodesWatched: 314,
@@ -68,7 +69,10 @@ void main() {
                     AniListStatisticValue(label: 'CURRENT', count: 13),
                   ],
                 ),
-                mangaStats: AniListUserStatistics(count: 7, chaptersRead: 89),
+                mangaStats: AniListUserStatistics(
+                  count: 7,
+                  chaptersRead: 89 + profileLoads++,
+                ),
               ),
             ),
           ],
@@ -105,6 +109,15 @@ void main() {
       await tester.tap(find.text('Манга'));
       await tester.pumpAndSettle();
       expect(find.text('89'), findsOneWidget);
+      expect(find.text('314'), findsNothing);
+
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, 400),
+      );
+      await tester.pumpAndSettle();
+      expect(profileLoads, 2);
+      expect(find.text('90'), findsOneWidget);
       expect(find.text('314'), findsNothing);
       expect(tester.takeException(), isNull);
     },
