@@ -460,7 +460,6 @@ class _ActivityTile extends ConsumerStatefulWidget {
     required this.item,
     this.query,
     this.onChanged,
-    super.key,
   });
 
   final AniListActivity item;
@@ -473,12 +472,20 @@ class _ActivityTile extends ConsumerStatefulWidget {
 
 class _ActivityTileState extends ConsumerState<_ActivityTile> {
   AniListActivity? _updated;
+  AniListMarkup? _parsedMarkup;
   bool _busy = false;
 
   @override
   void didUpdateWidget(covariant _ActivityTile oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item != widget.item) _updated = null;
+    if (oldWidget.item.markup != widget.item.markup) _parsedMarkup = null;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _parsedMarkup = null;
   }
 
   @override
@@ -531,7 +538,16 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
                     status: status,
                     actions: actions,
                   )
-                : _ActivityProse(body: body, actions: actions),
+                : _ActivityProse(
+                    body: body,
+                    markup: item.markup == null
+                        ? null
+                        : _parsedMarkup ??= AniListMarkup.parse(
+                            item.markup!,
+                            spoilerLabel: context.t('Spoiler'),
+                          ),
+                    actions: actions,
+                  ),
           ),
         ),
       ],
@@ -751,14 +767,19 @@ class _ActivityTimestamp extends StatelessWidget {
 }
 
 class _ActivityProse extends StatelessWidget {
-  const _ActivityProse({required this.body, required this.actions});
+  const _ActivityProse({
+    required this.body,
+    required this.markup,
+    required this.actions,
+  });
 
   final String body;
+  final AniListMarkup? markup;
   final Widget actions;
 
   @override
   Widget build(BuildContext context) {
-    if (body.isEmpty) return actions;
+    if (body.isEmpty && markup == null) return actions;
     final style = Theme.of(
       context,
     ).textTheme.bodyMedium?.copyWith(height: 1.4, letterSpacing: 0);
@@ -766,7 +787,9 @@ class _ActivityProse extends StatelessWidget {
       alignment: AlignmentDirectional.centerStart,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: (style?.fontSize ?? 14) * 46),
-        child: AppText(body, style: style),
+        child: markup == null
+            ? AppText(body, style: style)
+            : AniListRichText(markup!, style: style),
       ),
     );
     return LayoutBuilder(

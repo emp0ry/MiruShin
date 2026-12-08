@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
@@ -19,6 +20,68 @@ void main() {
   setUpAll(() async => AppLocalizations.load(const Locale('en')));
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'Global Activity renders markup and hides spoilers until tapped',
+    (tester) async {
+      final client = _ActivityClient()
+        ..allOverride = _chunk(const [
+          AniListActivity(
+            id: 80,
+            type: 'TEXT',
+            primaryUser: _mika,
+            text: 'New update',
+            markup:
+                '**New update** [Details](/activity/80)\n\n~!Hidden ending!~',
+          ),
+        ]);
+      await _pumpPage(tester, client, page: const ProfileFeedPage());
+
+      expect(find.text('Global'), findsOneWidget);
+      expect(
+        find.textContaining('New update', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Details', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Hidden ending', findRichText: true),
+        findsNothing,
+      );
+      await tester.tap(find.textContaining('Spoiler', findRichText: true));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Hidden ending', findRichText: true),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a public profile keeps its formatted biography expandable', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      _ActivityClient(),
+      page: const ProfileUserPage(userId: 2),
+    );
+    expect(find.text('Show more'), findsOneWidget);
+    expect(find.byType(HtmlWidget), findsNothing);
+    await tester.tap(find.text('Show more'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(HtmlWidget),
+        matching: find.textContaining('Collection', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Show less'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'puts activity metadata above distinct tracking, post, and message cards',
@@ -235,6 +298,7 @@ Future<void> _pumpPage(
   _ActivityClient client, {
   Size size = const Size(390, 844),
   double textScale = 1,
+  Widget page = const ProfileActivitiesPage(),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -246,7 +310,7 @@ Future<void> _pumpPage(
     routes: [
       GoRoute(
         path: AppRoutes.profileActivities,
-        builder: (_, _) => const Scaffold(body: ProfileActivitiesPage()),
+        builder: (_, _) => Scaffold(body: page),
       ),
       GoRoute(
         path: AppRoutes.mediaDetails,
@@ -260,6 +324,15 @@ Future<void> _pumpPage(
     ProviderScope(
       overrides: [
         aniListViewerIdProvider.overrideWithValue(1),
+        aniListSignedInProvider.overrideWithValue(true),
+        aniListUserProfileProvider.overrideWith(
+          (ref, id) async => AniListUserProfile(
+            id: id,
+            name: 'Mika',
+            about: 'Line one\nLine two\n[Collection](https://example.com/list)',
+          ),
+        ),
+        aniListProfileFavouritesProvider.overrideWith((ref, id) async => {}),
         aniListProfileClientProvider.overrideWithValue(client),
       ],
       child: MaterialApp.router(

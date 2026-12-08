@@ -30,6 +30,11 @@ void main() {
     expect(chunk.items.single.id, 42);
     expect(chunk.items.single.primaryUser.name, 'Feed User');
     expect(chunk.items.single.text, 'Hello from AniList');
+    expect(chunk.items.single.markup, '<b>Hello from AniList</b>');
+    expect(
+      chunk.items.single.copyWith(isLiked: true).markup,
+      chunk.items.single.markup,
+    );
     expect(chunk.hasNextPage, isTrue);
     expect(adapter.authorizationHeader, isNull);
   });

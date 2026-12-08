@@ -1162,7 +1162,7 @@ class AniListApiClient {
         User(id: \$id) {
           id
           name
-          about
+          about(asHtml: false)
           avatar { large }
           bannerImage
           isFollowing
@@ -1304,7 +1304,7 @@ class AniListApiClient {
               isPinned
               createdAt
               siteUrl
-              text
+              text(asHtml: false)
               user { id name avatar { large } }
             }
             ... on ListActivity {
@@ -1334,7 +1334,7 @@ class AniListApiClient {
               isPrivate
               createdAt
               siteUrl
-              message
+              message(asHtml: false)
               messenger { id name avatar { large } }
               recipient { id name avatar { large } }
             }
@@ -3382,7 +3382,7 @@ class AniListApiClient {
     return AniListUserProfile(
       id: _int(json['id']),
       name: _string(json['name'], fallback: 'AniList User'),
-      about: _stripHtml(_string(json['about'])),
+      about: _string(json['about']),
       avatarUrl: _nestedString(json, const <String>['avatar', 'large']),
       bannerUrl: _string(json['bannerImage']),
       siteUrl: _string(json['siteUrl']),
@@ -3484,15 +3484,15 @@ class AniListApiClient {
     final MediaItem? media = json['media'] is Map<String, dynamic>
         ? _mediaFromJson(json['media'] as Map<String, dynamic>)
         : null;
+    final markup = _string(json['text'], fallback: _string(json['message']));
     return AniListActivity(
       id: _int(json['id']),
       type: type,
       primaryUser: primaryUser,
       secondaryUser: secondaryUser,
       media: media,
-      text: _stripHtml(
-        _string(json['text'], fallback: _string(json['message'])),
-      ),
+      text: _stripHtml(markup),
+      markup: markup.isEmpty ? null : markup,
       progressLabel: _string(json['progress']),
       statusLabel: _string(json['status']),
       replyCount: _int(json['replyCount']),

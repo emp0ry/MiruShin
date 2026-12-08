@@ -66,6 +66,9 @@ jobs:
           echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
           echo "Building Android $VERSION+$BUILD_NUMBER"
 
+      - name: Prepare Android NDK r27
+        run: bash .github/scripts/prepare-android-ndk.sh
+
       - name: Build APK (release)
         run: |
           flutter build apk --release \

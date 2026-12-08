@@ -416,6 +416,7 @@ class AniListActivity {
     this.secondaryUser,
     this.media,
     this.text = '',
+    this.markup,
     this.progressLabel,
     this.statusLabel,
     this.replyCount = 0,
@@ -434,6 +435,7 @@ class AniListActivity {
   final AniListUserSnippet? secondaryUser;
   final MediaItem? media;
   final String text;
+  final String? markup;
   final String? progressLabel;
   final String? statusLabel;
   final int replyCount;
@@ -457,6 +459,7 @@ class AniListActivity {
       secondaryUser: secondaryUser,
       media: media,
       text: text,
+      markup: markup,
       progressLabel: progressLabel,
       statusLabel: statusLabel,
       replyCount: replyCount,

@@ -31,6 +31,7 @@ import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
+import '../../../shared/utils/anilist_markup.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
@@ -50,6 +51,7 @@ import '../application/anilist_user_settings_provider.dart';
 import '../domain/anilist_profile_models.dart';
 import '../domain/statistics_scores.dart';
 import 'notification_inbox.dart';
+import 'widgets/anilist_rich_text.dart';
 
 part 'activities_page.dart';
 part 'favourites_page.dart';
@@ -211,8 +213,6 @@ class _ProfileLoader extends ConsumerWidget {
   }
 }
 
-const bool _profileFeedEnabled = false;
-
 class ProfileFeedPage extends ConsumerStatefulWidget {
   const ProfileFeedPage({super.key});
 
@@ -235,11 +235,9 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
   void initState() {
     super.initState();
     _scrollController = ScrollController()..addListener(_onScroll);
-    if (_profileFeedEnabled) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _loadPage(1, reset: true),
-      );
-    }
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _loadPage(1, reset: true),
+    );
   }
 
   @override
@@ -269,7 +267,7 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
   }
 
   Future<void> _loadPage(int page, {bool reset = false}) async {
-    if (!mounted) return;
+    if (!mounted || !ref.read(aniListSignedInProvider)) return;
     if (_loading && !reset) return;
     final int epoch = reset ? ++_loadEpoch : _loadEpoch;
     final bool followingOnly = _followingOnly;
@@ -348,71 +346,68 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_profileFeedEnabled) {
-      return AdaptivePage(
-        child: NeutralPlaceholder(
-          title: context.t('Feed'),
-          message: context.t('Disabled'),
-          icon: Icons.rss_feed_rounded,
-          height: 360,
-        ),
-      );
-    }
     if (!ref.watch(aniListSignedInProvider)) {
       return const _SignedOutProfilePage(title: 'Feed');
     }
-    return _ProfileSubpage(
-      title: 'Feed',
-      subtitle: 'The AniList activity feed.',
-      scrollController: _scrollController,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.sm,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: <ButtonSegment<bool>>[
-                  ButtonSegment<bool>(
-                    value: false,
-                    icon: const Icon(Icons.public_rounded),
-                    label: Text(context.t('Global')),
-                  ),
-                  ButtonSegment<bool>(
-                    value: true,
-                    icon: const Icon(Icons.people_outline_rounded),
-                    label: Text(context.t('Following')),
-                  ),
-                ],
-                selected: <bool>{_followingOnly},
-                onSelectionChanged: (Set<bool> values) {
-                  _setFollowingOnly(values.first);
-                },
-              ),
-              FilledButton.icon(
-                onPressed: () async {
-                  if (await _showStatusComposer(context, ref) && mounted) {
-                    await _loadPage(1, reset: true);
-                  }
-                },
-                icon: const Icon(Icons.edit_outlined),
-                label: Text(context.t('New Post')),
-              ),
-            ],
+    return AdaptivePage(
+      child: CustomScrollView(
+        controller: _scrollController,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _ProfileBackHeader(
+                  title: 'Feed',
+                  subtitle: 'The AniList activity feed.',
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                Wrap(
+                  spacing: AppSpacing.md,
+                  runSpacing: AppSpacing.sm,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    SegmentedButton<bool>(
+                      showSelectedIcon: false,
+                      segments: <ButtonSegment<bool>>[
+                        ButtonSegment<bool>(
+                          value: false,
+                          icon: const Icon(Icons.public_rounded),
+                          label: Text(context.t('Global')),
+                        ),
+                        ButtonSegment<bool>(
+                          value: true,
+                          icon: const Icon(Icons.people_outline_rounded),
+                          label: Text(context.t('Following')),
+                        ),
+                      ],
+                      selected: <bool>{_followingOnly},
+                      onSelectionChanged: (Set<bool> values) {
+                        _setFollowingOnly(values.first);
+                      },
+                    ),
+                    FilledButton.icon(
+                      onPressed: () async {
+                        if (await _showStatusComposer(context, ref) &&
+                            mounted) {
+                          await _loadPage(1, reset: true);
+                        }
+                      },
+                      icon: const Icon(Icons.edit_outlined),
+                      label: Text(context.t('New Post')),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.lg),
-          _PaginatedActivitiesView(
+          _ActivityFeedSliver(
             items: _items,
             loading: _loading,
             hasMore: _hasMore,
             error: _error,
-            onLoadMore: () => _loadPage(_currentPage + 1),
-            onRetry: () => _loadPage(1, reset: true),
-            automaticLoading: true,
           ),
         ],
       ),
@@ -1510,21 +1505,18 @@ class _ProfileSubpage extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.child,
-    this.scrollController,
     this.backTo = AppRoutes.profile,
   });
 
   final String title;
   final String subtitle;
   final Widget child;
-  final ScrollController? scrollController;
   final String backTo;
 
   @override
   Widget build(BuildContext context) {
     return AdaptivePage(
       child: SingleChildScrollView(
-        controller: scrollController,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -1602,72 +1594,65 @@ class _MetricPill extends StatelessWidget {
   }
 }
 
-class _PaginatedActivitiesView extends StatelessWidget {
-  const _PaginatedActivitiesView({
+class _ActivityFeedSliver extends StatelessWidget {
+  const _ActivityFeedSliver({
     required this.items,
     required this.loading,
     required this.hasMore,
-    required this.onLoadMore,
-    required this.onRetry,
     this.error,
-    this.automaticLoading = false,
   });
 
   final List<AniListActivity> items;
   final bool loading;
   final bool hasMore;
-  final VoidCallback onLoadMore;
-  final VoidCallback onRetry;
   final Object? error;
-  final bool automaticLoading;
 
   @override
   Widget build(BuildContext context) {
-    if (loading && items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (error != null && items.isEmpty) {
-      return _ErrorPlaceholder(message: error.toString());
-    }
     if (items.isEmpty) {
-      return const _EmptyPlaceholder(
-        title: 'Nothing here yet',
-        message:
-            'AniList activity will appear here once something is posted or tracked.',
+      return SliverToBoxAdapter(
+        child: loading
+            ? const Center(child: CircularProgressIndicator())
+            : error != null
+            ? _ErrorPlaceholder(message: error.toString())
+            : const _EmptyPlaceholder(
+                title: 'Nothing here yet',
+                message:
+                    'AniList activity will appear here once something is posted or tracked.',
+              ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        ...items.map(
-          (AniListActivity item) => Padding(
+    return SliverList.builder(
+      itemCount: items.length + 1,
+      itemBuilder: (context, index) {
+        if (index < items.length) {
+          final item = items[index];
+          return Padding(
+            key: ValueKey(item.id),
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: _ActivityTile(key: ValueKey(item.id), item: item),
+            child: _ActivityTile(item: item),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.only(
+            top: AppSpacing.sm,
+            bottom: AppSpacing.lg,
           ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Center(
-          child: loading
-              ? const SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: CircularProgressIndicator(strokeWidth: 3),
-                )
-              : hasMore
-              ? automaticLoading
-                    ? const SizedBox(height: 28)
-                    : OutlinedButton.icon(
-                        onPressed: onLoadMore,
-                        icon: const Icon(Icons.expand_more_rounded),
-                        label: Text(context.t('Load more')),
-                      )
-              : Text(
-                  context.t('All caught up'),
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
-      ],
+          child: Center(
+            child: loading
+                ? const SizedBox.square(
+                    dimension: 28,
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  )
+                : hasMore
+                ? const SizedBox(height: 28)
+                : Text(
+                    context.t('All caught up'),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+          ),
+        );
+      },
     );
   }
 }

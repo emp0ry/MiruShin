@@ -82,6 +82,7 @@ class _ProfileOverview extends ConsumerWidget {
                         : _route('manga-list'),
                   ),
                   ('Favourites', _route('favourites')),
+                  if (own) ('Feed', AppRoutes.profileFeed),
                   ('Statistics', _route('statistics')),
                   ('Social', _route('social')),
                   ('Reviews', _route('reviews')),
@@ -524,16 +525,36 @@ class _ProfileBiography extends StatefulWidget {
 
 class _ProfileBiographyState extends State<_ProfileBiography> {
   bool _expanded = false;
+  AniListMarkup? _parsedMarkup;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _parsedMarkup = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProfileBiography oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) {
+      _expanded = false;
+      _parsedMarkup = null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(
       context,
     ).textTheme.bodyMedium?.copyWith(letterSpacing: 0);
+    final markup = _parsedMarkup ??= AniListMarkup.parse(
+      widget.text,
+      spoilerLabel: context.t('Spoiler'),
+    );
     return LayoutBuilder(
       builder: (context, box) {
         final painter = TextPainter(
-          text: TextSpan(text: widget.text, style: style),
+          text: TextSpan(text: markup.previewText, style: style),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
           maxLines: 2,
@@ -543,12 +564,15 @@ class _ProfileBiographyState extends State<_ProfileBiography> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              widget.text,
-              maxLines: _expanded ? null : 2,
-              overflow: _expanded ? null : TextOverflow.ellipsis,
-              style: style,
-            ),
+            if (overflows && !_expanded)
+              AppText(
+                markup.previewText,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              )
+            else
+              AniListRichText(markup, style: style),
             if (overflows)
               TextButton(
                 onPressed: () => setState(() => _expanded = !_expanded),
