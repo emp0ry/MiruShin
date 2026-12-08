@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../domain/update_models.dart';
@@ -251,17 +252,28 @@ class _IoDesktopUpdateInstaller implements DesktopUpdateInstaller {
       );
     }
 
-    final Directory stagedApp = Directory(
-      '${currentApp.path}.update-${DateTime.now().microsecondsSinceEpoch}',
-    );
+    Directory? transaction;
+    late final Directory stagedApp;
+    late final Directory previousApp;
     try {
-      final Directory? sourceApp = await _firstAppBundleIn(mountPoint);
-      if (sourceApp == null) {
+      final Directory staging = await currentApp.parent.createTemp(
+        '.mirushin-update-',
+      );
+      transaction = staging;
+      stagedApp = Directory(p.join(staging.path, 'next.app'));
+      previousApp = Directory(p.join(staging.path, 'previous.app'));
+      final Directory sourceApp = Directory(
+        p.join(mountPoint.path, 'MiruShin.app'),
+      );
+      if (await FileSystemEntity.type(sourceApp.path, followLinks: false) !=
+          FileSystemEntityType.directory) {
         throw const DesktopUpdateException(
-          'The update disk image contains no app bundle.',
+          'The update disk image contains no MiruShin.app.',
         );
       }
       final ProcessResult copy = await Process.run('/usr/bin/ditto', <String>[
+        '--rsrc',
+        '--extattr',
         sourceApp.path,
         stagedApp.path,
       ]);
@@ -271,7 +283,7 @@ class _IoDesktopUpdateInstaller implements DesktopUpdateInstaller {
         );
       }
     } catch (_) {
-      await _deleteDirectoryBestEffort(stagedApp);
+      if (transaction != null) await _deleteDirectoryBestEffort(transaction);
       rethrow;
     } finally {
       await Process.run('/usr/bin/hdiutil', <String>[
@@ -281,23 +293,30 @@ class _IoDesktopUpdateInstaller implements DesktopUpdateInstaller {
       ]);
     }
 
-    final String backupPath =
-        '${currentApp.path}.previous-${DateTime.now().microsecondsSinceEpoch}';
     final File helper = File(p.join(workingDirectory.path, 'install.sh'));
-    await helper.writeAsString(_unixBundleUpdaterScript, flush: true);
     try {
+      await helper.writeAsString(_macBundleUpdaterScript, flush: true);
       await _makeExecutable(helper, mode: '700');
+      // The existing macOS exit handshake persists state before starting the
+      // worker's bounded wait for this process to exit.
+      final bool? ready = await const MethodChannel(
+        'mirushin/lifecycle',
+      ).invokeMethod<bool>('prepareForUpdateRestart');
+      if (ready != true) {
+        throw const DesktopUpdateException(
+          'MiruShin could not save its state before restarting.',
+        );
+      }
       await Process.start('/bin/sh', <String>[
         helper.path,
         '$pid',
         currentApp.path,
         stagedApp.path,
-        backupPath,
+        previousApp.path,
         workingDirectory.path,
-        'macos',
       ], mode: ProcessStartMode.detached);
     } catch (_) {
-      await _deleteDirectoryBestEffort(stagedApp);
+      await _deleteDirectoryBestEffort(transaction);
       rethrow;
     }
   }
@@ -348,6 +367,10 @@ class _IoDesktopUpdateInstaller implements DesktopUpdateInstaller {
   Directory? _currentMacAppBundle() {
     if (!Platform.isMacOS) return null;
     Directory current = File(Platform.resolvedExecutable).parent;
+    if (p.split(current.path).contains('AppTranslocation') ||
+        current.path.startsWith('/Volumes/')) {
+      return null;
+    }
     while (current.path != current.parent.path) {
       if (current.path.toLowerCase().endsWith('.app')) return current;
       current = current.parent;
@@ -365,17 +388,6 @@ class _IoDesktopUpdateInstaller implements DesktopUpdateInstaller {
     } on FileSystemException {
       return null;
     }
-  }
-
-  Future<Directory?> _firstAppBundleIn(Directory directory) async {
-    await for (final FileSystemEntity entity in directory.list(
-      followLinks: false,
-    )) {
-      if (entity is Directory && entity.path.toLowerCase().endsWith('.app')) {
-        return entity;
-      }
-    }
-    return null;
   }
 
   Future<void> _verifyDirectoryIsWritable(Directory directory) async {
@@ -600,5 +612,45 @@ if [ "$platform" = "macos" ]; then
 else
   nohup "$current" >/dev/null 2>&1 &
 fi
+exit 1
+''';
+
+const String _macBundleUpdaterScript = r'''#!/bin/sh
+set -eu
+
+target_pid="$1"
+current="$2"
+staged="$3"
+backup="$4"
+working="$5"
+transaction="$(dirname "$staged")"
+
+attempt=0
+while kill -0 "$target_pid" 2>/dev/null && [ "$attempt" -lt 180 ]; do
+  sleep 1
+  attempt=$((attempt + 1))
+done
+
+if kill -0 "$target_pid" 2>/dev/null; then
+  rm -rf -- "$transaction" "$working"
+  exit 1
+fi
+
+if ! mv -- "$current" "$backup"; then
+  /usr/bin/open "$current"
+  exit 1
+fi
+
+if mv -- "$staged" "$current"; then
+  if /usr/bin/open "$current"; then
+    rm -rf -- "$transaction" "$working"
+    exit 0
+  fi
+  # Keep both copies if either compensating move fails.
+  mv -- "$current" "$staged"
+fi
+
+mv -- "$backup" "$current"
+/usr/bin/open "$current"
 exit 1
 ''';

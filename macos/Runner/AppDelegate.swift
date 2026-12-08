@@ -10,7 +10,19 @@ class AppDelegate: FlutterAppDelegate {
   private var terminationPending = false
 
   func installExitHandshake(messenger: FlutterBinaryMessenger) {
-    exitChannel = FlutterMethodChannel(name: "mirushin/lifecycle", binaryMessenger: messenger)
+    let channel = FlutterMethodChannel(name: "mirushin/lifecycle", binaryMessenger: messenger)
+    exitChannel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "prepareForUpdateRestart" else {
+        return result(FlutterMethodNotImplemented)
+      }
+      guard let self, !self.terminationPending, let channel = self.exitChannel else {
+        return result(false)
+      }
+      channel.invokeMethod("prepareForExit", arguments: nil) { response in
+        result((response as? Bool) == true)
+      }
+    }
   }
 
   override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+
+# Some Apple lipo versions reject Flutter's multi-architecture verification.
+# Keep the same check by running it once for each requested architecture.
+if [[ $# -gt 3 && "$2" == -verify_arch ]]; then
+  binary=$1
+  shift 2
+  for architecture; do
+    /usr/bin/lipo "$binary" -verify_arch "$architecture" || exit $?
+  done
+else
+  exec /usr/bin/lipo "$@"
+fi
