@@ -558,6 +558,7 @@ async function anilistRoute(request: Request, url: URL, env: Env): Promise<Respo
 	}
 	if (request.method === 'POST' && url.pathname === '/anilist/token') {
 		const body = await request.json<Record<string, unknown>>().catch(() => null);
+		if (body?.action === 'availability') return new Response(null, { status: 204, headers: authResponseHeaders });
 		const state = body?.state;
 		const verifier = body?.verifier;
 		if (typeof state !== 'string' || typeof verifier !== 'string' ||

@@ -188,6 +188,14 @@ describe('mirushin-auth worker', () => {
 		expect(callback.status).toBe(400);
 	});
 
+	it('reports AniList availability without creating a session', async () => {
+		const init = { method: 'POST', body: JSON.stringify({ action: 'availability' }) };
+		const response = await fetchWorker('/anilist/token', init);
+		expect(response.status).toBe(204);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect((await fetchWorker('/anilist/token', init, { proof: false })).status).toBe(401);
+	});
+
 	it('accepts app proof query parameters for browser redirects', async () => {
 		const proof = await appProofQuery();
 		const response = await fetchWorker(`/shikimori/authorize?state=shikimori&${proof}`, { redirect: 'manual' }, { proof: false });

@@ -131,8 +131,23 @@ class _AniListBrowserLoginDialog extends StatefulWidget {
 
 class _AniListBrowserLoginDialogState
     extends State<_AniListBrowserLoginDialog> {
+  final CancelToken _availabilityRequest = CancelToken();
+  bool? _browserAvailable;
   CancelToken? _cancelToken;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_checkAvailability());
+  }
+
+  Future<void> _checkAvailability() async {
+    final available = await AniListBrowserLogin().checkAvailability(
+      _availabilityRequest,
+    );
+    if (mounted) setState(() => _browserAvailable = available);
+  }
 
   Future<void> _openBrowser() async {
     final login = AniListBrowserLogin();
@@ -178,6 +193,7 @@ class _AniListBrowserLoginDialogState
 
   @override
   void dispose() {
+    _availabilityRequest.cancel();
     _cancelToken?.cancel();
     super.dispose();
   }
@@ -185,16 +201,16 @@ class _AniListBrowserLoginDialogState
   @override
   Widget build(BuildContext context) {
     final waiting = _cancelToken != null;
+    final message = switch (_browserAvailable) {
+      null => 'Checking AniList browser sign-in…',
+      false => 'AniList browser sign-in is unavailable.',
+      true when waiting =>
+        'Waiting for AniList. Return to MiruShin after approving access.',
+      true => 'Open AniList in your browser to connect your account.',
+    };
     return AlertDialog(
       title: Text(context.t('Login with AniList')),
-      content: Text(
-        context.t(
-          _error ??
-              (waiting
-                  ? 'Waiting for AniList. Return to MiruShin after approving access.'
-                  : 'Open AniList in your browser to connect your account.'),
-        ),
-      ),
+      content: Text(context.t(_error ?? message)),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -210,7 +226,7 @@ class _AniListBrowserLoginDialogState
           ),
         ),
         FilledButton(
-          onPressed: waiting ? null : _openBrowser,
+          onPressed: waiting || _browserAvailable != true ? null : _openBrowser,
           child: Text(context.t('Open AniList')),
         ),
       ],

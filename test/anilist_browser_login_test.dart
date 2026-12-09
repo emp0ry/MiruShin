@@ -7,6 +7,44 @@ import 'package:mirushin/features/tracking/data/anilist_oauth_service.dart';
 
 void main() {
   test(
+    'checks browser availability without sending a session or a token',
+    () async {
+      final dio = Dio();
+      final login = AniListBrowserLogin(dio: dio);
+      var status = 204;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            expect(request.uri.path, '/anilist/token');
+            expect(request.data, {'action': 'availability'});
+            expect(request.headers['x-mirushin-signature'], isNotEmpty);
+            final response = Response<dynamic>(
+              requestOptions: request,
+              statusCode: status,
+            );
+            if (status == 204) {
+              handler.resolve(response);
+            } else {
+              handler.reject(
+                DioException.badResponse(
+                  statusCode: status,
+                  requestOptions: request,
+                  response: response,
+                ),
+              );
+            }
+          },
+        ),
+      );
+      expect(await login.checkAvailability(CancelToken()), isTrue);
+      status = 403;
+      expect(await login.checkAvailability(CancelToken()), isFalse);
+      status = 503;
+      expect(await login.checkAvailability(CancelToken()), isFalse);
+    },
+  );
+
+  test(
     'waits for the original browser session and receives its token',
     () async {
       final dio = Dio();

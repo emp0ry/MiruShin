@@ -302,6 +302,7 @@
   "Could not connect your AniList account.": "AniListアカウントに接続できませんでした。",
   "Could not open the browser.": "ブラウザーを開けませんでした。",
   "AniList browser sign-in is unavailable.": "ブラウザーでのAniListログインは利用できません。",
+  "Checking AniList browser sign-in…": "ブラウザーでのAniListログインを確認しています…",
   "AniList sign-in expired. Open the browser again.": "AniListログインの有効期限が切れました。ブラウザーを開き直してください。",
   "AniList sign-in was declined.": "AniListログインが拒否されました。",
   "Waiting for AniList. Return to MiruShin after approving access.": "AniListの承認を待っています。承認後にMiruShinに戻ってください。",

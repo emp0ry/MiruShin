@@ -302,6 +302,7 @@
   "Could not connect your AniList account.": "Не удалось подключить аккаунт AniList.",
   "Could not open the browser.": "Не удалось открыть браузер.",
   "AniList browser sign-in is unavailable.": "Вход в AniList через браузер недоступен.",
+  "Checking AniList browser sign-in…": "Проверяем доступность входа в AniList через браузер…",
   "AniList sign-in expired. Open the browser again.": "Время входа в AniList истекло. Откройте браузер снова.",
   "AniList sign-in was declined.": "Вход в AniList отклонён.",
   "Waiting for AniList. Return to MiruShin after approving access.": "Ожидаем AniList. Вернитесь в MiruShin после подтверждения доступа.",

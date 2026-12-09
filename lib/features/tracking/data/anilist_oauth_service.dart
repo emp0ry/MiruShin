@@ -72,6 +72,24 @@ class AniListBrowserLogin {
         );
   }
 
+  Future<bool> checkAvailability(CancelToken cancelToken) async {
+    try {
+      final response = await _dio.postUri<dynamic>(
+        _worker.resolve('token'),
+        data: const {'action': 'availability'},
+        options: Options(
+          headers: AuthWorkerProof.headers(),
+          sendTimeout: const Duration(seconds: 4),
+          receiveTimeout: const Duration(seconds: 4),
+        ),
+        cancelToken: cancelToken,
+      );
+      return response.statusCode == 204;
+    } on DioException {
+      return false;
+    }
+  }
+
   Future<AniListOAuthResult> waitForLogin(
     CancelToken cancelToken, {
     Future<void> Function(Duration) delay = Future<void>.delayed,
