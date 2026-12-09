@@ -36,6 +36,7 @@ import '../../addons/application/sora_addons_provider.dart';
 import '../../addons/application/sora_source_providers.dart';
 import '../../addons/domain/sora_models.dart';
 import '../../addons/domain/sora_parsers.dart';
+import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../downloads/application/download_episode_availability.dart';
@@ -1852,6 +1853,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                   )
                 else ...<Widget>[
                   _WatchHeader(item: _heroDisplayItem(item, session)),
+                  LibraryAddonSourcesButton(
+                    item: item,
+                    season: session?.seasonNumber,
+                  ),
                   const SizedBox(height: AppSpacing.lg),
                   if (session != null) ...<Widget>[
                     // Step 1: season picker for series with multiple seasons.

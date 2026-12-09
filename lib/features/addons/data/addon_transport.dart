@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../protocol/addon_urls.dart';
 import 'addon_transport_stub.dart'
     if (dart.library.io) 'addon_transport_io.dart'
+    if (dart.library.js_interop) 'addon_transport_web.dart'
     as platform;
 
 typedef AddonJson = Map<String, Object?>;
@@ -41,11 +42,6 @@ class AddonPayload {
 }
 
 bool get addonTransportAvailable => platform.available;
-
-Future<void> validateAddonMediaDestination(
-  Uri uri, {
-  required bool allowLocal,
-}) => platform.validateMediaDestination(uri, allowLocal: allowLocal);
 
 class AddonTransport {
   AddonTransport({AddonFetch? fetch}) : _fetch = fetch ?? platform.fetch;

@@ -1,0 +1,55 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import '../protocol/addon_urls.dart';
+
+Future<List<InternetAddress>> resolveAllowedAddonAddresses(
+  Uri uri,
+  bool allowLocal,
+) async {
+  final InternetAddress? literal = InternetAddress.tryParse(uri.host);
+  final List<InternetAddress> addresses = literal == null
+      ? await InternetAddress.lookup(uri.host)
+      : [literal];
+  if (addresses.isEmpty ||
+      addresses.any((address) => !_allowedAddress(address, allowLocal))) {
+    throw const AddonException(
+      'The addon address needs local network authorization or is restricted.',
+    );
+  }
+  return addresses;
+}
+
+bool _allowedAddress(InternetAddress address, bool allowLocal) {
+  final Uint8List b = address.rawAddress;
+  if (b.length == 16) {
+    if (b.take(10).every((int n) => n == 0) && b[10] == 255 && b[11] == 255) {
+      return _allowedAddress(
+        InternetAddress.fromRawAddress(b.sublist(12)),
+        allowLocal,
+      );
+    }
+    if (address.isLoopback || (b[0] & 0xfe) == 0xfc) return allowLocal;
+    // Limit IPv6 to global unicast and reject transition and documentation ranges.
+    return (b[0] & 0xe0) == 0x20 &&
+        !(b[0] == 0x20 && b[1] == 0x02) &&
+        !(b[0] == 0x20 &&
+            b[1] == 0x01 &&
+            (b[2] < 2 || (b[2] == 0x0d && b[3] == 0xb8)));
+  }
+  if (b.length != 4) return false;
+  if (b[0] == 127 ||
+      b[0] == 10 ||
+      (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+      (b[0] == 192 && b[1] == 168)) {
+    return allowLocal;
+  }
+  return b[0] != 0 &&
+      b[0] < 224 &&
+      !(b[0] == 169 && b[1] == 254) &&
+      !(b[0] == 100 && (b[1] & 0xc0) == 64) &&
+      !(b[0] == 192 && (b[1] == 0 || b[1] == 88)) &&
+      !(b[0] == 198 &&
+          (b[1] == 18 || b[1] == 19 || (b[1] == 51 && b[2] == 100))) &&
+      !(b[0] == 203 && b[1] == 0 && b[2] == 113);
+}

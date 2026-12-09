@@ -27,6 +27,7 @@ import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
+import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
@@ -317,6 +318,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 ),
               ],
             ],
+            const AddonCatalogShelf(),
             const SizedBox(height: AppSpacing.xxl),
           ],
         ),

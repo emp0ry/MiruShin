@@ -1,5 +1,8 @@
 # Universal Addon Engine implementation report
 
+This report describes the Phase 1 baseline. See the [Phase 2 guide](phase-2.md)
+for current behavior and verification.
+
 ## Baseline and migration
 
 This work starts from MiruShin 3.0.10 at commit `9695e23` on the local

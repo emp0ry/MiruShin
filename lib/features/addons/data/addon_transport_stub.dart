@@ -14,10 +14,3 @@ Future<AddonPayload> fetch(
     'Network addons require the native MiruShin app in this build.',
   );
 }
-
-Future<void> validateMediaDestination(
-  Uri uri, {
-  required bool allowLocal,
-}) async {
-  throw const AddonException('Network media requires a native platform.');
-}

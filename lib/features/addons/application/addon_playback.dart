@@ -5,10 +5,12 @@ import 'package:crypto/crypto.dart';
 import '../../../shared/models/media_item.dart';
 import '../../player/domain/player_models.dart';
 import '../../player/domain/video_segments.dart';
+import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
+import '../protocol/torrent_source.dart';
 import 'universal_addons.dart';
 
 class AddonEpisode {
@@ -47,50 +49,59 @@ class AddonEpisode {
 }
 
 class AddonPlayback {
-  const AddonPlayback(this.protocol, this.addons, this.cancellation);
+  const AddonPlayback(
+    this.protocol,
+    this.addons,
+    this.cancellation, {
+    this.torrentCompanion,
+  });
 
   final AddonProtocol protocol;
   final List<NetworkAddon> addons;
   final AddonCancellation cancellation;
+  final TorrentCompanion? torrentCompanion;
 
   AddonLibrary _library(NetworkAddon addon) =>
       AddonLibrary(protocol, addon, cancellation);
 
   Future<({MediaPlaybackItem? item, List<Uri> external, int unsupported})>
-  resolve(NetworkAddon owner, AddonMedia media, AddonEpisode episode) async {
-    final AddonLibrary library = _library(owner);
-    if (!library.allows([
+  resolve(
+    NetworkAddon? owner,
+    AddonMedia media,
+    AddonEpisode episode, {
+    List<String>? videoIds,
+    MediaItem? libraryItem,
+  }) async {
+    final AddonRating episodeRating = AddonContentPolicy.rating(
+      media.extended ? episode.data['classification'] : null,
+    );
+    if (!AddonContentPolicy.current.allows([
+      if (owner != null) owner.rating,
       media.rating,
-      AddonContentPolicy.rating(
-        media.extended ? episode.data['classification'] : null,
-      ),
+      episodeRating,
     ])) {
       throw const AddonException(
         'This episode is restricted by your edition’s content policy.',
       );
     }
+    final List<String> ids = videoIds ?? [episode.id];
     final List<AddonJson> embedded = addonObjects(episode.data['streams']);
-    final List<NetworkAddon> eligible = addons
+    final eligible = addons
         .where(
-          (NetworkAddon addon) =>
+          (addon) =>
               addon.enabled &&
               _library(addon).allows(const []) &&
-              addon.manifest.supports('stream', media.type, episode.id),
+              ids.any(
+                (id) => addon.manifest.supports('stream', media.type, id),
+              ),
         )
-        .take(8)
-        .toList();
-    final List<({NetworkAddon addon, List<AddonJson> streams})> sources =
-        embedded.isNotEmpty
-        ? [(addon: owner, streams: embedded)]
+        .take(8);
+    final List<({NetworkAddon addon, String videoId, List<AddonJson> streams})>
+    sources = owner != null && embedded.isNotEmpty
+        ? [(addon: owner, videoId: episode.id, streams: embedded)]
         : await Future.wait([
             for (final NetworkAddon addon in eligible)
-              _list(
-                addon,
-                'stream',
-                media.type,
-                episode.id,
-                'streams',
-              ).then((streams) => (addon: addon, streams: streams)),
+              _findStreams(addon, media.type, ids),
           ]);
     final List<MediaServer> servers = [];
     final List<Uri> external = [];
@@ -98,10 +109,11 @@ class AddonPlayback {
     for (final source in sources) {
       final NetworkAddon addon = source.addon;
       if (source.streams.isEmpty) continue;
+      final String videoId = source.videoId;
       final List<AddonJson> extra = await _streamDetails(
         addon,
         media.type,
-        episode.id,
+        videoId,
       );
       for (final AddonJson streamData in source.streams.take(50)) {
         final AddonStream stream = AddonStream(streamData);
@@ -119,12 +131,27 @@ class AddonPlayback {
           }
           continue;
         }
-        if (stream.kind != AddonStreamKind.http) {
+        final TorrentSource? torrent = stream.torrent;
+        final TorrentCompanion? companion = torrentBuildIncluded
+            ? torrentCompanion
+            : null;
+        final bool viaTorrent =
+            stream.kind == AddonStreamKind.torrent &&
+            torrent != null &&
+            companion != null;
+        if (!addonMediaPlaybackAvailable ||
+            (stream.kind != AddonStreamKind.http && !viaTorrent)) {
           unsupported++;
           continue;
         }
         try {
-          final Uri url = addon.mediaUrl(stream.direct!);
+          final Uri url = viaTorrent
+              ? companion.mediaUrl(torrent)
+              : addon.mediaUrl(stream.direct!);
+          if (url.path.toLowerCase().endsWith('.mpd')) {
+            unsupported++;
+            continue;
+          }
           final List<AddonJson> matches = extra
               .where((row) => row['url'] == stream.direct)
               .toList();
@@ -152,9 +179,11 @@ class AddonPlayback {
           final String key = _key([
             addon.key,
             media.id,
-            episode.id,
+            videoId,
             release,
-            stream.direct!,
+            viaTorrent
+                ? '${torrent.infoHash}:${torrent.fileIndex ?? 'largest'}'
+                : stream.direct!,
           ]);
           final Set<String> subtitleUrls = {};
           final List<SubtitleTrack> subtitles = [];
@@ -177,7 +206,7 @@ class AddonPlayback {
                         candidate.manifest.supports(
                           'subtitles',
                           media.type,
-                          episode.id,
+                          videoId,
                         ),
                   )
                   .take(4)) {
@@ -185,7 +214,7 @@ class AddonPlayback {
               provider,
               'subtitles',
               media.type,
-              episode.id,
+              videoId,
               'subtitles',
               extras: extras,
             )) {
@@ -199,12 +228,14 @@ class AddonPlayback {
               id: key,
               name: [stream.label, ?resolution, ?hdr].join(' · '),
               sourceName: addon.manifest.name,
-              url: url.toString(),
-              headers: stream.requestHeaders,
+              url: viaTorrent ? url.origin : url.toString(),
+              headers: viaTorrent ? const {} : stream.requestHeaders,
               subtitles: subtitles,
-              validateNetworkSource: () => validateAddonMediaDestination(
-                url,
-                allowLocal: addon.permitsLocal(url),
+              addonMedia: AddonMediaAccess(
+                url: url,
+                addonOrigin: viaTorrent ? url.origin : addon.url.origin,
+                allowLocal: viaTorrent || addon.allowLocal,
+                headers: viaTorrent ? const {} : stream.requestHeaders,
               ),
               streamType: switch (url.path.toLowerCase()) {
                 final String path when path.endsWith('.m3u8') => StreamType.hls,
@@ -213,7 +244,7 @@ class AddonPlayback {
                 _ => StreamType.unknown,
               },
               timing: StreamTiming(
-                videoId: episode.id,
+                videoId: videoId,
                 mediaType: media.type,
                 releaseId: release,
                 duration:
@@ -249,12 +280,20 @@ class AddonPlayback {
       item: servers.isEmpty
           ? null
           : MediaPlaybackItem(
-              id: 'addon:${_key([owner.key, media.type, media.id])}',
-              title: media.title,
-              mediaType: media.type == 'movie'
-                  ? MediaType.movie
-                  : MediaType.series,
+              id:
+                  libraryItem?.id ??
+                  'addon:${_key([owner!.key, media.type, media.id])}',
+              title: libraryItem?.title ?? media.title,
+              mediaType:
+                  libraryItem?.type ??
+                  (media.type == 'movie' ? MediaType.movie : MediaType.series),
               subtitle: episode.title,
+              originalTitle: libraryItem?.originalTitle ?? '',
+              posterUrl: libraryItem?.posterUrl ?? '',
+              backdropUrl: libraryItem?.backdropUrl ?? '',
+              externalIds: libraryItem?.externalIds ?? const {},
+              episodeCount: libraryItem?.episodeCount,
+              mediaStatusLabel: libraryItem?.statusLabel ?? '',
               servers: servers,
               seasons: [
                 for (final MapEntry<int, List<Episode>> season
@@ -272,6 +311,25 @@ class AddonPlayback {
       external: external,
       unsupported: unsupported,
     );
+  }
+
+  Future<({NetworkAddon addon, String videoId, List<AddonJson> streams})>
+  _findStreams(NetworkAddon addon, String type, List<String> videoIds) async {
+    for (final String id in videoIds) {
+      cancellation.check();
+      if (!addon.manifest.supports('stream', type, id)) continue;
+      final List<AddonJson> streams = await _list(
+        addon,
+        'stream',
+        type,
+        id,
+        'streams',
+      );
+      if (streams.isNotEmpty) {
+        return (addon: addon, videoId: id, streams: streams);
+      }
+    }
+    return (addon: addon, videoId: '', streams: const <AddonJson>[]);
   }
 
   void _addSubtitle(

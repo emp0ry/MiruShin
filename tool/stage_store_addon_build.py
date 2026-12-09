@@ -23,6 +23,7 @@ def stage(destination: Path) -> None:
     for path in sorted(set(paths) - {""}):
         source = ROOT / path
         if (path in RUNTIME_FILES or path.startswith("android/vendor/android-js-runtimes/")
+                or path.startswith("tool/addon-torrent-companion/")
                 or not source.is_file()):
             continue
         target = destination / path

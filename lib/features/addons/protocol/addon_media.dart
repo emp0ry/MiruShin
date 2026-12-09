@@ -1,6 +1,7 @@
 import '../data/addon_transport.dart';
 import 'addon_protocol.dart';
 import 'addon_urls.dart';
+import 'torrent_source.dart';
 
 class AddonMedia {
   AddonMedia(
@@ -61,6 +62,7 @@ class AddonStream {
       youtubeId = addonText(json['ytId']),
       infoHash = addonText(json['infoHash']),
       fileIndex = json['fileIdx'] is int ? json['fileIdx']! as int : null,
+      _invalidFileIndex = json['fileIdx'] != null && json['fileIdx'] is! int,
       hints = json['behaviorHints'] is AddonJson
           ? json['behaviorHints']! as AddonJson
           : const {},
@@ -72,8 +74,13 @@ class AddonStream {
   final String? youtubeId;
   final String? infoHash;
   final int? fileIndex;
+  final bool _invalidFileIndex;
   final AddonJson hints;
   final List<AddonJson> subtitles;
+
+  TorrentSource? get torrent => _invalidFileIndex
+      ? null
+      : TorrentSource.parse(hash: infoHash, url: direct, fileIndex: fileIndex);
 
   AddonStreamKind get kind {
     if (direct != null &&
@@ -84,7 +91,7 @@ class AddonStream {
     if (RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(youtubeId ?? '')) {
       return AddonStreamKind.youtube;
     }
-    if (RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(infoHash ?? '')) {
+    if (torrent != null) {
       return AddonStreamKind.torrent;
     }
     return AddonStreamKind.unsupported;

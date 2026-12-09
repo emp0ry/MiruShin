@@ -290,7 +290,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
     _isTv = TvPlatform.isAndroidTv;
-    _nativePipSupported = NativePlayerService.isSupported;
+    _nativePipSupported =
+        NativePlayerService.isSupported &&
+        !widget.item.servers.any((server) => server.addonMedia != null);
     _windowPipSupported =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
     _playbackNotifier = ref.read(playbackControllerProvider.notifier);

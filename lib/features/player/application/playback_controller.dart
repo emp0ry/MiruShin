@@ -10,6 +10,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../core/diagnostics/player_diagnostics.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../shared/models/media_item.dart';
+import '../../addons/data/addon_media_session.dart';
 import '../../addons/data/anime_titles_service.dart';
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/local_library_provider.dart';
@@ -479,12 +480,15 @@ class PlaybackController extends Notifier<PlaybackState> {
     return _effectivePlaybackSpeed(settings);
   }
 
+  final Map<PlayerEngine, AddonMediaSession> _addonMediaSessions = {};
+
   Future<void> _disposeEngineOnce(PlayerEngine engine) {
     final Future<void>? existing = _engineDisposeFutures[engine];
     if (existing != null) return existing;
+    final AddonMediaSession? media = _addonMediaSessions.remove(engine);
     final Future<void> disposal = _ignorePlaybackTeardownErrors(
       engine.dispose(),
-    );
+    ).whenComplete(() => media?.close());
     _engineDisposeFutures[engine] = disposal;
     _pendingEngineTeardown = disposal;
     unawaited(
@@ -1282,25 +1286,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         .read(playerSettingsProvider.future)
         .timeout(_engineCommandTimeout, onTimeout: PlayerSettings.new);
     if (generation != _playbackGeneration) return;
-    if (server.validateNetworkSource
-        case final Future<void> Function() validate) {
-      try {
-        await validate();
-      } on Object {
-        if (generation == _playbackGeneration) {
-          state = state.copyWith(
-            loading: false,
-            error: const PlayerError(
-              title: 'Stream unavailable',
-              message: 'MiruShin could not verify this addon media address.',
-              canRetry: true,
-            ),
-          );
-        }
-        return;
-      }
-      if (generation != _playbackGeneration) return;
-    }
+    final AddonMediaAccess? addonMedia = server.addonMedia;
     final bool youtubeEmbed = _isYoutubeTrailerServer(server);
     final List<PlaybackAttempt> attempts = youtubeEmbed
         ? const <PlaybackAttempt>[]
@@ -1332,14 +1318,15 @@ class PlaybackController extends Notifier<PlaybackState> {
     final PlayerBackend backend = attempt?.backend ?? PlayerBackend.auto;
     final PlayerBackend engineBackend = resolvePlayerEngineBackend(backend);
     final bool disableProxy =
-        server.validateNetworkSource != null ||
-        (attempt?.disableProxy ?? false);
-    final SeekThumbnailPlan thumbnailPlan = buildSeekThumbnailPlan(
-      item: item,
-      server: server,
-      activeQuality: quality,
-      preferDirectNetwork: disableProxy,
-    );
+        addonMedia != null || (attempt?.disableProxy ?? false);
+    final SeekThumbnailPlan? thumbnailPlan = addonMedia == null
+        ? buildSeekThumbnailPlan(
+            item: item,
+            server: server,
+            activeQuality: quality,
+            preferDirectNetwork: disableProxy,
+          )
+        : null;
     final PlayerBackend thumbnailBackend = seekThumbnailExtractionBackend(
       engineBackend,
     );
@@ -1374,6 +1361,17 @@ class PlaybackController extends Notifier<PlaybackState> {
     final double targetPlaybackSpeed = _effectivePlaybackSpeed(settings);
 
     try {
+      String engineUrl = url;
+      if (addonMedia != null) {
+        final AddonMediaSession session = await addonMedia.open();
+        if (generation != _playbackGeneration) {
+          await session.close();
+          await _disposeEngineOnce(engine);
+          return;
+        }
+        _addonMediaSessions[engine] = session;
+        engineUrl = session.uri.toString();
+      }
       if (engine.managesStartupPlaybackSpeed) {
         // FVP and MediaKit intentionally open native HLS/TS at 1x, then apply
         // the saved rate once their decoder has usable startup media.
@@ -1389,12 +1387,15 @@ class PlaybackController extends Notifier<PlaybackState> {
       await engine
           .open(
             PlayerSource(
-              url: url,
-              headers: quality.headers.isNotEmpty
+              url: engineUrl,
+              headers: addonMedia != null
+                  ? const {}
+                  : quality.headers.isNotEmpty
                   ? quality.headers
                   : server.headers,
               streamType: streamType,
               disableProxy: disableProxy,
+              protectedAddonMedia: addonMedia != null,
               allowDirectFallback: youtubeEmbed,
             ),
             startAt: position,
@@ -1479,7 +1480,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       );
       if (generation != _playbackGeneration) return;
       _startOfflineStallWatch(item, server, engine, generation);
-      if (_seekPreviewsEnabled()) {
+      if (thumbnailPlan != null && _seekPreviewsEnabled()) {
         unawaited(
           _warmSeekThumbnailIndex(thumbnailPlan, thumbnailBackend, generation),
         );

@@ -4,10 +4,12 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/security/app_secure_storage.dart';
+import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
+import '../protocol/torrent_source.dart';
 
 final addonProtocolProvider = Provider<AddonProtocol>((Ref ref) {
   return AddonProtocol(AddonTransport());
@@ -89,6 +91,22 @@ class NetworkAddon {
 final addonStorageProvider = Provider<AppSecureStorage>(
   (Ref ref) => const AppSecureStorage(),
 );
+
+final addonTorrentCompanionProvider = FutureProvider<TorrentCompanion?>((
+  Ref ref,
+) async {
+  if (!torrentBuildIncluded || !addonMediaPlaybackAvailable) return null;
+  try {
+    final String? configured = await ref
+        .watch(addonStorageProvider)
+        .readAddonTorrentCompanion();
+    return configured == null || configured.isEmpty
+        ? null
+        : TorrentCompanion(configured);
+  } on Object {
+    return null;
+  }
+});
 
 class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
   Future<void> _writes = Future<void>.value();

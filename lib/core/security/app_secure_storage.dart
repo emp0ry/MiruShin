@@ -309,6 +309,12 @@ class AppSecureStorage {
   // registry must persist successfully in the OS store before changing state.
   static const String _addonRegistryKey = 'universalAddons.registry.v1';
 
+  Future<String?> readAddonTorrentCompanion() =>
+      _readPlatformValue('universalAddons.torrentCompanion.v1');
+
+  Future<void> writeAddonTorrentCompanion(String url) =>
+      _writePlatformValue('universalAddons.torrentCompanion.v1', url);
+
   Future<String?> readAddonRegistry() => _readPlatformValue(_addonRegistryKey);
 
   Future<void> writeAddonRegistry(String value) =>

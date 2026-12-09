@@ -127,19 +127,51 @@ class AnimeEpisodeMetadataClient {
     return episodes;
   }
 
-  Future<Map<int, AnimeEpisodeMetadata>> _fetchAniZip(
-    int anilistId,
-    String languageCode,
+  Future<Map<String, Object?>?> fetchAniZipMappings(
+    String provider,
+    int id,
   ) async {
-    final Response<dynamic> response = await _dio.get<dynamic>(
+    const Map<String, String> queryKeys = {
+      'anilist': 'anilist_id',
+      'mal': 'mal_id',
+      'kitsu': 'kitsu_id',
+    };
+    final String? queryKey = queryKeys[provider];
+    if (queryKey == null || id <= 0) return null;
+    final Map<String, Object?>? body = await _fetchAniZipDocument(queryKey, id);
+    final Object? mappings = body?['mappings'];
+    if (mappings is! Map<String, Object?>) return null;
+    final String anchor = provider == 'anilist'
+        ? 'anilistId'
+        : provider == 'mal'
+        ? 'malId'
+        : 'kitsuId';
+    return int.tryParse(mappings[anchor]?.toString() ?? '') == id
+        ? mappings
+        : null;
+  }
+
+  Future<Map<String, Object?>?> _fetchAniZipDocument(String key, int id) async {
+    final Response<Object?> response = await _dio.get<Object?>(
       'https://api.ani.zip/mappings',
-      queryParameters: <String, dynamic>{'anilist_id': anilistId},
+      queryParameters: <String, Object>{key: id},
       options: Options(
         headers: const <String, String>{'Accept': 'application/json'},
       ),
     );
     final Object? body = response.data;
-    if (body is! Map) return const <int, AnimeEpisodeMetadata>{};
+    return body is Map<String, Object?> ? body : null;
+  }
+
+  Future<Map<int, AnimeEpisodeMetadata>> _fetchAniZip(
+    int anilistId,
+    String languageCode,
+  ) async {
+    final Map<String, Object?>? body = await _fetchAniZipDocument(
+      'anilist_id',
+      anilistId,
+    );
+    if (body == null) return const <int, AnimeEpisodeMetadata>{};
     final Object? rawEpisodes = body['episodes'];
 
     final Iterable<MapEntry<Object?, Object?>> entries = switch (rawEpisodes) {

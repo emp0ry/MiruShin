@@ -17,6 +17,7 @@ class PlayerSource {
     this.headers = const <String, String>{},
     this.streamType = StreamType.unknown,
     this.disableProxy = false,
+    this.protectedAddonMedia = false,
     this.allowDirectFallback = true,
   });
 
@@ -28,6 +29,7 @@ class PlayerSource {
   /// it through the local HLS/media proxy. Used as a playback fallback after a
   /// proxied attempt fails.
   final bool disableProxy;
+  final bool protectedAddonMedia;
 
   /// Lets an engine retry the original URL internally after a proxied attempt.
   /// The playback controller disables this when it owns the ordered backend

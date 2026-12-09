@@ -7,9 +7,11 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/section_header.dart';
 import '../application/universal_addons.dart';
+import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
+import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
 
 class NetworkAddonsSection extends ConsumerStatefulWidget {
@@ -78,6 +80,71 @@ class _NetworkAddonsSectionState extends ConsumerState<NetworkAddonsSection> {
     }
   }
 
+  Future<void> _configureTorrent() async {
+    final TextEditingController input = TextEditingController();
+    try {
+      final String? updated = await showDialog<String>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          scrollable: true,
+          title: Text(context.t('Local torrent companion')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                context.t(
+                  'Use a companion you run on this device. It connects to peers when you play a torrent.',
+                ),
+              ),
+              TextField(
+                controller: input,
+                decoration: InputDecoration(
+                  labelText: context.t('Loopback companion URL'),
+                ),
+                obscureText: true,
+                autocorrect: false,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.t('Cancel')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: Text(context.t('Disable')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, input.text.trim()),
+              child: Text(context.t('Save')),
+            ),
+          ],
+        ),
+      );
+      if (updated == null || !mounted) return;
+      if (updated.isNotEmpty) TorrentCompanion(updated);
+      await ref.read(addonStorageProvider).writeAddonTorrentCompanion(updated);
+      if (mounted) ref.invalidate(addonTorrentCompanionProvider);
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.t(
+                error is AddonException
+                    ? error.message
+                    : 'Could not save the torrent companion.',
+              ),
+            ),
+          ),
+        );
+      }
+    } finally {
+      input.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final AsyncValue<List<NetworkAddon>> addons = ref.watch(
@@ -98,8 +165,17 @@ class _NetworkAddonsSectionState extends ConsumerState<NetworkAddonsSection> {
             label: Text(context.t('Install from URL')),
           )
         else
-          Text(context.t('Open the native app to use HTTP addons.')),
+          Text(
+            context.t(
+              'Open MiruShin on HTTPS or localhost to use network addons.',
+            ),
+          ),
         const SizedBox(height: AppSpacing.md),
+        if (torrentBuildIncluded && addonMediaPlaybackAvailable)
+          OutlinedButton(
+            onPressed: _configureTorrent,
+            child: Text(context.t('Local torrent companion')),
+          ),
         if (addons.isLoading) const LinearProgressIndicator(),
         if (addons.hasError)
           Text(

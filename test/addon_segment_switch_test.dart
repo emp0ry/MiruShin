@@ -66,6 +66,14 @@ void main() {
       Future<Duration?> opening() async =>
           (await container.read(skipMarkersProvider.future)).openingStart;
 
+      // A real backend can publish its duration after the controller leaves
+      // loading state, without replacing the engine or PlaybackState.
+      engine.state.value = const PlayerEngineState();
+      expect(await opening(), isNull);
+      engine.state.value = const PlayerEngineState(
+        isInitialized: true,
+        duration: Duration(minutes: 1),
+      );
       expect(await opening(), const Duration(seconds: 3));
       controller.change(initial.copyWith(server: second));
       expect(await opening(), const Duration(seconds: 12));

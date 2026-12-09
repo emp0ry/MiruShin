@@ -30,6 +30,7 @@ import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_status_formatter.dart';
+import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
 import '../../library/application/local_library_provider.dart';
@@ -188,7 +189,14 @@ class _DetailsBody extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        _ActionPanel(item: item),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _ActionPanel(item: item),
+            if (item.type == MediaType.manga)
+              LibraryAddonReaderButton(item: item),
+          ],
+        ),
         if (mode == CatalogMode.anilist && !isAniListManga(item))
           AniListProgressSyncNotice(mediaId: item.id),
         const SizedBox(height: AppSpacing.xl),

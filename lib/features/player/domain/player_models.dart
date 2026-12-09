@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../shared/models/media_item.dart';
+import '../../addons/data/addon_media_session.dart';
 import '../../metadata/domain/anime_episode_metadata.dart';
 import '../../watch/domain/normalized_models.dart';
 import 'video_segments.dart';
@@ -287,7 +288,7 @@ class MediaServer {
     this.headers = const <String, String>{},
     this.streamType = StreamType.unknown,
     this.timing,
-    this.validateNetworkSource,
+    this.addonMedia,
     this.qualities = const <StreamQuality>[],
     this.voiceovers = const <VoiceOverTrack>[],
     this.subtitles = const <SubtitleTrack>[],
@@ -300,7 +301,7 @@ class MediaServer {
   final Map<String, String> headers;
   final StreamType streamType;
   final StreamTiming? timing;
-  final Future<void> Function()? validateNetworkSource;
+  final AddonMediaAccess? addonMedia;
   final List<StreamQuality> qualities;
   final List<VoiceOverTrack> voiceovers;
   final List<SubtitleTrack> subtitles;

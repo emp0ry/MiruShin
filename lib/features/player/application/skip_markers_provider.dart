@@ -25,12 +25,51 @@ final _aniraForPlayerProvider = Provider<AniraClient>(
   (Ref ref) => AniraClient(),
 );
 
+final _skipMarkerRequestProvider = Provider.autoDispose<_SkipMarkerRequest>((
+  ref,
+) {
+  final request = ref.watch(
+    playbackControllerProvider.select(
+      (state) => (
+        state.item,
+        state.server,
+        state.quality,
+        state.engine,
+        state.loading,
+      ),
+    ),
+  );
+  final (item, server, quality, engine, loading) = request;
+  _SkipMarkerRequest read() {
+    final bool ready = !loading && engine?.value.isInitialized == true;
+    return _SkipMarkerRequest(
+      item,
+      server,
+      quality,
+      ready ? engine!.value.duration : Duration.zero,
+      ready ? engine!.embeddedSegments : const [],
+    );
+  }
+
+  var current = read();
+  if (engine != null) {
+    void onEngineChanged() {
+      final next = read();
+      if (next == current) return;
+      current = next;
+      ref.invalidateSelf();
+    }
+
+    engine.state.addListener(onEngineChanged);
+    ref.onDispose(() => engine.state.removeListener(onEngineChanged));
+  }
+  return current;
+});
+
 final skipMarkersProvider = FutureProvider.autoDispose<SkipMarkers>((
   Ref ref,
 ) async {
-  final _SkipMarkerRequest request = ref.watch(
-    playbackControllerProvider.select(_SkipMarkerRequest.fromState),
-  );
+  final _SkipMarkerRequest request = ref.watch(_skipMarkerRequestProvider);
   final MediaPlaybackItem? item = request.item;
   if (item == null) return const SkipMarkers();
   final PlayerSettings settings =
@@ -253,18 +292,6 @@ class _SkipMarkerRequest {
     this.duration,
     this.embedded,
   );
-
-  factory _SkipMarkerRequest.fromState(PlaybackState state) {
-    final bool ready =
-        !state.loading && state.engine?.value.isInitialized == true;
-    return _SkipMarkerRequest(
-      state.item,
-      state.server,
-      state.quality,
-      ready ? state.engine!.value.duration : Duration.zero,
-      ready ? state.engine!.embeddedSegments : const [],
-    );
-  }
 
   final MediaPlaybackItem? item;
   final MediaServer? server;

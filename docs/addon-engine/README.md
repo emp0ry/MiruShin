@@ -6,7 +6,8 @@ path. An addon can run on the developer’s infrastructure or on a server the us
 operates, including a user-authorized LAN host. The app does not need a Stremio
 account or an official Stremio service.
 
-[Implementation and verification](implementation.md) ·
+[Phase 2 guide and verification](phase-2.md) ·
+[Phase 1 implementation report](implementation.md) ·
 [MiruShin Extended v1 specification](protocol-v1.md) ·
 [JSON Schema](schemas/mirushin-v1.schema.json) ·
 [Example server](examples/) ·
@@ -44,7 +45,7 @@ LAN host, bind to its LAN interface, control access with your firewall, and give
 users its LAN address. On a phone or TV, `localhost` denotes that device. For an
 internet deployment, terminate TLS with a valid certificate, expose the
 application through your own host, use reasonable request timeouts, and send
-CORS headers for Stremio and future browsers. Serve the API as JSON with
+CORS headers for Stremio and MiruShin Web. Serve the API as JSON with
 UTF-8 encoding. No language-specific runtime is required. JavaScript,
 TypeScript, Python, Go, and Rust can implement the same HTTP contract.
 
@@ -57,16 +58,16 @@ credentials for their original providers.
 ## Edition capability
 
 Full builds keep the native Legacy Engine available for opt-in. Browser builds
-choose a runtime stub because the previous browser implementation evaluated
-addons in the app's JavaScript context. The shared HTTP protocol remains
-independent of the network backend. The current browser build also selects an
-unavailable HTTP transport until CORS and network authorization have their
-own browser implementation.
+choose a Legacy runtime stub. Network manifests, metadata, catalogs, text
+subtitles, and manga images use browser CORS on HTTPS or localhost. The
+browser build requires redirect-free responses and explicit permission for
+local network access. See the Phase 2 guide for playback limitations.
 
 To stage a Store dependency graph, run
 `python3 tool/stage_store_addon_build.py /path/to/new/staging-directory`. Set
 up generated build files in the staged checkout as for a regular build. Pass
 `--dart-define=MIRUSHIN_EDITION=store` to a Flutter build. The staging command
 substitutes the Legacy stub, drops the Flutter JS dependency, and excludes
-the Android QuickJS sources. `MIRUSHIN_LEGACY_ADDONS=false` alone controls
-execution in Full builds. MiruShin has no torrent backend in this revision.
+the Android QuickJS sources and optional torrent companion tool.
+`MIRUSHIN_LEGACY_ADDONS=false` disables Legacy execution in Full builds.
+`MIRUSHIN_TORRENT_COMPANION=false` removes the native torrent option.

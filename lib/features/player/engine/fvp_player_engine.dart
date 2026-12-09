@@ -1199,7 +1199,10 @@ class FvpPlayerEngine extends PlayerEngine {
     );
 
     try {
-      player.setProperty('demux.buffer.protocols', 'file,http,https');
+      player.setProperty(
+        'demux.buffer.protocols',
+        source.protectedAddonMedia ? 'http' : 'file,http,https',
+      );
       player.setProperty('demux.buffer.ranges', config.ranges);
       player.setBufferRange(min: config.min, max: config.max, drop: false);
     } on Object {
@@ -1208,12 +1211,17 @@ class FvpPlayerEngine extends PlayerEngine {
 
     try {
       player.setProperty('avformat.strict', 'experimental');
-      player.setProperty('avformat.safe', '0');
+      player.setProperty(
+        'avformat.safe',
+        source.protectedAddonMedia ? '1' : '0',
+      );
       player.setProperty('avformat.extension_picky', '0');
       player.setProperty('avformat.allowed_segment_extensions', 'ALL');
       player.setProperty(
         'avformat.protocol_whitelist',
-        'file,http,https,tcp,tls,crypto',
+        source.protectedAddonMedia
+            ? 'http,tcp,crypto'
+            : 'file,http,https,tcp,tls,crypto',
       );
     } on Object {
       // Ignore missing avformat properties on MDK builds that omit them.

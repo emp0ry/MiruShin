@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_routes.dart';
@@ -127,7 +129,7 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
     }, expectedType: type);
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => _AddonTitlePage(
+        builder: (_) => AddonTitlePage(
           addon: widget.addon,
           preview: preview,
           extended: false,
@@ -251,7 +253,7 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push<void>(
                   MaterialPageRoute<void>(
-                    builder: (_) => _AddonTitlePage(
+                    builder: (_) => AddonTitlePage(
                       addon: widget.addon,
                       preview: item,
                       extended: extended,
@@ -329,8 +331,9 @@ class _AddonIdDialogState extends State<_AddonIdDialog> {
   );
 }
 
-class _AddonTitlePage extends ConsumerStatefulWidget {
-  const _AddonTitlePage({
+class AddonTitlePage extends ConsumerStatefulWidget {
+  const AddonTitlePage({
+    super.key,
     required this.addon,
     required this.preview,
     required this.extended,
@@ -340,10 +343,10 @@ class _AddonTitlePage extends ConsumerStatefulWidget {
   final bool extended;
 
   @override
-  ConsumerState<_AddonTitlePage> createState() => _AddonTitlePageState();
+  ConsumerState<AddonTitlePage> createState() => _AddonTitlePageState();
 }
 
-class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
+class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
   final AddonCancellation _cancellation = AddonCancellation();
   late final AddonLibrary _library = AddonLibrary(
     ref.read(addonProtocolProvider),
@@ -364,6 +367,44 @@ class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
       .then((response) => addonObjects(response['chapters']));
   bool _busy = false;
 
+  late Future<List<String>?> _checkpoint = _readCheckpoint();
+
+  String get _checkpointKey =>
+      'network_addon_reader.${base64Url.encode(utf8.encode(jsonEncode([widget.addon.key, widget.preview.type, widget.preview.id])))}';
+
+  Future<List<String>?> _readCheckpoint() async {
+    final preferences = await SharedPreferences.getInstance();
+    return preferences.getStringList(_checkpointKey);
+  }
+
+  Future<void> _openChapter(
+    AddonMedia media,
+    String id,
+    String label,
+    int page,
+  ) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => _AddonReader(
+          addon: widget.addon,
+          media: media,
+          chapter: id,
+          label: label,
+          initialPage: page,
+          onPage: (int index) async {
+            final preferences = await SharedPreferences.getInstance();
+            await preferences.setStringList(_checkpointKey, [id, '$index']);
+          },
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(() {
+        _checkpoint = _readCheckpoint();
+      });
+    }
+  }
+
   @override
   void dispose() {
     _cancellation.cancel();
@@ -375,6 +416,7 @@ class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
     final List<NetworkAddon> addons =
         ref.read(universalAddonsProvider).value ?? [widget.addon];
     try {
+      final companion = await ref.read(addonTorrentCompanionProvider.future);
       var selectedEpisode = episode;
       var fullscreen = false;
       final List<AddonEpisode> episodes = AddonEpisode.fromMedia(media);
@@ -383,6 +425,7 @@ class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
           _library.protocol,
           addons,
           _cancellation,
+          torrentCompanion: companion,
         ).resolve(widget.addon, media, selectedEpisode);
         if (!mounted) return;
         if (result.item != null) {
@@ -395,7 +438,7 @@ class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
           );
           if (selection is PlayerEpisodeSelectionResult) {
             final List<AddonEpisode> matches = episodes
-                .where((entry) => entry.id == selection.episodeHref)
+                .where((entry) => entry.selectionId == selection.episodeHref)
                 .toList();
             if (matches.length != 1) break;
             selectedEpisode = matches.single;
@@ -458,6 +501,7 @@ class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(addonTorrentCompanionProvider);
     return Scaffold(
       appBar: AppBar(title: Text(widget.preview.title)),
       body: SafeArea(
@@ -494,6 +538,42 @@ class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
                           }
                           return Column(
                             children: [
+                              FutureBuilder<List<String>?>(
+                                future: _checkpoint,
+                                builder: (context, checkpoint) {
+                                  final saved = checkpoint.data;
+                                  if (saved == null || saved.length != 2) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final int? page = int.tryParse(saved[1]);
+                                  final matches = snapshot.data!.where(
+                                    (chapter) =>
+                                        chapter['id'] == saved[0] &&
+                                        safeAddonRouteValue(saved[0]) &&
+                                        _library.allows([
+                                          media.rating,
+                                          AddonContentPolicy.rating(
+                                            chapter['classification'],
+                                          ),
+                                        ]),
+                                  );
+                                  if (page == null ||
+                                      page < 0 ||
+                                      matches.length != 1) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return ListTile(
+                                    title: Text(context.t('Continue reading')),
+                                    onTap: () => _openChapter(
+                                      media,
+                                      saved[0],
+                                      addonText(matches.single['name']) ??
+                                          saved[0],
+                                      page,
+                                    ),
+                                  );
+                                },
+                              ),
                               for (final AddonJson chapter in snapshot.data!)
                                 if (_library.allows([
                                   media.rating,
@@ -511,21 +591,12 @@ class _AddonTitlePageState extends ConsumerState<_AddonTitlePage> {
                                       trailing: const Icon(
                                         Icons.menu_book_outlined,
                                       ),
-                                      onTap: () =>
-                                          Navigator.of(context).push<void>(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) => _AddonReader(
-                                                addon: widget.addon,
-                                                media: media,
-                                                chapter: id,
-                                                label:
-                                                    addonText(
-                                                      chapter['name'],
-                                                    ) ??
-                                                    id,
-                                              ),
-                                            ),
-                                          ),
+                                      onTap: () => _openChapter(
+                                        media,
+                                        id,
+                                        addonText(chapter['name']) ?? id,
+                                        0,
+                                      ),
                                     ),
                             ],
                           );
@@ -558,12 +629,16 @@ class _AddonReader extends ConsumerStatefulWidget {
     required this.media,
     required this.chapter,
     required this.label,
+    required this.initialPage,
+    required this.onPage,
   });
 
   final NetworkAddon addon;
   final AddonMedia media;
   final String chapter;
   final String label;
+  final int initialPage;
+  final Future<void> Function(int) onPage;
 
   @override
   ConsumerState<_AddonReader> createState() => _AddonReaderState();
@@ -604,14 +679,19 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
     if (urls.isEmpty) {
       throw const AddonException('The addon did not return any pages.');
     }
+    _index = widget.initialPage.clamp(0, urls.length - 1);
     return urls;
   }
 
-  Future<Uint8List> _read(Uri url) => _library.protocol.transport.image(
-    url,
-    allowLocal: widget.addon.permitsLocal(url),
-    cancellation: _cancellation,
-  );
+  Future<Uint8List> _read(Uri url, int index) async {
+    final bytes = await _library.protocol.transport.image(
+      url,
+      allowLocal: widget.addon.permitsLocal(url),
+      cancellation: _cancellation,
+    );
+    if (mounted && _index == index) await widget.onPage(index);
+    return bytes;
+  }
 
   @override
   void dispose() {
@@ -648,7 +728,7 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
                   },
                   child: FutureBuilder<Uint8List>(
                     key: ValueKey(_index),
-                    future: _image ??= _read(urls[_index]),
+                    future: _image ??= _read(urls[_index], _index),
                     builder: (context, image) {
                       if (image.hasError) {
                         return Center(
@@ -702,7 +782,7 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
     if (index < 0 || index >= urls.length) return;
     setState(() {
       _index = index;
-      _image = _read(urls[index]);
+      _image = _read(urls[index], index);
     });
   }
 }
