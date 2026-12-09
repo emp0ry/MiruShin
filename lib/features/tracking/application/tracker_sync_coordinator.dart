@@ -86,6 +86,7 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((
         anilistViewerId: settings.anilistViewerId,
         selectedLibraryAniListId: settings.selectedLibraryAniListId,
         anilistAccessToken: settings.anilistAccessToken,
+        anilistExpiresAt: settings.anilistExpiresAt,
         malViewerId: settings.malViewerId,
         hasMalSession: settings.hasMalSession,
         shikimoriViewerId: settings.shikimoriViewerId,
@@ -561,6 +562,7 @@ class TrackerSyncCoordinator {
                   await _scheduleRetry(source);
                   return;
                 }
+                final authAttempt = await _beginAuthAttempt(source);
                 final engine = await _engine(source: source);
                 for (final kind in ['anime', 'manga']) {
                   if (!pendingKinds.contains(kind)) continue;
@@ -573,7 +575,7 @@ class TrackerSyncCoordinator {
                   }
                   await engine.flush(mediaKind: kind);
                 }
-                await _scheduleRetry(source);
+                await _scheduleRetry(source, authAttempt: authAttempt);
                 _invalidateHealth();
               }).catchError((Object error) {
                 // Failure is recorded by this provider's lane; other lanes continue.
@@ -624,7 +626,7 @@ class TrackerSyncCoordinator {
       refreshIssue: result.requiresAccountApproval
           ? TrackerLibraryRefreshIssue.accountApproval
           : result.fromCache
-          ? await _libraryRefreshIssue(source)
+          ? await _libraryRefreshIssue(source, result.readError)
           : null,
       catalogOutage:
           source == TrackerSource.anilist &&
@@ -650,12 +652,19 @@ class TrackerSyncCoordinator {
 
   Future<TrackerLibraryRefreshIssue> _libraryRefreshIssue(
     TrackerSource source,
+    Object? readError,
   ) async {
-    final health = (await _store.loadHealth())[source];
-    if (health?.availability == TrackerProviderAvailability.authRequired) {
+    if (readError is TrackerAuthenticationException ||
+        (readError == null &&
+            _authBlockedCredentials[source] == _credentials(source))) {
       return TrackerLibraryRefreshIssue.authentication;
     }
-    if (health?.lastError?.startsWith('Rate limited;') == true) {
+    if (readError is TrackerRateLimitException) {
+      return TrackerLibraryRefreshIssue.rateLimited;
+    }
+    final health = (await _store.loadHealth())[source];
+    if (readError == null &&
+        health?.lastError?.startsWith('Rate limited;') == true) {
       return TrackerLibraryRefreshIssue.rateLimited;
     }
     return TrackerLibraryRefreshIssue.unavailable;
@@ -746,13 +755,14 @@ class TrackerSyncCoordinator {
           fromCache: false,
         );
       }
+      final authAttempt = await _beginAuthAttempt(source);
       final engine = await _engine(source: source);
       final result = await _pullSnapshot(engine, source, kind);
       if (!result.fromCache && !result.requiresAccountApproval) {
         onPriorityReady?.call();
         await engine.flush(mediaKind: kind);
       }
-      await _scheduleRetry(source);
+      await _scheduleRetry(source, authAttempt: authAttempt);
       _invalidateHealth();
       return result;
     }).onError(
@@ -1142,7 +1152,29 @@ class TrackerSyncCoordinator {
   /// wait for the provider queues, readbacks, or outage retries.
   void requestDelivery() => _scheduleDelivery();
 
+  /// A successful Viewer request can revalidate the very same access token.
+  /// Probe both catalogs again without discarding this account's outbox.
+  Future<void> recheckAniListSession() async {
+    const source = TrackerSource.anilist;
+    if (!_accountIds.containsKey(source) || !await _canContactTrackers()) {
+      return;
+    }
+    try {
+      await _serialProvider(source, () async {
+        _authBlockedCredentials.remove(source);
+        _snapshotCompletedAt.removeWhere((key, _) => key.$1 == source);
+      });
+      await Future.wait([
+        _refreshSource(source, 'anime', force: true),
+        _refreshSource(source, 'manga', force: true),
+      ]);
+    } on TrackerSyncStoppedException {
+      // A newer workspace took over before the read could start.
+    }
+  }
+
   String _credentials(TrackerSource source) {
+    if (source == TrackerSource.anilist) return _settings.anilistAccessToken;
     final settings = _ref.mounted ? _ref.read(settingsProvider) : _settings;
     return switch (source) {
       TrackerSource.anilist => settings.anilistAccessToken,
@@ -1168,12 +1200,29 @@ class TrackerSyncCoordinator {
     return !force || health?.lastError?.startsWith('Rate limited;') == true;
   }
 
-  Future<void> _scheduleRetry(TrackerSource source) async {
+  Future<({TrackerProviderHealth? previous, String credentials})>
+  _beginAuthAttempt(TrackerSource source) async => (
+    previous: (await _store.loadHealth())[source],
+    credentials: _credentials(source),
+  );
+
+  Future<void> _scheduleRetry(
+    TrackerSource source, {
+    ({TrackerProviderHealth? previous, String credentials})? authAttempt,
+  }) async {
     _retryTimers.remove(source)?.cancel();
     if (_shuttingDown) return;
     final health = (await _store.loadHealth())[source];
     if (health?.availability == TrackerProviderAvailability.authRequired) {
-      _authBlockedCredentials[source] = _credentials(source);
+      // The persisted status belongs to an account and can predate this token.
+      // Only a rejection from this attempt can block the credentials it used.
+      if (authAttempt != null &&
+          authAttempt.credentials == _credentials(source) &&
+          (health?.lastFailureAt != authAttempt.previous?.lastFailureAt ||
+              health?.consecutiveFailures !=
+                  authAttempt.previous?.consecutiveFailures)) {
+        _authBlockedCredentials[source] = authAttempt.credentials;
+      }
       return;
     }
     if (health?.consecutiveFailures != 0 &&

@@ -121,6 +121,7 @@ final trackerReconciliationLifecycleProvider = Provider<Future<void> Function()>
         (SettingsState settings) => (
           settings.anilistViewerId,
           settings.anilistAccessToken,
+          settings.anilistExpiresAt,
           settings.hasAniListSession,
           settings.malViewerId,
           settings.malAccessToken,

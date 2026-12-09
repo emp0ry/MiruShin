@@ -1,6 +1,8 @@
 import { handleWatchParty } from './watch-party';
+import { aniListAuthorizeUrl, aniListConfigured, anilistProofPattern, exchangeAniListCode, type AniListEnv } from './anilist';
+export { AniListLoginSession } from './anilist';
 
-interface Env {
+interface Env extends AniListEnv {
 	SHIKIMORI_CLIENT_ID: string;
 	SHIKIMORI_CLIENT_SECRET: string;
 	SHIKIMORI_REDIRECT_URI: string;
@@ -72,7 +74,8 @@ function appProofSecret(env: Env): string {
 function isOpenRoute(request: Request, url: URL): boolean {
 	// CORS preflight must stay open, and Shikimori calls /callback directly after
 	// OAuth authorization so it cannot carry the app proof.
-	return request.method === 'OPTIONS' || url.pathname === '/callback';
+	return request.method === 'OPTIONS' || url.pathname === '/callback' ||
+		(request.method === 'GET' && (url.pathname === '/anilist/callback' || url.pathname === '/anilist/complete'));
 }
 
 function appProofParts(request: Request, url: URL): { timestamp: string; signature: string } {
@@ -241,13 +244,15 @@ function malAuthorize(url: URL, env: Env): Response {
 function shikimoriAuthorize(url: URL, env: Env): Response {
 	const state = url.searchParams.get('state')?.trim() || 'shikimori';
 	const clientId = (env.SHIKIMORI_CLIENT_ID ?? '').trim();
+	const redirectUri = (env.SHIKIMORI_REDIRECT_URI ?? '').trim();
 
 	if (!clientId) return json({ error: 'missing_shikimori_client_id' }, 500);
+	if (!redirectUri) return json({ error: 'missing_shikimori_redirect_uri' }, 500);
 
 	const authUrl = new URL(SHIKIMORI_AUTHORIZE_URL);
 	authUrl.searchParams.set('response_type', 'code');
 	authUrl.searchParams.set('client_id', clientId);
-	authUrl.searchParams.set('redirect_uri', env.SHIKIMORI_REDIRECT_URI ?? '');
+	authUrl.searchParams.set('redirect_uri', redirectUri);
 	authUrl.searchParams.set('scope', 'user_rates');
 	authUrl.searchParams.set('state', state);
 
@@ -322,10 +327,12 @@ async function shikimoriToken(payload: Record<string, unknown>, env: Env): Promi
 
 	if (grantType === 'authorization_code') {
 		const code = typeof payload.code === 'string' ? payload.code.trim() : '';
+		const redirectUri = (env.SHIKIMORI_REDIRECT_URI ?? '').trim();
 		if (!code) return json({ error: 'missing_code' }, 400);
+		if (!redirectUri) return json({ error: 'missing_shikimori_redirect_uri' }, 500);
 
 		form.set('code', code);
-		form.set('redirect_uri', env.SHIKIMORI_REDIRECT_URI ?? '');
+		form.set('redirect_uri', redirectUri);
 	}
 
 	if (grantType === 'refresh_token') {
@@ -335,19 +342,31 @@ async function shikimoriToken(payload: Record<string, unknown>, env: Env): Promi
 		form.set('refresh_token', refreshToken);
 	}
 
-	const upstream = await fetch(SHIKIMORI_TOKEN_URL, {
-		method: 'POST',
-		headers: { 'User-Agent': env.SHIKIMORI_USER_AGENT },
-		body: form,
-	});
-
-	return new Response(await upstream.text(), {
-		status: upstream.status,
-		headers: {
-			...corsHeaders,
-			'Content-Type': upstream.headers.get('Content-Type') ?? 'application/json',
-		},
-	});
+	try {
+		const upstream = await fetch(SHIKIMORI_TOKEN_URL, {
+			method: 'POST',
+			redirect: 'manual',
+			headers: { Accept: 'application/json', 'User-Agent': env.SHIKIMORI_USER_AGENT?.trim() || 'MiruShin' },
+			body: form,
+			signal: AbortSignal.timeout(12_000),
+		});
+		const headers = new Headers(authResponseHeaders);
+		const requestId = upstream.headers.get('X-Request-Id');
+		if (requestId && /^[A-Za-z0-9-]{1,80}$/.test(requestId)) headers.set('X-Request-Id', requestId);
+		if (!upstream.ok) {
+			const data = await upstream.json<{ error?: string }>().catch(() => null);
+			const error = data?.error === 'invalid_client' || data?.error === 'invalid_grant'
+				? data.error : 'shikimori_exchange_failed';
+			return Response.json({ error, provider_status: upstream.status }, {
+				status: upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502,
+				headers,
+			});
+		}
+		headers.set('Content-Type', upstream.headers.get('Content-Type') ?? 'application/json');
+		return new Response(upstream.body, { status: upstream.status, headers });
+	} catch {
+		return Response.json({ error: 'shikimori_exchange_unavailable' }, { status: 502, headers: authResponseHeaders });
+	}
 }
 
 type GooglePlatform = 'desktop' | 'tv';
@@ -492,6 +511,69 @@ async function googleToken(payload: Record<string, unknown>, env: Env): Promise<
 	return googleUpstream(GOOGLE_TOKEN_URL, form);
 }
 
+const authResponseHeaders = {
+	...corsHeaders,
+	'Cache-Control': 'no-store',
+	'Referrer-Policy': 'no-referrer',
+	'Access-Control-Expose-Headers': 'X-Request-Id, CF-Ray',
+};
+
+async function anilistRoute(request: Request, url: URL, env: Env): Promise<Response> {
+	if (request.method === 'GET' && url.pathname === '/anilist/complete') {
+		return new Response(
+			'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>MiruShin · AniList</title><p>Return to MiruShin to finish signing in. You can close this tab.</p></html>',
+			{ headers: { ...authResponseHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" } },
+		);
+	}
+	if (!aniListConfigured(env)) {
+		return Response.json({ error: 'anilist_not_configured' }, { status: 503, headers: authResponseHeaders });
+	}
+	if (request.method === 'GET' && url.pathname === '/anilist/authorize') {
+		const state = url.searchParams.get('state') ?? '';
+		const challenge = url.searchParams.get('challenge') ?? '';
+		if (!anilistProofPattern.test(state) || !anilistProofPattern.test(challenge)) {
+			return Response.json({ error: 'invalid_session' }, { status: 400, headers: authResponseHeaders });
+		}
+		const session = env.ANILIST_LOGIN.getByName(state);
+		if (!await session.start(challenge)) {
+			return Response.json({ error: 'invalid_session' }, { status: 409, headers: authResponseHeaders });
+		}
+		return new Response(null, {
+			status: 302,
+			headers: { ...authResponseHeaders, Location: aniListAuthorizeUrl(env, state).toString() },
+		});
+	}
+	if (request.method === 'GET' && url.pathname === '/anilist/callback') {
+		const state = url.searchParams.get('state') ?? '';
+		const code = url.searchParams.get('code');
+		const denied = url.searchParams.has('error');
+		if (!anilistProofPattern.test(state) || (!denied && (!code || code.length > 4096)) ||
+			!await env.ANILIST_LOGIN.getByName(state).complete(denied ? null : code)) {
+			return new Response('This AniList sign-in has expired. Start again in MiruShin.', { status: 400, headers: authResponseHeaders });
+		}
+		return new Response(null, {
+			status: 303,
+			headers: { ...authResponseHeaders, Location: '/anilist/complete' },
+		});
+	}
+	if (request.method === 'POST' && url.pathname === '/anilist/token') {
+		const body = await request.json<Record<string, unknown>>().catch(() => null);
+		const state = body?.state;
+		const verifier = body?.verifier;
+		if (typeof state !== 'string' || typeof verifier !== 'string' ||
+			!anilistProofPattern.test(state) || !anilistProofPattern.test(verifier)) {
+			return Response.json({ error: 'invalid_session' }, { status: 400, headers: authResponseHeaders });
+		}
+		const session = await env.ANILIST_LOGIN.getByName(state).redeem(verifier);
+		if ('error' in session) {
+			return Response.json({ error: session.error }, { status: session.status, headers: authResponseHeaders });
+		}
+		const { status, data } = await exchangeAniListCode(session.code, env);
+		return Response.json(data, { status, headers: authResponseHeaders });
+	}
+	return Response.json({ error: 'not_found' }, { status: 404, headers: authResponseHeaders });
+}
+
 export default {
 	async fetch(
 		request: Request,
@@ -505,6 +587,8 @@ export default {
 		if (!(await hasValidAppProof(request, url, env))) {
 			return unauthorized();
 		}
+
+		if (url.pathname.startsWith('/anilist/')) return anilistRoute(request, url, env);
 
 		const watchParty = await handleWatchParty(request, url, env);
 		if (watchParty) return watchParty;

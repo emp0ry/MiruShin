@@ -1005,6 +1005,7 @@ class LocalFirstSyncEngine {
           await _recordSuccessLocked(source);
           firstSuccessfulSource ??= source;
         } on TrackerAuthenticationException catch (error) {
+          if (readingCatalog) readError = error;
           await _recordFailureLocked(source, error, authentication: true);
         } catch (error) {
           if (_stopping) break;

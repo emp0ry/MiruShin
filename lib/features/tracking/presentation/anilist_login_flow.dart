@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,9 +9,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation/app_page_transition.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/platform/tv_platform.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../settings/application/settings_state.dart';
 import '../application/anilist_library_provider.dart';
+import '../application/tracker_sync_coordinator.dart';
 import '../data/anilist_api_client.dart';
 import '../data/anilist_oauth_service.dart';
 import 'anilist_login_page.dart';
@@ -39,7 +45,21 @@ Future<void> loginAniList(BuildContext context, WidgetRef ref) async {
   try {
     final AniListOAuthService oauthService = const AniListOAuthService();
     AniListOAuthResult? oauth;
-    if (kIsWeb) {
+    final bool useBrowser =
+        kIsWeb ||
+        (isMobile &&
+            !TvPlatform.isAndroidTv &&
+            clientId.trim() == AppConstants.aniListMobileClientId);
+    final browserResult = useBrowser
+        ? await showDialog<({AniListOAuthResult? oauth, bool fallback})>(
+            context: context,
+            builder: (_) => const _AniListBrowserLoginDialog(),
+          )
+        : (oauth: null, fallback: true);
+    if (!context.mounted || browserResult == null) return;
+    if (!browserResult.fallback) {
+      oauth = browserResult.oauth;
+    } else if (kIsWeb) {
       oauth = await _loginOnWeb(context, oauthService, clientId);
     } else if (isMobile) {
       oauth = await Navigator.of(context).push<AniListOAuthResult>(
@@ -70,8 +90,18 @@ Future<void> loginAniList(BuildContext context, WidgetRef ref) async {
       accessToken: oauth.accessToken,
     ).fetchViewer();
     await controller.connectAniList(oauth: oauth, viewer: viewer);
-    invalidateAniListLibraryProviders(ref.invalidate);
     if (!context.mounted) return;
+    invalidateAniListLibraryProviders(ref.invalidate);
+    unawaited(
+      ref
+          .read(trackerSyncCoordinatorProvider)
+          .recheckAniListSession()
+          .catchError((Object error) {
+            debugPrint(
+              'Could not refresh AniList after sign-in (${error.runtimeType}).',
+            );
+          }),
+    );
     messenger.showSnackBar(
       SnackBar(
         content: Text(
@@ -81,16 +111,109 @@ Future<void> loginAniList(BuildContext context, WidgetRef ref) async {
         ),
       ),
     );
-  } catch (error) {
+  } catch (_) {
     if (!context.mounted) return;
     messenger.showSnackBar(
       SnackBar(
-        content: Text(
-          context.tf('AniList login failed: {error}', <String, Object?>{
-            'error': error,
-          }),
+        content: Text(context.t('Could not connect your AniList account.')),
+      ),
+    );
+  }
+}
+
+class _AniListBrowserLoginDialog extends StatefulWidget {
+  const _AniListBrowserLoginDialog();
+
+  @override
+  State<_AniListBrowserLoginDialog> createState() =>
+      _AniListBrowserLoginDialogState();
+}
+
+class _AniListBrowserLoginDialogState
+    extends State<_AniListBrowserLoginDialog> {
+  CancelToken? _cancelToken;
+  String? _error;
+
+  Future<void> _openBrowser() async {
+    final login = AniListBrowserLogin();
+    final cancelToken = CancelToken();
+    setState(() {
+      _cancelToken = cancelToken;
+      _error = null;
+    });
+    try {
+      final launched = await launchUrl(
+        login.authorizeUri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
+      if (!mounted) return;
+      if (!launched) {
+        setState(() => _error = 'Could not open the browser.');
+        return;
+      }
+      final result = await login.waitForLogin(cancelToken);
+      if (mounted) Navigator.of(context).pop((oauth: result, fallback: false));
+    } on AniListBrowserLoginException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = switch (error) {
+          AniListBrowserLoginException(unavailable: true) =>
+            'AniList browser sign-in is unavailable.',
+          AniListBrowserLoginException(expired: true) =>
+            'AniList sign-in expired. Open the browser again.',
+          AniListBrowserLoginException(denied: true) =>
+            'AniList sign-in was declined.',
+          _ => 'Could not connect your AniList account.',
+        };
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not connect your AniList account.');
+      }
+    } finally {
+      if (mounted) setState(() => _cancelToken = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelToken?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = _cancelToken != null;
+    return AlertDialog(
+      title: Text(context.t('Login with AniList')),
+      content: Text(
+        context.t(
+          _error ??
+              (waiting
+                  ? 'Waiting for AniList. Return to MiruShin after approving access.'
+                  : 'Open AniList in your browser to connect your account.'),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.t('Cancel')),
+        ),
+        TextButton(
+          onPressed: () {
+            _cancelToken?.cancel();
+            Navigator.of(context).pop((oauth: null, fallback: true));
+          },
+          child: Text(
+            context.t(kIsWeb ? 'Enter token manually' : 'Use in-app login'),
+          ),
+        ),
+        FilledButton(
+          onPressed: waiting ? null : _openBrowser,
+          child: Text(context.t('Open AniList')),
+        ),
+      ],
     );
   }
 }

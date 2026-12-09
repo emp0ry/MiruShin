@@ -18,6 +18,8 @@ const baseEnv = {
 	GOOGLE_DESKTOP_CLIENT_SECRET: 'google-desktop-secret',
 	GOOGLE_WEB_CLIENT_ID: 'google-web-client',
 	GOOGLE_WEB_CLIENT_SECRET: 'google-web-secret',
+	ANILIST_CLIENT_ID: 'anilist-client',
+	ANILIST_CLIENT_SECRET: 'anilist-test-secret',
 	APP_PROOF_SECRET: 'test-app-proof-secret',
 };
 
@@ -123,6 +125,67 @@ describe('mirushin-auth worker', () => {
 		expect(location.pathname).toBe('/oauth/authorize');
 		expect(location.searchParams.get('client_id')).toBe('shiki-client');
 		expect(location.searchParams.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
+	});
+
+	it('identifies a Shikimori upstream failure without forwarding its body', async () => {
+		fetchMock.get('https://shikimori.io').intercept({
+			path: '/oauth/token',
+			method: 'POST',
+		}).reply(500, 'Private upstream diagnostics', { headers: { 'X-Request-Id': 'shiki-request' } });
+		const response = await fetchWorker('/token', {
+			method: 'POST',
+			body: JSON.stringify({ grant_type: 'authorization_code', code: 'test-code' }),
+		});
+		expect(response.status).toBe(502);
+		expect(response.headers.get('x-request-id')).toBe('shiki-request');
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(await response.json()).toEqual({ error: 'shikimori_exchange_failed', provider_status: 500 });
+	});
+
+	it('redeems an AniList browser session once and only with its original verifier', async () => {
+		const state = 's'.repeat(43);
+		const verifier = 'v'.repeat(43);
+		const redirect = 'https://auth.emp0ry.com/anilist/callback';
+		const postToken = (value: string) => fetchWorker('/anilist/token', {
+			method: 'POST', body: JSON.stringify({ state, verifier: value }),
+		});
+		const start = await fetchWorker(`/anilist/authorize?state=${state}&challenge=${await pkceChallenge(verifier)}`);
+		expect(start.status).toBe(302);
+		const authorize = new URL(start.headers.get('location')!);
+		expect(authorize.origin + authorize.pathname).toBe('https://anilist.co/api/v2/oauth/authorize');
+		expect(Object.fromEntries(authorize.searchParams)).toEqual({
+			client_id: 'anilist-client', state, redirect_uri: redirect, response_type: 'code',
+		});
+		expect((await postToken(verifier)).status).toBe(428);
+		const callback = await fetchWorker(`/anilist/callback?state=${state}&code=one-time-code`, {}, { proof: false });
+		expect(callback.status).toBe(303);
+		expect(callback.headers.get('location')).toBe('/anilist/complete');
+		expect(callback.headers.get('referrer-policy')).toBe('no-referrer');
+		expect((await postToken('x'.repeat(43))).status).toBe(403);
+
+		fetchMock.get('https://anilist.co').intercept({
+			path: '/api/v2/oauth/token',
+			method: 'POST',
+			body: JSON.stringify({
+				grant_type: 'authorization_code',
+				client_id: 'anilist-client',
+				client_secret: 'anilist-test-secret',
+				redirect_uri: redirect,
+				code: 'one-time-code',
+			}),
+		}).reply(200, { access_token: 'test-access-token', expires_in: 3600 });
+		const attempts = await Promise.all([postToken(verifier), postToken(verifier)]);
+		expect(attempts.map((response) => response.status).sort()).toEqual([200, 410]);
+		const redeemed = attempts.find((response) => response.ok)!;
+		expect(redeemed.headers.get('cache-control')).toBe('no-store');
+		expect(await redeemed.json()).toEqual({ access_token: 'test-access-token', expires_in: 3600 });
+	});
+
+	it('rejects AniList callbacks without a matching browser session', async () => {
+		const callback = await fetchWorker(
+			`/anilist/callback?state=${'u'.repeat(43)}&code=unused`, {}, { proof: false },
+		);
+		expect(callback.status).toBe(400);
 	});
 
 	it('accepts app proof query parameters for browser redirects', async () => {

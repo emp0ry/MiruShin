@@ -203,9 +203,26 @@ npx wrangler kv namespace create WATCH_PARTY
 Configure OAuth apps with these redirect URLs:
 
 - Shikimori: `https://auth.emp0ry.com/callback`
+- AniList browser client: `https://auth.emp0ry.com/anilist/callback`
 - Google Web client (Android TV QR handoff): `https://auth.emp0ry.com/callback`
 - MAL desktop app: `http://localhost:28373/token`
 - MAL mobile app: `app://mirushin/auth`
+
+Register the AniList browser client separately so that the existing native and
+desktop redirects stay usable. Set `ANILIST_CLIENT_ID` and
+`ANILIST_CLIENT_SECRET` on this Worker before enabling browser sign-in in a
+release. Apply the updated edge rule plan with `npm run security:apply` when
+deploying to a zone where the existing auth route allowlist is enabled.
+The Flutter app starts a session in the system browser and polls for
+completion with a per-session verifier. The Durable Object keeps the
+authorization code for at most five minutes and consumes it before exchanging
+it. The Worker never persists the returned access token.
+
+The Shikimori token endpoint distinguishes missing Worker settings from an
+upstream error. Use the failure stage, HTTP status, and request ID reported by
+the client to identify the failing service. Check the registered redirect URL
+and the corresponding client ID and secret when the Worker reports invalid
+client settings.
 
 ## Commands
 

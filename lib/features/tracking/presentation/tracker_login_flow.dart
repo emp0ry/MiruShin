@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -133,6 +134,7 @@ Future<void> loginShikimori(BuildContext context, WidgetRef ref) async {
     state: oauthState,
   );
 
+  var failureMessage = 'Could not authorize Shikimori in the browser.';
   try {
     final OAuthCodeResult? result = await _obtainAuthCode(
       context: context,
@@ -151,16 +153,19 @@ Future<void> loginShikimori(BuildContext context, WidgetRef ref) async {
       messenger.showSnackBar(SnackBar(content: Text(canceledMessage)));
       return;
     }
+    failureMessage = 'Could not exchange the Shikimori sign-in code.';
     final OAuthTokenBundle tokens = await service.exchangeCode(
       clientId: clientId,
       clientSecret: clientSecret,
       code: result.code,
       redirectUri: redirectUri,
     );
+    failureMessage = 'Could not load your Shikimori profile.';
     final TrackerViewer viewer = await ShikimoriApiClient(
       accessToken: tokens.accessToken,
       userId: 0,
     ).fetchViewer();
+    failureMessage = 'Could not save the Shikimori connection.';
     await controller.connectShikimori(tokens: tokens, viewer: viewer);
     ref.invalidate(trackerAnimeListProvider);
     if (!context.mounted) return;
@@ -175,13 +180,41 @@ Future<void> loginShikimori(BuildContext context, WidgetRef ref) async {
     );
   } catch (error) {
     if (!context.mounted) return;
+    final response = error is DioException ? error.response : null;
+    final data = response?.data;
+    final code = data is Map ? data['error'] : null;
+    final providerStatus = data is Map ? data['provider_status'] : null;
+    final status =
+        providerStatus is int && providerStatus >= 400 && providerStatus <= 599
+        ? providerStatus
+        : response?.statusCode;
+    if (code == 'missing_shikimori_client_id' ||
+        code == 'missing_shikimori_client_secret' ||
+        code == 'missing_shikimori_redirect_uri' ||
+        code == 'invalid_client') {
+      failureMessage = 'Shikimori OAuth is misconfigured.';
+    } else if (code == 'invalid_grant') {
+      failureMessage = 'Shikimori rejected the sign-in code. Start again.';
+    }
+    if (error is DioException) {
+      final uri = error.requestOptions.uri;
+      final candidate =
+          response?.headers.value('x-request-id') ??
+          response?.headers.value('cf-ray');
+      final requestId =
+          candidate != null &&
+              RegExp(r'^[A-Za-z0-9-]{1,80}$').hasMatch(candidate)
+          ? ' request=$candidate'
+          : '';
+      debugPrint(
+        'Shikimori sign-in ${uri.host}${uri.path} '
+        'HTTP ${response?.statusCode ?? 'unavailable'}$requestId',
+      );
+    }
+    final message = context.t(failureMessage);
     messenger.showSnackBar(
       SnackBar(
-        content: Text(
-          context.tf('Shikimori login failed: {error}', <String, Object?>{
-            'error': error,
-          }),
-        ),
+        content: Text(status == null ? message : '$message (HTTP $status)'),
       ),
     );
   }

@@ -137,6 +137,8 @@ class Adapter
   Completer<void>? gate;
   int failures = 0;
   Object? failure;
+  Object? mangaFailure;
+  int mangaFetches = 0;
   int fetches = 0;
   bool acknowledges = true;
   @override
@@ -153,6 +155,9 @@ class Adapter
 
   @override
   Future<List<UserMediaState>> fetchMangaList() async {
+    mangaFetches++;
+    final error = mangaFailure;
+    if (error != null) throw error;
     if (!mangaEntered.isCompleted) mangaEntered.complete();
     return entries
         .where((state) => state.identity.mediaKind == 'manga')
@@ -229,6 +234,67 @@ Future<TrackerSyncCoordinator> coordinator(
 }
 
 void main() {
+  test(
+    'old AniList rejection does not block a current session after a failed read',
+    () async {
+      const source = TrackerSource.anilist;
+      final repo = memory();
+      await repo.approveProviderAccount(provider: source.name, accountId: '1');
+      final store = CanonicalTrackingSyncStore(repository: repo);
+      await store.saveProviderHealth(
+        const TrackerProviderHealth(provider: source, accountId: '1').failure(
+          epoch,
+          const TrackerAuthenticationException(source),
+          authentication: true,
+        ),
+      );
+      final adapter = Adapter(source, accountId: '1')
+        ..mangaFailure = StateError('Manga request temporarily failed');
+      final sync = await coordinator(repo, {source: adapter});
+
+      final manga = await sync.refreshSelectedLibrary(mediaKind: 'manga');
+      expect(manga.refreshIssue, TrackerLibraryRefreshIssue.unavailable);
+      final anime = await sync.refreshSelectedLibrary(mediaKind: 'anime');
+      expect(anime.fromCache, isFalse);
+      expect(adapter.fetches, 1);
+    },
+  );
+
+  test(
+    'revalidated AniList session reads both lists and delivers its outbox',
+    () async {
+      const source = TrackerSource.anilist;
+      final repo = memory();
+      final adapter = Adapter(source, accountId: '1');
+      await repo.approveProviderAccount(provider: source.name, accountId: '1');
+      final sync = await coordinator(repo, {source: adapter});
+      expect(
+        (await sync.refreshSelectedLibrary(mediaKind: 'anime')).fromCache,
+        isFalse,
+      );
+      adapter
+        ..failures = 1
+        ..failure = const TrackerAuthenticationException(source);
+      expect(
+        (await sync.refreshSelectedLibrary(mediaKind: 'anime')).refreshIssue,
+        TrackerLibraryRefreshIssue.authentication,
+      );
+      await sync.pushEpisodeProgress(
+        externalIds: {'anilist': '10'},
+        episode: 4,
+      );
+      await sync.flushPending();
+      expect(adapter.applied, isEmpty);
+      expect((await repo.loadJournal()).single.patch.progress, 4);
+
+      await sync.recheckAniListSession();
+
+      expect(adapter.mangaFetches, 1);
+      expect(adapter.applied.single.patch.progress, 4);
+      expect(await repo.loadJournal(), isEmpty);
+    },
+  );
+
   test(
     'verified addon manga progress retries on reconnect and rejects conflicting IDs',
     () async {

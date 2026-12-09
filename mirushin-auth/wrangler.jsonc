@@ -27,6 +27,10 @@
 			"remote": true
 		}
 	],
+	"durable_objects": {
+		"bindings": [{ "name": "ANILIST_LOGIN", "class_name": "AniListLoginSession" }]
+	},
+	"migrations": [{ "tag": "anilist-login-v1", "new_sqlite_classes": ["AniListLoginSession"] }],
 	"routes": [
 		{
 			"pattern": "auth.emp0ry.com",

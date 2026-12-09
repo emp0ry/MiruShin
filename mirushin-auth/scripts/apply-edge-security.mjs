@@ -41,19 +41,20 @@ function authHostExpression(expression) {
 }
 
 const protectedApiExpression = expr`(
-	((http.request.method eq "POST") and http.request.uri.path in {"/mal/token" "/token" "/watch-party/rooms"}) or
+	((http.request.method eq "POST") and http.request.uri.path in {"/anilist/token" "/mal/token" "/token" "/watch-party/rooms"}) or
 	((http.request.method in {"GET" "POST" "DELETE"}) and starts_with(http.request.uri.path, "/watch-party/rooms/"))
 )`;
 
 const knownRouteExpression = expr`(
 	http.request.method eq "OPTIONS" or
-	((http.request.method eq "GET") and http.request.uri.path in {"/callback" "/mal/authorize" "/shikimori/authorize"}) or
-	((http.request.method eq "POST") and http.request.uri.path in {"/mal/token" "/token" "/watch-party/rooms"}) or
+	((http.request.method eq "GET") and http.request.uri.path in {"/anilist/authorize" "/anilist/callback" "/anilist/complete" "/callback" "/mal/authorize" "/shikimori/authorize"}) or
+	((http.request.method eq "POST") and http.request.uri.path in {"/anilist/token" "/mal/token" "/token" "/watch-party/rooms"}) or
 	((http.request.method in {"GET" "POST" "DELETE"}) and starts_with(http.request.uri.path, "/watch-party/rooms/"))
 )`;
 
 const authWorkerScopeExpression = authHostExpression(expr`(
 	starts_with(http.request.uri.path, "/watch-party/") or
+	starts_with(http.request.uri.path, "/anilist/") or
 	http.request.uri.path in {"/callback" "/mal/authorize" "/mal/token" "/shikimori/authorize" "/token"}
 )`);
 
@@ -93,7 +94,7 @@ const wafRules = [
 		action: 'block',
 		expression: authHostExpression(expr`(
 			(http.request.method eq "GET") and
-			http.request.uri.path in {"/mal/authorize" "/shikimori/authorize"} and
+			http.request.uri.path in {"/anilist/authorize" "/mal/authorize" "/shikimori/authorize"} and
 			not (http.request.uri.query contains "ms_ts=" and http.request.uri.query contains "ms_sig=")
 		)`),
 		enabled: true,
