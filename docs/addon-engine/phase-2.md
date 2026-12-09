@@ -110,6 +110,13 @@ or `MIRUSHIN_TORRENT_COMPANION=false`.
    independent `XCODE_XCCONFIG_FILE` with `IPHONEOS_DEPLOYMENT_TARGET=15.0`
    for installed Pods and `CODE_SIGNING_ALLOWED=NO`. The arm64 simulator
    build also used `ARCHS=arm64` and excluded `x86_64` for the simulator SDK.
+   To launch that unsigned simulator build, copy `Runner.app` to a temporary
+   directory and sign each executable inside `Frameworks/*.framework`
+   individually with `codesign --force --sign -`. Use the executable name
+   from each bundle's `CFBundleExecutable`. Then sign any top-level `.dylib`
+   files and the copied app the same way. Install the copy in a disposable
+   simulator. The local test needed individual signatures for bundled media
+   libraries such as `Ass.framework`.
 6. Serve `flutter build web` output from localhost or HTTPS. Install a
    fixture on a distinct origin with CORS. Verify positive and negative CORS,
    redirects, credential omission, and local network denial without consent.
