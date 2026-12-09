@@ -51,15 +51,22 @@ formats, secure storage, and production build configuration.
    page of the next chapter. Disconnect and reconnect the tracker network
    and check that delivery happens once. Compare existing Drive behavior
    using a dedicated Drive account and separate profile.
+   In the Web beta, open **Settings → Connections → AniList Accounts** and
+   sign in through the browser. After approval, return to MiruShin and refresh
+   both Library tabs. Verify that a same-account sign-in after an expired
+   session resumes any queued changes. Check Shikimori in **Connections** and
+   confirm the expected profile name. Use the separately deployed
+   `mirushin-auth` Worker for these browser checks.
 5. Compare Light, Dark, OLED, and a custom accent. Tab through Addons, the
    source picker, player and Downloads. Check mobile layouts, Android TV
    focus and localized labels on available targets.
 
 ## Platform handoff
 
-Run the existing Flutter verification and target build workflows as described
-in the [platform guide](phase-3.md). Run the redirected-host Legacy WebView test
-on a Windows host and test actual WebView2 separately. Test the browser
+Run the existing Flutter verification and artifact-only target build workflows
+as described in the [platform guide](phase-3.md). The Windows build workflow
+runs the redirected-host Legacy regression with a fake solver. Verify actual
+WebView2 behavior separately on Windows. Test the browser
 fixture in Firefox, Chromium and Safari with normal browser security
 settings. Use an isolated Safari automation session if available.
 Use [Apple's WebDriver setup](https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver)
