@@ -213,10 +213,15 @@ desktop redirects stay usable. Set `ANILIST_CLIENT_ID` and
 `ANILIST_CLIENT_SECRET` on this Worker before enabling browser sign-in in a
 release. Apply the updated edge rule plan with `npm run security:apply` when
 deploying to a zone where the existing auth route allowlist is enabled.
-The Flutter app starts a session in the system browser and polls for
-completion with a per-session verifier. The Durable Object keeps the
-authorization code for at most five minutes and consumes it before exchanging
-it. The Worker never persists the returned access token.
+The Flutter app opens the system browser and polls with a per-session
+verifier. AniList uses the callback registered on the browser client. The
+authorize request omits `redirect_uri` because AniList rejects it for the
+implicit grant. The callback reads the token from the fragment and
+clears the fragment before submitting it to the same origin. The Worker uses
+the client secret to encrypt the token before storing it in a Durable Object.
+The token is removed on retrieval or when the session expires after five
+minutes. A browser-only cookie binds the callback to the browser that started
+the sign-in.
 
 The Shikimori token endpoint distinguishes missing Worker settings from an
 upstream error. Use the failure stage, HTTP status, and request ID reported by

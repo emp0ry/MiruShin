@@ -49,6 +49,7 @@ const knownRouteExpression = expr`(
 	http.request.method eq "OPTIONS" or
 	((http.request.method eq "GET") and http.request.uri.path in {"/anilist/authorize" "/anilist/callback" "/anilist/complete" "/callback" "/mal/authorize" "/shikimori/authorize"}) or
 	((http.request.method eq "POST") and http.request.uri.path in {"/anilist/token" "/mal/token" "/token" "/watch-party/rooms"}) or
+	(http.request.method eq "POST" and http.request.uri.path eq "/anilist/callback" and any(http.request.headers["origin"][*] eq ${q(`https://${host}`)})) or
 	((http.request.method in {"GET" "POST" "DELETE"}) and starts_with(http.request.uri.path, "/watch-party/rooms/"))
 )`;
 

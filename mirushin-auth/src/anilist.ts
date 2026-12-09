@@ -1,9 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 
-const REDIRECT_URI = 'https://auth.emp0ry.com/anilist/callback';
 const SESSION_TTL_MS = 5 * 60 * 1000;
 const SESSION_KEY = 'login';
 export const anilistProofPattern = /^[A-Za-z0-9_-]{43}$/;
+export const aniListTokenPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 export interface AniListEnv {
 	ANILIST_CLIENT_ID?: string;
@@ -13,9 +13,16 @@ export interface AniListEnv {
 
 interface LoginSession {
 	challenge: string;
+	browserProof: string;
 	expiresAt: number;
-	code?: string;
+	token?: SealedToken;
 	outcome?: 'denied' | 'consumed';
+}
+
+interface SealedToken {
+	iv: Uint8Array;
+	bytes: ArrayBuffer;
+	expiresAt: number;
 }
 
 export function aniListConfigured(env: AniListEnv): boolean {
@@ -24,41 +31,41 @@ export function aniListConfigured(env: AniListEnv): boolean {
 
 export function aniListAuthorizeUrl(env: AniListEnv, state: string): URL {
 	const url = new URL('https://anilist.co/api/v2/oauth/authorize');
+	// The implicit grant uses the callback registered on this OAuth client.
+	// AniList rejects an explicit redirect_uri for response_type=token.
 	url.search = new URLSearchParams({
 		client_id: env.ANILIST_CLIENT_ID!.trim(),
-		redirect_uri: REDIRECT_URI,
-		response_type: 'code',
+		response_type: 'token',
 		state,
 	}).toString();
 	return url;
 }
 
 export class AniListLoginSession extends DurableObject {
-	async start(challenge: string): Promise<boolean> {
+	async start(challenge: string, browserProof: string): Promise<boolean> {
 		return this.ctx.storage.transaction(async (txn) => {
 			const existing = await txn.get<LoginSession>(SESSION_KEY);
-			if (existing && existing.expiresAt > Date.now()) {
-				return existing.challenge === challenge && !existing.code && !existing.outcome;
-			}
+			if (existing && existing.expiresAt > Date.now()) return false;
 			const expiresAt = Date.now() + SESSION_TTL_MS;
-			await txn.put(SESSION_KEY, { challenge, expiresAt });
+			await txn.put(SESSION_KEY, { challenge, browserProof, expiresAt });
 			await txn.setAlarm(expiresAt);
 			return true;
 		});
 	}
 
-	async complete(code: string | null): Promise<boolean> {
+	async complete(browserProof: string, token: SealedToken | null): Promise<boolean> {
 		return this.ctx.storage.transaction(async (txn) => {
 			const session = await txn.get<LoginSession>(SESSION_KEY);
-			if (!session || session.expiresAt <= Date.now() || session.outcome || session.code) return false;
-			if (code) session.code = code;
+			if (!session || session.expiresAt <= Date.now() || session.outcome ||
+				session.token || session.browserProof !== browserProof) return false;
+			if (token) session.token = token;
 			else session.outcome = 'denied';
 			await txn.put(SESSION_KEY, session);
 			return true;
 		});
 	}
 
-	async redeem(verifier: string): Promise<{ code: string } | { status: number; error: string }> {
+	async redeem(verifier: string): Promise<{ token: SealedToken } | { status: number; error: string }> {
 		const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
 		const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
 			.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -70,10 +77,10 @@ export class AniListLoginSession extends DurableObject {
 			}
 			if (session.challenge !== challenge) return { status: 403, error: 'invalid_verifier' };
 			if (session.outcome === 'denied') return { status: 400, error: 'access_denied' };
-			if (!session.code) return { status: 428, error: 'authorization_pending' };
-			const { code, expiresAt } = session;
-			await txn.put(SESSION_KEY, { challenge, expiresAt, outcome: 'consumed' });
-			return { code };
+			if (!session.token) return { status: 428, error: 'authorization_pending' };
+			const { browserProof, expiresAt, token } = session;
+			await txn.put(SESSION_KEY, { browserProof, challenge, expiresAt, outcome: 'consumed' });
+			return { token };
 		});
 	}
 
@@ -82,31 +89,29 @@ export class AniListLoginSession extends DurableObject {
 	}
 }
 
-export async function exchangeAniListCode(
-	code: string,
-	env: AniListEnv,
-): Promise<{ status: number; data: Record<string, unknown> }> {
-	try {
-		const response = await fetch('https://anilist.co/api/v2/oauth/token', {
-			method: 'POST',
-			redirect: 'manual',
-			headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				grant_type: 'authorization_code',
-				client_id: env.ANILIST_CLIENT_ID!.trim(),
-				client_secret: env.ANILIST_CLIENT_SECRET!.trim(),
-				redirect_uri: REDIRECT_URI,
-				code,
-			}),
-			signal: AbortSignal.timeout(12_000),
-		});
-		const data = response.ok ? await response.json<{ access_token?: string; expires_in?: number }>() : null;
-		if (typeof data?.access_token === 'string' && data.access_token.trim() &&
-			typeof data.expires_in === 'number' && Number.isFinite(data.expires_in) && data.expires_in > 0) {
-			return { status: 200, data: { access_token: data.access_token, expires_in: data.expires_in } };
-		}
-		return { status: 502, data: { error: 'anilist_exchange_failed', provider_status: response.status } };
-	} catch {
-		return { status: 502, data: { error: 'anilist_exchange_unavailable' } };
-	}
+const encoder = new TextEncoder();
+
+async function aniListEncryptionKey(env: AniListEnv): Promise<CryptoKey> {
+	const material = encoder.encode('mirushin-anilist-login-v1:' + env.ANILIST_CLIENT_SECRET!.trim());
+	const key = await crypto.subtle.digest('SHA-256', material);
+	return crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+export async function sealAniListToken(env: AniListEnv, state: string, token: string, expiresIn: number): Promise<SealedToken> {
+	const iv = crypto.getRandomValues(new Uint8Array(12));
+	const bytes = await crypto.subtle.encrypt(
+		{ name: 'AES-GCM', iv, additionalData: encoder.encode(state) },
+		await aniListEncryptionKey(env),
+		encoder.encode(token),
+	);
+	return { iv, bytes, expiresAt: Date.now() + expiresIn * 1000 };
+}
+
+export async function openAniListToken(env: AniListEnv, state: string, token: SealedToken): Promise<string> {
+	const plain = await crypto.subtle.decrypt(
+		{ name: 'AES-GCM', iv: token.iv, additionalData: encoder.encode(state) },
+		await aniListEncryptionKey(env),
+		token.bytes,
+	);
+	return new TextDecoder().decode(plain);
 }

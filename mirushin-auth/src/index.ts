@@ -1,5 +1,8 @@
 import { handleWatchParty } from './watch-party';
-import { aniListAuthorizeUrl, aniListConfigured, anilistProofPattern, exchangeAniListCode, type AniListEnv } from './anilist';
+import {
+	aniListAuthorizeUrl, aniListConfigured, anilistProofPattern, aniListTokenPattern,
+	openAniListToken, sealAniListToken, type AniListEnv,
+} from './anilist';
 export { AniListLoginSession } from './anilist';
 
 interface Env extends AniListEnv {
@@ -75,7 +78,8 @@ function isOpenRoute(request: Request, url: URL): boolean {
 	// CORS preflight must stay open, and Shikimori calls /callback directly after
 	// OAuth authorization so it cannot carry the app proof.
 	return request.method === 'OPTIONS' || url.pathname === '/callback' ||
-		(request.method === 'GET' && (url.pathname === '/anilist/callback' || url.pathname === '/anilist/complete'));
+		(url.pathname === '/anilist/callback' && (request.method === 'GET' || request.method === 'POST')) ||
+		(request.method === 'GET' && url.pathname === '/anilist/complete');
 }
 
 function appProofParts(request: Request, url: URL): { timestamp: string; signature: string } {
@@ -314,7 +318,7 @@ async function shikimoriToken(payload: Record<string, unknown>, env: Env): Promi
 		return json({ error: 'unsupported_grant_type' }, 400);
 	}
 
-	const form = new FormData();
+	const form = new URLSearchParams();
 	form.set('grant_type', grantType);
 	const clientId = (env.SHIKIMORI_CLIENT_ID ?? '').trim();
 	const clientSecret = (env.SHIKIMORI_CLIENT_SECRET ?? '').trim();
@@ -518,6 +522,40 @@ const authResponseHeaders = {
 	'Access-Control-Expose-Headers': 'X-Request-Id, CF-Ray',
 };
 
+function aniListBrowserProofCookie(state: string, value: string, maxAge: number): string {
+	return '__Host-mirushin-anilist-' + state + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + maxAge;
+}
+
+function aniListCallbackPage(): Response {
+	const nonce = crypto.randomUUID();
+	return new Response(
+		'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">' +
+		'<title>MiruShin · AniList</title><p id="status">Finishing sign-in…</p><script nonce="' + nonce + '">' +
+		'const fragment = new URLSearchParams(location.hash.slice(1));' +
+		'const query = new URLSearchParams(location.search);' +
+		'history.replaceState(null, "", location.pathname);' +
+		'const state = fragment.get("state") || query.get("state");' +
+		'const token = fragment.get("access_token");' +
+		'const error = fragment.get("error") || query.get("error");' +
+		'const expiry = Number(fragment.get("expires_in"));' +
+		'const failed = () => document.getElementById("status").textContent = "AniList sign-in could not finish. Start again in MiruShin.";' +
+		'if (state && (token || error)) {' +
+		'  fetch(location.pathname, {method:"POST", headers:{"Content-Type":"application/json"},' +
+		'    body:JSON.stringify({state, access_token:token, expires_in:expiry, denied:!!error})})' +
+		'    .then(result => { if (result.ok) location.replace("/anilist/complete"); else failed(); }).catch(failed);' +
+		'} else failed();' +
+		'</script></html>',
+		{
+			headers: {
+				'Cache-Control': 'no-store',
+				'Referrer-Policy': 'no-referrer',
+				'Content-Type': 'text/html; charset=utf-8',
+				'Content-Security-Policy': "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-" + nonce + "'",
+			},
+		},
+	);
+}
+
 async function anilistRoute(request: Request, url: URL, env: Env): Promise<Response> {
 	if (request.method === 'GET' && url.pathname === '/anilist/complete') {
 		return new Response(
@@ -535,26 +573,50 @@ async function anilistRoute(request: Request, url: URL, env: Env): Promise<Respo
 			return Response.json({ error: 'invalid_session' }, { status: 400, headers: authResponseHeaders });
 		}
 		const session = env.ANILIST_LOGIN.getByName(state);
-		if (!await session.start(challenge)) {
+		const browserProof = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+			.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+		if (!await session.start(challenge, browserProof)) {
 			return Response.json({ error: 'invalid_session' }, { status: 409, headers: authResponseHeaders });
 		}
 		return new Response(null, {
 			status: 302,
-			headers: { ...authResponseHeaders, Location: aniListAuthorizeUrl(env, state).toString() },
+			headers: {
+				...authResponseHeaders,
+				Location: aniListAuthorizeUrl(env, state).toString(),
+				'Set-Cookie': aniListBrowserProofCookie(state, browserProof, 300),
+			},
 		});
 	}
 	if (request.method === 'GET' && url.pathname === '/anilist/callback') {
-		const state = url.searchParams.get('state') ?? '';
-		const code = url.searchParams.get('code');
-		const denied = url.searchParams.has('error');
-		if (!anilistProofPattern.test(state) || (!denied && (!code || code.length > 4096)) ||
-			!await env.ANILIST_LOGIN.getByName(state).complete(denied ? null : code)) {
-			return new Response('This AniList sign-in has expired. Start again in MiruShin.', { status: 400, headers: authResponseHeaders });
+		return aniListCallbackPage();
+	}
+	if (request.method === 'POST' && url.pathname === '/anilist/callback') {
+		const headers = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
+		if (request.headers.get('Origin') !== url.origin ||
+			request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
+			return Response.json({ error: 'invalid_origin' }, { status: 403, headers });
 		}
-		return new Response(null, {
-			status: 303,
-			headers: { ...authResponseHeaders, Location: '/anilist/complete' },
-		});
+		const body = await request.json<Record<string, unknown>>().catch(() => null);
+		const state = body?.state;
+		const accessToken = body?.access_token;
+		const expiresIn = body?.expires_in;
+		const denied = body?.denied === true;
+		if (typeof state !== 'string' || !anilistProofPattern.test(state) || (!denied &&
+			(typeof accessToken !== 'string' || accessToken.length > 8192 || !aniListTokenPattern.test(accessToken) ||
+				typeof expiresIn !== 'number' || !Number.isSafeInteger(expiresIn) || expiresIn < 1 || expiresIn > 366 * 86400))) {
+			return Response.json({ error: 'invalid_callback' }, { status: 400, headers });
+		}
+		const cookieName = '__Host-mirushin-anilist-' + state + '=';
+		const browserProof = request.headers.get('Cookie')?.split(';')
+			.map(cookie => cookie.trim()).find(cookie => cookie.startsWith(cookieName))?.slice(cookieName.length);
+		if (!browserProof || !anilistProofPattern.test(browserProof)) {
+			return Response.json({ error: 'invalid_session' }, { status: 403, headers });
+		}
+		const token = denied ? null : await sealAniListToken(env, state, accessToken as string, expiresIn as number);
+		if (!await env.ANILIST_LOGIN.getByName(state).complete(browserProof, token)) {
+			return Response.json({ error: 'invalid_session' }, { status: 403, headers });
+		}
+		return new Response(null, { status: 204, headers: { ...headers, 'Set-Cookie': aniListBrowserProofCookie(state, '', 0) } });
 	}
 	if (request.method === 'POST' && url.pathname === '/anilist/token') {
 		const body = await request.json<Record<string, unknown>>().catch(() => null);
@@ -569,8 +631,14 @@ async function anilistRoute(request: Request, url: URL, env: Env): Promise<Respo
 		if ('error' in session) {
 			return Response.json({ error: session.error }, { status: session.status, headers: authResponseHeaders });
 		}
-		const { status, data } = await exchangeAniListCode(session.code, env);
-		return Response.json(data, { status, headers: authResponseHeaders });
+		const expiresIn = Math.floor((session.token.expiresAt - Date.now()) / 1000);
+		if (expiresIn < 1) return Response.json({ error: 'session_expired' }, { status: 410, headers: authResponseHeaders });
+		try {
+			const accessToken = await openAniListToken(env, state, session.token);
+			return Response.json({ access_token: accessToken, expires_in: expiresIn }, { headers: authResponseHeaders });
+		} catch {
+			return Response.json({ error: 'session_expired' }, { status: 410, headers: authResponseHeaders });
+		}
 	}
 	return Response.json({ error: 'not_found' }, { status: 404, headers: authResponseHeaders });
 }
