@@ -17,8 +17,10 @@ final libraryAddonIdentityProvider = FutureProvider.autoDispose
         addonAnimeMappingProvider,
       );
       final TmdbMetadataProvider? tmdb = ref.watch(tmdbProviderProvider);
+      final shikimori = ref.watch(shikimoriClientProvider);
       final Map<String, String> ids = establishedAddonIds(item);
       if (item.type == MediaType.anime) {
+        final conflicts = conflictingAddonIds(item);
         for (final String provider in ['anilist', 'mal', 'kitsu']) {
           final int? value = int.tryParse(ids[provider] ?? '');
           if (value == null) continue;
@@ -32,9 +34,10 @@ final libraryAddonIdentityProvider = FutureProvider.autoDispose
                   ('mal', 'malId'),
                   ('kitsu', 'kitsuId'),
                 ])
-                  if (int.tryParse(response[field]?.toString() ?? '')
-                      case final int id when id > 0)
-                    name: id.toString(),
+                  if (!conflicts.contains(name))
+                    if (int.tryParse(response[field]?.toString() ?? '')
+                        case final int id when id > 0)
+                      name: id.toString(),
               };
               // If trusted existing providers disagree, do not extend the identity.
               if (!mapped.entries.any(
@@ -51,9 +54,34 @@ final libraryAddonIdentityProvider = FutureProvider.autoDispose
             // Offline or unavailable mapping data leaves the original IDs usable.
           }
         }
-      } else if (TmdbMediaIdentity.fromMediaItem(item)
+        final mal = int.tryParse(ids['mal'] ?? '');
+        if (ids['shikimori'] == null &&
+            !conflicts.contains('shikimori') &&
+            mal != null) {
+          try {
+            final franchise = await shikimori
+                .fetchAnimeFranchise(mal)
+                .timeout(const Duration(seconds: 4));
+            final exact = franchise.members
+                .where(
+                  (member) => member.malId == mal && member.shikimoriId > 0,
+                )
+                .map((member) => member.shikimoriId)
+                .toSet();
+            if (exact.length == 1) ids['shikimori'] = exact.single.toString();
+          } on Object {
+            // Keep verified mappings independent of the supplementary service.
+          }
+        }
+      }
+      if (TmdbMediaIdentity.fromMediaItem(item)
           case final TmdbMediaIdentity identity
-          when tmdb != null && ids['imdb'] == null) {
+          when tmdb != null &&
+              ids['tmdb'] != null &&
+              ids['imdb'] == null &&
+              (item.type != MediaType.anime ||
+                  (identity.kind == TmdbMediaKind.movie &&
+                      item.externalIds['anilist_format'] == 'MOVIE'))) {
         try {
           final String? imdb = await tmdb.imdbIdForTmdbMedia(identity);
           if (imdb != null) ids['imdb'] = imdb;
@@ -73,6 +101,7 @@ Map<String, String> establishedAddonIds(MediaItem item) {
     item.externalIds['kitsu'] ??
         (item.id.startsWith('kitsu:') ? item.id.split(':').last : ''),
   );
+  final conflicts = conflictingAddonIds(item);
   return {
     if (identity.anilistId case final int id) 'anilist': id.toString(),
     if (identity.malId case final int id) 'mal': id.toString(),
@@ -80,7 +109,26 @@ Map<String, String> establishedAddonIds(MediaItem item) {
     if (tmdb != null) 'tmdb': tmdb.id.toString(),
     if (kitsu != null && kitsu > 0) 'kitsu': kitsu.toString(),
     if (RegExp(r'^tt\d+$').hasMatch(imdb)) 'imdb': imdb,
-  };
+  }..removeWhere((provider, _) => conflicts.contains(provider));
+}
+
+Set<String> conflictingAddonIds(MediaItem item) {
+  final parts = item.id.split(':');
+  if (parts.length < 2 ||
+      !const {
+        'anilist',
+        'mal',
+        'shikimori',
+        'kitsu',
+        'tmdb',
+      }.contains(parts.first)) {
+    return const {};
+  }
+  final canonical = int.tryParse(parts.last);
+  final declared = int.tryParse(item.externalIds[parts.first] ?? '');
+  return canonical != null && declared != null && canonical != declared
+      ? {parts.first}
+      : const {};
 }
 
 class LibraryAddonIdentity {
@@ -106,9 +154,15 @@ class LibraryAddonIdentity {
       // AniList ordinal into an IMDb season/episode, even when the series
       // shares an IMDb mapping.
       return [
+        if (movie && imdb != null) imdb,
+        if (movie &&
+            tmdb != null &&
+            TmdbMediaIdentity.fromMediaItem(item)?.kind == TmdbMediaKind.movie)
+          'tmdb:$tmdb',
         for (final String name in ['kitsu', 'anilist', 'mal', 'shikimori'])
           if (ids[name] case final String id)
-            movie ? '$name:$id' : '$name:$id:$episode',
+            if (movie || season == 1)
+              movie ? '$name:$id' : '$name:$id:$episode',
       ];
     }
     return [

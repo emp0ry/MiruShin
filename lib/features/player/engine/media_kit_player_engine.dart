@@ -479,6 +479,10 @@ class MediaKitPlayerEngine extends PlayerEngine {
       // Forcing `framedrop=no` can leave the last video frame on screen while
       // the audio clock continues when decoding or rendering falls behind.
       if (!bufferOnly) ('hr-seek-framedrop', 'no'),
+      if (!bufferOnly && source.protectedAddonMedia) ...[
+        ('autoload-files', 'no'),
+        ('load-unsafe-playlists', 'no'),
+      ],
 
       // Hardware decoding
       if (!bufferOnly) ('hwdec', Platform.isWindows ? 'no' : 'auto-safe'),

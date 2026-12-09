@@ -12,6 +12,7 @@ import 'package:flutter/services.dart'
         SystemUiMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -28,6 +29,7 @@ import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
+import '../../addons/presentation/addon_page_reader.dart';
 import '../../library/application/episode_progress_provider.dart';
 import '../../library/application/local_library_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
@@ -303,9 +305,15 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       SectionHeader(
-                        title: context.t('Episodes'),
+                        title: context.t(
+                          media.type == MediaType.manga
+                              ? 'Chapters'
+                              : 'Episodes',
+                        ),
                         subtitle: context.t(
-                          'Downloaded episodes play offline.',
+                          media.type == MediaType.manga
+                              ? 'Read downloaded chapters offline.'
+                              : 'Downloaded episodes play offline.',
                         ),
                       ),
                       ..._buildEpisodeRows(
@@ -331,9 +339,16 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
             child: SafeArea(
               child: FilledButton.icon(
                 onPressed: () => _play(continueEpisode, selectedStreamEpisodes),
-                icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                icon: Icon(
+                  continueEpisode.kind == DownloadKind.manga
+                      ? Icons.menu_book_outlined
+                      : Icons.play_arrow_rounded,
+                  size: 18,
+                ),
                 label: Text(
-                  continueEpisode.displayNumber.isEmpty
+                  continueEpisode.kind == DownloadKind.manga
+                      ? context.t('Continue reading')
+                      : continueEpisode.displayNumber.isEmpty
                       ? context.t('Continue')
                       : context.tf('Continue EP {number}', <String, Object?>{
                           'number': continueEpisode.displayNumber,
@@ -683,9 +698,12 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     String? continueEpisodeId,
   ) {
     final bool complete = ep.isComplete;
+    final category = context.t(
+      ep.kind == DownloadKind.manga ? 'Chapter' : 'Episode',
+    );
     final String numberLabel = ep.displayNumber.isNotEmpty
-        ? '${context.t('Episode')} ${ep.displayNumber}'
-        : context.t('Episode');
+        ? '$category ${ep.displayNumber}'
+        : category;
     final EpisodeProgress? localProgress = _localProgress(ep);
     final bool watched = localProgress?.isWatched ?? false;
     final bool isContinue = complete && ep.id == continueEpisodeId;
@@ -874,6 +892,40 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     PlaybackStartPolicy startPolicy = PlaybackStartPolicy.resumeSaved,
   }) async {
     final controller = ref.read(downloadsProvider.notifier);
+    if (ep.kind == DownloadKind.manga) {
+      final chapter = await controller.chapterForReading(ep);
+      if (!mounted) return;
+      if (chapter == null) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              context.t(
+                'Download is incomplete or damaged. Retry to repair it.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+      final preferences = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      final key = 'downloads.reader.v1.${ep.id}';
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => AddonPageReader(
+            title: ep.episodeTitle,
+            count: chapter.sizes.length,
+            rtl: chapter.rtl,
+            initialPage: preferences.getInt(key) ?? 0,
+            read: chapter.readPage,
+            onPage: (index) async {
+              await preferences.setInt(key, index);
+            },
+          ),
+        ),
+      );
+      return;
+    }
     final String? rootPath = controller.rootPath;
     if (rootPath == null) {
       debugPrint('OfflineNext: pushNext=false reason=download-root-missing');

@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,13 +10,22 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../shared/models/media_item.dart';
+import '../../downloads/application/downloads_provider.dart';
 import '../../player/domain/player_models.dart';
+import '../../tracking/application/tracker_sync_coordinator.dart';
+import '../application/addon_chapter.dart';
 import '../application/addon_playback.dart';
+import '../application/addon_reader_resume.dart';
+import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
+import '../protocol/addon_download_target.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
+import '../protocol/media_identity.dart';
+import 'addon_page_reader.dart';
 
 class AddonCatalogPage extends ConsumerStatefulWidget {
   const AddonCatalogPage({super.key, required this.addon});
@@ -337,10 +346,14 @@ class AddonTitlePage extends ConsumerStatefulWidget {
     required this.addon,
     required this.preview,
     required this.extended,
+    this.libraryManga,
+    this.resumeOnOpen = false,
   });
   final NetworkAddon addon;
   final AddonMedia preview;
   final bool extended;
+  final MediaItem? libraryManga;
+  final bool resumeOnOpen;
 
   @override
   ConsumerState<AddonTitlePage> createState() => _AddonTitlePageState();
@@ -366,6 +379,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       )
       .then((response) => addonObjects(response['chapters']));
   bool _busy = false;
+  bool _resumeOpened = false;
 
   late Future<List<String>?> _checkpoint = _readCheckpoint();
 
@@ -381,8 +395,23 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     AddonMedia media,
     String id,
     String label,
-    int page,
-  ) async {
+    int page, {
+    int? trackerChapter,
+  }) async {
+    final canonical = widget.libraryManga;
+    final bool matches =
+        canonical != null &&
+        MediaIdentity(
+          establishedAddonIds(canonical),
+          scope: 'library',
+          id: canonical.id,
+        ).matches(
+          MediaIdentity(
+            media.externalIds,
+            scope: widget.addon.key,
+            id: media.id,
+          ),
+        );
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => _AddonReader(
@@ -391,9 +420,37 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           chapter: id,
           label: label,
           initialPage: page,
+          onFinish: matches && trackerChapter != null
+              ? () async {
+                  try {
+                    final saved = await ref
+                        .read(trackerSyncCoordinatorProvider)
+                        .markAddonChapterRead(canonical, trackerChapter);
+                    if (mounted) {
+                      _showError(
+                        context,
+                        saved
+                            ? 'Chapter marked read.'
+                            : 'Only the next chapter of an active tracker entry can be marked read here.',
+                      );
+                    }
+                  } on Object {
+                    if (mounted) {
+                      _showError(context, 'Could not save tracker progress.');
+                    }
+                  }
+                }
+              : null,
           onPage: (int index) async {
             final preferences = await SharedPreferences.getInstance();
             await preferences.setStringList(_checkpointKey, [id, '$index']);
+            await rememberAddonReading((
+              addon: widget.addon.key,
+              type: media.type,
+              id: media.id,
+              title: media.title,
+            ));
+            if (mounted) ref.invalidate(lastAddonReadingProvider);
           },
         ),
       ),
@@ -482,7 +539,9 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           _showError(
             context,
             result.unsupported > 0
-                ? 'The addon returned stream types this build cannot play.'
+                ? (kIsWeb
+                      ? 'The browser needs a direct MP4 with CORS and no addon headers.'
+                      : 'The addon returned stream types this build cannot play.')
                 : 'No enabled addon returned a stream for this video.',
           );
         }
@@ -492,6 +551,35 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       if (mounted) _showError(context, error.message);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _downloadChapter(
+    AddonMedia media,
+    String id,
+    String label,
+    int ordinal,
+  ) async {
+    try {
+      final added = await ref
+          .read(downloadsProvider.notifier)
+          .enqueueAddonChapter(
+            addon: widget.addon,
+            title: media,
+            chapterId: id,
+            chapterTitle: label,
+            ordinal: ordinal,
+          );
+      if (mounted) {
+        _showError(
+          context,
+          added
+              ? 'Added to Downloads'
+              : 'This chapter is already in Downloads.',
+        );
+      }
+    } on Object {
+      if (mounted) _showError(context, 'Could not queue this chapter.');
     }
   }
 
@@ -562,6 +650,23 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                       matches.length != 1) {
                                     return const SizedBox.shrink();
                                   }
+                                  if (widget.resumeOnOpen && !_resumeOpened) {
+                                    _resumeOpened = true;
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                          if (mounted) {
+                                            _openChapter(
+                                              media,
+                                              saved[0],
+                                              addonText(
+                                                    matches.single['name'],
+                                                  ) ??
+                                                  saved[0],
+                                              page,
+                                            );
+                                          }
+                                        });
+                                  }
                                   return ListTile(
                                     title: Text(context.t('Continue reading')),
                                     onTap: () => _openChapter(
@@ -570,11 +675,16 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                       addonText(matches.single['name']) ??
                                           saved[0],
                                       page,
+                                      trackerChapter: _trackerChapter(
+                                        matches.single,
+                                        snapshot.data!,
+                                      ),
                                     ),
                                   );
                                 },
                               ),
-                              for (final AddonJson chapter in snapshot.data!)
+                              for (final (ordinal, chapter)
+                                  in snapshot.data!.indexed)
                                 if (_library.allows([
                                   media.rating,
                                   AddonContentPolicy.rating(
@@ -588,14 +698,39 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                       title: Text(
                                         addonText(chapter['name']) ?? id,
                                       ),
-                                      trailing: const Icon(
-                                        Icons.menu_book_outlined,
-                                      ),
+                                      trailing:
+                                          !kIsWeb &&
+                                              chapter['downloadAllowed'] !=
+                                                  false &&
+                                              downloadableAddonId(media.id) &&
+                                              downloadableAddonId(id)
+                                          ? IconButton(
+                                              icon: const Icon(
+                                                Icons.download_outlined,
+                                              ),
+                                              tooltip: context.t(
+                                                'Download chapter',
+                                              ),
+                                              onPressed: () => _downloadChapter(
+                                                media,
+                                                id,
+                                                addonText(chapter['name']) ??
+                                                    id,
+                                                ordinal + 1,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.menu_book_outlined,
+                                            ),
                                       onTap: () => _openChapter(
                                         media,
                                         id,
                                         addonText(chapter['name']) ?? id,
                                         0,
+                                        trackerChapter: _trackerChapter(
+                                          chapter,
+                                          snapshot.data!,
+                                        ),
                                       ),
                                     ),
                             ],
@@ -621,6 +756,16 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       ),
     );
   }
+
+  int? _trackerChapter(AddonJson chapter, List<AddonJson> all) {
+    final number = chapter['trackerChapter'];
+    if (number is! int ||
+        number < 1 ||
+        all.where((row) => row['trackerChapter'] == number).length != 1) {
+      return null;
+    }
+    return number;
+  }
 }
 
 class _AddonReader extends ConsumerStatefulWidget {
@@ -631,6 +776,7 @@ class _AddonReader extends ConsumerStatefulWidget {
     required this.label,
     required this.initialPage,
     required this.onPage,
+    this.onFinish,
   });
 
   final NetworkAddon addon;
@@ -639,6 +785,7 @@ class _AddonReader extends ConsumerStatefulWidget {
   final String label;
   final int initialPage;
   final Future<void> Function(int) onPage;
+  final Future<void> Function()? onFinish;
 
   @override
   ConsumerState<_AddonReader> createState() => _AddonReaderState();
@@ -651,47 +798,11 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
     widget.addon,
     _cancellation,
   );
-  late final Future<List<Uri>> _urls = _loadPages();
-  int _index = 0;
-  Future<Uint8List>? _image;
-
-  Future<List<Uri>> _loadPages() async {
-    final AddonJson result = await _library.resource(
-      'pages',
-      widget.media.type,
-      widget.chapter,
-      extended: true,
-    );
-    if (result['chapterId'] != widget.chapter ||
-        !_library.allows([
-          widget.media.rating,
-          AddonContentPolicy.rating(result['classification']),
-        ])) {
-      throw const AddonException(
-        'The addon returned invalid or restricted reader pages.',
-      );
-    }
-    final List<Uri> urls = [
-      for (final AddonJson page in addonObjects(result['pages']).take(500))
-        if (addonText(page['url'], max: 8192) case final String value)
-          widget.addon.mediaUrl(value),
-    ];
-    if (urls.isEmpty) {
-      throw const AddonException('The addon did not return any pages.');
-    }
-    _index = widget.initialPage.clamp(0, urls.length - 1);
-    return urls;
-  }
-
-  Future<Uint8List> _read(Uri url, int index) async {
-    final bytes = await _library.protocol.transport.image(
-      url,
-      allowLocal: widget.addon.permitsLocal(url),
-      cancellation: _cancellation,
-    );
-    if (mounted && _index == index) await widget.onPage(index);
-    return bytes;
-  }
+  late final Future<List<Uri>> _urls = addonChapterPages(
+    _library,
+    widget.media,
+    widget.chapter,
+  );
 
   @override
   void dispose() {
@@ -700,89 +811,33 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.label)),
-    body: SafeArea(
-      child: FutureBuilder<List<Uri>>(
-        future: _urls,
-        builder: (BuildContext context, AsyncSnapshot<List<Uri>> snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Text('${snapshot.error}'));
-          }
-          final List<Uri>? urls = snapshot.data;
-          if (urls == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final bool rtl = widget.media.direction == 'rtl';
-          return Column(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onHorizontalDragEnd: (DragEndDetails details) {
-                    final double velocity = details.primaryVelocity ?? 0;
-                    if (velocity.abs() < 100) return;
-                    _move(
-                      urls,
-                      _index + (velocity < 0 ? (rtl ? -1 : 1) : (rtl ? 1 : -1)),
-                    );
-                  },
-                  child: FutureBuilder<Uint8List>(
-                    key: ValueKey(_index),
-                    future: _image ??= _read(urls[_index], _index),
-                    builder: (context, image) {
-                      if (image.hasError) {
-                        return Center(
-                          child: Text(context.t('Could not load this page.')),
-                        );
-                      }
-                      if (!image.hasData) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      return Center(
-                        child: InteractiveViewer(
-                          child: Image.memory(
-                            image.data!,
-                            cacheWidth: 1800,
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    tooltip: context.t('Previous page'),
-                    onPressed: _index == 0
-                        ? null
-                        : () => _move(urls, _index - 1),
-                    icon: Icon(rtl ? Icons.chevron_right : Icons.chevron_left),
-                  ),
-                  Text('${_index + 1} / ${urls.length}'),
-                  IconButton(
-                    tooltip: context.t('Next page'),
-                    onPressed: _index == urls.length - 1
-                        ? null
-                        : () => _move(urls, _index + 1),
-                    icon: Icon(rtl ? Icons.chevron_left : Icons.chevron_right),
-                  ),
-                ],
-              ),
-            ],
-          );
-        },
-      ),
-    ),
+  Widget build(BuildContext context) => FutureBuilder<List<Uri>>(
+    future: _urls,
+    builder: (context, snapshot) {
+      final urls = snapshot.data;
+      if (urls == null) {
+        return Scaffold(
+          appBar: AppBar(title: Text(widget.label)),
+          body: Center(
+            child: snapshot.hasError
+                ? Text(context.t('Could not open this chapter.'))
+                : const CircularProgressIndicator(),
+          ),
+        );
+      }
+      return AddonPageReader(
+        title: widget.label,
+        count: urls.length,
+        rtl: widget.media.direction == 'rtl',
+        initialPage: widget.initialPage,
+        read: (index) => _library.protocol.transport.image(
+          urls[index],
+          allowLocal: widget.addon.permitsLocal(urls[index]),
+          cancellation: _cancellation,
+        ),
+        onPage: widget.onPage,
+        onFinish: widget.onFinish,
+      );
+    },
   );
-
-  void _move(List<Uri> urls, int index) {
-    if (index < 0 || index >= urls.length) return;
-    setState(() {
-      _index = index;
-      _image = _read(urls[index], index);
-    });
-  }
 }

@@ -4,28 +4,38 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as digest;
 import 'package:pointycastle/export.dart';
 
 import '../protocol/addon_urls.dart';
 import '../protocol/guarded_hls.dart';
 import 'addon_media_session.dart';
+import 'addon_transport.dart';
 import 'native_addon_network_policy.dart';
 
 const bool available = true;
 const Duration _idleTimeout = Duration(seconds: 15);
 const int _playlistLimit = 1024 * 1024;
 
-Future<AddonMediaSession> open(AddonMediaAccess access) async {
+bool canPlay(AddonMediaAccess access) => true;
+
+Future<AddonMediaSession> open(
+  AddonMediaAccess access, {
+  AddonCancellation? cancellation,
+  required bool offline,
+}) async {
+  cancellation?.check();
   access.checkDestination(access.url);
-  final _GuardedMediaSession session = _GuardedMediaSession(access);
+  final _GuardedMediaSession session = _GuardedMediaSession(access, offline);
   await session.start();
   return session;
 }
 
 class _GuardedMediaSession implements AddonMediaSession {
-  _GuardedMediaSession(this.access);
+  _GuardedMediaSession(this.access, this.offline);
 
   final AddonMediaAccess access;
+  final bool offline;
   final Random _random = Random.secure();
   final Map<String, (Uri, HlsResource?, HlsCipher?)> _resources = {};
   final Map<(Uri, HlsResource?, HlsCipher?), String> _paths = {};
@@ -97,7 +107,12 @@ class _GuardedMediaSession implements AddonMediaSession {
     final HttpResponse response = inbound.response;
     final (Uri, HlsResource?, HlsCipher?)? resource =
         _resources[inbound.uri.path];
-    if (resource == null || inbound.uri.hasQuery || _closed) {
+    if (resource == null ||
+        inbound.uri.hasQuery ||
+        _closed ||
+        inbound.headers.value('origin') != null ||
+        inbound.headers.value(HttpHeaders.hostHeader) !=
+            '127.0.0.1:${_listener?.port}') {
       response.statusCode = HttpStatus.notFound;
       await response.close();
       return;
@@ -180,6 +195,13 @@ class _GuardedMediaSession implements AddonMediaSession {
           await _readBounded(upstream, _playlistLimit),
         );
         final String rewritten = rewriteGuardedHls(body, effective, _reference);
+        if (offline &&
+            !rewritten.contains('#EXT-X-STREAM-INF:') &&
+            !rewritten.split('\n').contains('#EXT-X-ENDLIST')) {
+          throw const AddonException(
+            'Only finished HLS playlists can be downloaded.',
+          );
+        }
         final List<int> bytes = utf8.encode(rewritten);
         response.headers.contentType = ContentType(
           'application',
@@ -206,6 +228,11 @@ class _GuardedMediaSession implements AddonMediaSession {
           parsedRange == null) {
         throw const AddonException('Invalid media byte range.');
       }
+      final String? etag = _strongValidator(upstream);
+      if (etag != null) {
+        final id = digest.sha256.convert(utf8.encode('$effective\u0000$etag'));
+        response.headers.set(HttpHeaders.etagHeader, '"$id"');
+      }
       final bool startsAtZero =
           parsedRange == null || parsedRange.group(1) == '0';
       if (startsAtZero) {
@@ -218,7 +245,9 @@ class _GuardedMediaSession implements AddonMediaSession {
           effective,
           'bytes=0-4095',
         );
-        if (effective != probeUri || !_validProbeRange(probe)) {
+        if (effective != probeUri ||
+            !_validProbeRange(probe) ||
+            (etag != null && etag != _strongValidator(probe))) {
           throw const AddonException('Could not verify the media byte range.');
         }
         final (Uint8List sniff, StreamIterator<List<int>> reader) =
@@ -371,6 +400,13 @@ class _GuardedMediaSession implements AddonMediaSession {
       'The media redirect could not be followed safely.',
     );
   }
+}
+
+String? _strongValidator(HttpClientResponse response) {
+  final tag = response.headers.value(HttpHeaders.etagHeader);
+  return tag != null && RegExp(r'^"[\x21\x23-\x7e]{1,256}"$').hasMatch(tag)
+      ? tag
+      : null;
 }
 
 bool _validProbeRange(HttpClientResponse probe) =>

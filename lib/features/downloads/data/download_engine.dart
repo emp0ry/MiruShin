@@ -35,6 +35,40 @@ class DownloadEngine {
 
   final Dio _dio;
 
+  /// Only the gateway may reach upstream media. Keep its private URL out of
+  /// system proxies and reject any other downstream destination.
+  factory DownloadEngine.guardedAddon(Uri gateway) {
+    if (gateway.scheme != 'http' ||
+        gateway.host != '127.0.0.1' ||
+        !gateway.hasPort) {
+      throw const DownloadUnsupportedException(
+        'The protected download session is invalid.',
+      );
+    }
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 5),
+        receiveTimeout: const Duration(seconds: 20),
+        followRedirects: false,
+      ),
+    );
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final client = HttpClient()..findProxy = (_) => 'DIRECT';
+        client.connectionFactory = (uri, proxy, _) async {
+          if (uri.origin != gateway.origin || proxy != null) {
+            throw const DownloadUnsupportedException('The addon download left its protected session.');
+          }
+          return Socket.startConnect(InternetAddress.loopbackIPv4, gateway.port);
+        };
+        return client;
+      },
+    );
+    return DownloadEngine(dio: dio);
+  }
+
+  void close() => _dio.close(force: true);
+
   static const int _hlsConcurrency = 5;
   static const int _networkAttempts = 4;
   static const int _maxResourceRedirects = 5;
@@ -258,6 +292,27 @@ class DownloadEngine {
 
   // Single-file MP4 and MKV downloads support HTTP range requests.
 
+  Future<DownloadKind> inspectGuardedMedia(Uri uri, CancelToken token) async {
+    final response = await _getWithRedirects<ResponseBody>(
+      uri: uri,
+      headers: const {HttpHeaders.rangeHeader: 'bytes=0-4095'},
+      responseType: ResponseType.stream,
+      cancelToken: token,
+    );
+    final type = response.headers
+        .value(HttpHeaders.contentTypeHeader)
+        ?.split(';')
+        .first;
+    await response.data?.stream.listen(null).cancel();
+    return switch (type) {
+      'application/vnd.apple.mpegurl' => DownloadKind.hls,
+      'video/mp4' => DownloadKind.mp4,
+      _ => throw const DownloadUnsupportedException(
+        'This addon source cannot be downloaded.',
+      ),
+    };
+  }
+
   Future<void> downloadFile({
     required String url,
     required Map<String, String> headers,
@@ -265,6 +320,7 @@ class DownloadEngine {
     required String fileName,
     required CancelToken cancelToken,
     void Function(int received, int total)? onProgress,
+    bool requireStrongValidator = false,
   }) async {
     final File partFile = File(p.join(dirPath, '$fileName.part'));
     final File finalFile = File(p.join(dirPath, fileName));
@@ -299,7 +355,10 @@ class DownloadEngine {
         cancelToken: cancelToken,
       );
       final body = response.data!;
-      final receivedValidator = _resumeValidator(response);
+      final receivedValidator = _resumeValidator(
+        response,
+        strongOnly: requireStrongValidator,
+      );
       int total = body.contentLength;
       int? expectedResponseBytes;
       if (response.statusCode == 206) {
@@ -308,7 +367,8 @@ class DownloadEngine {
             range == null ||
             range.$1 != existing ||
             range.$2 >= range.$3 ||
-            (receivedValidator != null && receivedValidator != validator)) {
+            ((requireStrongValidator || receivedValidator != null) &&
+                receivedValidator != validator)) {
           await body.stream.listen(null).cancel();
           if (await validatorFile.exists()) await validatorFile.delete();
           throw const DownloadUnsupportedException(
@@ -380,9 +440,13 @@ class DownloadEngine {
     }
   }
 
-  String? _resumeValidator(Response<dynamic> response) {
+  String? _resumeValidator(
+    Response<dynamic> response, {
+    required bool strongOnly,
+  }) {
     final etag = response.headers.value(HttpHeaders.etagHeader)?.trim();
     if (etag != null && etag.startsWith('"') && etag.endsWith('"')) return etag;
+    if (strongOnly) return null;
     final modified = response.headers
         .value(HttpHeaders.lastModifiedHeader)
         ?.trim();
@@ -911,6 +975,32 @@ class DownloadEngine {
   }
 
   // Subtitles
+
+  Future<DownloadedSubtitle?> saveAddonSubtitle(
+    String directory,
+    int index,
+    String language,
+    String label,
+    String text,
+  ) async {
+    final trimmed = text.trimLeft();
+    final extension = trimmed.startsWith('WEBVTT')
+        ? 'vtt'
+        : RegExp(r'^\d+\s+\d\d:\d\d:\d\d[,\.]\d+\s+-->').hasMatch(trimmed)
+        ? 'srt'
+        : null;
+    if (extension == null) return null;
+    final fileName = 'sub_addon_$index.$extension';
+    await writeDownloadFileAtomically(
+      File(p.join(directory, fileName)),
+      utf8.encode(text),
+    );
+    return DownloadedSubtitle(
+      language: language,
+      label: label,
+      fileName: fileName,
+    );
+  }
 
   Future<DownloadedSubtitle?> downloadSubtitle({
     required String url,

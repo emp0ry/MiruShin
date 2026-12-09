@@ -1,0 +1,225 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/features/addons/application/library_addon_identity.dart';
+import 'package:mirushin/features/addons/data/addon_media_session.dart';
+import 'package:mirushin/features/addons/protocol/self_contained_mp4.dart';
+import 'package:mirushin/features/downloads/data/download_engine.dart';
+import 'package:mirushin/features/downloads/data/download_integrity.dart';
+import 'package:mirushin/features/downloads/data/downloaded_chapter.dart';
+import 'package:mirushin/features/downloads/domain/download_models.dart';
+import 'package:mirushin/shared/models/media_item.dart';
+
+List<int> _box(String type, List<int> payload) => [
+  ...Uint8List.sublistView(ByteData(4)..setUint32(0, 8 + payload.length)),
+  ...ascii.encode(type),
+  ...payload,
+];
+
+Uint8List _mp4({bool external = false}) {
+  final reference = _box('url ', [0, 0, 0, external ? 0 : 1]);
+  final dref = _box('dref', [0, 0, 0, 0, 0, 0, 0, 1, ...reference]);
+  final track = _box('trak', _box('mdia', _box('minf', _box('dinf', dref))));
+  return Uint8List.fromList([
+    ..._box('ftyp', ascii.encode('isom0000')),
+    ..._box('moov', track),
+    ..._box('mdat', List<int>.filled(800, 9)),
+  ]);
+}
+
+void main() {
+  test(
+    'browser MP4 validation rejects external references and truncated boxes',
+    () {
+      expect(isSelfContainedMp4(_mp4()), isTrue);
+      expect(isSelfContainedMp4(_mp4(external: true)), isFalse);
+      expect(
+        isSelfContainedMp4(Uint8List.sublistView(_mp4(), 0, 128)),
+        isFalse,
+      );
+      expect(
+        isSelfContainedMp4(
+          Uint8List.fromList(_box('ftyp', ascii.encode('isom0000'))),
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'conflicting tracker ID is omitted and anime season zero is never guessed',
+    () {
+      final anime = MediaItem.fromJson({
+        'id': 'anilist:10',
+        'title': 'fixture',
+        'type': 'anime',
+        'externalIds': {'anilist': '42', 'mal': '91'},
+      });
+      expect(establishedAddonIds(anime), {'mal': '91'});
+      final identity = LibraryAddonIdentity(anime, {
+        'mal': '91',
+        'imdb': 'tt12',
+      });
+      expect(identity.videoIds(1, 3), ['mal:91:3']);
+      expect(identity.videoIds(0, 3), isEmpty);
+      expect(identity.videoIds(2, 3), isEmpty);
+    },
+  );
+
+  test(
+    'native guarded downloader resumes verified media and rejects live HLS',
+    () async {
+      final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => upstream.close(force: true));
+      final root = await Directory.systemTemp.createTemp(
+        'mirushin-phase3-video-',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final bytes = _mp4();
+      final ranges = <String>[];
+      upstream.listen((request) async {
+        final response = request.response;
+        if (request.uri.path == '/video.mp4') {
+          final range = request.headers.value(HttpHeaders.rangeHeader);
+          final match = RegExp(r'^bytes=(\d+)-(\d*)$').firstMatch(range ?? '');
+          response.headers.set(HttpHeaders.etagHeader, '"version-one"');
+          if (match == null) {
+            response.contentLength = bytes.length;
+            response.add(bytes);
+          } else {
+            ranges.add(range!);
+            final start = int.parse(match.group(1)!);
+            final bound = int.tryParse(match.group(2)!);
+            final end = (bound ?? bytes.length - 1).clamp(0, bytes.length - 1);
+            response.statusCode = 206;
+            response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes $start-$end/${bytes.length}',
+            );
+            response.contentLength = end - start + 1;
+            response.add(Uint8List.sublistView(bytes, start, end + 1));
+          }
+        } else if (request.uri.path.endsWith('.m3u8')) {
+          response.write(
+            '#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:2,\nsegment.ts\n',
+          );
+          if (request.uri.path == '/vod.m3u8') {
+            response.write('#EXT-X-ENDLIST\n');
+          }
+        } else {
+          response.add(List<int>.generate(564, (i) => i % 188 == 0 ? 0x47 : 0));
+        }
+        await response.close();
+      });
+      final origin = 'http://127.0.0.1:${upstream.port}';
+      Future<AddonMediaSession> open(String path) async {
+        final session = await AddonMediaAccess(
+          url: Uri.parse('$origin/$path'),
+          addonOrigin: origin,
+          allowLocal: true,
+        ).open(offline: true);
+        addTearDown(session.close);
+        return session;
+      }
+
+      final session = await open('video.mp4');
+      final reader = HttpClient();
+      addTearDown(reader.close);
+      final response = await (await reader.getUrl(session.uri)).close();
+      final validator = response.headers.value(HttpHeaders.etagHeader)!;
+      expect(validator, isNot('"version-one"'));
+      await response.drain<void>();
+      await File(
+        '${root.path}/video.mp4.part',
+      ).writeAsBytes(bytes.sublist(0, 200));
+      await File(
+        '${root.path}/video.mp4.part.validator',
+      ).writeAsString(validator);
+      final download = DownloadEngine.guardedAddon(session.uri);
+      addTearDown(download.close);
+      expect(
+        await download.inspectGuardedMedia(session.uri, CancelToken()),
+        DownloadKind.mp4,
+      );
+      await download.downloadFile(
+        url: '${session.uri}',
+        headers: const {},
+        dirPath: root.path,
+        fileName: 'video.mp4',
+        cancelToken: CancelToken(),
+        requireStrongValidator: true,
+      );
+      expect(ranges, contains('bytes=200-'));
+      expect(await File('${root.path}/video.mp4').readAsBytes(), bytes);
+
+      final vod = await open('vod.m3u8');
+      final hls = DownloadEngine.guardedAddon(vod.uri);
+      addTearDown(hls.close);
+      expect(
+        await hls.inspectGuardedMedia(vod.uri, CancelToken()),
+        DownloadKind.hls,
+      );
+      await hls.downloadHls(
+        playlistUrl: '${vod.uri}',
+        headers: const {},
+        dirPath: root.path,
+        cancelToken: CancelToken(),
+      );
+      expect(await isOfflineMediaIntact('${root.path}/index.m3u8'), isTrue);
+      expect(
+        await File('${root.path}/index.m3u8').readAsString(),
+        isNot(contains('127.0.0.1')),
+      );
+      final live = await open('live.m3u8');
+      final failed = await (await reader.getUrl(live.uri)).close();
+      expect(failed.statusCode, HttpStatus.badGateway);
+      await failed.drain<void>();
+    },
+  );
+
+  test(
+    'partial chapters stay unpublished and can be retried without mixing pages',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'mirushin-phase3-chapter-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      var cancelled = false;
+      await expectLater(
+        DownloadedChapter.save(
+          directory: directory.path,
+          pageCount: 2,
+          rtl: true,
+          loadPage: (index) async => Uint8List.fromList([9, index]),
+          checkCancelled: () {
+            if (cancelled) throw const DownloadCancelledException();
+          },
+          onProgress: (_, _) => cancelled = true,
+        ),
+        throwsA(isA<DownloadCancelledException>()),
+      );
+      final path = '${directory.path}/$downloadedChapterFileName';
+      expect(await File(path).exists(), isFalse);
+      await DownloadedChapter.save(
+        directory: directory.path,
+        pageCount: 2,
+        rtl: true,
+        loadPage: (index) async => Uint8List.fromList([7, index]),
+        checkCancelled: () {},
+        onProgress: (_, _) {},
+      );
+      final chapter = await DownloadedChapter.open(path);
+      expect(chapter.rtl, isTrue);
+      expect(await chapter.readPage(0), [7, 0]);
+      expect(await chapter.readPage(1), [7, 1]);
+      await File('${directory.path}/page-1.img').writeAsBytes(const []);
+      await expectLater(
+        DownloadedChapter.open(path),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
+}

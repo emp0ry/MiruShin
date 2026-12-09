@@ -1,5 +1,7 @@
 # Universal Addon Engine Phase 2
 
+The [Phase 3 guide](phase-3.md) describes the current download and Web playback behavior.
+
 ## Build and integration
 
 - The regular Watch page offers **Browse network sources** for a movie or a

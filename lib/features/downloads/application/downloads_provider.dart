@@ -1,19 +1,31 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/models/media_item.dart';
+import '../../addons/application/addon_chapter.dart';
+import '../../addons/application/addon_playback.dart';
 import '../../addons/application/sora_addons_provider.dart';
 import '../../addons/application/sora_source_providers.dart';
+import '../../addons/application/universal_addons.dart';
+import '../../addons/data/addon_transport.dart';
 import '../../addons/domain/sora_models.dart';
 import '../../addons/domain/sora_parsers.dart';
+import '../../addons/protocol/addon_download_target.dart';
+import '../../addons/protocol/addon_media.dart';
+import '../../addons/protocol/addon_protocol.dart';
+import '../../addons/protocol/addon_urls.dart';
 import '../../catalog/application/catalog_mode.dart';
+import '../../player/domain/player_models.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../data/download_engine.dart';
 import '../data/download_integrity.dart';
 import '../data/download_store.dart';
+import '../data/downloaded_chapter.dart';
 import '../domain/download_identity.dart';
 import '../domain/download_models.dart';
 import 'download_episode_availability.dart';
@@ -100,13 +112,39 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
 
   String? get rootPath => _rootPath;
 
+  Future<DownloadedChapter?> chapterForReading(
+    DownloadedEpisode episode,
+  ) async {
+    final root = _rootPath;
+    if (root == null ||
+        !episode.isComplete ||
+        episode.kind != DownloadKind.manga) {
+      return null;
+    }
+    try {
+      return await DownloadedChapter.open(_store.videoPath(root, episode));
+    } on Object {
+      await _markDamaged(episode);
+      return null;
+    }
+  }
+
   Future<bool> verifyForPlayback(DownloadedEpisode episode) async {
     final root = _rootPath;
     if (root == null || !episode.isComplete) return false;
-    if (await isOfflineMediaIntact(_store.videoPath(root, episode))) {
+    final path = _store.videoPath(root, episode);
+    if (episode.kind == DownloadKind.manga) {
+      return await chapterForReading(episode) != null;
+    }
+    if (await isOfflineMediaIntact(path)) {
       return true;
     }
-    if (!ref.mounted || _byId(episode.id)?.isComplete != true) return false;
+    await _markDamaged(episode);
+    return false;
+  }
+
+  Future<void> _markDamaged(DownloadedEpisode episode) async {
+    if (!ref.mounted || _byId(episode.id)?.isComplete != true) return;
     _updateById(
       episode.id,
       (current) => current.copyWith(
@@ -115,7 +153,6 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       ),
     );
     await _persist();
-    return false;
   }
 
   // Queries
@@ -152,6 +189,148 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   }
 
   // Mutations
+
+  Future<bool> enqueueAddon(
+    MediaPlaybackItem playback,
+    MediaServer server,
+  ) async {
+    final target = server.addonDownload;
+    if (kIsWeb || target == null) return false;
+    await ensureLoaded();
+    if (!ref.mounted) return false;
+    final addonId = 'network:${target.addonKey}';
+    final preference = DownloadStreamPreference(
+      serverId: server.id,
+      serverTitle: server.name,
+    );
+    final episodeHref = playback.currentEpisodeId ?? server.id;
+    final id = downloadEpisodeRecordId(
+      mediaId: playback.id,
+      addonId: addonId,
+      episodeHref: episodeHref,
+      seasonNumber: playback.seasonNumber,
+      episodeNumber: playback.episodeNumber,
+      streamPreference: preference,
+    );
+    if (_byId(id) != null) return false;
+    final media = MediaItem.fromJson({
+      'id': playback.id,
+      'title': playback.title,
+      'originalTitle': playback.originalTitle,
+      'type': playback.mediaType.name,
+      'posterUrl': playback.posterUrl,
+      'backdropUrl': playback.backdropUrl,
+      'externalIds': playback.externalIds,
+      'episodeCount': playback.episodeCount,
+      'statusLabel': playback.mediaStatusLabel,
+    });
+    final now = DateTime.now();
+    state = [
+      ...state,
+      DownloadedEpisode(
+        id: id,
+        mediaId: media.id,
+        media: media,
+        addonId: addonId,
+        addonName: server.sourceName,
+        episodeHref: episodeHref,
+        episodeNumber: playback.episodeNumber,
+        seasonNumber: playback.seasonNumber,
+        episodeTitle: playback.subtitle,
+        episodeImage: '',
+        qualityLabel: server.name,
+        kind: DownloadKind.mp4,
+        relDir: _store.relDirFor(
+          mediaId: media.id,
+          addonId: addonId,
+          seasonNumber: playback.seasonNumber,
+          episodeNumber: playback.episodeNumber,
+          streamPreference: preference,
+        ),
+        videoFileName: 'video.mp4',
+        streamPreference: preference,
+        episodeData: {
+          'networkSource': {
+            'addon': target.addonKey,
+            'type': target.mediaType,
+            'media': target.mediaId,
+            'video': target.videoId,
+            'source': target.sourceId,
+          },
+        },
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
+    await _persist();
+    unawaited(_pump());
+    return true;
+  }
+
+  Future<bool> enqueueAddonChapter({
+    required NetworkAddon addon,
+    required AddonMedia title,
+    required String chapterId,
+    required String chapterTitle,
+    required int ordinal,
+  }) async {
+    if (kIsWeb ||
+        !downloadableAddonId(title.id) ||
+        !downloadableAddonId(chapterId)) {
+      return false;
+    }
+    await ensureLoaded();
+    if (!ref.mounted) return false;
+    final addonId = 'network:${addon.key}';
+    final titleHash = sha256.convert(
+      utf8.encode(jsonEncode([addon.key, title.type, title.id])),
+    );
+    final chapterHash = sha256
+        .convert(utf8.encode(jsonEncode([titleHash.toString(), chapterId])))
+        .toString();
+    final media = MediaItem.fromJson({
+      'id': 'addon:$titleHash',
+      'title': title.title,
+      'type': 'manga',
+    });
+    if (_byId(chapterHash) != null) return false;
+    final now = DateTime.now();
+    state = [
+      ...state,
+      DownloadedEpisode(
+        id: chapterHash,
+        mediaId: media.id,
+        media: media,
+        addonId: addonId,
+        addonName: addon.manifest.name,
+        episodeHref: chapterHash,
+        seasonNumber: 1,
+        episodeNumber: ordinal.toDouble(),
+        episodeTitle: chapterTitle,
+        episodeImage: '',
+        qualityLabel: '',
+        kind: DownloadKind.manga,
+        relDir: _store.relDirFor(
+          mediaId: media.id,
+          addonId: addonId,
+          seasonNumber: 1,
+          episodeNumber: 1,
+          streamPreference: DownloadStreamPreference(serverId: chapterHash),
+        ),
+        videoFileName: downloadedChapterFileName,
+        episodeData: {
+          'networkChapter': chapterId,
+          'networkTitle': title.id,
+          'networkType': title.type,
+        },
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
+    await _persist();
+    unawaited(_pump());
+    return true;
+  }
 
   Future<bool> enqueue({
     required MediaItem item,
@@ -360,6 +539,14 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
 
     try {
       final String rootPath = _rootPath ??= await _store.rootPath();
+      if (item.addonId.startsWith('network:')) {
+        if (item.kind == DownloadKind.manga) {
+          await _processAddonChapter(item, token, rootPath);
+        } else {
+          await _processAddon(item, token, rootPath);
+        }
+        return;
+      }
       final SoraInstalledAddon? addon = ref
           .read(soraAddonsProvider)
           .byId(item.addonId);
@@ -496,6 +683,10 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
                   cancelToken: token,
                   onPlaylistParsed: onPlaylistParsed,
                   onProgress: onSegmentProgress,
+                );
+              case DownloadKind.manga:
+                throw const DownloadUnsupportedException(
+                  'This video source cannot return manga.',
                 );
             }
             pick = candidate;
@@ -674,7 +865,9 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         );
       }
     } catch (error) {
-      debugPrint('Download failed (${item.id}): $error');
+      final bool isNetworkAddon = item.addonId.startsWith('network:');
+      if (isNetworkAddon && token.isCancelled) return;
+      if (!isNetworkAddon) debugPrint('Download failed (${item.id}): $error');
       _updateById(
         item.id,
         (DownloadedEpisode e) => e.isComplete
@@ -685,12 +878,263 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
                     error is DioException &&
                         error.type == DioExceptionType.badCertificate
                     ? 'The media server certificate could not be verified.'
+                    : isNetworkAddon &&
+                          error is! DownloadUnsupportedException &&
+                          error is! AddonException
+                    ? 'Addon download failed. Check the source and retry.'
                     : error.toString(),
               ),
       );
     } finally {
       _tokens.remove(item.id);
+      if (item.addonId.startsWith('network:') &&
+          ref.mounted &&
+          _byId(item.id) == null) {
+        await _store.deleteEpisodeFiles(item);
+      }
       await _persist();
+    }
+  }
+
+  Future<void> _processAddon(
+    DownloadedEpisode item,
+    CancelToken token,
+    String root,
+  ) async {
+    final data = item.episodeData['networkSource'];
+    final target = data is Map<String, Object?>
+        ? parseAddonDownloadTarget(data)
+        : null;
+    if (target == null || item.addonId != 'network:${target.addonKey}') {
+      throw const DownloadUnsupportedException(
+        'This queued addon source is invalid.',
+      );
+    }
+    final cancellation = AddonCancellation();
+    unawaited(token.whenCancel.then((_) => cancellation.cancel()));
+    final addons = await ref.read(universalAddonsProvider.future);
+    final companion = await ref.read(addonTorrentCompanionProvider.future);
+    final playback = AddonPlayback(
+      ref.read(addonProtocolProvider),
+      addons,
+      cancellation,
+      torrentCompanion: companion,
+    );
+    final server = await playback.resolveDownload(target);
+    if (token.isCancelled) throw const DownloadCancelledException();
+    final access = server?.addonMedia;
+    if (access == null) {
+      throw const DownloadUnsupportedException(
+        'The exact addon source is unavailable. Reopen the title to select a current source.',
+      );
+    }
+    final session = await access.open(
+      cancellation: cancellation,
+      offline: true,
+    );
+    final guarded = DownloadEngine.guardedAddon(session.uri);
+    try {
+      final kind = await guarded.inspectGuardedMedia(session.uri, token);
+      if (token.isCancelled) throw const DownloadCancelledException();
+      final dir = await _store.ensureEpisodeDir(root, item);
+      await _engine.prepareMediaAttempt(
+        dirPath: dir.path,
+        candidateKey: target.sourceId,
+      );
+      final fileName = kind == DownloadKind.mp4 ? 'video.mp4' : 'index.m3u8';
+      _updateById(
+        item.id,
+        (entry) => entry.copyWith(
+          kind: kind,
+          videoFileName: fileName,
+          totalBytes: 0,
+          receivedBytes: 0,
+          totalSegments: 0,
+          doneSegments: 0,
+        ),
+      );
+      if (kind == DownloadKind.mp4) {
+        await guarded.downloadFile(
+          url: session.uri.toString(),
+          headers: const {},
+          dirPath: dir.path,
+          fileName: fileName,
+          cancelToken: token,
+          requireStrongValidator: true,
+          onProgress: (received, total) {
+            _updateById(
+              item.id,
+              (entry) =>
+                  entry.copyWith(receivedBytes: received, totalBytes: total),
+            );
+            _schedulePersist();
+          },
+        );
+      } else {
+        await guarded.downloadHls(
+          playlistUrl: session.uri.toString(),
+          headers: const {},
+          dirPath: dir.path,
+          cancelToken: token,
+          onPlaylistParsed: (total) {
+            _updateById(
+              item.id,
+              (entry) => entry.copyWith(totalSegments: total),
+            );
+          },
+          onProgress: (done, total, bytes) {
+            _updateById(
+              item.id,
+              (entry) => entry.copyWith(
+                doneSegments: done,
+                totalSegments: total,
+                receivedBytes: bytes,
+              ),
+            );
+            _schedulePersist();
+          },
+        );
+      }
+      if (token.isCancelled) throw const DownloadCancelledException();
+      final subtitles = <DownloadedSubtitle>[];
+      for (final track in server!.subtitles.take(8)) {
+        if (token.isCancelled) throw const DownloadCancelledException();
+        final read = track.readText;
+        if (read == null) continue;
+        try {
+          final text = await read();
+          if (token.isCancelled) throw const DownloadCancelledException();
+          final subtitle = await guarded.saveAddonSubtitle(
+            dir.path,
+            subtitles.length,
+            track.language,
+            track.label,
+            text,
+          );
+          if (subtitle != null) subtitles.add(subtitle);
+        } on AddonException {
+          // An unavailable optional subtitle does not invalidate the video.
+        }
+      }
+      _updateById(
+        item.id,
+        (entry) => entry.copyWith(
+          status: DownloadStatus.completed,
+          subtitles: subtitles,
+          clearError: true,
+        ),
+      );
+    } on DioException catch (error) {
+      if (CancelToken.isCancel(error)) throw const DownloadCancelledException();
+      rethrow;
+    } finally {
+      guarded.close();
+      await session.close();
+    }
+  }
+
+  Future<void> _processAddonChapter(
+    DownloadedEpisode item,
+    CancelToken token,
+    String root,
+  ) async {
+    final id = item.episodeData['networkTitle'];
+    final chapter = item.episodeData['networkChapter'];
+    final type = item.episodeData['networkType'];
+    if (id is! String ||
+        !downloadableAddonId(id) ||
+        chapter is! String ||
+        !downloadableAddonId(chapter) ||
+        type is! String ||
+        !const {'manga', 'manhwa', 'manhua'}.contains(type)) {
+      throw const DownloadUnsupportedException(
+        'This queued chapter is invalid.',
+      );
+    }
+    final addons = await ref.read(universalAddonsProvider.future);
+    final addon = addons
+        .where(
+          (a) =>
+              a.enabled &&
+              'network:${a.key}' == item.addonId &&
+              a.capabilities?.versions['reader'] == 1,
+        )
+        .firstOrNull;
+    if (addon == null) {
+      throw const DownloadUnsupportedException(
+        'The reader addon is unavailable.',
+      );
+    }
+    final cancellation = AddonCancellation();
+    unawaited(token.whenCancel.then((_) => cancellation.cancel()));
+    void check() {
+      if (token.isCancelled) throw const DownloadCancelledException();
+    }
+
+    final protocol = ref.read(addonProtocolProvider);
+    final library = AddonLibrary(protocol, addon, cancellation);
+    final preview = AddonMedia({
+      'id': id,
+      'type': type,
+      'name': item.media.title,
+    }, expectedType: type);
+    try {
+      final title = await library.metadata(preview, extended: true);
+      final chapters = addonObjects(
+        (await library.resource(
+          'chapters',
+          type,
+          id,
+          extended: true,
+        ))['chapters'],
+      );
+      final matches = chapters
+          .where((row) => row['id'] == chapter)
+          .toList(growable: false);
+      if (matches.length != 1 ||
+          matches.single['downloadAllowed'] == false ||
+          !library.allows([
+            title.rating,
+            AddonContentPolicy.rating(matches.single['classification']),
+          ])) {
+        throw const DownloadUnsupportedException(
+          'The addon does not offer this chapter for download.',
+        );
+      }
+      final pages = await addonChapterPages(library, title, chapter);
+      check();
+      final dir = await _store.ensureEpisodeDir(root, item);
+      await DownloadedChapter.save(
+        directory: dir.path,
+        pageCount: pages.length,
+        rtl: title.direction == 'rtl',
+        loadPage: (index) => protocol.transport.image(
+          pages[index],
+          allowLocal: addon.permitsLocal(pages[index]),
+          cancellation: cancellation,
+        ),
+        checkCancelled: check,
+        onProgress: (done, bytes) {
+          _updateById(
+            item.id,
+            (entry) => entry.copyWith(
+              doneSegments: done,
+              totalSegments: pages.length,
+              receivedBytes: bytes,
+            ),
+          );
+          _schedulePersist();
+        },
+      );
+      check();
+      _updateById(
+        item.id,
+        (entry) =>
+            entry.copyWith(status: DownloadStatus.completed, clearError: true),
+      );
+    } on AddonException {
+      check();
+      rethrow;
     }
   }
 

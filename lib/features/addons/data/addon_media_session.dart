@@ -1,7 +1,9 @@
 import '../protocol/addon_urls.dart';
 import 'addon_media_session_stub.dart'
     if (dart.library.io) 'addon_media_session_io.dart'
+    if (dart.library.js_interop) 'addon_media_session_web.dart'
     as platform;
+import 'addon_transport.dart';
 
 class AddonMediaAccess {
   const AddonMediaAccess({
@@ -28,7 +30,12 @@ class AddonMediaAccess {
     }
   }
 
-  Future<AddonMediaSession> open() => platform.open(this);
+  bool get canPlay => platform.canPlay(this);
+
+  Future<AddonMediaSession> open({
+    AddonCancellation? cancellation,
+    bool offline = false,
+  }) => platform.open(this, cancellation: cancellation, offline: offline);
 }
 
 abstract interface class AddonMediaSession {

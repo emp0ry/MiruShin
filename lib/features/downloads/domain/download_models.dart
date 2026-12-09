@@ -12,7 +12,7 @@ enum DownloadStatus { queued, downloading, paused, completed, failed }
 
 /// Stream containers supported by the offline downloader. DASH is converted to
 /// local HLS metadata while its original fragmented media stays unmodified.
-enum DownloadKind { mp4, hls, dash }
+enum DownloadKind { mp4, hls, dash, manga }
 
 class DownloadedSubtitle {
   const DownloadedSubtitle({

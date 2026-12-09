@@ -15,6 +15,7 @@ Future<AddonPayload> fetch(
   required AddonCancellation cancellation,
   required int maxBytes,
   required String accept,
+  Duration deadline = const Duration(seconds: 12),
 }) async {
   if (!available) {
     throw const AddonException(
@@ -38,7 +39,7 @@ Future<AddonPayload> fetch(
   cancellation.check();
   final web.AbortController abort = web.AbortController();
   final Completer<void> finished = Completer<void>();
-  final Timer timer = Timer(const Duration(seconds: 12), () => abort.abort());
+  final Timer timer = Timer(deadline, () => abort.abort());
   unawaited(
     Future.any([cancellation.cancelled, finished.future]).then((_) {
       if (cancellation.isCancelled) abort.abort();

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -171,7 +172,7 @@ class _NetworkAddonsSectionState extends ConsumerState<NetworkAddonsSection> {
             ),
           ),
         const SizedBox(height: AppSpacing.md),
-        if (torrentBuildIncluded && addonMediaPlaybackAvailable)
+        if (!kIsWeb && torrentBuildIncluded && addonMediaPlaybackAvailable)
           OutlinedButton(
             onPressed: _configureTorrent,
             child: Text(context.t('Local torrent companion')),

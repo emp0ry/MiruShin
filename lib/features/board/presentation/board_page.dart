@@ -318,6 +318,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 ),
               ],
             ],
+            const AddonContinueReading(),
             const AddonCatalogShelf(),
             const SizedBox(height: AppSpacing.xxl),
           ],

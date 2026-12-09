@@ -15,6 +15,7 @@ import '../../../core/utils/app_wakelock.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/tv_focusable.dart';
+import '../../downloads/application/downloads_provider.dart';
 import '../../watch_party/application/watch_party_controller.dart';
 import '../../watch_party/domain/watch_party_models.dart';
 import '../application/playback_controller.dart';
@@ -2635,7 +2636,10 @@ class _PlayerChrome extends ConsumerWidget {
     final PlayerSettings settings =
         ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
     final bool pipSupported = ref.watch(pipControllerProvider).isSupported;
-    final bool castSupported = ref.watch(castControllerProvider).isSupported;
+    final bool castSupported =
+        ref.watch(castControllerProvider).isSupported &&
+        (state.item?.servers.every((server) => server.addonMedia == null) ??
+            true);
     final MediaPlaybackItem? item = state.item;
     final PlayerEngine? controller = state.engine;
     final SkipMarkers markers = _effectiveSkipMarkers(
@@ -4774,7 +4778,34 @@ Future<void> _showSettings(
   WidgetRef ref, {
   required bool volumeControlsEnabled,
 }) async {
+  final state = ref.read(playbackControllerProvider);
+  final item = state.item;
+  final server = state.server;
   await _showMenuSheet(context, 'Player Settings', <Widget>[
+    if (!kIsWeb && item != null && server?.addonDownload != null)
+      ListTile(
+        leading: const Icon(Icons.download_outlined),
+        title: Text(context.t('Download this source')),
+        onTap: () async {
+          final messenger = ScaffoldMessenger.of(context);
+          final added = await ref
+              .read(downloadsProvider.notifier)
+              .enqueueAddon(item, server!);
+          if (context.mounted) {
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text(
+                  context.t(
+                    added
+                        ? 'Added to Downloads'
+                        : 'This source is already in Downloads.',
+                  ),
+                ),
+              ),
+            );
+          }
+        },
+      ),
     _PlayerSettingsTiles(volumeControlsEnabled: volumeControlsEnabled),
   ]);
 }

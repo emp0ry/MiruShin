@@ -30,6 +30,7 @@ MediaPlaybackItem buildOfflinePlaybackItem({
     DownloadKind.mp4 => StreamType.mp4,
     DownloadKind.hls => StreamType.hls,
     DownloadKind.dash => StreamType.dash,
+    DownloadKind.manga => throw ArgumentError('Manga is opened by the reader.'),
   };
 
   final List<SubtitleTrack> subtitles = <SubtitleTrack>[

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
+import '../application/addon_reader_resume.dart';
 import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
@@ -14,26 +17,22 @@ import '../protocol/addon_urls.dart';
 import '../protocol/media_identity.dart';
 import 'addon_catalog_page.dart';
 
-typedef _CatalogResult = ({
+typedef AddonCatalogResult = ({
   NetworkAddon addon,
   AddonMedia media,
   bool extended,
 });
 
-final _catalogResults = FutureProvider.autoDispose
-    .family<List<_CatalogResult>, ({String query, bool comicsOnly})>((
+final addonCatalogResultsProvider = StreamProvider.autoDispose
+    .family<List<AddonCatalogResult>, ({String query, bool comicsOnly})>((
       ref,
       key,
-    ) async {
+    ) {
       final List<NetworkAddon> addons =
           ref.watch(universalAddonsProvider).value ?? const [];
       final protocol = ref.watch(addonProtocolProvider);
       final AddonCancellation cancellation = AddonCancellation();
       ref.onDispose(cancellation.cancel);
-      if (key.query.isNotEmpty) {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        cancellation.check();
-      }
       final candidates =
           [
                 for (final NetworkAddon addon in addons)
@@ -67,47 +66,62 @@ final _catalogResults = FutureProvider.autoDispose
               })
               .take(6);
 
-      final pages = await Future.wait([
-        for (final candidate in candidates)
-          () async {
-            try {
-              final List<AddonMedia> results =
-                  await AddonLibrary(
-                    protocol,
-                    candidate.addon,
-                    cancellation,
-                  ).catalog(
-                    candidate.catalog,
-                    extended: candidate.extended,
-                    extras: {if (key.query.isNotEmpty) 'search': key.query},
-                  );
-              return [
-                for (final AddonMedia media in results.take(
-                  key.comicsOnly ? 40 : 6,
-                ))
-                  (
-                    addon: candidate.addon,
-                    media: media,
-                    extended: candidate.extended,
-                  ),
-              ];
-            } on AddonException {
-              return const <_CatalogResult>[];
-            }
-          }(),
-      ]);
-      cancellation.check();
-      final Set<(String, String, String)> seen = {};
-      return [
-        for (final List<_CatalogResult> page in pages)
-          for (final _CatalogResult result in page)
-            if (seen.add((
-              result.addon.key,
-              result.media.type,
-              result.media.id,
-            )))
-              result,
-      ];
+      return Stream<List<AddonCatalogResult>>.multi((controller) {
+        final pages = <int, List<AddonCatalogResult>>{};
+        controller.onCancel = cancellation.cancel;
+        final ordered = candidates.toList();
+        Future<void> fetchAll() async {
+          if (key.query.isNotEmpty) {
+            await Future<void>.delayed(const Duration(milliseconds: 300));
+          }
+          if (cancellation.isCancelled) return;
+          await Future.wait([
+            for (final (index, candidate) in ordered.indexed)
+              () async {
+                try {
+                  final results =
+                      await AddonLibrary(
+                        protocol,
+                        candidate.addon,
+                        cancellation,
+                      ).catalog(
+                        candidate.catalog,
+                        extended: candidate.extended,
+                        extras: {if (key.query.isNotEmpty) 'search': key.query},
+                      );
+                  if (results.isEmpty || cancellation.isCancelled) return;
+                  pages[index] = [
+                    for (final media in results.take(key.comicsOnly ? 40 : 6))
+                      (
+                        addon: candidate.addon,
+                        media: media,
+                        extended: candidate.extended,
+                      ),
+                  ];
+                  final seen = <(String, String, String)>{};
+                  controller.add([
+                    for (var page = 0; page < ordered.length; page++)
+                      for (final entry
+                          in pages[page] ?? const <AddonCatalogResult>[])
+                        if (seen.add((
+                          entry.addon.key,
+                          entry.media.type,
+                          entry.media.id,
+                        )))
+                          entry,
+                  ]);
+                } on AddonException {
+                  // A failed catalog is independent of the other results.
+                }
+              }(),
+          ]);
+          if (cancellation.isCancelled) return;
+          if (pages.isEmpty) controller.add(const []);
+          await controller.close();
+        }
+
+        unawaited(fetchAll());
+      });
     });
 
 class AddonCatalogShelf extends ConsumerWidget {
@@ -121,8 +135,12 @@ class AddonCatalogShelf extends ConsumerWidget {
     if (search.length == 1 || search.length > 256) {
       return const SizedBox.shrink();
     }
-    final List<_CatalogResult> entries =
-        ref.watch(_catalogResults((query: search, comicsOnly: false))).value ??
+    final List<AddonCatalogResult> entries =
+        ref
+            .watch(
+              addonCatalogResultsProvider((query: search, comicsOnly: false)),
+            )
+            .value ??
         const [];
     if (entries.isEmpty) return const SizedBox.shrink();
     return Column(
@@ -134,8 +152,56 @@ class AddonCatalogShelf extends ConsumerWidget {
             search.isEmpty ? 'Addon catalogs' : 'Addon search results',
           ),
         ),
-        for (final _CatalogResult entry in entries.take(12))
+        for (final AddonCatalogResult entry in entries.take(12))
           _CatalogTile(result: entry),
+      ],
+    );
+  }
+}
+
+class AddonContinueReading extends ConsumerWidget {
+  const AddonContinueReading({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reading = ref.watch(lastAddonReadingProvider).value;
+    if (reading == null) return const SizedBox.shrink();
+    final addons =
+        ref.watch(universalAddonsProvider).value ?? const <NetworkAddon>[];
+    final addon = addons
+        .where(
+          (entry) =>
+              entry.key == reading.addon &&
+              entry.enabled &&
+              entry.capabilities?.versions['reader'] == 1 &&
+              AddonContentPolicy.current.allows([entry.rating]),
+        )
+        .firstOrNull;
+    if (addon == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: AppSpacing.xl),
+        SectionHeader(title: context.t('Continue reading')),
+        ListTile(
+          title: Text(reading.title),
+          subtitle: Text(addon.manifest.name),
+          leading: const Icon(Icons.menu_book_outlined),
+          onTap: () => Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => AddonTitlePage(
+                addon: addon,
+                extended: true,
+                resumeOnOpen: true,
+                preview: AddonMedia({
+                  'id': reading.id,
+                  'type': reading.type,
+                  'name': reading.title,
+                }, expectedType: reading.type),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -173,16 +239,16 @@ class _LinkedReaderPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final result = ref.watch(
-      _catalogResults((query: item.title, comicsOnly: true)),
+      addonCatalogResultsProvider((query: item.title, comicsOnly: true)),
     );
     final MediaIdentity established = MediaIdentity(
       establishedAddonIds(item),
       scope: 'library',
       id: item.id,
     );
-    final List<_CatalogResult> matches = [
-      for (final _CatalogResult entry
-          in result.value ?? const <_CatalogResult>[])
+    final List<AddonCatalogResult> matches = [
+      for (final AddonCatalogResult entry
+          in result.value ?? const <AddonCatalogResult>[])
         if (entry.addon.capabilities?.versions['reader'] == 1 &&
             established.matches(
               MediaIdentity(
@@ -206,8 +272,8 @@ class _LinkedReaderPage extends ConsumerWidget {
               )
             : ListView(
                 children: [
-                  for (final _CatalogResult entry in matches)
-                    _CatalogTile(result: entry),
+                  for (final AddonCatalogResult entry in matches)
+                    _CatalogTile(result: entry, libraryManga: item),
                 ],
               ),
       ),
@@ -216,9 +282,10 @@ class _LinkedReaderPage extends ConsumerWidget {
 }
 
 class _CatalogTile extends StatelessWidget {
-  const _CatalogTile({required this.result});
+  const _CatalogTile({required this.result, this.libraryManga});
 
-  final _CatalogResult result;
+  final AddonCatalogResult result;
+  final MediaItem? libraryManga;
 
   @override
   Widget build(BuildContext context) => ListTile(
@@ -231,6 +298,7 @@ class _CatalogTile extends StatelessWidget {
           addon: result.addon,
           preview: result.media,
           extended: result.extended,
+          libraryManga: libraryManga,
         ),
       ),
     ),

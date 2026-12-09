@@ -1,12 +1,14 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../shared/models/media_item.dart';
 import '../../player/domain/player_models.dart';
 import '../../player/domain/video_segments.dart';
 import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
+import '../protocol/addon_download_target.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
@@ -132,7 +134,7 @@ class AddonPlayback {
           continue;
         }
         final TorrentSource? torrent = stream.torrent;
-        final TorrentCompanion? companion = torrentBuildIncluded
+        final TorrentCompanion? companion = torrentBuildIncluded && !kIsWeb
             ? torrentCompanion
             : null;
         final bool viaTorrent =
@@ -148,7 +150,15 @@ class AddonPlayback {
           final Uri url = viaTorrent
               ? companion.mediaUrl(torrent)
               : addon.mediaUrl(stream.direct!);
-          if (url.path.toLowerCase().endsWith('.mpd')) {
+          final access = AddonMediaAccess(
+            url: url,
+            addonOrigin: viaTorrent ? url.origin : addon.url.origin,
+            allowLocal: viaTorrent || addon.allowLocal,
+            headers: viaTorrent ? const {} : stream.requestHeaders,
+          );
+          if (url.path.toLowerCase().endsWith('.mpd') ||
+              !access.canPlay ||
+              (kIsWeb && stream.hints['notWebReady'] == true)) {
             unsupported++;
             continue;
           }
@@ -228,15 +238,25 @@ class AddonPlayback {
               id: key,
               name: [stream.label, ?resolution, ?hdr].join(' · '),
               sourceName: addon.manifest.name,
-              url: viaTorrent ? url.origin : url.toString(),
-              headers: viaTorrent ? const {} : stream.requestHeaders,
+              url: url.origin,
+              headers: access.headers,
               subtitles: subtitles,
-              addonMedia: AddonMediaAccess(
-                url: url,
-                addonOrigin: viaTorrent ? url.origin : addon.url.origin,
-                allowLocal: viaTorrent || addon.allowLocal,
-                headers: viaTorrent ? const {} : stream.requestHeaders,
-              ),
+              addonMedia: access,
+              addonDownload:
+                  embedded.isEmpty &&
+                      stream.hints['downloadAllowed'] != false &&
+                      details['downloadAllowed'] != false &&
+                      downloadableAddonId(media.id) &&
+                      downloadableAddonId(videoId) &&
+                      const {'movie', 'series'}.contains(media.type)
+                  ? (
+                      addonKey: addon.key,
+                      mediaType: media.type,
+                      mediaId: media.id,
+                      videoId: videoId,
+                      sourceId: key,
+                    )
+                  : null,
               streamType: switch (url.path.toLowerCase()) {
                 final String path when path.endsWith('.m3u8') => StreamType.hls,
                 final String path when path.endsWith('.mpd') => StreamType.dash,
@@ -311,6 +331,28 @@ class AddonPlayback {
       external: external,
       unsupported: unsupported,
     );
+  }
+
+  Future<MediaServer?> resolveDownload(AddonDownloadTarget target) async {
+    final addon = addons
+        .where((entry) => entry.enabled && entry.key == target.addonKey)
+        .firstOrNull;
+    if (addon == null) return null;
+    final preview = AddonMedia({
+      'id': target.mediaId,
+      'type': target.mediaType,
+      'name': target.mediaId,
+    }, expectedType: target.mediaType);
+    final media = await _library(addon).metadata(preview, extended: false);
+    final result = await AddonPlayback(
+      protocol,
+      [addon],
+      cancellation,
+      torrentCompanion: torrentCompanion,
+    ).resolve(addon, media, AddonEpisode(target.videoId, '', 1, 1, const {}));
+    return result.item?.servers
+        .where((server) => server.addonDownload == target)
+        .firstOrNull;
   }
 
   Future<({NetworkAddon addon, String videoId, List<AddonJson> streams})>

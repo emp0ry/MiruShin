@@ -6,7 +6,8 @@ path. An addon can run on the developer’s infrastructure or on a server the us
 operates, including a user-authorized LAN host. The app does not need a Stremio
 account or an official Stremio service.
 
-[Phase 2 guide and verification](phase-2.md) ·
+[Current integration and verification guide](phase-3.md) ·
+[Phase 2 implementation guide](phase-2.md) ·
 [Phase 1 implementation report](implementation.md) ·
 [MiruShin Extended v1 specification](protocol-v1.md) ·
 [JSON Schema](schemas/mirushin-v1.schema.json) ·
@@ -59,9 +60,9 @@ credentials for their original providers.
 
 Full builds keep the native Legacy Engine available for opt-in. Browser builds
 choose a Legacy runtime stub. Network manifests, metadata, catalogs, text
-subtitles, and manga images use browser CORS on HTTPS or localhost. The
-browser build requires redirect-free responses and explicit permission for
-local network access. See the Phase 2 guide for playback limitations.
+subtitles, and manga images use browser CORS on HTTPS or localhost. Browser
+video supports bounded, self-contained MP4 files with direct, credential-free
+responses. See the current guide for limits and host verification steps.
 
 To stage a Store dependency graph, run
 `python3 tool/stage_store_addon_build.py /path/to/new/staging-directory`. Set

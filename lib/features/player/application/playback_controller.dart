@@ -11,6 +11,7 @@ import '../../../core/diagnostics/player_diagnostics.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/data/addon_media_session.dart';
+import '../../addons/data/addon_transport.dart';
 import '../../addons/data/anime_titles_service.dart';
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/local_library_provider.dart';
@@ -481,11 +482,13 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   final Map<PlayerEngine, AddonMediaSession> _addonMediaSessions = {};
+  final Map<PlayerEngine, AddonCancellation> _addonMediaRequests = {};
 
   Future<void> _disposeEngineOnce(PlayerEngine engine) {
     final Future<void>? existing = _engineDisposeFutures[engine];
     if (existing != null) return existing;
     final AddonMediaSession? media = _addonMediaSessions.remove(engine);
+    _addonMediaRequests.remove(engine)?.cancel();
     final Future<void> disposal = _ignorePlaybackTeardownErrors(
       engine.dispose(),
     ).whenComplete(() => media?.close());
@@ -1363,7 +1366,14 @@ class PlaybackController extends Notifier<PlaybackState> {
     try {
       String engineUrl = url;
       if (addonMedia != null) {
-        final AddonMediaSession session = await addonMedia.open();
+        final request = AddonCancellation();
+        _addonMediaRequests[engine] = request;
+        final AddonMediaSession session;
+        try {
+          session = await addonMedia.open(cancellation: request);
+        } finally {
+          _addonMediaRequests.remove(engine);
+        }
         if (generation != _playbackGeneration) {
           await session.close();
           await _disposeEngineOnce(engine);

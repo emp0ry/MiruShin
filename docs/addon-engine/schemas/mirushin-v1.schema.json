@@ -93,7 +93,13 @@
       "allOf": [{"$ref": "#/$defs/classification"}],
       "type": "object",
       "required": ["id", "name"],
-      "properties": {"id": {"$ref": "#/$defs/id"}, "name": {"type": "string"}, "number": {"type": "number"}}
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string"},
+        "number": {"type": "number"},
+        "downloadAllowed": {"type": "boolean"},
+        "trackerChapter": {"type": "integer", "minimum": 1}
+      }
     },
     "chapters": {
       "type": "object",
@@ -143,6 +149,7 @@
         "properties": {
           "url": {"$ref": "#/$defs/httpUrl"},
           "releaseId": {"$ref": "#/$defs/id"},
+          "downloadAllowed": {"type": "boolean"},
           "durationMs": {"$ref": "#/$defs/durationMs"},
           "resolution": {"type": "string"},
           "width": {"type": "integer", "minimum": 1},

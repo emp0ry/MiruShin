@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +15,7 @@ import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_urls.dart';
+import 'addon_catalog_page.dart';
 
 class LibraryAddonSourcesButton extends ConsumerWidget {
   const LibraryAddonSourcesButton({super.key, required this.item, this.season});
@@ -148,7 +150,9 @@ class _LibraryAddonSourcesPageState
           setState(
             () => _error = result.unsupported > 0
                 ? context.t(
-                    'The addon returned stream types this build cannot play.',
+                    kIsWeb
+                        ? 'The browser needs a direct MP4 with CORS and no addon headers.'
+                        : 'The addon returned stream types this build cannot play.',
                   )
                 : context.t(
                     'No enabled addon returned a playable stream for this episode.',
@@ -198,12 +202,48 @@ class _LibraryAddonSourcesPageState
     final identity = ref.watch(libraryAddonIdentityProvider(widget.item));
     final LibraryAddonIdentity? resolved = identity.value;
     final bool busy = _cancellation != null;
+    final addons =
+        ref
+            .watch(universalAddonsProvider)
+            .value
+            ?.where(
+              (addon) =>
+                  addon.enabled &&
+                  addon.manifest
+                      .typesFor('stream')
+                      .contains(resolved?.videoType),
+            )
+            .toList() ??
+        const <NetworkAddon>[];
     return Scaffold(
       appBar: AppBar(title: Text(widget.item.title)),
       body: SafeArea(
         child: Column(
           children: [
             if (identity.isLoading || busy) const LinearProgressIndicator(),
+            if (addons.isNotEmpty)
+              PopupMenuButton<NetworkAddon>(
+                enabled: !busy,
+                tooltip: context.t('Open addon catalog or enter a video ID'),
+                onSelected: (addon) => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => AddonCatalogPage(addon: addon),
+                  ),
+                ),
+                itemBuilder: (_) => [
+                  for (final addon in addons)
+                    PopupMenuItem(
+                      value: addon,
+                      child: Text(addon.manifest.name),
+                    ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Text(
+                    context.t('Open addon catalog or enter a video ID'),
+                  ),
+                ),
+              ),
             if (_error case final String message)
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),

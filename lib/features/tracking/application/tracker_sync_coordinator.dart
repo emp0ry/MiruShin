@@ -436,6 +436,41 @@ class TrackerSyncCoordinator {
     return result;
   });
 
+  /// Reader addons can advance an active entry by one explicitly confirmed
+  /// chapter. Keep the monotonic test in the same queue as other edits.
+  Future<bool> markAddonChapterRead(MediaItem media, int chapter) =>
+      _serialMutation<bool>(() async {
+        if (media.type != MediaType.manga || chapter < 1) return false;
+        final identity = MediaIdentity.fromExternalIds({
+          ...media.externalIds,
+          'anilist_type': 'MANGA',
+        }, mediaId: media.id);
+        if (!identity.hasProviderId) return false;
+        final matches = (await _store.loadStates())
+            .where((state) => state.identity.matches(identity))
+            .toList(growable: false);
+        if (matches.length != 1) return false;
+        final current = matches.single;
+        if (current.status != AniListListStatus.current ||
+            chapter != current.progress + 1) {
+          return false;
+        }
+        final result = await _localEngine().recordMutation(
+          identity: current.identity,
+          patch: UserMediaPatch(
+            progress: chapter,
+            fields: {UserMediaField.progress},
+          ),
+          targets: _mutationAccountIds.keys.toSet(),
+          mediaItem: current.mediaItem,
+          mediaTitle: current.mediaItem.title,
+          backgroundDelivery: true,
+        );
+        if (result.pendingTargets.isNotEmpty) _scheduleDelivery();
+        _invalidateHealth();
+        return true;
+      });
+
   Future<SyncDispatchResult> pushFavorite({
     required MediaItem mediaItem,
     required bool favorite,
