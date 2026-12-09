@@ -1785,5 +1785,9 @@
   "Top genres": "主なジャンル",
   "Write a message": "メッセージを書く",
   "{date} · {count} activities": "{date} ・ アクティビティ {count} 件",
-  "Follower": "フォロワー"
+  "Follower": "フォロワー",
+  "This addon is no longer installed.": "このアドオンはすでにアンインストールされています。",
+  "The addon changed while checking for updates. Try again.": "更新の確認中にアドオンが変更されました。もう一度お試しください。",
+  "Find sources for a related anime": "関連アニメの配信ソースを探す",
+  "Your previous Sora addons are still installed. Review and enable the Legacy Engine to use them.": "以前の Sora アドオンはインストールされたままです。使用するには警告を確認し、レガシーエンジンを有効にしてください。"
 }

@@ -1785,5 +1785,9 @@
   "Top genres": "Top genres",
   "Write a message": "Write a message",
   "{date} · {count} activities": "{date} · {count} activities",
-  "Follower": "Follower"
+  "Follower": "Follower",
+  "This addon is no longer installed.": "This addon is no longer installed.",
+  "The addon changed while checking for updates. Try again.": "The addon changed while checking for updates. Try again.",
+  "Find sources for a related anime": "Find sources for a related anime",
+  "Your previous Sora addons are still installed. Review and enable the Legacy Engine to use them.": "Your previous Sora addons are still installed. Review and enable the Legacy Engine to use them."
 }

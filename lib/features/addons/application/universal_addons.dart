@@ -226,13 +226,25 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
     }
     await _change((List<NetworkAddon> entries) {
       cancellation.check();
-      return [
-        for (final NetworkAddon current in entries)
-          if (identical(current, previous))
-            updated.withEnabled(current.enabled)
-          else
-            current,
-      ];
+      final int position = entries.indexWhere(
+        (addon) => addon.key == previous.key,
+      );
+      if (position < 0) {
+        throw const AddonException('This addon is no longer installed.');
+      }
+      final current = entries[position];
+      // The enable switch keeps the inspected configuration and manifest data.
+      // Installation and another successful refresh both replace that data.
+      if (current.url != previous.url ||
+          current.allowLocal != previous.allowLocal ||
+          !identical(current.rawManifest, previous.rawManifest) ||
+          !identical(current.rawCapabilities, previous.rawCapabilities)) {
+        throw const AddonException(
+          'The addon changed while checking for updates. Try again.',
+        );
+      }
+      entries[position] = updated.withEnabled(current.enabled);
+      return entries;
     });
     ref.read(addonProtocolProvider).transport.clearCache();
   }

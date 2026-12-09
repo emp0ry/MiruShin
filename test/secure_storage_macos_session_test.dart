@@ -78,6 +78,42 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  test(
+    'addon secure writes preserve v3.0.10 tracker and Drive storage',
+    () async {
+      const storage = AppSecureStorage();
+      login.addAll({
+        AppSecureStorage.anilistAccessTokenKey: 'fixture-tracker-token',
+        AppSecureStorage.googleDriveRefreshTokenKey: 'fixture-drive-token',
+      });
+      await storage.writeAddonRegistry('fixture-registry');
+      await storage.writeAddonTorrentCompanion('fixture-companion');
+      expect(await storage.readAniListAccessToken(), 'fixture-tracker-token');
+      expect(
+        await storage.readGoogleDriveRefreshToken(),
+        'fixture-drive-token',
+      );
+      expect(await storage.readAddonRegistry(), 'fixture-registry');
+      expect(await storage.readAddonTorrentCompanion(), 'fixture-companion');
+
+      loginKeychainError = -25308;
+      await expectLater(
+        storage.writeAddonRegistry('rejected'),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(login['universalAddons.registry.v1'], 'fixture-registry');
+      expect(
+        login[AppSecureStorage.anilistAccessTokenKey],
+        'fixture-tracker-token',
+      );
+      expect(
+        login[AppSecureStorage.googleDriveRefreshTokenKey],
+        'fixture-drive-token',
+      );
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    },
+  );
+
   test('ad-hoc macOS restores AniList from the login Keychain', () async {
     final expiresAt = DateTime.utc(2100);
     final first = ProviderContainer();

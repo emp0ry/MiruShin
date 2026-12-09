@@ -48,6 +48,7 @@ class AddonTransport {
 
   final AddonFetch _fetch;
   final Map<Uri, _CachedJson> _cache = {};
+  final Map<Uri, Object> _pendingJsonWrites = {};
   int _active = 0;
 
   Future<AddonJson> json(
@@ -65,34 +66,53 @@ class AddonTransport {
       return _decode(cached.bytes);
     }
     _cache.remove(uri);
-    final AddonPayload payload = await _request(
-      uri,
-      allowLocal: allowLocal,
-      cancellation: cancellation,
-      maxBytes: 2 * 1024 * 1024,
-      accept: 'application/json',
-    );
-    final AddonJson result = _decode(payload.bytes);
+    final write = Object();
+    _pendingJsonWrites[uri] = write;
+    try {
+      final AddonPayload payload = await _request(
+        uri,
+        allowLocal: allowLocal,
+        cancellation: cancellation,
+        maxBytes: 2 * 1024 * 1024,
+        accept: 'application/json',
+      );
+      final AddonJson result = _decode(payload.bytes);
+      // A newer request or clearCache() may have invalidated this write.
+      if (identical(_pendingJsonWrites[uri], write)) {
+        _cacheJson(uri, payload, allowLocal);
+      }
+      return result;
+    } finally {
+      if (identical(_pendingJsonWrites[uri], write)) {
+        _pendingJsonWrites.remove(uri);
+      }
+    }
+  }
+
+  void _cacheJson(Uri uri, AddonPayload payload, bool allowLocal) {
     final String directives = payload.cacheControl?.toLowerCase() ?? '';
     final Match? maxAge = RegExp(
       r'(?:^|,)\s*max-age=(\d+)(?=\s*(?:,|$))',
     ).firstMatch(directives);
     final int age = int.tryParse(maxAge?.group(1) ?? '') ?? 0;
-    if (age > 0 &&
-        !directives.contains('no-store') &&
-        !directives.contains('no-cache') &&
-        payload.bytes.length <= 128 * 1024) {
-      if (_cache.length >= 64) _cache.remove(_cache.keys.first);
-      _cache[uri] = _CachedJson(
-        payload.bytes,
-        DateTime.now().add(Duration(seconds: age.clamp(0, 300))),
-        allowLocal,
-      );
+    if (age <= 0 ||
+        directives.contains('no-store') ||
+        directives.contains('no-cache') ||
+        payload.bytes.length > 128 * 1024) {
+      return;
     }
-    return result;
+    if (_cache.length >= 64) _cache.remove(_cache.keys.first);
+    _cache[uri] = _CachedJson(
+      payload.bytes,
+      DateTime.now().add(Duration(seconds: age.clamp(0, 300))),
+      allowLocal,
+    );
   }
 
-  void clearCache() => _cache.clear();
+  void clearCache() {
+    _cache.clear();
+    _pendingJsonWrites.clear();
+  }
 
   Future<String> text(
     Uri uri, {

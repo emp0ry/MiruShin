@@ -6,6 +6,7 @@ path. An addon can run on the developer’s infrastructure or on a server the us
 operates, including a user-authorized LAN host. The app does not need a Stremio
 account or an official Stremio service.
 
+[Beta maintainer checklist](final-beta.md) ·
 [Phase 4 maintainer checklist](phase-4.md) ·
 [Integration guide](phase-3.md) ·
 [Phase 2 implementation guide](phase-2.md) ·

@@ -56,6 +56,61 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'a slow response cannot repopulate refreshed or cleared addon JSON',
+    () async {
+      final requests = <Completer<AddonPayload>>[];
+      final transport = AddonTransport(
+        fetch:
+            (
+              uri, {
+              required allowLocal,
+              required cancellation,
+              required maxBytes,
+              required accept,
+            }) {
+              final request = Completer<AddonPayload>();
+              requests.add(request);
+              return request.future;
+            },
+      );
+      AddonPayload payload(
+        String title, {
+        String cacheControl = 'max-age=60',
+      }) => AddonPayload(
+        Uint8List.fromList(utf8.encode(jsonEncode({'title': title}))),
+        cacheControl: cacheControl,
+      );
+      final uri = Uri.https('addon.example', '/catalog.json');
+      Future<AddonJson> read({bool refresh = false}) => transport.json(
+        uri,
+        allowLocal: false,
+        cancellation: AddonCancellation(),
+        refresh: refresh,
+      );
+
+      final old = read();
+      final refreshed = read(refresh: true);
+      requests[1].complete(payload('fresh', cacheControl: 'no-store'));
+      expect((await refreshed)['title'], 'fresh');
+      requests[0].complete(payload('old'));
+      expect((await old)['title'], 'old');
+
+      final afterRefresh = read();
+      expect(requests, hasLength(3));
+      transport.clearCache();
+      requests[2].complete(payload('before clear'));
+      expect((await afterRefresh)['title'], 'before clear');
+
+      final afterClear = read();
+      expect(requests, hasLength(4));
+      requests[3].complete(payload('after clear'));
+      expect((await afterClear)['title'], 'after clear');
+      expect((await read())['title'], 'after clear');
+      expect(requests, hasLength(4));
+    },
+  );
+
+  test(
     'download retry refreshes signed streams and requires one exact file',
     () async {
       AddonJson stream(
@@ -580,6 +635,92 @@ void main() {
       );
       expect(reloaded.map((entry) => entry.key), ['B', 'A']);
       expect(reloaded.last.enabled, isFalse);
+    },
+  );
+
+  test(
+    'manifest refresh retains an enabled-state change and rejects a replaced configuration',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final manifests = <Completer<AddonPayload>>[];
+      final container = ProviderContainer(
+        overrides: [
+          addonProtocolProvider.overrideWithValue(
+            AddonProtocol(
+              AddonTransport(
+                fetch:
+                    (
+                      uri, {
+                      required allowLocal,
+                      required cancellation,
+                      required maxBytes,
+                      required accept,
+                    }) async {
+                      if (uri.path.endsWith('/manifest.json')) {
+                        final result = Completer<AddonPayload>();
+                        manifests.add(result);
+                        return result.future;
+                      }
+                      throw const AddonException(
+                        'Fixture only supports the standard protocol.',
+                        status: 404,
+                      );
+                    },
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(universalAddonsProvider.notifier);
+      await container.read(universalAddonsProvider.future);
+      final url = Uri.https('addon.example', '/manifest.json', {
+        'configuration': 'original',
+      });
+      AddonPayload manifest(String version) => AddonPayload(
+        Uint8List.fromList(
+          utf8.encode(jsonEncode({..._manifest, 'version': version})),
+        ),
+      );
+      final initial = controller.inspect(
+        url.toString(),
+        allowLocal: false,
+        cancellation: AddonCancellation(),
+      );
+      manifests[0].complete(manifest('1.0.0'));
+      final addon = await initial;
+      await controller.install(addon);
+
+      final refresh = controller.refresh(addon, AddonCancellation());
+      await controller.setEnabled(addon.key, false);
+      manifests[1].complete(manifest('1.1.0'));
+      await refresh;
+      final disabled = (await container.read(
+        universalAddonsProvider.future,
+      )).single;
+      expect(disabled.manifest.version, '1.1.0');
+      expect(disabled.enabled, isFalse);
+
+      final stale = controller.refresh(disabled, AddonCancellation());
+      final checked = expectLater(stale, throwsA(isA<AddonException>()));
+      final newUrl = url.replace(
+        queryParameters: {'configuration': 'replacement'},
+      );
+      final next = controller.inspect(
+        newUrl.toString(),
+        allowLocal: false,
+        cancellation: AddonCancellation(),
+      );
+      manifests[3].complete(manifest('2.0.0'));
+      await controller.install(await next);
+      manifests[2].complete(manifest('1.2.0'));
+      await checked;
+      final replaced = (await container.read(
+        universalAddonsProvider.future,
+      )).single;
+      expect(replaced.url, newUrl);
+      expect(replaced.manifest.version, '2.0.0');
+      expect(replaced.enabled, isFalse);
     },
   );
 }

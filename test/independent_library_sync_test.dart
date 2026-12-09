@@ -122,12 +122,13 @@ Future<void> edit(
 
 class Adapter
     implements TrackerProviderAdapter, AcknowledgingTrackerProviderAdapter {
-  Adapter(this.source, {List<UserMediaState>? entries})
-    : entries = entries ?? [sample(source: source)];
+  Adapter(this.source, {List<UserMediaState>? entries, String? accountId})
+    : accountId = accountId ?? source.name,
+      entries = entries ?? [sample(source: source)];
   @override
   final TrackerSource source;
   @override
-  String get accountId => source.name;
+  final String accountId;
   List<UserMediaState> entries;
   final applied = <SyncJournalEntry>[];
   final delivered = Completer<void>();
@@ -153,7 +154,9 @@ class Adapter
   @override
   Future<List<UserMediaState>> fetchMangaList() async {
     if (!mangaEntered.isCompleted) mangaEntered.complete();
-    return [];
+    return entries
+        .where((state) => state.identity.mediaKind == 'manga')
+        .toList();
   }
 
   @override
@@ -227,7 +230,7 @@ Future<TrackerSyncCoordinator> coordinator(
 
 void main() {
   test(
-    'verified addon manga progress journals offline and rejects conflicting IDs',
+    'verified addon manga progress retries on reconnect and rejects conflicting IDs',
     () async {
       final repo = memory();
       final fixture = sample(kind: 'manga');
@@ -243,20 +246,29 @@ void main() {
         ...fixture.toJson(),
         'mediaItem': manga.toJson(),
       });
-      await approve(repo, TrackerSource.anilist);
+      const viewerId = '1';
+      await repo.approveProviderAccount(
+        provider: TrackerSource.anilist.name,
+        accountId: viewerId,
+      );
       await repo.reconcileProviderSnapshot(
         source: TrackerSource.anilist,
-        accountId: TrackerSource.anilist.name,
+        accountId: viewerId,
         mediaKind: 'manga',
         remote: [state],
         journal: const [],
         propagationTargets: const {},
         completeSnapshot: true,
       );
-      final adapter = Adapter(TrackerSource.anilist, entries: [state]);
+      final adapter = Adapter(
+        TrackerSource.anilist,
+        entries: [state],
+        accountId: viewerId,
+      );
+      var online = false;
       final sync = await coordinator(repo, {
         TrackerSource.anilist: adapter,
-      }, beforeTrackerNetwork: () async => false);
+      }, beforeTrackerNetwork: () async => online);
 
       expect(await sync.markAddonChapterRead(manga, 5), isFalse);
       expect(
@@ -279,6 +291,14 @@ void main() {
       await sync.flushPending();
       expect(adapter.applied, isEmpty);
       expect((await repo.loadJournal()).single.patch.progress, 4);
+
+      online = true;
+      await sync.flushPending();
+      expect(adapter.applied.single.patch.progress, 4);
+      expect(adapter.entries.single.progress, 4);
+      expect(await repo.loadJournal(), isEmpty);
+      await sync.flushPending();
+      expect(adapter.applied, hasLength(1));
     },
   );
 

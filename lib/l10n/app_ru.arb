@@ -1790,5 +1790,9 @@
   "Top genres": "Популярные жанры",
   "Write a message": "Напишите сообщение",
   "{date} · {count} activities": "{date} · Действий: {count}",
-  "Follower": "Подписчик"
+  "Follower": "Подписчик",
+  "This addon is no longer installed.": "Это дополнение больше не установлено.",
+  "The addon changed while checking for updates. Try again.": "Дополнение изменилось во время проверки обновлений. Повторите попытку.",
+  "Find sources for a related anime": "Найти источники для связанного аниме",
+  "Your previous Sora addons are still installed. Review and enable the Legacy Engine to use them.": "Ваши дополнения Sora по-прежнему установлены. Прочитайте предупреждение и включите прежний движок, чтобы использовать их."
 }
