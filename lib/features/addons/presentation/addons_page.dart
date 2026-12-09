@@ -76,7 +76,10 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                 title: Text(context.t('Enable Legacy Engine')),
                 subtitle: Text(
                   context.t(
-                    'Your installed Sora addons and their settings are preserved.',
+                    state.installed.isNotEmpty &&
+                            access.value?.reviewed == false
+                        ? 'Your previous Sora addons are still installed. Review and enable the Legacy Engine to use them.'
+                        : 'Your installed Sora addons and their settings are preserved.',
                   ),
                 ),
                 onChanged: access.isLoading || state.loading
@@ -112,6 +115,8 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                       },
               ),
             if (enabled) _AddonHero(state: state),
+            if (!enabled)
+              if (state.error case final String error) Text(context.t(error)),
             const SizedBox(height: AppSpacing.lg),
             if (state.installed.isNotEmpty || enabled)
               _InstalledAddons(state: state),

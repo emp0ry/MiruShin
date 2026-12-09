@@ -7,13 +7,15 @@ import 'universal_addons.dart';
 Future<List<Uri>> addonChapterPages(
   AddonLibrary library,
   AddonMedia media,
-  String chapter,
-) async {
+  String chapter, {
+  bool refresh = false,
+}) async {
   final result = await library.resource(
     'pages',
     media.type,
     chapter,
     extended: true,
+    refresh: refresh,
   );
   final urls = result['pages'];
   if (result['chapterId'] != chapter ||

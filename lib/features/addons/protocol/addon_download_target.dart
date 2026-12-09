@@ -7,6 +7,7 @@ typedef AddonDownloadTarget = ({
   String mediaId,
   String videoId,
   String sourceId,
+  String? videoFingerprint,
 });
 
 AddonDownloadTarget? parseAddonDownloadTarget(Map<String, Object?> data) {
@@ -15,6 +16,7 @@ AddonDownloadTarget? parseAddonDownloadTarget(Map<String, Object?> data) {
   final Object? media = data['media'];
   final Object? video = data['video'];
   final Object? source = data['source'];
+  final Object? fingerprint = data['videoFingerprint'];
   if (addon is! String ||
       !RegExp(r'^[a-f0-9]{64}$').hasMatch(addon) ||
       type is! String ||
@@ -33,6 +35,10 @@ AddonDownloadTarget? parseAddonDownloadTarget(Map<String, Object?> data) {
     mediaId: media,
     videoId: video,
     sourceId: source,
+    videoFingerprint:
+        fingerprint is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(fingerprint)
+        ? fingerprint
+        : null,
   );
 }
 

@@ -9,6 +9,60 @@ import 'package:mirushin/features/addons/data/sora_addon_store.dart';
 import 'package:mirushin/features/addons/domain/sora_models.dart';
 
 void main() {
+  test('copied release registry uses its own files after relocation', () async {
+    final directory = await Directory.systemTemp.createTemp('sora_copy_');
+    addTearDown(() => directory.delete(recursive: true));
+    final original = await Directory('${directory.path}/original').create();
+    final backup = await Directory('${directory.path}/backup').create();
+    final dio = Dio()
+      ..httpClientAdapter = _FakeAdapter({
+        'https://example.com/addon.json': _manifest(version: '1.0.0'),
+        'https://example.com/module.js': 'const origin = "release";',
+      });
+    final release = SoraAddonStore(
+      dio: dio,
+      supportDirectoryProvider: () async => original,
+    );
+    final addon = await release.installFromPreview(
+      await release.previewFromUrl('https://example.com/addon.json'),
+    );
+    final sourceRegistry = File('${original.path}/sora_addons/registry.json');
+    final savedRegistry = await sourceRegistry.readAsString();
+    final target = Directory('${backup.path}/sora_addons/${addon.id}');
+    await target.create(recursive: true);
+    final targetRegistry = File('${target.parent.path}/registry.json');
+    await sourceRegistry.copy(targetRegistry.path);
+    await File(addon.manifestPath).copy('${target.path}/manifest.json');
+    await File(
+      '${target.path}/module.js',
+    ).writeAsString('const origin = "copy";');
+
+    final copy = SoraAddonStore(
+      dio: dio,
+      supportDirectoryProvider: () async => backup,
+    );
+    final restored = (await copy.loadInstalled()).single;
+    expect(restored.id, addon.id);
+    expect(restored.enabled, addon.enabled);
+    expect(restored.order, addon.order);
+    expect(await copy.readScript(restored), contains('copy'));
+    expect(await targetRegistry.readAsString(), savedRegistry);
+    await File(restored.scriptPath).delete();
+    await expectLater(
+      copy.readScript(restored),
+      throwsA(isA<SoraAddonException>()),
+    );
+
+    await targetRegistry.writeAsString('{"addons": [');
+    await expectLater(
+      copy.setEnabled(addon.id, false),
+      throwsA(isA<SoraAddonException>()),
+    );
+    expect(await targetRegistry.readAsString(), '{"addons": [');
+    expect(await sourceRegistry.readAsString(), savedRegistry);
+    expect(await File(addon.scriptPath).readAsString(), contains('release'));
+  });
+
   test(
     'store installs, updates, removes, and preserves old copy on failure',
     () async {

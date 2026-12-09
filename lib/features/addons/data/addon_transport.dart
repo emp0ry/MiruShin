@@ -64,6 +64,7 @@ class AddonTransport {
         cached.expires.isAfter(DateTime.now())) {
       return _decode(cached.bytes);
     }
+    _cache.remove(uri);
     final AddonPayload payload = await _request(
       uri,
       allowLocal: allowLocal,

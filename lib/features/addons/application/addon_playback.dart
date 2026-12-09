@@ -73,6 +73,7 @@ class AddonPlayback {
     AddonEpisode episode, {
     List<String>? videoIds,
     MediaItem? libraryItem,
+    bool refresh = false,
   }) async {
     final AddonRating episodeRating = AddonContentPolicy.rating(
       media.extended ? episode.data['classification'] : null,
@@ -103,10 +104,11 @@ class AddonPlayback {
         ? [(addon: owner, videoId: episode.id, streams: embedded)]
         : await Future.wait([
             for (final NetworkAddon addon in eligible)
-              _findStreams(addon, media.type, ids),
+              _findStreams(addon, media.type, ids, refresh: refresh),
           ]);
     final List<MediaServer> servers = [];
     final List<Uri> external = [];
+    final subtitleResponses = <String, List<AddonJson>>{};
     var unsupported = 0;
     for (final source in sources) {
       final NetworkAddon addon = source.addon;
@@ -116,6 +118,7 @@ class AddonPlayback {
         addon,
         media.type,
         videoId,
+        refresh: refresh,
       );
       for (final AddonJson streamData in source.streams.take(50)) {
         final AddonStream stream = AddonStream(streamData);
@@ -220,14 +223,17 @@ class AddonPlayback {
                         ),
                   )
                   .take(4)) {
-            for (final AddonJson subtitle in await _list(
+            final requestKey = jsonEncode([provider.key, videoId, extras]);
+            final entries = subtitleResponses[requestKey] ??= await _list(
               provider,
               'subtitles',
               media.type,
               videoId,
               'subtitles',
               extras: extras,
-            )) {
+              refresh: refresh,
+            );
+            for (final AddonJson subtitle in entries) {
               _addSubtitle(provider, subtitle, subtitleUrls, subtitles);
             }
           }
@@ -255,6 +261,9 @@ class AddonPlayback {
                       mediaId: media.id,
                       videoId: videoId,
                       sourceId: key,
+                      videoFingerprint: viaTorrent
+                          ? null
+                          : _downloadFingerprint(url, stream.hints, release),
                     )
                   : null,
               streamType: switch (url.path.toLowerCase()) {
@@ -343,20 +352,61 @@ class AddonPlayback {
       'type': target.mediaType,
       'name': target.mediaId,
     }, expectedType: target.mediaType);
-    final media = await _library(addon).metadata(preview, extended: false);
-    final result = await AddonPlayback(
-      protocol,
-      [addon],
-      cancellation,
-      torrentCompanion: torrentCompanion,
-    ).resolve(addon, media, AddonEpisode(target.videoId, '', 1, 1, const {}));
-    return result.item?.servers
-        .where((server) => server.addonDownload == target)
-        .firstOrNull;
+    final media = await _library(
+      addon,
+    ).metadata(preview, extended: false, refresh: true);
+    final result =
+        await AddonPlayback(
+          protocol,
+          [addon],
+          cancellation,
+          torrentCompanion: torrentCompanion,
+        ).resolve(
+          addon,
+          media,
+          AddonEpisode(target.videoId, '', 1, 1, const {}),
+          refresh: true,
+        );
+    final servers = result.item?.servers ?? const <MediaServer>[];
+    final exact = servers.where(
+      (server) =>
+          server.addonDownload?.sourceId == target.sourceId &&
+          (target.videoFingerprint == null ||
+              server.addonDownload?.videoFingerprint ==
+                  target.videoFingerprint),
+    );
+    if (exact.isNotEmpty) return exact.length == 1 ? exact.single : null;
+    final fingerprint = target.videoFingerprint;
+    if (fingerprint == null) return null;
+    final matching = servers.where(
+      (server) => server.addonDownload?.videoFingerprint == fingerprint,
+    );
+    return matching.length == 1 ? matching.single : null;
+  }
+
+  static String? _downloadFingerprint(
+    Uri url,
+    AddonJson hints,
+    String release,
+  ) {
+    final hash = addonText(hints['videoHash'])?.toLowerCase();
+    final size = int.tryParse(hints['videoSize']?.toString() ?? '');
+    if (hash == null ||
+        !RegExp(r'^[a-f0-9]{16}$').hasMatch(hash) ||
+        size == null ||
+        size <= 0) {
+      return null;
+    }
+    return _key([url.origin, hash, '$size', release]);
   }
 
   Future<({NetworkAddon addon, String videoId, List<AddonJson> streams})>
-  _findStreams(NetworkAddon addon, String type, List<String> videoIds) async {
+  _findStreams(
+    NetworkAddon addon,
+    String type,
+    List<String> videoIds, {
+    required bool refresh,
+  }) async {
     for (final String id in videoIds) {
       cancellation.check();
       if (!addon.manifest.supports('stream', type, id)) continue;
@@ -366,6 +416,7 @@ class AddonPlayback {
         type,
         id,
         'streams',
+        refresh: refresh,
       );
       if (streams.isNotEmpty) {
         return (addon: addon, videoId: id, streams: streams);
@@ -408,10 +459,19 @@ class AddonPlayback {
   Future<List<AddonJson>> _streamDetails(
     NetworkAddon addon,
     String type,
-    String id,
-  ) async {
+    String id, {
+    required bool refresh,
+  }) async {
     if (addon.capabilities?.versions['streamDetails'] != 1) return const [];
-    return _list(addon, 'stream-details', type, id, 'streams', extended: true);
+    return _list(
+      addon,
+      'stream-details',
+      type,
+      id,
+      'streams',
+      extended: true,
+      refresh: refresh,
+    );
   }
 
   Future<List<AddonJson>> _list(
@@ -422,11 +482,17 @@ class AddonPlayback {
     String field, {
     bool extended = false,
     Map<String, String> extras = const {},
+    bool refresh = false,
   }) async {
     try {
-      final AddonJson data = await _library(
-        addon,
-      ).resource(resource, type, id, extended: extended, extras: extras);
+      final AddonJson data = await _library(addon).resource(
+        resource,
+        type,
+        id,
+        extended: extended,
+        extras: extras,
+        refresh: refresh,
+      );
       return addonObjects(data[field]);
     } on AddonException {
       return const [];

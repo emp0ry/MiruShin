@@ -31,6 +31,7 @@ class MediaIdentity {
 
   bool matches(MediaIdentity other) {
     if (scope == other.scope && id == other.id) return true;
+    if (_conflictingMalAliases || other._conflictingMalAliases) return false;
     var matched = false;
     for (final String provider in providers) {
       final String? first = providerId(provider);
@@ -41,6 +42,11 @@ class MediaIdentity {
     }
     return matched;
   }
+
+  bool get _conflictingMalAliases =>
+      externalIds['mal'] != null &&
+      externalIds['myanimelist'] != null &&
+      externalIds['mal'] != externalIds['myanimelist'];
 }
 
 class EpisodeMapping {

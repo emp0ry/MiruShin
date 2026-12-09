@@ -63,11 +63,111 @@ void main() {
         'mal': '91',
         'imdb': 'tt12',
       });
-      expect(identity.videoIds(1, 3), ['mal:91:3']);
+      expect(identity.videoIds(1, 3), isEmpty);
       expect(identity.videoIds(0, 3), isEmpty);
       expect(identity.videoIds(2, 3), isEmpty);
     },
   );
+
+  test('anime relations keep separate IDs and entry episode numbers', () {
+    Map<String, Object> relation(
+      String name,
+      int id,
+      int count, {
+      String format = 'TV',
+      String? mal,
+    }) => {
+      'name': name,
+      'seasonNumber': 1,
+      'episodeCount': count,
+      'format': format,
+      'externalIds': {'anilist': '$id', 'mal': ?mal},
+    };
+    final anime = MediaItem.fromJson({
+      'type': 'anime',
+      'id': 'anilist:100',
+      'title': 'Fixture',
+      'episodeCount': 12,
+      'externalIds': {'anilist': '100', 'mal': '700'},
+      'seasons': [
+        relation('Localized sequel, second cour', 101, 12, mal: '701'),
+        relation('Standalone OVA', 120, 2, format: 'OVA'),
+        relation('Movie', 130, 1, format: 'MOVIE'),
+        relation('Conflicting remake', 140, 12, mal: '741'),
+        relation('Another remake', 141, 12, mal: '741'),
+        relation('Parent duplicate', 100, 12),
+      ],
+    });
+    final entries = relatedAnimeAddonEntries(anime);
+    expect(entries.map((item) => item.id), [
+      'anilist:101',
+      'anilist:120',
+      'anilist:130',
+    ]);
+    final sequel = LibraryAddonIdentity(
+      entries.first,
+      establishedAddonIds(entries.first),
+    );
+    expect(sequel.videoIds(1, 2), ['anilist:101:2', 'mal:701:2']);
+    expect(sequel.videoIds(2, 2), isEmpty);
+    final ova = LibraryAddonIdentity(
+      entries[1],
+      establishedAddonIds(entries[1]),
+    );
+    expect(ova.videoIds(1, 1), ['anilist:120:1']);
+    final movie = LibraryAddonIdentity(
+      entries.last,
+      establishedAddonIds(entries.last),
+    );
+    expect(movie.videoType, 'movie');
+    expect(movie.videoIds(1, 1), ['anilist:130']);
+  });
+
+  test('identity keeps explicit specials and rejects namespace conflicts', () {
+    final series = MediaItem.fromJson({
+      'type': 'series',
+      'id': 'tmdb:tv:128',
+      'title': 'Fixture series',
+      'externalIds': {'imdb': 'tt0012'},
+    });
+    final identity = LibraryAddonIdentity(series, establishedAddonIds(series));
+    expect(identity.videoIds(0, 3), ['tt0012:0:3', 'tmdb:128:0:3']);
+    expect(identity.videoIds(2, 2), ['tt0012:2:2', 'tmdb:128:2:2']);
+    expect(
+      establishedAddonIds(
+        series.copyWith(
+          externalIds: {'tmdb': '128', 'tmdb_media_type': 'movie'},
+        ),
+      ),
+      isEmpty,
+    );
+    final movie = MediaItem.fromJson({
+      'type': 'movie',
+      'id': 'imdb:tt0013',
+      'title': 'Fixture movie',
+    });
+    expect(establishedAddonIds(movie), {'imdb': 'tt0013'});
+    expect(
+      establishedAddonIds(movie.copyWith(externalIds: {'imdb': 'tt0014'})),
+      isEmpty,
+    );
+    final anime = MediaItem.fromJson({
+      'type': 'anime',
+      'id': 'anilist:11',
+      'title': 'Alternate title',
+      'externalIds': {
+        'mal': '41',
+        'myanimelist': '42',
+        'shikimori': '19',
+        'kitsu': '81',
+      },
+    });
+    expect(establishedAddonIds(anime), {
+      'anilist': '11',
+      'shikimori': '19',
+      'kitsu': '81',
+    });
+  });
 
   test(
     'native guarded downloader resumes verified media and rejects live HLS',

@@ -71,6 +71,10 @@ class File extends FileSystemEntity {
     return this;
   }
 
+  Future<File> rename(String newPath) async {
+    throw UnsupportedError('File rename requires a native filesystem.');
+  }
+
   Future<File> writeAsBytes(List<int> bytes, {bool flush = false}) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.setString(_key(path), base64Encode(bytes));
@@ -99,6 +103,12 @@ class Directory extends FileSystemEntity {
   }
 
   Future<Directory> create({bool recursive = false}) async => this;
+
+  Future<Directory> createTemp([String? prefix]) async {
+    throw UnsupportedError(
+      'Temporary directories require a native filesystem.',
+    );
+  }
 
   @override
   Future<Directory> delete({bool recursive = false}) async {

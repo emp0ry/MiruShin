@@ -26,7 +26,8 @@ final libraryAddonIdentityProvider = FutureProvider.autoDispose
           if (value == null) continue;
           try {
             final Map<String, Object?>? response = await anime
-                .fetchAniZipMappings(provider, value);
+                .fetchAniZipMappings(provider, value)
+                .timeout(const Duration(seconds: 2));
             if (response != null) {
               final Map<String, String> mapped = {
                 for (final (String name, String field) in [
@@ -79,6 +80,7 @@ final libraryAddonIdentityProvider = FutureProvider.autoDispose
           when tmdb != null &&
               ids['tmdb'] != null &&
               ids['imdb'] == null &&
+              !conflictingAddonIds(item).contains('imdb') &&
               (item.type != MediaType.anime ||
                   (identity.kind == TmdbMediaKind.movie &&
                       item.externalIds['anilist_format'] == 'MOVIE'))) {
@@ -96,7 +98,7 @@ Map<String, String> establishedAddonIds(MediaItem item) {
   final tracking.MediaIdentity identity = tracking
       .MediaIdentity.fromExternalIds(item.externalIds, mediaId: item.id);
   final TmdbMediaIdentity? tmdb = TmdbMediaIdentity.fromMediaItem(item);
-  final String imdb = item.externalIds['imdb'] ?? '';
+  final String imdb = item.externalIds['imdb'] ?? _imdbFromMediaId(item.id);
   final int? kitsu = int.tryParse(
     item.externalIds['kitsu'] ??
         (item.id.startsWith('kitsu:') ? item.id.split(':').last : ''),
@@ -104,7 +106,8 @@ Map<String, String> establishedAddonIds(MediaItem item) {
   final conflicts = conflictingAddonIds(item);
   return {
     if (identity.anilistId case final int id) 'anilist': id.toString(),
-    if (identity.malId case final int id) 'mal': id.toString(),
+    if ((identity.malId ?? _malAlias(item)) case final int id)
+      'mal': id.toString(),
     if (identity.shikimoriId case final int id) 'shikimori': id.toString(),
     if (tmdb != null) 'tmdb': tmdb.id.toString(),
     if (kitsu != null && kitsu > 0) 'kitsu': kitsu.toString(),
@@ -114,21 +117,123 @@ Map<String, String> establishedAddonIds(MediaItem item) {
 
 Set<String> conflictingAddonIds(MediaItem item) {
   final parts = item.id.split(':');
-  if (parts.length < 2 ||
-      !const {
+  final conflicts = <String>{};
+  final malAlias = _malAlias(item);
+  final declaredMal = int.tryParse(item.externalIds['mal'] ?? '');
+  final canonicalImdb = _imdbFromMediaId(item.id);
+  final declaredImdb = item.externalIds['imdb'];
+  if (canonicalImdb.isNotEmpty &&
+      declaredImdb != null &&
+      canonicalImdb != declaredImdb) {
+    conflicts.add('imdb');
+  }
+  if (malAlias != null && declaredMal != null && malAlias != declaredMal) {
+    conflicts.add('mal');
+  }
+  if (parts.length >= 2 &&
+      const {
         'anilist',
         'mal',
         'shikimori',
         'kitsu',
         'tmdb',
       }.contains(parts.first)) {
-    return const {};
+    final canonical = int.tryParse(parts.last);
+    final declared =
+        int.tryParse(item.externalIds[parts.first] ?? '') ??
+        (parts.first == 'mal' ? malAlias : null);
+    if (canonical != null && declared != null && canonical != declared) {
+      conflicts.add(parts.first);
+    }
   }
-  final canonical = int.tryParse(parts.last);
-  final declared = int.tryParse(item.externalIds[parts.first] ?? '');
-  return canonical != null && declared != null && canonical != declared
-      ? {parts.first}
-      : const {};
+  final tmdb = TmdbMediaIdentity.fromMediaItem(item);
+  if (tmdb != null) {
+    final bool movie =
+        item.type == MediaType.movie ||
+        (item.type == MediaType.anime &&
+            item.externalIds['anilist_format'] == 'MOVIE');
+    final bool tv =
+        item.type == MediaType.series ||
+        (item.type == MediaType.anime && !movie);
+    if ((movie && tmdb.kind != TmdbMediaKind.movie) ||
+        (tv && tmdb.kind != TmdbMediaKind.tv) ||
+        (parts.length == 3 &&
+            parts.first == 'tmdb' &&
+            parts[1] != tmdb.kind.name)) {
+      conflicts.add('tmdb');
+    }
+  }
+  return conflicts;
+}
+
+int? _malAlias(MediaItem item) {
+  final int? value = int.tryParse(item.externalIds['myanimelist'] ?? '');
+  return value != null && value > 0 ? value : null;
+}
+
+String _imdbFromMediaId(String id) {
+  final String value = id.startsWith('imdb:') ? id.substring(5) : id;
+  return RegExp(r'^tt\d+$').hasMatch(value) ? value : '';
+}
+
+/// Anime relation entries have their own episode numbering and tracker IDs.
+List<MediaItem> relatedAnimeAddonEntries(MediaItem anime) {
+  if (anime.type != MediaType.anime) return const [];
+  final Map<String, String> parentIds = establishedAddonIds(anime);
+  final entries = <MediaItem>[];
+  final counts = <String, int>{};
+  for (final MediaSeason relation in anime.seasons) {
+    final ids = establishedAddonIds(
+      MediaItem.fromJson({
+        'type': 'anime',
+        'externalIds': {
+          ...relation.externalIds,
+          if (relation.format.isNotEmpty) 'anilist_format': relation.format,
+        },
+      }),
+    );
+    final String? anilist = ids['anilist'];
+    final String? mal = ids['mal'];
+    if ((anilist == null && mal == null) ||
+        (anilist != null && anilist == parentIds['anilist']) ||
+        (mal != null && mal == parentIds['mal']) ||
+        relation.name.trim().isEmpty ||
+        (relation.episodeCount <= 0 && relation.format != 'MOVIE')) {
+      continue;
+    }
+    if (anilist != null) {
+      counts.update(
+        'anilist:$anilist',
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+    }
+    if (mal != null) {
+      counts.update('mal:$mal', (count) => count + 1, ifAbsent: () => 1);
+    }
+    entries.add(
+      MediaItem.fromJson({
+        'id': anilist != null ? 'anilist:$anilist' : 'mal:$mal',
+        'type': 'anime',
+        'title': relation.name,
+        'originalTitle': relation.originalName,
+        'posterUrl': relation.posterUrl,
+        'episodeCount': relation.episodeCount,
+        'aliases': relation.aliases,
+        'externalIds': {
+          ...ids,
+          if (relation.format.isNotEmpty) 'anilist_format': relation.format,
+        },
+      }),
+    );
+  }
+  return entries
+      .where(
+        (entry) =>
+            (counts['anilist:${entry.externalIds['anilist']}'] ?? 0) <= 1 &&
+            (counts['mal:${entry.externalIds['mal']}'] ?? 0) <= 1,
+      )
+      .toList(growable: false);
 }
 
 class LibraryAddonIdentity {
@@ -144,7 +249,10 @@ class LibraryAddonIdentity {
   String get videoType => movie ? 'movie' : 'series';
 
   List<String> videoIds(int season, int episode) {
-    if (season < 0 || episode < 1 || item.type == MediaType.manga) {
+    if (season < 0 ||
+        episode < 1 ||
+        item.type == MediaType.manga ||
+        conflictingAddonIds(item).isNotEmpty) {
       return const [];
     }
     final String? imdb = ids['imdb'];

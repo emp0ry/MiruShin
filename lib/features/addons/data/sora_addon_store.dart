@@ -83,21 +83,26 @@ class SoraAddonStore {
     }
     try {
       final Object? decoded = jsonDecode(await registry.readAsString());
-      if (decoded is! Map<String, dynamic>) {
-        return <SoraInstalledAddon>[];
+      if (decoded is! Map<String, dynamic> || decoded['addons'] is! List) {
+        throw const FormatException();
       }
-      final Object? addons = decoded['addons'];
-      if (addons is! List<dynamic>) {
-        return <SoraInstalledAddon>[];
+      final List<dynamic> addons = decoded['addons'] as List<dynamic>;
+      if (addons.any(
+        (value) =>
+            value is! Map<String, dynamic> ||
+            value['id'] is! String ||
+            (value['id'] as String).trim().isEmpty,
+      )) {
+        throw const FormatException();
       }
       List<SoraInstalledAddon> installed = addons
           .whereType<Map<String, dynamic>>()
           .map(SoraInstalledAddon.fromJson)
-          .where((SoraInstalledAddon addon) => addon.id.isNotEmpty)
+          .map((addon) => _useCurrentSupportDirectory(registry.parent, addon))
           .toList();
       // Migrate: if all orders are 0, assign based on alphabetical position.
       final bool needsMigration =
-          installed.isNotEmpty &&
+          installed.length > 1 &&
           installed.every((SoraInstalledAddon a) => a.order == 0);
       if (needsMigration) {
         installed.sort(
@@ -108,7 +113,6 @@ class SoraAddonStore {
           for (int i = 0; i < installed.length; i++)
             installed[i].copyWith(order: i),
         ];
-        await _saveRegistry(installed);
       } else {
         installed.sort(
           (SoraInstalledAddon a, SoraInstalledAddon b) =>
@@ -117,8 +121,28 @@ class SoraAddonStore {
       }
       return installed;
     } on Object {
-      return <SoraInstalledAddon>[];
+      throw const SoraAddonException(
+        'The Legacy addon registry could not be read. Recover it from your backup before changing addons.',
+      );
     }
+  }
+
+  SoraInstalledAddon _useCurrentSupportDirectory(
+    Directory root,
+    SoraInstalledAddon addon,
+  ) {
+    if (!RegExp(r'^[a-z0-9-]+$').hasMatch(addon.id)) return addon;
+    final String suffix = '/sora_addons/${addon.id}/';
+    String managedPath(String stored, String name) {
+      return stored.replaceAll('\\', '/').endsWith('$suffix$name')
+          ? '${root.path}/${addon.id}/$name'
+          : stored;
+    }
+
+    return addon.copyWith(
+      manifestPath: managedPath(addon.manifestPath, 'manifest.json'),
+      scriptPath: managedPath(addon.scriptPath, 'module.js'),
+    );
   }
 
   Future<SoraAddonPreview> previewFromUrl(String url) async {
@@ -610,15 +634,23 @@ class SoraAddonStore {
 
   Future<void> _saveRegistry(List<SoraInstalledAddon> addons) async {
     final File registry = await _registryFile();
-    await registry.parent.create(recursive: true);
-    await registry.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
-        'version': 1,
-        'addons': addons
-            .map((SoraInstalledAddon addon) => addon.toJson())
-            .toList(growable: false),
-      }),
-    );
+    final String content = const JsonEncoder.withIndent('  ').convert({
+      'version': 1,
+      'addons': addons.map((addon) => addon.toJson()).toList(growable: false),
+    });
+    if (kIsWeb) {
+      await registry.writeAsString(content);
+      return;
+    }
+    // Keep the previous registry readable until a complete write is ready.
+    final Directory staging = await registry.parent.createTemp('registry-');
+    try {
+      final File staged = File('${staging.path}/registry.json');
+      await staged.writeAsString(content, flush: true);
+      await staged.rename(registry.path);
+    } finally {
+      await staging.delete(recursive: true);
+    }
   }
 
   List<_SoraAddonImportCandidate> _importCandidatesFromJson(String raw) {

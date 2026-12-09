@@ -80,6 +80,7 @@ class _LibraryAddonSourcesPageState
       : (_counts.keys.firstOrNull ?? 1);
   AddonCancellation? _cancellation;
   String? _error;
+  late final List<MediaItem> _related = relatedAnimeAddonEntries(widget.item);
 
   @override
   void dispose() {
@@ -201,6 +202,8 @@ class _LibraryAddonSourcesPageState
     ref.watch(addonTorrentCompanionProvider);
     final identity = ref.watch(libraryAddonIdentityProvider(widget.item));
     final LibraryAddonIdentity? resolved = identity.value;
+    final String videoType =
+        (resolved ?? LibraryAddonIdentity(widget.item, const {})).videoType;
     final bool busy = _cancellation != null;
     final addons =
         ref
@@ -209,9 +212,7 @@ class _LibraryAddonSourcesPageState
             ?.where(
               (addon) =>
                   addon.enabled &&
-                  addon.manifest
-                      .typesFor('stream')
-                      .contains(resolved?.videoType),
+                  addon.manifest.typesFor('stream').contains(videoType),
             )
             .toList() ??
         const <NetworkAddon>[];
@@ -221,6 +222,24 @@ class _LibraryAddonSourcesPageState
         child: Column(
           children: [
             if (identity.isLoading || busy) const LinearProgressIndicator(),
+            if (_related.isNotEmpty)
+              PopupMenuButton<MediaItem>(
+                enabled: !busy,
+                tooltip: context.t('Find sources for a related anime'),
+                onSelected: (entry) => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => LibraryAddonSourcesPage(item: entry),
+                  ),
+                ),
+                itemBuilder: (_) => [
+                  for (final entry in _related)
+                    PopupMenuItem(value: entry, child: Text(entry.title)),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Text(context.t('Find sources for a related anime')),
+                ),
+              ),
             if (addons.isNotEmpty)
               PopupMenuButton<NetworkAddon>(
                 enabled: !busy,

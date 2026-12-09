@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/utils/serial_async_executor.dart';
+
 const bool legacyRuntimeIncluded = true;
 
 const bool legacyAddonBuildAvailable =
@@ -16,9 +18,14 @@ final legacyAddonAccessProvider =
     );
 
 class LegacyAddonConsent {
-  const LegacyAddonConsent({this.enabled = false, this.addonIds = const {}});
+  const LegacyAddonConsent({
+    this.enabled = false,
+    this.reviewed = false,
+    this.addonIds = const {},
+  });
 
   final bool enabled;
+  final bool reviewed;
   final Set<String> addonIds;
 
   bool allows(String id) =>
@@ -28,13 +35,16 @@ class LegacyAddonConsent {
 class LegacyAddonAccess extends AsyncNotifier<LegacyAddonConsent> {
   static const String _enabledKey = 'legacyAddons.enabled.v1';
   static const String _acknowledgedKey = 'legacyAddons.acknowledgedIds.v1';
+  final SerialAsyncExecutor _writes = SerialAsyncExecutor();
 
   @override
   Future<LegacyAddonConsent> build() async {
     if (!legacyAddonBuildAvailable) return const LegacyAddonConsent();
     final SharedPreferences prefs = await SharedPreferences.getInstance();
+    final bool? enabled = prefs.getBool(_enabledKey);
     return LegacyAddonConsent(
-      enabled: prefs.getBool(_enabledKey) ?? false,
+      enabled: enabled == true,
+      reviewed: enabled != null,
       addonIds: Set.unmodifiable(
         prefs.getStringList(_acknowledgedKey) ?? const [],
       ),
@@ -44,22 +54,35 @@ class LegacyAddonAccess extends AsyncNotifier<LegacyAddonConsent> {
   Future<void> setEnabled(
     bool value, {
     Iterable<String> acknowledged = const [],
-  }) async {
+  }) => _writes.run(() async {
     if (!legacyAddonBuildAvailable) return;
     final LegacyAddonConsent previous = await future;
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final Set<String> ids = {...previous.addonIds, ...acknowledged};
-    if (!value) state = AsyncData(LegacyAddonConsent(addonIds: ids));
+    if (!value) {
+      state = AsyncData(
+        LegacyAddonConsent(
+          reviewed: previous.reviewed,
+          addonIds: previous.addonIds,
+        ),
+      );
+    }
     if (value && !await prefs.setStringList(_acknowledgedKey, ids.toList())) {
       throw StateError('Could not save Legacy addon acknowledgment.');
     }
     if (!await prefs.setBool(_enabledKey, value)) {
       throw StateError('Could not save the Legacy Engine setting.');
     }
-    state = AsyncData(LegacyAddonConsent(enabled: value, addonIds: ids));
-  }
+    state = AsyncData(
+      LegacyAddonConsent(
+        enabled: value,
+        reviewed: true,
+        addonIds: value ? ids : previous.addonIds,
+      ),
+    );
+  });
 
-  Future<void> acknowledge(Iterable<String> addonIds) async {
+  Future<void> acknowledge(Iterable<String> addonIds) => _writes.run(() async {
     final LegacyAddonConsent current = await future;
     if (!legacyAddonBuildAvailable || !current.enabled) {
       throw StateError('Enable the Legacy Engine to authorize Legacy addons.');
@@ -69,7 +92,8 @@ class LegacyAddonAccess extends AsyncNotifier<LegacyAddonConsent> {
     if (!await prefs.setStringList(_acknowledgedKey, next.toList())) {
       throw StateError('Could not save Legacy addon acknowledgment.');
     }
-    final bool enabled = state.value?.enabled == true;
-    state = AsyncData(LegacyAddonConsent(enabled: enabled, addonIds: next));
-  }
+    state = AsyncData(
+      LegacyAddonConsent(enabled: true, reviewed: true, addonIds: next),
+    );
+  });
 }

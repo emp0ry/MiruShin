@@ -56,6 +56,104 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'download retry refreshes signed streams and requires one exact file',
+    () async {
+      AddonJson stream(
+        String ticket, {
+        bool allowed = true,
+        String hash = 'abcd1234abcd1234',
+      }) => {
+        'url': 'https://media.example.test/video.mp4?ticket=$ticket',
+        'behaviorHints': {
+          'videoHash': hash,
+          'videoSize': 330000,
+          'downloadAllowed': allowed,
+        },
+      };
+      var streams = [stream('expired')];
+      var streamRequests = 0;
+      final protocol = AddonProtocol(
+        AddonTransport(
+          fetch:
+              (
+                uri, {
+                required allowLocal,
+                required cancellation,
+                required maxBytes,
+                required accept,
+              }) async {
+                final AddonJson body;
+                String? cacheControl;
+                if (uri.path.startsWith('/stream/')) {
+                  streamRequests++;
+                  body = {'streams': streams};
+                  cacheControl = streamRequests == 1
+                      ? 'max-age=300'
+                      : 'no-store';
+                } else if (uri.path.startsWith('/meta/')) {
+                  body = {
+                    'meta': {
+                      'id': 'mock:movie',
+                      'type': 'movie',
+                      'name': 'Movie',
+                    },
+                  };
+                } else {
+                  body = {};
+                }
+                return AddonPayload(
+                  Uint8List.fromList(utf8.encode(jsonEncode(body))),
+                  cacheControl: cacheControl,
+                );
+              },
+        ),
+      );
+      final addon = NetworkAddon(
+        key: 'a' * 64,
+        url: Uri.https('addon.example.test', '/manifest.json'),
+        rawManifest: _manifest,
+        rawCapabilities: null,
+        allowLocal: false,
+      );
+      final playback = AddonPlayback(protocol, [addon], AddonCancellation());
+      final movie = AddonMedia({
+        'id': 'mock:movie',
+        'type': 'movie',
+        'name': 'Movie',
+      }, expectedType: 'movie');
+      const episode = AddonEpisode('mock:movie', 'Movie', 1, 1, {});
+      final original = (await playback.resolve(
+        addon,
+        movie,
+        episode,
+      )).item!.servers.single;
+      final target = original.addonDownload!;
+
+      streams = [stream('renewed')];
+      final refreshed = await playback.resolveDownload(target);
+      expect(refreshed?.addonMedia?.url.queryParameters['ticket'], 'renewed');
+      expect(
+        refreshed?.addonDownload?.videoFingerprint,
+        target.videoFingerprint,
+      );
+      expect(streamRequests, 2);
+      // The fresh no-store response must also evict the previously cached URL.
+      expect(
+        (await playback.resolve(addon, movie, episode)).item!.servers.single.id,
+        refreshed!.id,
+      );
+      expect(streamRequests, 3);
+
+      streams = [stream('one'), stream('two')];
+      expect(await playback.resolveDownload(target), isNull);
+      streams = [stream('expired', hash: 'abcd1234abcd1235')];
+      expect(await playback.resolveDownload(target), isNull);
+      streams = [stream('renewed', allowed: false)];
+      expect(await playback.resolveDownload(target), isNull);
+    },
+  );
+
+  test(
     'configured paths, escaped custom IDs and standard extras use the SDK route',
     () async {
       Uri? requested;

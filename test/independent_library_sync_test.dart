@@ -186,6 +186,7 @@ Future<TrackerSyncCoordinator> coordinator(
   CanonicalLibraryRepository repo,
   Map<TrackerSource, Adapter> adapters, {
   TrackerSource? authoritativeSource,
+  Future<bool> Function()? beforeTrackerNetwork,
 }) async {
   final container = ProviderContainer();
   final settings = SettingsState(
@@ -212,7 +213,7 @@ Future<TrackerSyncCoordinator> coordinator(
         authoritativeSource: authoritativeSource,
       ),
       settings: settings,
-      beforeTrackerNetwork: () async => true,
+      beforeTrackerNetwork: beforeTrackerNetwork ?? () async => true,
       adapterFactory: (source) async => adapters[source],
     ),
   );
@@ -225,6 +226,62 @@ Future<TrackerSyncCoordinator> coordinator(
 }
 
 void main() {
+  test(
+    'verified addon manga progress journals offline and rejects conflicting IDs',
+    () async {
+      final repo = memory();
+      final fixture = sample(kind: 'manga');
+      final manga = MediaItem.fromJson({
+        ...fixture.mediaItem.toJson(),
+        'type': 'manga',
+        'externalIds': {
+          ...fixture.mediaItem.externalIds,
+          'anilist_type': 'MANGA',
+        },
+      });
+      final state = UserMediaState.fromJson({
+        ...fixture.toJson(),
+        'mediaItem': manga.toJson(),
+      });
+      await approve(repo, TrackerSource.anilist);
+      await repo.reconcileProviderSnapshot(
+        source: TrackerSource.anilist,
+        accountId: TrackerSource.anilist.name,
+        mediaKind: 'manga',
+        remote: [state],
+        journal: const [],
+        propagationTargets: const {},
+        completeSnapshot: true,
+      );
+      final adapter = Adapter(TrackerSource.anilist, entries: [state]);
+      final sync = await coordinator(repo, {
+        TrackerSource.anilist: adapter,
+      }, beforeTrackerNetwork: () async => false);
+
+      expect(await sync.markAddonChapterRead(manga, 5), isFalse);
+      expect(
+        await sync.markAddonChapterRead(
+          manga.copyWith(externalIds: {...manga.externalIds, 'mal': '999'}),
+          4,
+        ),
+        isFalse,
+      );
+      final concurrent = await Future.wait([
+        sync.markAddonChapterRead(manga, 4),
+        sync.markAddonChapterRead(manga, 4),
+      ]);
+      expect(concurrent, [true, false]);
+      expect((await repo.loadTrackingStates()).single.progress, 4);
+      expect(
+        (await repo.loadTrackingStates()).single.status,
+        AniListListStatus.current,
+      );
+      await sync.flushPending();
+      expect(adapter.applied, isEmpty);
+      expect((await repo.loadJournal()).single.patch.progress, 4);
+    },
+  );
+
   Future<CanonicalLibraryRepository> sourceLibrary() async {
     final repo = memory();
     await ingest(repo, TrackerSource.anilist, [sample()], followCatalog: true);

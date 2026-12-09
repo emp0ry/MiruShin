@@ -446,13 +446,28 @@ class TrackerSyncCoordinator {
           'anilist_type': 'MANGA',
         }, mediaId: media.id);
         if (!identity.hasProviderId) return false;
+        final canonicalId = MediaIdentity.fromExternalIds(
+          const {},
+          mediaId: media.id,
+        );
+        if (TrackerSource.values.any((provider) {
+          final canonical = canonicalId.idFor(provider);
+          return canonical != null && canonical != identity.idFor(provider);
+        })) {
+          return false;
+        }
         final matches = (await _store.loadStates())
             .where((state) => state.identity.matches(identity))
             .toList(growable: false);
         if (matches.length != 1) return false;
         final current = matches.single;
         if (current.status != AniListListStatus.current ||
-            chapter != current.progress + 1) {
+            chapter != current.progress + 1 ||
+            TrackerSource.values.any((provider) {
+              final incoming = identity.idFor(provider);
+              final stored = current.identity.idFor(provider);
+              return incoming != null && stored != null && incoming != stored;
+            })) {
           return false;
         }
         final result = await _localEngine().recordMutation(

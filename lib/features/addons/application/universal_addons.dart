@@ -337,6 +337,7 @@ class AddonLibrary {
   Future<AddonMedia> metadata(
     AddonMedia preview, {
     required bool extended,
+    bool refresh = false,
   }) async {
     if (!extended &&
         !addon.manifest.supports('meta', preview.type, preview.id)) {
@@ -347,6 +348,7 @@ class AddonLibrary {
       preview.type,
       preview.id,
       extended: extended,
+      refresh: refresh,
     );
     final Object? value = response['meta'];
     if (value is! AddonJson || value['id'] != preview.id) {
@@ -371,6 +373,7 @@ class AddonLibrary {
     String id, {
     bool extended = false,
     Map<String, String> extras = const {},
+    bool refresh = false,
   }) {
     if (!addon.enabled || !allows(const [])) {
       throw const AddonException('Enable this addon to use it.');
@@ -384,6 +387,7 @@ class AddonLibrary {
       cancellation: cancellation,
       extras: extras,
       extended: extended,
+      refresh: refresh,
     );
   }
 }

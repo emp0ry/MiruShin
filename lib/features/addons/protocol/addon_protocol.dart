@@ -252,6 +252,7 @@ class AddonProtocol {
     required AddonCancellation cancellation,
     Map<String, String> extras = const {},
     bool extended = false,
+    bool refresh = false,
   }) {
     final String extraPath = extras.isEmpty
         ? ''
@@ -263,6 +264,7 @@ class AddonProtocol {
       addonEndpoint(manifest, path),
       allowLocal: allowLocal,
       cancellation: cancellation,
+      refresh: refresh,
     );
   }
 }

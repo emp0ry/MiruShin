@@ -256,6 +256,8 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
             'media': target.mediaId,
             'video': target.videoId,
             'source': target.sourceId,
+            if (target.videoFingerprint case final String fingerprint)
+              'videoFingerprint': fingerprint,
           },
         },
         createdAt: now,
@@ -1079,13 +1081,18 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       'name': item.media.title,
     }, expectedType: type);
     try {
-      final title = await library.metadata(preview, extended: true);
+      final title = await library.metadata(
+        preview,
+        extended: true,
+        refresh: true,
+      );
       final chapters = addonObjects(
         (await library.resource(
           'chapters',
           type,
           id,
           extended: true,
+          refresh: true,
         ))['chapters'],
       );
       final matches = chapters
@@ -1101,7 +1108,12 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
           'The addon does not offer this chapter for download.',
         );
       }
-      final pages = await addonChapterPages(library, title, chapter);
+      final pages = await addonChapterPages(
+        library,
+        title,
+        chapter,
+        refresh: true,
+      );
       check();
       final dir = await _store.ensureEpisodeDir(root, item);
       await DownloadedChapter.save(
