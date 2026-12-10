@@ -444,7 +444,14 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
               child: Row(
                 spacing: AppSpacing.sm,
                 children: [
-                  for (final protocol in [null, ..._AddonProtocol.values])
+                  for (final protocol in [
+                    null,
+                    ..._AddonProtocol.values.where(
+                      (value) =>
+                          value != _AddonProtocol.legacy ||
+                          legacyAddonBuildAvailable,
+                    ),
+                  ])
                     ChoiceChip(
                       label: Text(context.t(protocol?.label ?? 'All')),
                       selected: _protocol == protocol,
@@ -1055,6 +1062,15 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
         document is! Map ||
         network == null ||
         (document['addons'] is List && (document['addons'] as List).isNotEmpty);
+    if (kIsWeb && legacy && (network is! List || network.isEmpty)) {
+      _showSnack(
+        context,
+        context.t(
+          'Web imports Stremio and MiruShin Extended addons. Legacy Sora files are unavailable.',
+        ),
+      );
+      return;
+    }
     var imported = 0;
     var failed = 0;
     if (legacy &&
@@ -1104,7 +1120,12 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
             'count': imported,
             'failed': failed,
           });
-    _showSnack(context, message);
+    _showSnack(
+      context,
+      kIsWeb && legacy
+          ? '$message. ${context.t('Legacy Sora addons were skipped on Web.')}'
+          : message,
+    );
   } on Object catch (error) {
     if (context.mounted) {
       _showSnack(
@@ -1603,7 +1624,9 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     }
     if (!legacyAddonBuildAvailable) {
       throw const AddonException(
-        'Enter the addon URL ending in /manifest.json.',
+        kIsWeb
+            ? 'Legacy Sora addons are unavailable on Web. Enter a Stremio or MiruShin Extended manifest URL.'
+            : 'Enter the addon URL ending in /manifest.json.',
       );
     }
     final result = await ref
@@ -1633,7 +1656,8 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
       return;
     }
     final current = _preview;
-    if (current == null ||
+    if (kIsWeb ||
+        current == null ||
         !await confirmLegacyAddon(context, action: 'Install Legacy addon') ||
         !mounted) {
       return;

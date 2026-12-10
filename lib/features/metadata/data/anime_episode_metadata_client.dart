@@ -141,14 +141,22 @@ class AnimeEpisodeMetadataClient {
     final Map<String, Object?>? body = await _fetchAniZipDocument(queryKey, id);
     final Object? mappings = body?['mappings'];
     if (mappings is! Map<String, Object?>) return null;
-    final String anchor = provider == 'anilist'
-        ? 'anilistId'
-        : provider == 'mal'
-        ? 'malId'
-        : 'kitsuId';
-    return int.tryParse(mappings[anchor]?.toString() ?? '') == id
-        ? mappings
-        : null;
+    const aliases = {
+      'anilist': 'anilistId',
+      'mal': 'malId',
+      'kitsu': 'kitsuId',
+    };
+    final normalized = <String, Object?>{};
+    for (final entry in aliases.entries) {
+      final snake = int.tryParse(
+        mappings[queryKeys[entry.key]]?.toString() ?? '',
+      );
+      final camel = int.tryParse(mappings[entry.value]?.toString() ?? '');
+      if (snake != null && camel != null && snake != camel) continue;
+      final mapped = snake ?? camel;
+      if (mapped != null && mapped > 0) normalized[entry.value] = mapped;
+    }
+    return normalized[aliases[provider]] == id ? normalized : null;
   }
 
   Future<Map<String, Object?>?> _fetchAniZipDocument(String key, int id) async {

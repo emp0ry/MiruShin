@@ -1377,57 +1377,60 @@ class _TrackerConnectionsSection extends ConsumerWidget {
                 })
               : context.t('No active AniList account'),
           subtitle: context.t(
-            'MAL and Shikimori connections belong to this AniList account and switch with it.',
+            kIsWeb
+                ? 'Your Shikimori connection switches with this AniList account.'
+                : 'MAL and Shikimori connections belong to this AniList account and switch with it.',
           ),
         ),
         const SizedBox(height: AppSpacing.xl),
-        // MyAnimeList
-        SettingsRow(
-          title: 'MyAnimeList',
-          subtitle: settings.hasMalSession
-              ? (settings.malViewerName ?? context.t('Connected'))
-              : context.t('Not connected'),
-          trailing: _TrackerConnectButton(
-            connected: settings.hasMalSession,
-            onConnect: () => loginMal(context, ref),
-            onDisconnect: () async {
-              await controller.disconnectMal();
-              ref.invalidate(trackerAnimeListProvider);
-            },
-          ),
-        ),
-        SettingsRow(
-          title: context.t('Use custom MyAnimeList credentials'),
-          trailing: CompactSwitch(
-            value: settings.malUseCustomCredentials,
-            onChanged: controller.setMalUseCustomCredentials,
-          ),
-        ),
-        if (settings.malUseCustomCredentials) ...<Widget>[
+        if (!kIsWeb) ...<Widget>[
           SettingsRow(
-            title: context.t('MyAnimeList Client ID (Desktop)'),
-            subtitle: context.t(
-              'From the MAL app whose redirect is the localhost callback.',
-            ),
-            trailing: _TextSettingField(
-              initialValue: settings.malCustomClientIdDesktop,
-              hintText: '0a1b2c3d...',
-              onChanged: controller.setMalCustomClientIdDesktop,
+            title: 'MyAnimeList',
+            subtitle: settings.hasMalSession
+                ? (settings.malViewerName ?? context.t('Connected'))
+                : context.t('Not connected'),
+            trailing: _TrackerConnectButton(
+              connected: settings.hasMalSession,
+              onConnect: () => loginMal(context, ref),
+              onDisconnect: () async {
+                await controller.disconnectMal();
+                ref.invalidate(trackerAnimeListProvider);
+              },
             ),
           ),
           SettingsRow(
-            title: context.t('MyAnimeList Client ID (Mobile)'),
-            subtitle: context.t(
-              'From the MAL app whose redirect is app://mirushin/auth.',
-            ),
-            trailing: _TextSettingField(
-              initialValue: settings.malCustomClientIdMobile,
-              hintText: '0a1b2c3d...',
-              onChanged: controller.setMalCustomClientIdMobile,
+            title: context.t('Use custom MyAnimeList credentials'),
+            trailing: CompactSwitch(
+              value: settings.malUseCustomCredentials,
+              onChanged: controller.setMalUseCustomCredentials,
             ),
           ),
+          if (settings.malUseCustomCredentials) ...<Widget>[
+            SettingsRow(
+              title: context.t('MyAnimeList Client ID (Desktop)'),
+              subtitle: context.t(
+                'From the MAL app whose redirect is the localhost callback.',
+              ),
+              trailing: _TextSettingField(
+                initialValue: settings.malCustomClientIdDesktop,
+                hintText: '0a1b2c3d...',
+                onChanged: controller.setMalCustomClientIdDesktop,
+              ),
+            ),
+            SettingsRow(
+              title: context.t('MyAnimeList Client ID (Mobile)'),
+              subtitle: context.t(
+                'From the MAL app whose redirect is app://mirushin/auth.',
+              ),
+              trailing: _TextSettingField(
+                initialValue: settings.malCustomClientIdMobile,
+                hintText: '0a1b2c3d...',
+                onChanged: controller.setMalCustomClientIdMobile,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.xl),
         ],
-        const SizedBox(height: AppSpacing.xl),
         // Shikimori
         SettingsRow(
           title: 'Shikimori',
@@ -1443,34 +1446,36 @@ class _TrackerConnectionsSection extends ConsumerWidget {
             },
           ),
         ),
-        SettingsRow(
-          title: context.t('Use custom Shikimori credentials'),
-          trailing: CompactSwitch(
-            value: settings.shikimoriUseCustomCredentials,
-            onChanged: controller.setShikimoriUseCustomCredentials,
-          ),
-        ),
-        if (settings.shikimoriUseCustomCredentials) ...<Widget>[
+        if (!kIsWeb) ...<Widget>[
           SettingsRow(
-            title: context.t('Shikimori Client ID'),
-            trailing: _TextSettingField(
-              initialValue: settings.shikimoriCustomClientId,
-              hintText: '0a1b2c3d...',
-              onChanged: controller.setShikimoriCustomClientId,
+            title: context.t('Use custom Shikimori credentials'),
+            trailing: CompactSwitch(
+              value: settings.shikimoriUseCustomCredentials,
+              onChanged: controller.setShikimoriUseCustomCredentials,
             ),
           ),
-          SettingsRow(
-            title: context.t('Shikimori Client Secret'),
-            subtitle: context.t(
-              'Stored in secure platform storage. Do not commit secrets.',
+          if (settings.shikimoriUseCustomCredentials) ...<Widget>[
+            SettingsRow(
+              title: context.t('Shikimori Client ID'),
+              trailing: _TextSettingField(
+                initialValue: settings.shikimoriCustomClientId,
+                hintText: '0a1b2c3d...',
+                onChanged: controller.setShikimoriCustomClientId,
+              ),
             ),
-            trailing: _TextSettingField(
-              initialValue: settings.shikimoriCustomClientSecret,
-              hintText: '••••••••',
-              obscureText: true,
-              onChanged: controller.setShikimoriCustomClientSecret,
+            SettingsRow(
+              title: context.t('Shikimori Client Secret'),
+              subtitle: context.t(
+                'Stored in secure platform storage. Do not commit secrets.',
+              ),
+              trailing: _TextSettingField(
+                initialValue: settings.shikimoriCustomClientSecret,
+                hintText: '••••••••',
+                obscureText: true,
+                onChanged: controller.setShikimoriCustomClientSecret,
+              ),
             ),
-          ),
+          ],
         ],
       ],
     );

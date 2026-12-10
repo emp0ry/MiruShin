@@ -1877,5 +1877,17 @@
   "No enabled addon returned a playable stream for this episode.": "Включённые аддоны не нашли доступных потоков для этого эпизода.",
   "Open addon catalog or enter a video ID": "Открыть каталог аддона или ввести ID видео",
   "{count} chapter": "Главы · {count}",
-  "{count} chapters": "Главы · {count}"
+  "{count} chapters": "Главы · {count}",
+  "Web imports Stremio and MiruShin Extended addons. Legacy Sora files are unavailable.": "В веб-версии можно импортировать аддоны Stremio и MiruShin Extended. Файлы Legacy Sora недоступны.",
+  "Legacy Sora files are unavailable on Web.": "Файлы Legacy Sora недоступны в веб-версии.",
+  "Legacy Sora addons were skipped on Web.": "Аддоны Legacy Sora пропущены в веб-версии.",
+  "Legacy Sora addons are unavailable on Web. Enter a Stremio or MiruShin Extended manifest URL.": "Legacy Sora недоступен в веб-версии. Введите URL манифеста Stremio или MiruShin Extended.",
+  "Your Shikimori connection switches with this AniList account.": "Подключение Shikimori относится к этому аккаунту AniList и переключается вместе с ним.",
+  "Open Shikimori in your browser to connect your account.": "Откройте Shikimori в браузере, чтобы подключить аккаунт.",
+  "Waiting for Shikimori. Return to MiruShin after approving access.": "Ожидаем Shikimori. Разрешите доступ и вернитесь в MiruShin.",
+  "Shikimori sign-in was declined.": "Доступ к аккаунту Shikimori отклонён.",
+  "Shikimori sign-in expired. Open the browser again.": "Сеанс входа в Shikimori истёк. Откройте браузер снова.",
+  "Shikimori browser sign-in is unavailable.": "Вход в Shikimori через браузер недоступен.",
+  "Could not connect your Shikimori account.": "Не удалось подключить аккаунт Shikimori.",
+  "Open Google in your browser to connect Drive.": "Откройте Google в браузере, чтобы подключить Drive."
 }

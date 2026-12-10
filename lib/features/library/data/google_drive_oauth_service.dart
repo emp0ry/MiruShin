@@ -142,7 +142,9 @@ class GoogleDriveOAuthService {
     return bundle;
   }
 
-  Future<GoogleDriveDeviceAuthorization> requestDeviceAuthorization() async {
+  Future<GoogleDriveDeviceAuthorization> requestDeviceAuthorization({
+    bool browser = false,
+  }) async {
     final String codeVerifier = generateCodeVerifier();
     final Response<dynamic> response = await _postWorker(
       url: AppConstants.googleOAuthProxyUrl,
@@ -151,6 +153,7 @@ class GoogleDriveOAuthService {
         'provider': 'google',
         'action': 'device_code',
         'platform': 'tv',
+        if (browser) 'browser': 'true',
         'code_challenge': codeChallenge(codeVerifier),
       },
     );
@@ -168,6 +171,10 @@ class GoogleDriveOAuthService {
     if (deviceCode.isEmpty ||
         verificationUri == null ||
         !verificationUri.hasScheme ||
+        (browser &&
+            (verificationUri.scheme != 'https' ||
+                verificationUri.host != 'accounts.google.com' ||
+                verificationUri.userInfo.isNotEmpty)) ||
         expiresIn <= 0) {
       throw StateError('Unexpected Google OAuth device-code response.');
     }
@@ -183,6 +190,7 @@ class GoogleDriveOAuthService {
 
   Future<GoogleDriveTokenBundle> pollDeviceAuthorization({
     required GoogleDriveDeviceAuthorization authorization,
+    bool browser = false,
     bool Function()? isCancelled,
     Future<void> Function(Duration duration)? wait,
   }) async {
@@ -221,10 +229,17 @@ class GoogleDriveOAuthService {
         final GoogleDriveTokenBundle bundle = GoogleDriveTokenBundle.fromJson(
           data,
         );
-        if (bundle.accessToken.isEmpty || bundle.refreshToken.isEmpty) {
-          throw StateError('Google OAuth did not return offline access.');
+        if (bundle.accessToken.isEmpty ||
+            (!browser && bundle.refreshToken.isEmpty)) {
+          throw StateError('Google OAuth did not return the required access.');
         }
-        return bundle;
+        return browser
+            ? GoogleDriveTokenBundle(
+                accessToken: bundle.accessToken,
+                refreshToken: '',
+                expiresAt: bundle.expiresAt,
+              )
+            : bundle;
       } on GoogleDriveOAuthException catch (error) {
         if (error.code == 'authorization_pending') continue;
         if (error.code == 'slow_down') {

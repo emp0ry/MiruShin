@@ -17,6 +17,17 @@ void main() {
       );
     });
 
+    test('uses the Worker handoff on Web regardless of GIS support', () {
+      expect(
+        chooseGoogleDriveLoginRoute(
+          isAndroidTv: false,
+          nativeSupported: true,
+          isWeb: true,
+        ),
+        GoogleDriveLoginRoute.device,
+      );
+    });
+
     test('uses desktop PKCE when native sign-in is unavailable', () {
       expect(
         chooseGoogleDriveLoginRoute(isAndroidTv: false, nativeSupported: false),

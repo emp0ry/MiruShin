@@ -24,8 +24,9 @@ enum GoogleDriveLoginRoute { device, native, desktop }
 GoogleDriveLoginRoute chooseGoogleDriveLoginRoute({
   required bool isAndroidTv,
   required bool nativeSupported,
+  bool isWeb = false,
 }) {
-  if (isAndroidTv) return GoogleDriveLoginRoute.device;
+  if (isAndroidTv || isWeb) return GoogleDriveLoginRoute.device;
   if (nativeSupported) return GoogleDriveLoginRoute.native;
   return GoogleDriveLoginRoute.desktop;
 }
@@ -34,6 +35,7 @@ Future<void> loginGoogleDrive(BuildContext context, WidgetRef ref) async {
   final GoogleDriveLoginRoute route = chooseGoogleDriveLoginRoute(
     isAndroidTv: TvPlatform.isAndroidTv,
     nativeSupported: GoogleDriveNativeAuthService.isSupported,
+    isWeb: kIsWeb,
   );
   if (route == GoogleDriveLoginRoute.device) {
     await _loginGoogleDriveDevice(context, ref);
@@ -116,11 +118,11 @@ Future<void> _loginGoogleDriveDevice(
   WidgetRef ref,
 ) async {
   if (!AppConstants.googleOAuthTvConfigured) {
-    throw StateError('Google TV OAuth is not configured in this build.');
+    throw StateError('Google browser sign-in is not configured in this build.');
   }
   final GoogleDriveOAuthService service = GoogleDriveOAuthService();
   final GoogleDriveDeviceAuthorization authorization = await service
-      .requestDeviceAuthorization();
+      .requestDeviceAuthorization(browser: kIsWeb);
   if (!context.mounted) return;
   final GoogleDriveTokenBundle? tokens =
       await showDialog<GoogleDriveTokenBundle>(
@@ -165,11 +167,12 @@ class _GoogleDriveDeviceDialogState extends State<_GoogleDriveDeviceDialog> {
       final GoogleDriveTokenBundle tokens = await widget.service
           .pollDeviceAuthorization(
             authorization: widget.authorization,
+            browser: kIsWeb,
             isCancelled: () => _cancelled,
           );
       if (mounted) Navigator.of(context).pop(tokens);
     } on Object catch (error) {
-      debugPrint('Google Drive TV sign-in failed: $error');
+      debugPrint('Google Drive browser sign-in failed: ${error.runtimeType}');
       if (mounted && !_cancelled) setState(() => _error = error);
     }
   }
@@ -189,37 +192,44 @@ class _GoogleDriveDeviceDialogState extends State<_GoogleDriveDeviceDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text(
-              context.t(
-                'Scan the QR code with your phone, allow access, then return to MiruShin.',
+            if (kIsWeb)
+              Text(context.t('Open Google in your browser to connect Drive.'))
+            else ...[
+              Text(
+                context.t(
+                  'Scan the QR code with your phone, allow access, then return to MiruShin.',
+                ),
+                textAlign: TextAlign.center,
               ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(10),
-                child: QrImageView(data: verificationUri.toString(), size: 176),
-              ),
-            ),
-            const SizedBox(height: 12),
-            SelectableText(
-              verificationUri.toString(),
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            if (widget.authorization.userCode.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 12),
-              SelectableText(
-                widget.authorization.userCode,
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 3,
+              const SizedBox(height: 16),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: QrImageView(
+                    data: verificationUri.toString(),
+                    size: 176,
+                  ),
                 ),
               ),
+              const SizedBox(height: 12),
+              SelectableText(
+                verificationUri.toString(),
+                style: Theme.of(context).textTheme.bodyLarge,
+              ),
+              if (widget.authorization.userCode.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 12),
+                SelectableText(
+                  widget.authorization.userCode,
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 3,
+                  ),
+                ),
+              ],
             ],
             const SizedBox(height: 12),
             if (_error == null) ...<Widget>[
@@ -236,21 +246,41 @@ class _GoogleDriveDeviceDialogState extends State<_GoogleDriveDeviceDialog> {
         ),
       ),
       actions: <Widget>[
-        TextButton.icon(
-          onPressed: () => Clipboard.setData(
-            ClipboardData(
-              text: widget.authorization.userCode.isNotEmpty
-                  ? widget.authorization.userCode
-                  : widget.authorization.verificationUri.toString(),
+        if (kIsWeb)
+          FilledButton.icon(
+            onPressed: _error == null
+                ? () async {
+                    final launched = await launchUrl(
+                      verificationUri,
+                      mode: LaunchMode.externalApplication,
+                      webOnlyWindowName: '_blank',
+                    );
+                    if (!launched && mounted) {
+                      setState(
+                        () => _error = StateError('Browser did not open.'),
+                      );
+                    }
+                  }
+                : null,
+            icon: const Icon(Icons.open_in_new_rounded),
+            label: Text(context.t('Open login page')),
+          )
+        else
+          TextButton.icon(
+            onPressed: () => Clipboard.setData(
+              ClipboardData(
+                text: widget.authorization.userCode.isNotEmpty
+                    ? widget.authorization.userCode
+                    : widget.authorization.verificationUri.toString(),
+              ),
+            ),
+            icon: const Icon(Icons.copy_rounded),
+            label: Text(
+              widget.authorization.userCode.isNotEmpty
+                  ? context.t('Copy code')
+                  : context.t('Copy link'),
             ),
           ),
-          icon: const Icon(Icons.copy_rounded),
-          label: Text(
-            widget.authorization.userCode.isNotEmpty
-                ? context.t('Copy code')
-                : context.t('Copy link'),
-          ),
-        ),
         TextButton(
           onPressed: () {
             _cancelled = true;

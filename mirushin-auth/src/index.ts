@@ -1,7 +1,7 @@
 import { handleWatchParty } from './watch-party';
 import {
 	aniListAuthorizeUrl, aniListConfigured, anilistProofPattern, aniListTokenPattern,
-	openAniListToken, sealAniListToken, type AniListEnv,
+	openAniListToken, sealAniListToken, openLoginResult, sealLoginResult, type AniListEnv,
 } from './anilist';
 export { AniListLoginSession } from './anilist';
 
@@ -39,6 +39,7 @@ const MAL_MOBILE_REDIRECT_URI = 'app://mirushin/auth';
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const SHIKIMORI_BROWSER_STATE_PREFIX = 'shikimori_web_';
 const GOOGLE_DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const GOOGLE_DESKTOP_REDIRECT_URI = 'http://127.0.0.1:28375/';
 const GOOGLE_TV_REDIRECT_URI = 'https://auth.emp0ry.com/callback';
@@ -131,7 +132,7 @@ async function hasValidAppProof(request: Request, url: URL, env: Env): Promise<b
 function html(body: string, status = 200): Response {
 	return new Response(body, {
 		status,
-		headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8' },
+		headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
 	});
 }
 
@@ -156,11 +157,15 @@ function googleTvSessionKey(state: string): string {
 	return `google-oauth:${state}`;
 }
 
-async function callbackPage(url: URL, env: Env): Promise<Response> {
+async function callbackPage(request: Request, url: URL, env: Env): Promise<Response> {
 	const code = url.searchParams.get('code')?.trim() ?? '';
 	const state = url.searchParams.get('state')?.trim() ?? '';
 	const error = url.searchParams.get('error')?.trim() ?? '';
 	const errorDescription = url.searchParams.get('error_description')?.trim() ?? '';
+
+	if (state.startsWith(SHIKIMORI_BROWSER_STATE_PREFIX)) {
+		return shikimoriBrowserCallback(request, state, code, !!error, env);
+	}
 
 	if (state.startsWith(GOOGLE_TV_STATE_PREFIX)) {
 		const key = googleTvSessionKey(state);
@@ -182,7 +187,7 @@ async function callbackPage(url: URL, env: Env): Promise<Response> {
 <title>MiruShin connected</title>
 <body style="font-family: system-ui; padding: 24px; line-height: 1.5;">
   <h1>Google Drive connected</h1>
-  <p>You can close this page and return to MiruShin on your TV.</p>
+  <p>You can close this page and return to MiruShin.</p>
 </body>
 `);
 	}
@@ -245,22 +250,102 @@ function malAuthorize(url: URL, env: Env): Response {
 	return Response.redirect(authUrl.toString(), 302);
 }
 
-function shikimoriAuthorize(url: URL, env: Env): Response {
-	const state = url.searchParams.get('state')?.trim() || 'shikimori';
-	const clientId = (env.SHIKIMORI_CLIENT_ID ?? '').trim();
-	const redirectUri = (env.SHIKIMORI_REDIRECT_URI ?? '').trim();
-
-	if (!clientId) return json({ error: 'missing_shikimori_client_id' }, 500);
-	if (!redirectUri) return json({ error: 'missing_shikimori_redirect_uri' }, 500);
-
+function shikimoriAuthorizeUrl(env: Env, state: string): URL {
 	const authUrl = new URL(SHIKIMORI_AUTHORIZE_URL);
 	authUrl.searchParams.set('response_type', 'code');
-	authUrl.searchParams.set('client_id', clientId);
-	authUrl.searchParams.set('redirect_uri', redirectUri);
+	authUrl.searchParams.set('client_id', env.SHIKIMORI_CLIENT_ID.trim());
+	authUrl.searchParams.set('redirect_uri', env.SHIKIMORI_REDIRECT_URI.trim());
 	authUrl.searchParams.set('scope', 'user_rates');
 	authUrl.searchParams.set('state', state);
+	return authUrl;
+}
 
-	return Response.redirect(authUrl.toString(), 302);
+async function shikimoriAuthorize(url: URL, env: Env): Promise<Response> {
+	const state = url.searchParams.get('state')?.trim() || 'shikimori';
+	if (state.startsWith(SHIKIMORI_BROWSER_STATE_PREFIX)) return shikimoriBrowserAuthorize(url, env);
+	if (!env.SHIKIMORI_CLIENT_ID?.trim()) return json({ error: 'missing_shikimori_client_id' }, 500);
+	if (!env.SHIKIMORI_REDIRECT_URI?.trim()) return json({ error: 'missing_shikimori_redirect_uri' }, 500);
+	return Response.redirect(shikimoriAuthorizeUrl(env, state).toString(), 302);
+}
+
+function validShikimoriBrowserState(state: string): boolean {
+	return state.startsWith(SHIKIMORI_BROWSER_STATE_PREFIX) &&
+		anilistProofPattern.test(state.slice(SHIKIMORI_BROWSER_STATE_PREFIX.length));
+}
+
+function shikimoriBrowserCookie(state: string, value: string, seconds: number): string {
+	return '__Host-mirushin-' + state + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + seconds;
+}
+
+function shikimoriBrowserConfigured(env: Env): boolean {
+	return !!env.SHIKIMORI_CLIENT_ID?.trim() && !!env.SHIKIMORI_CLIENT_SECRET?.trim() &&
+		!!env.SHIKIMORI_REDIRECT_URI?.trim();
+}
+
+function shikimoriEncryptionSecret(env: Env): string {
+	return 'mirushin-shikimori-login-v1:' + env.SHIKIMORI_CLIENT_SECRET.trim();
+}
+
+async function shikimoriBrowserCallback(
+	request: Request, state: string, code: string, denied: boolean, env: Env,
+): Promise<Response> {
+	if (!validShikimoriBrowserState(state) || !shikimoriBrowserConfigured(env) ||
+		(!denied && (!code || code.length > 4096))) {
+		return html('<h1>Shikimori sign-in failed</h1><p>Start again in MiruShin.</p>', 400);
+	}
+	const prefix = '__Host-mirushin-' + state + '=';
+	const proof = request.headers.get('Cookie')?.split(';').map(cookie => cookie.trim())
+		.find(cookie => cookie.startsWith(prefix))?.slice(prefix.length);
+	if (!proof || !anilistProofPattern.test(proof)) {
+		return html('<h1>Shikimori sign-in expired</h1><p>Start again in MiruShin.</p>', 403);
+	}
+	const result = denied ? null : await sealLoginResult(shikimoriEncryptionSecret(env), state, code, 300);
+	if (!await env.ANILIST_LOGIN.getByName(state).complete(proof, result)) {
+		return html('<h1>Shikimori sign-in expired</h1><p>Start again in MiruShin.</p>', 403);
+	}
+	const page = html('<h1>Shikimori sign-in</h1><p>Return to MiruShin to finish signing in. You can close this tab.</p>');
+	page.headers.set('Set-Cookie', shikimoriBrowserCookie(state, '', 0));
+	page.headers.set('Referrer-Policy', 'no-referrer');
+	return page;
+}
+
+function shikimoriBrowserError(error: string, status: number): Response {
+	return Response.json({ error }, { status, headers: authResponseHeaders });
+}
+
+async function shikimoriBrowserAuthorize(url: URL, env: Env): Promise<Response> {
+	if (!shikimoriBrowserConfigured(env)) return shikimoriBrowserError('shikimori_not_configured', 503);
+	const state = url.searchParams.get('state') ?? '';
+	const challenge = url.searchParams.get('challenge') ?? '';
+	if (!validShikimoriBrowserState(state) || !anilistProofPattern.test(challenge)) {
+		return shikimoriBrowserError('invalid_session', 400);
+	}
+	const proof = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+	if (!await env.ANILIST_LOGIN.getByName(state).start(challenge, proof)) return shikimoriBrowserError('invalid_session', 409);
+	return new Response(null, {
+		status: 302,
+		headers: {
+			...authResponseHeaders,
+			Location: shikimoriAuthorizeUrl(env, state).toString(),
+			'Set-Cookie': shikimoriBrowserCookie(state, proof, 300),
+		},
+	});
+}
+
+async function shikimoriBrowserToken(body: Record<string, unknown>, env: Env): Promise<Response> {
+	if (!shikimoriBrowserConfigured(env)) return shikimoriBrowserError('shikimori_not_configured', 503);
+	const { state, verifier } = body;
+	if (typeof state !== 'string' || !validShikimoriBrowserState(state) ||
+		typeof verifier !== 'string' || !anilistProofPattern.test(verifier)) return shikimoriBrowserError('invalid_session', 400);
+	const session = await env.ANILIST_LOGIN.getByName(state).redeem(verifier);
+	if ('error' in session) return shikimoriBrowserError(session.error, session.status);
+	let code: string;
+	try {
+		code = await openLoginResult(shikimoriEncryptionSecret(env), state, session.token);
+	} catch {
+		return shikimoriBrowserError('session_expired', 410);
+	}
+	return shikimoriToken({ grant_type: 'authorization_code', code }, env);
 }
 
 async function malToken(payload: Record<string, unknown>, env: Env): Promise<Response> {
@@ -389,10 +474,13 @@ function googleCredentials(env: Env, platform: GooglePlatform): { clientId: stri
 			};
 }
 
+function bytesToBase64Url(bytes: Uint8Array): string {
+	return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}
+
 async function sha256Base64Url(value: string): Promise<string> {
 	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-	const binary = String.fromCharCode(...new Uint8Array(digest));
-	return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+	return bytesToBase64Url(new Uint8Array(digest));
 }
 
 function payloadString(payload: Record<string, unknown>, key: string, maxLength: number): string {
@@ -438,7 +526,7 @@ async function googleDeviceCode(payload: Record<string, unknown>, env: Env): Pro
 	authorizeUrl.searchParams.set('scope', GOOGLE_DRIVE_APPDATA_SCOPE);
 	authorizeUrl.searchParams.set('code_challenge', codeChallenge);
 	authorizeUrl.searchParams.set('code_challenge_method', 'S256');
-	authorizeUrl.searchParams.set('access_type', 'offline');
+	authorizeUrl.searchParams.set('access_type', payload.browser === 'true' ? 'online' : 'offline');
 	authorizeUrl.searchParams.set('prompt', 'consent');
 	authorizeUrl.searchParams.set('state', state);
 
@@ -663,7 +751,7 @@ export default {
 		if (watchParty) return watchParty;
 
 		if (request.method === 'GET' && url.pathname === '/callback') {
-			return callbackPage(url, env);
+			return callbackPage(request, url, env);
 		}
 
 		if (request.method === 'GET' && url.pathname === '/mal/authorize') {
@@ -691,6 +779,9 @@ export default {
 			if (payload.action === 'device_code') return googleDeviceCode(payload, env);
 			if (payload.action === 'token') return googleToken(payload, env);
 			return json({ error: 'unsupported_google_action' }, 400);
+		}
+		if (payload.provider === 'shikimori' && payload.action === 'browser_login') {
+			return shikimoriBrowserToken(payload, env);
 		}
 		return shikimoriToken(payload, env);
 	},

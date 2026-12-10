@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,10 +21,11 @@ class LibrarySyncSourceRow extends ConsumerWidget {
         'Only this catalog can update your local anime and manga library. MiruShin sends local changes to every connected catalog. If this source is unavailable, your local library is kept.',
       ),
       trailing: DropdownButton<TrackerSource>(
-        value: source,
+        value: kIsWeb && source == TrackerSource.mal ? null : source,
         items: [
           for (final provider in TrackerSource.values)
-            DropdownMenuItem(value: provider, child: Text(provider.label)),
+            if (!kIsWeb || provider != TrackerSource.mal)
+              DropdownMenuItem(value: provider, child: Text(provider.label)),
         ],
         onChanged: (value) {
           if (value != null && value != source) {

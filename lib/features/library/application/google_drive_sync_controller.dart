@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -543,7 +544,7 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
     final bool configured = _googleDriveConfigured;
     bool connected;
     String? accessToken;
-    if (configured && GoogleDriveNativeAuthService.isSupported) {
+    if (configured && !kIsWeb && GoogleDriveNativeAuthService.isSupported) {
       final String? storedToken = await _storedAccessToken();
       final String refreshToken =
           (await _storage.readGoogleDriveRefreshToken()) ?? '';
@@ -1906,7 +1907,7 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
     // Older native sessions may not have a refresh token. Probe the platform
     // SDK only as a last resort so re-signed/containerized mobile builds never
     // pay a four-second native-auth timeout on every Drive checkpoint.
-    if (GoogleDriveNativeAuthService.isSupported) {
+    if (!kIsWeb && GoogleDriveNativeAuthService.isSupported) {
       try {
         final String? nativeToken = await const GoogleDriveNativeAuthService()
             .restoreAccessToken()

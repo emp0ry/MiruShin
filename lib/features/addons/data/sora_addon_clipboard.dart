@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:super_clipboard/super_clipboard.dart';
@@ -95,6 +96,11 @@ class SoraAddonClipboardReader {
       }
     }
     if (namedReaders.isNotEmpty) {
+      if (kIsWeb) {
+        throw const SoraAddonException(
+          'Legacy Sora files are unavailable on Web.',
+        );
+      }
       if (namedReaders.length != 2) {
         throw const SoraAddonException(
           'Clipboard must contain exactly one .json file and one .js file.',

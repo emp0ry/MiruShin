@@ -204,7 +204,7 @@ Configure OAuth apps with these redirect URLs:
 
 - Shikimori: `https://auth.emp0ry.com/callback`
 - AniList browser client: `https://auth.emp0ry.com/anilist/callback`
-- Google Web client (Android TV QR handoff): `https://auth.emp0ry.com/callback`
+- Google Web client (web browser and Android TV QR handoff): `https://auth.emp0ry.com/callback`
 - MAL desktop app: `http://localhost:28373/token`
 - MAL mobile app: `app://mirushin/auth`
 

@@ -11,6 +11,7 @@ import 'package:mirushin/features/downloads/data/download_engine.dart';
 import 'package:mirushin/features/downloads/data/download_integrity.dart';
 import 'package:mirushin/features/downloads/data/downloaded_chapter.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
+import 'package:mirushin/features/metadata/data/anime_episode_metadata_client.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 
 List<int> _box(String type, List<int> payload) => [
@@ -31,6 +32,46 @@ Uint8List _mp4({bool external = false}) {
 }
 
 void main() {
+  test(
+    'AniZip snake-case mapping yields the verified Kitsu video ID',
+    () async {
+      final mappings = <String, Object?>{
+        'anilist_id': 21,
+        'mal_id': 21,
+        'kitsu_id': 12,
+        'imdb_id': 'tt0388629',
+      };
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              expect(options.queryParameters, {'anilist_id': 21});
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: {'mappings': mappings},
+                ),
+              );
+            },
+          ),
+        );
+      final client = AnimeEpisodeMetadataClient(dio: dio);
+      final result = await client.fetchAniZipMappings('anilist', 21);
+      expect(result, {'anilistId': 21, 'malId': 21, 'kitsuId': 12});
+      final item = MediaItem.fromJson({'id': 'anilist:21', 'type': 'anime'});
+      final identity = LibraryAddonIdentity(item, {
+        'anilist': '21',
+        'kitsu': '${result!['kitsuId']}',
+      });
+      expect(identity.videoIds(1, 9).first, 'kitsu:12:9');
+      expect(identity.videoIds(2, 9), isEmpty);
+
+      mappings['anilistId'] = 999;
+      expect(await client.fetchAniZipMappings('anilist', 21), isNull);
+    },
+  );
+
   test('ongoing anime uses entry-local airing or explicit episode metadata', () {
     final today = DateTime.utc(2026, 12, 10);
     final anime = MediaItem.fromJson({

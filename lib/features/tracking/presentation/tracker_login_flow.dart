@@ -11,6 +11,7 @@ import '../../../app/navigation/app_page_transition.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../settings/application/settings_state.dart';
 import '../application/tracker_library_provider.dart';
+import '../data/browser_oauth_handoff.dart';
 import '../data/mal_api_client.dart';
 import '../data/mal_oauth_service.dart';
 import '../data/oauth_code_listener.dart';
@@ -28,6 +29,7 @@ bool get _isMobile =>
 /// Launches the MyAnimeList OAuth2 (authorization code + PKCE) flow and, on
 /// success, stores the tokens and refreshes the tracker library.
 Future<void> loginMal(BuildContext context, WidgetRef ref) async {
+  if (kIsWeb) return;
   final SettingsController controller = ref.read(settingsProvider.notifier);
   final SettingsState settings = ref.read(settingsProvider);
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
@@ -136,30 +138,40 @@ Future<void> loginShikimori(BuildContext context, WidgetRef ref) async {
 
   var failureMessage = 'Could not authorize Shikimori in the browser.';
   try {
-    final OAuthCodeResult? result = await _obtainAuthCode(
-      context: context,
-      authUri: authUri,
-      redirectUri: redirectUri,
-      desktopPort: AppConstants.shikimoriDesktopCallbackPort,
-      title: context.t('Shikimori Login'),
-      expectedState: oauthState,
-      manualCodeEntry: customCredentials && !_isMobile,
-      oobCodePathPrefix: customCredentials
-          ? AppConstants.shikimoriOobCodePathPrefix
-          : null,
-      allowMissingState: customCredentials,
-    );
-    if (result == null) {
-      messenger.showSnackBar(SnackBar(content: Text(canceledMessage)));
-      return;
+    final OAuthTokenBundle tokens;
+    if (kIsWeb) {
+      final result = await showDialog<OAuthTokenBundle>(
+        context: context,
+        builder: (_) => const _ShikimoriBrowserLoginDialog(),
+      );
+      if (result == null || !context.mounted) return;
+      tokens = result;
+    } else {
+      final OAuthCodeResult? result = await _obtainAuthCode(
+        context: context,
+        authUri: authUri,
+        redirectUri: redirectUri,
+        desktopPort: AppConstants.shikimoriDesktopCallbackPort,
+        title: context.t('Shikimori Login'),
+        expectedState: oauthState,
+        manualCodeEntry: customCredentials && !_isMobile,
+        oobCodePathPrefix: customCredentials
+            ? AppConstants.shikimoriOobCodePathPrefix
+            : null,
+        allowMissingState: customCredentials,
+      );
+      if (result == null) {
+        messenger.showSnackBar(SnackBar(content: Text(canceledMessage)));
+        return;
+      }
+      failureMessage = 'Could not exchange the Shikimori sign-in code.';
+      tokens = await service.exchangeCode(
+        clientId: clientId,
+        clientSecret: clientSecret,
+        code: result.code,
+        redirectUri: redirectUri,
+      );
     }
-    failureMessage = 'Could not exchange the Shikimori sign-in code.';
-    final OAuthTokenBundle tokens = await service.exchangeCode(
-      clientId: clientId,
-      clientSecret: clientSecret,
-      code: result.code,
-      redirectUri: redirectUri,
-    );
     failureMessage = 'Could not load your Shikimori profile.';
     final TrackerViewer viewer = await ShikimoriApiClient(
       accessToken: tokens.accessToken,
@@ -216,6 +228,104 @@ Future<void> loginShikimori(BuildContext context, WidgetRef ref) async {
       SnackBar(
         content: Text(status == null ? message : '$message (HTTP $status)'),
       ),
+    );
+  }
+}
+
+class _ShikimoriBrowserLoginDialog extends StatefulWidget {
+  const _ShikimoriBrowserLoginDialog();
+
+  @override
+  State<_ShikimoriBrowserLoginDialog> createState() =>
+      _ShikimoriBrowserLoginDialogState();
+}
+
+class _ShikimoriBrowserLoginDialogState
+    extends State<_ShikimoriBrowserLoginDialog> {
+  CancelToken? _request;
+  String? _error;
+
+  Future<void> _openBrowser() async {
+    final handoff = BrowserOAuthHandoff(
+      authorizeUrl: Uri.parse(AppConstants.shikimoriAuthorizeProxyUrl),
+      tokenUrl: Uri.parse(AppConstants.shikimoriTokenProxyUrl),
+      tokenFields: const {'provider': 'shikimori', 'action': 'browser_login'},
+      statePrefix: 'shikimori_web_',
+    );
+    final request = CancelToken();
+    setState(() {
+      _request = request;
+      _error = null;
+    });
+    try {
+      final launched = await launchUrl(
+        handoff.authorizeUri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
+      if (!launched) {
+        if (mounted) setState(() => _error = 'Could not open the browser.');
+        return;
+      }
+      final tokens = OAuthTokenBundle.fromTokenResponse(
+        await handoff.waitForToken(request),
+      );
+      if (tokens.accessToken.isEmpty) {
+        throw const BrowserOAuthHandoffException();
+      }
+      if (mounted) Navigator.of(context).pop(tokens);
+    } on BrowserOAuthHandoffException catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = switch (error) {
+          BrowserOAuthHandoffException(denied: true) =>
+            'Shikimori sign-in was declined.',
+          BrowserOAuthHandoffException(expired: true) =>
+            'Shikimori sign-in expired. Open the browser again.',
+          BrowserOAuthHandoffException(unavailable: true) =>
+            'Shikimori browser sign-in is unavailable.',
+          _ => 'Could not connect your Shikimori account.',
+        },
+      );
+    } on Object {
+      if (mounted) {
+        setState(() => _error = 'Could not connect your Shikimori account.');
+      }
+    } finally {
+      if (mounted) setState(() => _request = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _request?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = _request != null;
+    return AlertDialog(
+      title: Text(context.t('Shikimori Login')),
+      content: Text(
+        context.t(
+          _error ??
+              (waiting
+                  ? 'Waiting for Shikimori. Return to MiruShin after approving access.'
+                  : 'Open Shikimori in your browser to connect your account.'),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(context.t('Cancel')),
+        ),
+        FilledButton.icon(
+          onPressed: waiting ? null : _openBrowser,
+          icon: const Icon(Icons.open_in_new_rounded),
+          label: Text(context.t('Open login page')),
+        ),
+      ],
     );
   }
 }

@@ -91,27 +91,35 @@ export class AniListLoginSession extends DurableObject {
 
 const encoder = new TextEncoder();
 
-async function aniListEncryptionKey(env: AniListEnv): Promise<CryptoKey> {
-	const material = encoder.encode('mirushin-anilist-login-v1:' + env.ANILIST_CLIENT_SECRET!.trim());
-	const key = await crypto.subtle.digest('SHA-256', material);
+async function loginEncryptionKey(material: string): Promise<CryptoKey> {
+	const key = await crypto.subtle.digest('SHA-256', encoder.encode(material));
 	return crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
-export async function sealAniListToken(env: AniListEnv, state: string, token: string, expiresIn: number): Promise<SealedToken> {
+export async function sealLoginResult(secret: string, state: string, token: string, expiresIn: number): Promise<SealedToken> {
 	const iv = crypto.getRandomValues(new Uint8Array(12));
 	const bytes = await crypto.subtle.encrypt(
 		{ name: 'AES-GCM', iv, additionalData: encoder.encode(state) },
-		await aniListEncryptionKey(env),
+		await loginEncryptionKey(secret),
 		encoder.encode(token),
 	);
 	return { iv, bytes, expiresAt: Date.now() + expiresIn * 1000 };
 }
 
-export async function openAniListToken(env: AniListEnv, state: string, token: SealedToken): Promise<string> {
+export async function openLoginResult(secret: string, state: string, token: SealedToken): Promise<string> {
 	const plain = await crypto.subtle.decrypt(
 		{ name: 'AES-GCM', iv: token.iv, additionalData: encoder.encode(state) },
-		await aniListEncryptionKey(env),
+		await loginEncryptionKey(secret),
 		token.bytes,
 	);
 	return new TextDecoder().decode(plain);
+}
+
+
+export function sealAniListToken(env: AniListEnv, state: string, token: string, expiresIn: number): Promise<SealedToken> {
+	return sealLoginResult('mirushin-anilist-login-v1:' + env.ANILIST_CLIENT_SECRET!.trim(), state, token, expiresIn);
+}
+
+export function openAniListToken(env: AniListEnv, state: string, token: SealedToken): Promise<string> {
+	return openLoginResult('mirushin-anilist-login-v1:' + env.ANILIST_CLIENT_SECRET!.trim(), state, token);
 }

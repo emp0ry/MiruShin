@@ -257,19 +257,21 @@ class SettingsState {
   }
 
   String get effectiveShikimoriClientId {
-    if (shikimoriUseCustomCredentials) return shikimoriCustomClientId.trim();
+    if (!kIsWeb && shikimoriUseCustomCredentials) {
+      return shikimoriCustomClientId.trim();
+    }
     return '';
   }
 
   String get effectiveShikimoriClientSecret {
-    if (shikimoriUseCustomCredentials) {
+    if (!kIsWeb && shikimoriUseCustomCredentials) {
       return shikimoriCustomClientSecret.trim();
     }
     return '';
   }
 
   bool get hasMalSession {
-    return malAccessToken.trim().isNotEmpty && malViewerId != null;
+    return !kIsWeb && malAccessToken.trim().isNotEmpty && malViewerId != null;
   }
 
   bool get hasShikimoriSession {
@@ -277,11 +279,13 @@ class SettingsState {
   }
 
   bool get malConfigured =>
-      !malUseCustomCredentials ||
-      effectiveMalClientId(isMobile: false).isNotEmpty ||
-      effectiveMalClientId(isMobile: true).isNotEmpty;
+      !kIsWeb &&
+      (!malUseCustomCredentials ||
+          effectiveMalClientId(isMobile: false).isNotEmpty ||
+          effectiveMalClientId(isMobile: true).isNotEmpty);
 
   bool get shikimoriConfigured =>
+      kIsWeb ||
       !shikimoriUseCustomCredentials ||
       (effectiveShikimoriClientId.isNotEmpty &&
           effectiveShikimoriClientSecret.isNotEmpty);

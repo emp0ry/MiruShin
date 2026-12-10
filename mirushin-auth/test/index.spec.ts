@@ -127,6 +127,55 @@ describe('mirushin-auth worker', () => {
 		expect(location.searchParams.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
 	});
 
+	it('automatically exchanges a Shikimori browser code using a cookie-bound callback and one-time proof', async () => {
+		const verifier = 'v'.repeat(43);
+		const state = 'shikimori_web_' + 's'.repeat(43);
+		const params = new URLSearchParams({ state, challenge: await pkceChallenge(verifier) });
+		const start = await fetchWorker('/shikimori/authorize?' + params);
+		expect(start.status).toBe(302);
+		const authorize = new URL(start.headers.get('Location')!);
+		expect(authorize.searchParams.get('state')).toBe(state);
+		expect(authorize.searchParams.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
+		const cookie = start.headers.get('set-cookie')!;
+		expect(cookie).toMatch(/; Secure; HttpOnly; SameSite=Lax; Max-Age=300$/);
+		const redeem = (proof: string) => fetchWorker('/token', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ provider: 'shikimori', action: 'browser_login', state, verifier: proof }),
+		});
+		expect((await redeem(verifier)).status).toBe(428);
+		const callback = '/callback?' + new URLSearchParams({ state, code: 'example-code' });
+		expect((await fetchWorker(callback, {}, { proof: false })).status).toBe(403);
+		const accepted = await fetchWorker(callback, { headers: { Cookie: cookie.split(';')[0] } }, { proof: false });
+		expect(accepted.status).toBe(200);
+		expect(accepted.headers.get('set-cookie')).toContain('Max-Age=0');
+		expect(await accepted.text()).not.toContain('example-code');
+		expect((await redeem('b'.repeat(43))).status).toBe(403);
+		fetchMock.get('https://shikimori.io').intercept({ path: '/oauth/token', method: 'POST' })
+			.reply(200, { access_token: 'example-access', refresh_token: 'example-refresh', expires_in: 3600 });
+		const token = await redeem(verifier);
+		expect(token.status).toBe(200);
+		expect(token.headers.get('cache-control')).toBe('no-store');
+		expect(await token.json()).toMatchObject({ access_token: 'example-access', refresh_token: 'example-refresh' });
+		expect((await redeem(verifier)).status).toBe(410);
+	});
+
+	it('uses a regular online Google code flow from a web origin', async () => {
+		const codeChallenge = await pkceChallenge('v'.repeat(43));
+		const response = await fetchWorker('/token', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:18987' },
+			body: JSON.stringify({ provider: 'google', action: 'device_code', platform: 'tv', browser: 'true', code_challenge: codeChallenge }),
+		});
+		expect(response.status).toBe(200);
+		const payload = await response.json<{ verification_uri: string }>();
+		const authorize = new URL(payload.verification_uri);
+		expect(authorize.origin).toBe('https://accounts.google.com');
+		expect(authorize.searchParams.get('response_type')).toBe('code');
+		expect(authorize.searchParams.get('access_type')).toBe('online');
+		expect(authorize.searchParams.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
+	});
+
 	it('identifies a Shikimori upstream failure without forwarding its body', async () => {
 		fetchMock.get('https://shikimori.io').intercept({
 			path: '/oauth/token',
