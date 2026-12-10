@@ -234,6 +234,32 @@ Future<TrackerSyncCoordinator> coordinator(
 }
 
 void main() {
+  test('sign-in imports anime and manga into an empty workspace', () async {
+    const source = TrackerSource.anilist;
+    final repo = memory();
+    final adapter = Adapter(
+      source,
+      accountId: '1',
+      entries: [
+        sample(id: 10),
+        sample(id: 11, kind: 'manga'),
+      ],
+    );
+    final sync = await coordinator(repo, {
+      source: adapter,
+    }, authoritativeSource: source);
+
+    await sync.recheckAniListSession();
+
+    expect(
+      (await repo.loadTrackingStates()).map((s) => s.identity.mediaKind),
+      unorderedEquals(['anime', 'manga']),
+    );
+    expect(await repo.pendingAccountPreviews(), isEmpty);
+    expect(await repo.loadJournal(), isEmpty);
+    expect(adapter.applied, isEmpty);
+  });
+
   test(
     'old AniList rejection does not block a current session after a failed read',
     () async {

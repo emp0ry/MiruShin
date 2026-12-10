@@ -2359,6 +2359,7 @@ class CanonicalLibraryRepository {
                   table.cursor.equals('pending'),
             ))
             .get();
+    if (rows.isEmpty) return const <ProviderAccountPreview>[];
     final List<UserMediaState> localStates = await loadTrackingStates();
     final List<ProviderAccountPreview> previews = <ProviderAccountPreview>[];
     for (final SyncCursorRecord row in rows) {
@@ -2566,6 +2567,26 @@ class CanonicalLibraryRepository {
     });
   }
 
+  Future<bool> _canImportIntoEmptyWorkspace(String accountScope) async {
+    // A removed entry still represents a local decision, and an already
+    // trusted account may own this workspace even if its lists were empty.
+    final localRow = await (database.select(
+      database.canonicalLibraryRecords,
+    )..limit(1)).getSingleOrNull();
+    if (localRow != null) return false;
+    final previousAccount =
+        await (database.select(database.syncCursorRecords)
+              ..where(
+                (table) =>
+                    table.scope.like('provider-account:%') &
+                    table.scope.isNotValue(accountScope) &
+                    table.cursor.equals('approved'),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return previousAccount == null;
+  }
+
   Future<ProviderReconciliationResult> reconcileProviderSnapshot({
     required TrackerSource source,
     required String accountId,
@@ -2704,83 +2725,64 @@ class CanonicalLibraryRepository {
           now: now,
         );
       }
-      if (accountCursor == null) {
-        for (final MapEntry<String, UserMediaState> incoming
-            in incomingByLocal.entries) {
-          await _writeFullProviderSnapshotLocked(
-            localId: incoming.key,
-            source: source,
-            accountId: accountId,
-            state: incoming.value,
-            destructiveConfirmationCount: 0,
-            fetchedAt: now,
-          );
-        }
-        await database
-            .into(database.syncCursorRecords)
-            .insertOnConflictUpdate(
-              SyncCursorRecordsCompanion.insert(
-                scope: accountScope,
-                cursor: 'pending',
-                metadataJson: Value<String>(
-                  jsonEncode(<String, dynamic>{
-                    'entryCount': incomingByLocal.length,
-                    'localEntryCount': states.length,
-                    'createdAt': now.toIso8601String(),
-                  }),
+      final awaitingApproval =
+          accountCursor == null || accountCursor.cursor == 'pending';
+      final autoApprove =
+          completeSnapshot &&
+          awaitingApproval &&
+          source == authoritativeSource &&
+          propagationTargets.isEmpty &&
+          states.isEmpty &&
+          liveJournal.isEmpty &&
+          await _canImportIntoEmptyWorkspace(accountScope);
+      if (autoApprove) {
+        // An empty workspace can read its selected catalog without making
+        // a merge decision or sending tracker updates on the first import.
+        accountMetadata['automaticInitialImport'] = true;
+      } else if (accountCursor?.cursor != 'approved') {
+        if (awaitingApproval) {
+          for (final MapEntry<String, UserMediaState> incoming
+              in incomingByLocal.entries) {
+            await _writeFullProviderSnapshotLocked(
+              localId: incoming.key,
+              source: source,
+              accountId: accountId,
+              state: incoming.value,
+              destructiveConfirmationCount: 0,
+              fetchedAt: now,
+            );
+          }
+          final Expression<int> previewCount = database
+              .providerSnapshotRecords
+              .snapshotId
+              .count();
+          final int previewEntryCount =
+              await (database.selectOnly(database.providerSnapshotRecords)
+                    ..addColumns(<Expression<Object>>[previewCount])
+                    ..where(
+                      database.providerSnapshotRecords.provider.equals(
+                            source.name,
+                          ) &
+                          database.providerSnapshotRecords.accountId.equals(
+                            accountId,
+                          ),
+                    ))
+                  .map((TypedResult row) => row.read(previewCount) ?? 0)
+                  .getSingle();
+          accountMetadata['entryCount'] = previewEntryCount;
+          accountMetadata['localEntryCount'] = states.length;
+          accountMetadata['createdAt'] ??= now.toIso8601String();
+          await database
+              .into(database.syncCursorRecords)
+              .insertOnConflictUpdate(
+                SyncCursorRecordsCompanion.insert(
+                  scope: accountScope,
+                  cursor: 'pending',
+                  metadataJson: Value<String>(jsonEncode(accountMetadata)),
+                  updatedAtMs: nowMs,
                 ),
-                updatedAtMs: nowMs,
-              ),
-            );
-        return ProviderReconciliationResult(
-          states: states,
-          journal: liveJournal,
-          requiresAccountApproval: true,
-        );
-      }
-      if (accountCursor.cursor == 'pending') {
-        for (final MapEntry<String, UserMediaState> incoming
-            in incomingByLocal.entries) {
-          await _writeFullProviderSnapshotLocked(
-            localId: incoming.key,
-            source: source,
-            accountId: accountId,
-            state: incoming.value,
-            destructiveConfirmationCount: 0,
-            fetchedAt: now,
-          );
+              );
         }
-        final Expression<int> previewCount = database
-            .providerSnapshotRecords
-            .snapshotId
-            .count();
-        final int previewEntryCount =
-            await (database.selectOnly(database.providerSnapshotRecords)
-                  ..addColumns(<Expression<Object>>[previewCount])
-                  ..where(
-                    database.providerSnapshotRecords.provider.equals(
-                          source.name,
-                        ) &
-                        database.providerSnapshotRecords.accountId.equals(
-                          accountId,
-                        ),
-                  ))
-                .map((TypedResult row) => row.read(previewCount) ?? 0)
-                .getSingle();
-        accountMetadata['entryCount'] = previewEntryCount;
-        accountMetadata['localEntryCount'] = states.length;
-        await database
-            .into(database.syncCursorRecords)
-            .insertOnConflictUpdate(
-              SyncCursorRecordsCompanion.insert(
-                scope: accountScope,
-                cursor: 'pending',
-                metadataJson: Value<String>(jsonEncode(accountMetadata)),
-                updatedAtMs: nowMs,
-              ),
-            );
-      }
-      if (accountCursor.cursor != 'approved') {
         return ProviderReconciliationResult(
           states: states,
           journal: liveJournal,
@@ -2791,6 +2793,9 @@ class CanonicalLibraryRepository {
       final importedKinds = _dynamicStringSet(
         accountMetadata['importedMediaKinds'],
       );
+      final readOnlyInitialImport =
+          accountMetadata['automaticInitialImport'] == true &&
+          !importedKinds.contains(mediaKind);
       final statesById = {
         for (final state in states) state.identity.localId: state,
       };
@@ -3496,6 +3501,7 @@ class CanonicalLibraryRepository {
               proposal.incoming?.mediaItem.episodeCount ??
               before?.mediaItem.episodeCount;
           final bool repairsCompletedProgress =
+              !readOnlyInitialImport &&
               proposal.incoming?.identity.mediaKind == 'anime' &&
               proposal.incoming?.status == AniListListStatus.completed &&
               knownTotal != null &&
@@ -3514,7 +3520,7 @@ class CanonicalLibraryRepository {
                 )
               : proposal.patch;
           final Set<TrackerSource> outboundTargets = <TrackerSource>{
-            ...propagationTargets,
+            if (!readOnlyInitialImport) ...propagationTargets,
             if (repairsCompletedProgress) source,
           };
           if (before == null) {

@@ -41,6 +41,7 @@ import '../../tracking/application/anilist_favorite_provider.dart';
 import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
+import '../../tracking/domain/tracker_models.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 import '../application/canonical_library_repository.dart';
@@ -428,6 +429,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
           horizontalInset: AppSpacing.lg,
           noticeProvider: libraryOfflineNoticeProvider,
         ),
+        const _LibraryAccountReviewBanner(),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.lg,
@@ -474,6 +476,45 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LibraryAccountReviewBanner extends ConsumerWidget {
+  const _LibraryAccountReviewBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final source = settings.effectivePrimaryTrackerSource;
+    final int? accountId = switch (source) {
+      TrackerSource.anilist =>
+        settings.hasAniListSession ? settings.anilistViewerId : null,
+      TrackerSource.mal => settings.hasMalSession ? settings.malViewerId : null,
+      TrackerSource.shikimori =>
+        settings.hasShikimoriSession ? settings.shikimoriViewerId : null,
+    };
+    if (accountId == null) return const SizedBox.shrink();
+    final previews = ref
+        .watch(pendingProviderAccountPreviewsProvider)
+        .asData
+        ?.value;
+    final pending = previews?.any(
+      (preview) =>
+          preview.provider == source.name && preview.accountId == '$accountId',
+    );
+    if (pending != true) return const SizedBox.shrink();
+    return MaterialBanner(
+      leading: const Icon(Icons.shield_outlined),
+      content: Text(
+        context.t('Review the catalog account to import its library.'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => context.push(AppRoutes.libraryImport),
+          child: Text(context.t('Import library')),
         ),
       ],
     );

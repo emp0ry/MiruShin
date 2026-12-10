@@ -722,7 +722,7 @@ class TrackerSyncCoordinator {
     if (!result.fromCache && !result.requiresAccountApproval) {
       _snapshotCompletedAt[(source, kind)] = DateTime.now().toUtc();
     }
-    if (result.requiresAccountApproval && _ref.mounted) {
+    if (_ref.mounted && (result.requiresAccountApproval || !result.fromCache)) {
       _ref.invalidate(pendingProviderAccountPreviewsProvider);
     }
     return result;

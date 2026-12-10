@@ -1580,6 +1580,90 @@ void main() {
       expect(stored.mediaItem.externalIds['anilist_type'], 'MANGA');
     });
 
+    test(
+      'an old pending import loads into an empty workspace without writing to AniList',
+      () async {
+        const source = TrackerSource.anilist;
+        final remote = _state(progress: 0, completed: true);
+        Future<ProviderReconciliationResult> read({TrackerSource? selected}) =>
+            repository.reconcileProviderSnapshot(
+              source: source,
+              accountId: 'viewer-42',
+              mediaKind: 'anime',
+              remote: [remote],
+              journal: const [],
+              propagationTargets: const {},
+              completeSnapshot: true,
+              authoritativeSource: selected,
+              catalogAuthoritative: selected != null,
+            );
+        expect((await read()).requiresAccountApproval, isTrue);
+
+        final imported = await read(selected: source);
+
+        expect(imported.requiresAccountApproval, isFalse);
+        expect(imported.states.single.status, AniListListStatus.completed);
+        expect(imported.states.single.progress, 0);
+        expect(imported.journal, isEmpty);
+        expect(await repository.pendingAccountPreviews(), isEmpty);
+      },
+    );
+
+    test(
+      'a selected account still needs approval when the workspace has local entries',
+      () async {
+        const source = TrackerSource.anilist;
+        final local = _state(progress: 2);
+        await repository.saveTrackingStates([local]);
+
+        final preview = await repository.reconcileProviderSnapshot(
+          source: source,
+          accountId: 'other-viewer',
+          mediaKind: 'anime',
+          remote: [_state(progress: 8)],
+          journal: const [],
+          propagationTargets: const {},
+          completeSnapshot: true,
+          authoritativeSource: source,
+          catalogAuthoritative: true,
+        );
+
+        expect(preview.requiresAccountApproval, isTrue);
+        expect(preview.states.single.progress, 2);
+        expect(
+          (await repository.pendingAccountPreviews()).single.localEntryCount,
+          1,
+        );
+      },
+    );
+
+    test(
+      'a previously declined account stays disconnected from imports',
+      () async {
+        const source = TrackerSource.anilist;
+        await repository.rejectProviderAccount(
+          provider: source.name,
+          accountId: 'declined',
+        );
+
+        final result = await repository.reconcileProviderSnapshot(
+          source: source,
+          accountId: 'declined',
+          mediaKind: 'anime',
+          remote: [_state(progress: 4)],
+          journal: const [],
+          propagationTargets: const {},
+          completeSnapshot: true,
+          authoritativeSource: source,
+          catalogAuthoritative: true,
+        );
+
+        expect(result.states, isEmpty);
+        expect(result.journal, isEmpty);
+        expect(await repository.pendingAccountPreviews(), isEmpty);
+      },
+    );
+
     test('new provider account requires approval before import', () async {
       final UserMediaState remote = _state(progress: 4);
 
