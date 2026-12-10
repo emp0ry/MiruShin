@@ -41,11 +41,10 @@ Future<AddonPayload> fetch(
     if (stopped || proxyHost != null) {
       throw const AddonException('The addon request ended.');
     }
-    // Connect to the validated address. HttpClient still uses the URL hostname
-    // for certificate validation and TLS server name.
-    final ConnectionTask<Socket> task = await Socket.startConnect(
+    final ConnectionTask<Socket> task = await startPinnedAddonConnection(
+      target,
       addresses.first,
-      target.port,
+      timeout: _timeout,
     );
     if (stopped) {
       task.cancel();

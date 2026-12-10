@@ -148,9 +148,10 @@ class _GuardedMediaSession implements AddonMediaSession {
       if (_closed || proxy != null) {
         throw const AddonException('Media session ended.');
       }
-      final ConnectionTask<Socket> task = await Socket.startConnect(
+      final ConnectionTask<Socket> task = await startPinnedAddonConnection(
+        target,
         addresses.first,
-        target.port,
+        timeout: _idleTimeout,
       );
       if (_closed) task.cancel();
       return task;

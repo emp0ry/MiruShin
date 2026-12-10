@@ -380,6 +380,37 @@ void main() {
     },
   );
 
+  test('native HTTPS starts pinned connections with a TLS handshake', () async {
+    final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(listener.close);
+    final firstByte = Completer<int>();
+    listener.listen((socket) {
+      socket.listen((data) {
+        if (!firstByte.isCompleted && data.isNotEmpty) {
+          firstByte.complete(data.first);
+        }
+        socket.destroy();
+      }, onError: (_) => socket.destroy());
+    });
+    final rejected = expectLater(
+      HttpOverrides.runZoned(
+        () => AddonProtocol(AddonTransport()).manifest(
+          Uri.parse(
+            'https://127.0.0.1:${listener.port}/configured/manifest.json',
+          ),
+          true,
+          AddonCancellation(),
+        ),
+        createHttpClient: (context) =>
+            _RealHttpOverrides().createHttpClient(context),
+      ),
+      throwsA(isA<AddonException>()),
+    );
+    // Record type 22 is a TLS handshake. No HTTP is sent before one succeeds.
+    expect(await firstByte.future.timeout(const Duration(seconds: 4)), 22);
+    await rejected;
+  });
+
   test(
     'native transport requires local authorization and bounds HTTP responses',
     () async {

@@ -3,6 +3,54 @@ import 'dart:typed_data';
 
 import '../protocol/addon_urls.dart';
 
+Future<ConnectionTask<Socket>> startPinnedAddonConnection(
+  Uri uri,
+  InternetAddress address, {
+  required Duration timeout,
+}) async {
+  final connection = await Socket.startConnect(address, uri.port);
+  if (uri.scheme != 'https') return connection;
+
+  var cancelled = false;
+  Socket? pending;
+  void cancel() {
+    cancelled = true;
+    connection.cancel();
+    pending?.destroy();
+  }
+
+  final secured = connection.socket.then<Socket>((tcp) async {
+    pending = tcp;
+    if (cancelled) {
+      tcp.destroy();
+      throw const SocketException('Addon connection cancelled.');
+    }
+    // A custom HttpClient connection factory owns TLS. Use the original
+    // hostname for SNI and certificate validation without resolving it again.
+    final handshake =
+        SecureSocket.secure(
+          tcp,
+          host: uri.host,
+          supportedProtocols: const ['http/1.1'],
+        ).then((socket) {
+          if (cancelled) {
+            socket.destroy();
+            throw const SocketException('Addon connection cancelled.');
+          }
+          pending = socket;
+          return socket;
+        });
+    return handshake.timeout(
+      timeout,
+      onTimeout: () {
+        cancel();
+        throw const SocketException('Addon TLS handshake timed out.');
+      },
+    );
+  });
+  return ConnectionTask.fromSocket(secured, cancel);
+}
+
 Future<List<InternetAddress>> resolveAllowedAddonAddresses(
   Uri uri,
   bool allowLocal,

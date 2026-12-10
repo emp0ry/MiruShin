@@ -941,7 +941,7 @@ Future<void> _exportAddons(BuildContext context, WidgetRef ref) async {
     final network = await ref.read(universalAddonsProvider.future);
     if (!context.mounted) return;
     final included = network
-        .where((addon) => _portableNetworkUrl(addon.url))
+        .where((addon) => !addon.allowLocal && _portableNetworkUrl(addon.url))
         .toList();
     final excluded = network.length - included.length;
     final includesLegacy = ref.read(soraAddonsProvider).installed.isNotEmpty;
