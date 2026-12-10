@@ -1,37 +1,99 @@
 import { randomBytes } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { once } from 'node:events';
+import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { registerHooks } from 'node:module';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import WebTorrent from 'webtorrent';
 
 const HOST = '127.0.0.1';
 const LIMIT = 4;
 const IDLE = 120_000;
+const PRIVATE_PEERS = [
+  '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
+  '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24',
+  '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24',
+  '203.0.113.0/24', '224.0.0.0/3',
+];
+const TRACKER_HOST = 'tracker.opentrackr.org';
 
-export async function startCompanion({ port = 0, token, trackers = [] } = {}) {
+async function loadWebTorrent(managed) {
+  // The bundled engine uses TCP peers and UDP trackers. Select the polyfill's
+  // existing browser entry, which exposes no WebRTC globals in Node.
+  const useWorkerGlobal = managed && !('self' in globalThis);
+  if (useWorkerGlobal) globalThis.self = globalThis;
+  const hooks = managed ? registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (specifier !== 'webrtc-polyfill') return nextResolve(specifier, context);
+      const conditions = [...context.conditions.filter((value) => value !== 'node'), 'browser'];
+      return nextResolve(specifier, { ...context, conditions });
+    },
+  }) : null;
+  try {
+    return (await import('webtorrent')).default;
+  } finally {
+    hooks?.deregister();
+    if (useWorkerGlobal) delete globalThis.self;
+  }
+}
+
+async function bundledTrackers(client) {
+  // UDP trackers return compact IPv4 peers. Resolve the built-in tracker and
+  // pin a public address so it cannot re-resolve during an announce.
+  const addresses = await lookup(TRACKER_HOST, { all: true, family: 4 });
+  const selected = addresses.find(({ address }) => !client.blocked.contains(address));
+  return selected ? ['udp://' + selected.address + ':1337/announce'] : [];
+}
+
+export async function startCompanion({
+  port = 0, token, trackers = [], managed = false,
+} = {}) {
   token ??= randomBytes(24).toString('base64url');
   if (!/^[A-Za-z0-9_-]{24,96}$/.test(token) || trackers.length > 8 ||
       trackers.some((value) => !['https:', 'http:', 'udp:'].includes(new URL(value).protocol))) {
     throw new Error('Invalid companion configuration.');
   }
+  const WebTorrent = await loadWebTorrent(managed);
   const directory = await mkdtemp(join(tmpdir(), 'mirushin-torrent-'));
   const client = new WebTorrent({
-    dht: false, lsd: false, tracker: trackers.length > 0,
+    dht: false, lsd: false,
+    tracker: managed ? { wrtc: false } : trackers.length > 0,
     natUpnp: false, natPmp: false, webSeeds: false, utPex: false, maxConns: 20,
+    ...(managed ? {
+      blocklist: PRIVATE_PEERS,
+      utp: false,
+      seedOutgoingConnections: false,
+      uploadLimit: 128 * 1024,
+    } : {}),
   });
   client.on('error', () => {});
+  await once(client, 'ready');
   const entries = new Map();
+  let resolvedTrackers;
 
-  function torrentEntry(hash) {
+  async function torrentEntry(hash) {
+    if (managed) {
+      resolvedTrackers ??= bundledTrackers(client).catch(() => []);
+      trackers = await resolvedTrackers;
+      if (trackers.length === 0) {
+        resolvedTrackers = undefined;
+        return null;
+      }
+    }
     if (entries.has(hash)) return entries.get(hash);
     if (entries.size >= LIMIT) return null;
     const torrent = client.add(hash, {
       announce: trackers, path: directory, addUID: true, private: true, deselect: true,
     });
     torrent.on('error', () => {});
-    const ready = waitForMetadata(torrent);
+    const ready = waitForMetadata(torrent).then(() => {
+      if (managed && torrent.length > 40 * 1024 ** 3) {
+        throw new Error('Torrent is larger than the playback limit');
+      }
+    });
     ready.catch(() => {});
     const entry = { torrent, ready, readers: 0, lastUsed: Date.now() };
     entries.set(hash, entry);
@@ -63,7 +125,7 @@ export async function startCompanion({ port = 0, token, trackers = [] } = {}) {
     const [, hash, index] = match;
     let entry;
     try {
-      entry = torrentEntry(hash);
+      entry = await torrentEntry(hash);
       if (!entry) {
         res.writeHead(503).end();
         return;
@@ -75,7 +137,8 @@ export async function startCompanion({ port = 0, token, trackers = [] } = {}) {
         ? entry.torrent.files.filter(isMp4).reduce((largest, current) =>
             !largest || current.length > largest.length ? current : largest, null)
         : entry.torrent.files[Number(index)];
-      if (!file || !isMp4(file) || file.length <= 0) {
+      if (!file || !isMp4(file) || file.length <= 0 ||
+          (managed && file.length > 20 * 1024 ** 3)) {
         res.writeHead(404).end();
         return;
       }
@@ -165,12 +228,26 @@ function waitForMetadata(torrent) {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const trackers = (process.env.MIRUSHIN_TORRENT_TRACKERS || '').split(',').filter(Boolean);
-  const companion = await startCompanion({ trackers, port: Number(process.env.MIRUSHIN_TORRENT_PORT || 0) });
-  console.log('Paste this local access URL into MiruShin. Keep it private.');
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const managed = process.argv[2] === '--managed';
+  const trackers = managed ? [] :
+    (process.env.MIRUSHIN_TORRENT_TRACKERS || '').split(',').filter(Boolean);
+  const companion = await startCompanion({
+    managed,
+    trackers,
+    port: managed ? 0 : Number(process.env.MIRUSHIN_TORRENT_PORT || 0),
+  });
+  if (!managed) console.log('Paste this local access URL into MiruShin. Keep it private.');
   console.log(companion.base);
+  let closing;
+  const shutdown = () => {
+    closing ??= companion.close().finally(() => process.stdin.pause());
+  };
+  if (managed) {
+    process.stdin.once('end', shutdown);
+    process.stdin.resume();
+  }
   for (const signal of ['SIGINT', 'SIGTERM']) {
-    process.once(signal, async () => { await companion.close(); });
+    process.once(signal, shutdown);
   }
 }

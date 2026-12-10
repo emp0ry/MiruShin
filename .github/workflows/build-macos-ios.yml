@@ -87,6 +87,11 @@ jobs:
       - name: Build macOS (release)
         run: flutter build macos --release
 
+      - name: Stage bundled macOS torrent engine
+        uses: ./.github/actions/stage-torrent-engine
+        with:
+          bundle: build/macos/Build/Products/Release/MiruShin.app
+
       - name: Package DMG (drag & drop)
         shell: bash
         run: bash .github/scripts/package-macos-dmg.sh

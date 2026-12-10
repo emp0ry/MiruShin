@@ -247,6 +247,10 @@ class LibraryAddonIdentity {
       (item.type == MediaType.anime &&
           item.externalIds['anilist_format'] == 'MOVIE');
   String get videoType => movie ? 'movie' : 'series';
+  List<String> get streamTypes => [
+    if (item.type == MediaType.anime) 'anime',
+    videoType,
+  ];
 
   List<String> videoIds(int season, int episode) {
     if (season < 0 ||

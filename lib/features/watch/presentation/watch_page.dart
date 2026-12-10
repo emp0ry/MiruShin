@@ -32,10 +32,13 @@ import '../../../core/widgets/tv_focusable.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
+import '../../addons/application/addon_capabilities.dart';
+import '../../addons/application/legacy_addon_access.dart';
 import '../../addons/application/sora_addons_provider.dart';
 import '../../addons/application/sora_source_providers.dart';
 import '../../addons/domain/sora_models.dart';
 import '../../addons/domain/sora_parsers.dart';
+import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
@@ -1791,6 +1794,9 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
     final MediaItem? details = primaryDetails ?? fallbackDetails;
     final MediaItem? item = details ?? widget.initialItem;
+    if (item != null && isReadingMedia(item)) {
+      return LibraryAddonReadingSourcesPage(item: item);
+    }
     final bool loading = item == null && asyncDetails.isLoading;
     final bool loadingSeasonDetails =
         item != null &&
@@ -2518,7 +2524,14 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
     }
 
     // Load each enabled addon independently in its configured order.
-    final List<SoraInstalledAddon> enabledAddons = addonsState.enabledOrdered;
+    final consent = ref.watch(legacyAddonAccessProvider).value;
+    final enabledAddons = addonsState.enabledOrdered
+        .where(
+          (addon) =>
+              consent?.allows(addon.id) == true &&
+              legacyVideoTypes(addon.manifest).contains(widget.item.type.name),
+        )
+        .toList();
 
     if (enabledAddons.isEmpty) {
       return NeutralPlaceholder(

@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/deep_links/mirushin_deep_link.dart';
+import 'package:mirushin/features/addons/application/addon_capabilities.dart';
+import 'package:mirushin/features/addons/application/addon_chapter.dart';
 import 'package:mirushin/features/addons/application/addon_playback.dart';
 import 'package:mirushin/features/addons/application/legacy_addon_access.dart';
 import 'package:mirushin/features/addons/application/universal_addons.dart';
@@ -54,6 +56,100 @@ const AddonJson _capabilities = {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'reading, video and supplemental capabilities route independently',
+    () async {
+      NetworkAddon addon(
+        List<String> types,
+        List<String> resources,
+        AddonJson? capabilities,
+      ) => NetworkAddon(
+        key: 'test',
+        url: Uri.parse('https://fixtures.example/manifest.json'),
+        rawManifest: {
+          ..._manifest,
+          'types': types,
+          'resources': resources,
+          'catalogs': [],
+        },
+        rawCapabilities: capabilities,
+        allowLocal: false,
+      );
+      final video = addon(['movie', 'manga'], ['stream'], null);
+      final reader = addon(['manhwa'], ['meta'], {
+        ..._capabilities,
+        'capabilities': {'reader': 1},
+      });
+      final timing = addon(['movie'], ['subtitles'], {
+        ..._capabilities,
+        'capabilities': {'timing': 1},
+      });
+      final mixed = addon(
+        ['anime', 'manhwa'],
+        ['stream', 'meta'],
+        _capabilities,
+      );
+      final wrongReaderType = addon(['movie'], ['meta'], _capabilities);
+      expect(video.canStream('movie'), isTrue);
+      expect(video.canStream('manga'), isFalse);
+      expect(video.canRead('manga'), isFalse);
+      expect(reader.canRead('manhwa'), isTrue);
+      expect(reader.canRead('manga'), isFalse);
+      expect(reader.canStream('manhwa'), isFalse);
+      expect(mixed.canRead('manhwa'), isTrue);
+      expect(mixed.canStream('anime'), isTrue);
+      expect(mixed.withEnabled(false).canStream('anime'), isFalse);
+      expect(
+        wrongReaderType.supportedCapabilities,
+        isNot(contains(AddonCapability.reading)),
+      );
+      expect(timing.supportedCapabilities, {
+        AddonCapability.subtitles,
+        AddonCapability.timing,
+      });
+      expect(timing.canStream('movie'), isFalse);
+      final manga = AddonMedia({
+        'id': 'mock:manga',
+        'type': 'manga',
+        'name': 'Mock',
+        'videos': [
+          {'id': 'mock:wrong-video'},
+        ],
+      }, expectedType: 'manga');
+      final protocol = AddonProtocol(
+        AddonTransport(
+          fetch:
+              (
+                uri, {
+                required allowLocal,
+                required cancellation,
+                required maxBytes,
+                required accept,
+              }) async {
+                fail('Media types must be checked before the network request.');
+              },
+        ),
+      );
+      const episode = AddonEpisode('mock:wrong-video', 'Mock', 1, 1, {});
+      expect(AddonEpisode.fromMedia(manga), isEmpty);
+      await expectLater(
+        AddonPlayback(protocol, [
+          video,
+          reader,
+        ], AddonCancellation()).resolve(video, manga, episode),
+        throwsA(isA<AddonException>()),
+      );
+      await expectLater(
+        addonChapterPages(
+          AddonLibrary(protocol, video, AddonCancellation()),
+          manga,
+          '1',
+        ),
+        throwsA(isA<AddonException>()),
+      );
+    },
+  );
 
   test(
     'a slow response cannot repopulate refreshed or cleared addon JSON',

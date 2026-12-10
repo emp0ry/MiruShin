@@ -7,8 +7,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/models/media_item.dart';
+import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_chapter.dart';
 import '../../addons/application/addon_playback.dart';
+import '../../addons/application/library_addon_identity.dart';
 import '../../addons/application/sora_addons_provider.dart';
 import '../../addons/application/sora_source_providers.dart';
 import '../../addons/application/universal_addons.dart';
@@ -19,6 +21,7 @@ import '../../addons/protocol/addon_download_target.dart';
 import '../../addons/protocol/addon_media.dart';
 import '../../addons/protocol/addon_protocol.dart';
 import '../../addons/protocol/addon_urls.dart';
+import '../../addons/protocol/media_identity.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../player/domain/player_models.dart';
 import '../../watch/domain/normalized_models.dart';
@@ -195,7 +198,9 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     MediaServer server,
   ) async {
     final target = server.addonDownload;
-    if (kIsWeb || target == null) return false;
+    if (kIsWeb || target == null || playback.mediaType == MediaType.manga) {
+      return false;
+    }
     await ensureLoaded();
     if (!ref.mounted) return false;
     final addonId = 'network:${target.addonKey}';
@@ -275,8 +280,10 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     required String chapterId,
     required String chapterTitle,
     required int ordinal,
+    MediaItem? libraryManga,
   }) async {
     if (kIsWeb ||
+        !addon.canRead(title.type) ||
         !downloadableAddonId(title.id) ||
         !downloadableAddonId(chapterId)) {
       return false;
@@ -290,11 +297,22 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     final chapterHash = sha256
         .convert(utf8.encode(jsonEncode([titleHash.toString(), chapterId])))
         .toString();
-    final media = MediaItem.fromJson({
+    final local = MediaItem.fromJson({
       'id': 'addon:$titleHash',
       'title': title.title,
       'type': 'manga',
     });
+    final matchesLibrary =
+        libraryManga != null &&
+        libraryManga.type == MediaType.manga &&
+        MediaIdentity(
+          establishedAddonIds(libraryManga),
+          scope: 'library',
+          id: libraryManga.id,
+        ).matches(
+          MediaIdentity(title.externalIds, scope: addon.key, id: title.id),
+        );
+    final media = matchesLibrary ? libraryManga : local;
     if (_byId(chapterHash) != null) return false;
     final now = DateTime.now();
     state = [
@@ -342,6 +360,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     int? availableEpisodeLimit,
     DownloadStreamPreference streamPreference = DownloadStreamPreference.empty,
   }) async {
+    if (isReadingMedia(item)) return false;
     await ensureLoaded();
     final String id = downloadEpisodeRecordId(
       mediaId: item.id,

@@ -25,9 +25,10 @@ import '../../../core/widgets/tv_focusable.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../application/addon_sources_provider.dart';
 import '../application/sora_addons_provider.dart';
+import '../application/universal_addons.dart';
 import '../domain/addon_source_models.dart';
 import '../domain/sora_models.dart';
-import 'legacy_warning.dart';
+import 'addons_page.dart';
 
 class SourcesPage extends ConsumerWidget {
   const SourcesPage({super.key});
@@ -540,30 +541,13 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
   }
 
   Future<void> _install(AddonCatalogEntry entry) async {
-    if (!await confirmLegacyAddon(context, action: 'Install Legacy addon') ||
-        !mounted) {
-      return;
-    }
     setState(() => _installing.add(entry.manifestUrl));
-    final SoraInstalledAddon? installed = await ref
-        .read(soraAddonsProvider.notifier)
-        .installFromUrl(entry.installUrl, acknowledged: true);
-    if (!mounted) return;
-    setState(() => _installing.remove(entry.manifestUrl));
-    if (installed != null) {
-      _showSnack(
-        context,
-        context.tf('{name} installed', <String, Object?>{
-          'name': installed.manifest.sourceName,
-        }),
-      );
-    } else {
-      _showSnack(
-        context,
-        ref.read(soraAddonsProvider).error ??
-            context.t('Could not install addon.'),
-      );
-    }
+    await showAddAddonDialog(
+      context,
+      initialUrl: entry.installUrl,
+      legacyFormat: !entry.isNetwork,
+    );
+    if (mounted) setState(() => _installing.remove(entry.manifestUrl));
   }
 
   Future<void> _showFilterSheet(List<AddonCatalogEntry> entries) async {
@@ -814,13 +798,13 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
     final AsyncValue<List<AddonCatalogEntry>> catalog = ref.watch(
       addonCatalogProvider(widget.source.url),
     );
-    final Set<String> installedUrls = ref
-        .watch(soraAddonsProvider)
-        .installed
-        .map(
-          (SoraInstalledAddon addon) => addon.manifestUrl.trim().toLowerCase(),
-        )
-        .toSet();
+    final installedUrls = {
+      for (final addon in ref.watch(soraAddonsProvider).installed)
+        addon.manifestUrl.trim().toLowerCase(),
+      for (final addon
+          in ref.watch(universalAddonsProvider).value ?? const <NetworkAddon>[])
+        addon.url.toString().toLowerCase(),
+    };
     final List<AddonCatalogEntry> allEntries =
         catalog.asData?.value ?? const <AddonCatalogEntry>[];
 

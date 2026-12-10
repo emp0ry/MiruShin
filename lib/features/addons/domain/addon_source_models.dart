@@ -103,6 +103,7 @@ class AddonCatalogEntry {
     required this.softsub,
     required this.downloadSupport,
     required this.author,
+    this.isNetwork = false,
   });
 
   final String id;
@@ -120,6 +121,7 @@ class AddonCatalogEntry {
   final bool softsub;
   final bool downloadSupport;
   final SoraAddonAuthor author;
+  final bool isNetwork;
 
   /// The install pipeline resolves the manifest URL into a manifest + script,
   /// so a usable catalog entry must expose one.
@@ -135,6 +137,30 @@ class AddonCatalogEntry {
       (Object? key, Object? mapValue) =>
           MapEntry<String, dynamic>(key.toString(), mapValue),
     );
+    if (json['transportUrl'] case final String url
+        when json['manifest'] is Map) {
+      final manifest = Map<String, dynamic>.from(json['manifest'] as Map);
+      return AddonCatalogEntry(
+        id: _string(manifest, const ['id']),
+        sourceName: _string(manifest, const ['name', 'id']),
+        iconUrl: _string(manifest, const ['logo']),
+        version: _string(manifest, const ['version']),
+        language: '',
+        streamType: '',
+        quality: '',
+        type: manifest['types'] is List
+            ? (manifest['types'] as List).whereType<String>().join(', ')
+            : '',
+        note: _string(manifest, const ['description']),
+        manifestUrl: url,
+        scriptUrl: '',
+        baseUrl: '',
+        softsub: false,
+        downloadSupport: false,
+        author: SoraAddonAuthor.fromJson(manifest['author']),
+        isNetwork: true,
+      );
+    }
     final String name = _string(json, const <String>[
       'sourceName',
       'name',

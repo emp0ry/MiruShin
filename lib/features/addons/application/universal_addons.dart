@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/security/app_secure_storage.dart';
 import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
+import '../data/managed_torrent.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
@@ -44,7 +46,7 @@ class NetworkAddon {
 
   AddonRating get rating => capabilities?.rating ?? AddonRating.unknown;
 
-  Uri get configureUrl => Uri.parse(url.origin).resolve('/configure');
+  Uri get configureUrl => addonConfigureUri(url);
 
   bool permitsLocal(Uri target) => allowLocal && target.origin == url.origin;
 
@@ -58,13 +60,15 @@ class NetworkAddon {
     return target;
   }
 
-  NetworkAddon withEnabled(bool value) => NetworkAddon(
+  NetworkAddon withEnabled(bool value) => copyAccess(enabled: value);
+
+  NetworkAddon copyAccess({bool? enabled, bool? allowLocal}) => NetworkAddon(
     key: key,
     url: url,
     rawManifest: rawManifest,
     rawCapabilities: rawCapabilities,
-    allowLocal: allowLocal,
-    enabled: value,
+    allowLocal: allowLocal ?? this.allowLocal,
+    enabled: enabled ?? this.enabled,
   );
 
   factory NetworkAddon.fromJson(AddonJson json) {
@@ -108,6 +112,14 @@ final addonTorrentCompanionProvider = FutureProvider<TorrentCompanion?>((
   }
 });
 
+final managedTorrentEngineProvider = Provider.autoDispose<ManagedTorrentEngine>(
+  (ref) {
+    final engine = ManagedTorrentEngine();
+    ref.onDispose(() => unawaited(engine.close()));
+    return engine;
+  },
+);
+
 class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
   Future<void> _writes = Future<void>.value();
 
@@ -142,12 +154,23 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
   }) async {
     final Uri url = addonManifestUri(input);
     final AddonProtocol protocol = ref.read(addonProtocolProvider);
-    final AddonJson manifest = await protocol.manifest(
-      url,
-      allowLocal,
-      cancellation,
-      refresh: true,
-    );
+    final AddonJson manifest;
+    try {
+      manifest = await protocol.manifest(
+        url,
+        allowLocal,
+        cancellation,
+        refresh: true,
+      );
+    } on AddonException catch (error) {
+      if (error.status == 400) {
+        throw const AddonException(
+          'The addon server rejected this manifest URL (HTTP 400). Copy a fresh install link from the addon configuration page.',
+          status: 400,
+        );
+      }
+      rethrow;
+    }
     final StremioManifest standard = StremioManifest(manifest);
     AddonJson? capabilities;
     try {
@@ -172,6 +195,8 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
           'name',
           'version',
           'description',
+          'logo',
+          'author',
           'types',
           'resources',
           'idPrefixes',
@@ -185,7 +210,7 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
     );
   }
 
-  Future<void> install(NetworkAddon addon) {
+  Future<void> install(NetworkAddon addon, {bool? restoreEnabled}) {
     if (addon.manifest.configurationRequired) {
       throw const AddonException(
         'Configure this addon and use the install URL it provides.',
@@ -201,9 +226,12 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
             'Remove an addon before installing another.',
           );
         }
-        return [...current, addon];
+        return [...current, addon.withEnabled(restoreEnabled ?? addon.enabled)];
       }
-      return current..[position] = addon.withEnabled(current[position].enabled);
+      return current
+        ..[position] = addon.withEnabled(
+          restoreEnabled ?? current[position].enabled,
+        );
     });
   }
 
@@ -260,6 +288,16 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
     (List<NetworkAddon> current) =>
         current.where((addon) => addon.key != key).toList(),
   );
+
+  Future<void> revokeLocalAccess(String key) async {
+    await _change(
+      (current) => [
+        for (final addon in current)
+          if (addon.key == key) addon.copyAccess(allowLocal: false) else addon,
+      ],
+    );
+    ref.read(addonProtocolProvider).transport.clearCache();
+  }
 
   Future<void> move(String key, int step) =>
       _change((List<NetworkAddon> current) {

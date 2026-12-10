@@ -66,6 +66,26 @@ subtitles, and manga images use browser CORS on HTTPS or localhost. Browser
 video supports bounded, self-contained MP4 files with direct, credential-free
 responses. See the current guide for limits and host verification steps.
 
+Packaged Full builds for macOS, Windows x64, and Linux x64 bundle the
+WebTorrent runtime and open it on demand. The player asks before joining
+a swarm. The automatic desktop engine supports BitTorrent v1 MP4 streams
+with peers on the built-in public IPv4 tracker. It does not import tracker
+or web seed URLs from addons. The process binds its media endpoint to
+loopback with a per-launch access token and discards its temporary media
+cache after playback. Android, Android TV, iOS, and Web have no bundled
+automatic torrent engine. Desktop and other native builds keep the
+advanced loopback companion setting for existing setups.
+
+The standalone desktop artifact workflows stage and smoke-test the pinned
+runtime. Development builds can stage it after the Flutter build with
+`python3 tool/addon-torrent-companion/stage.py <desktop-bundle>`.
+
+Addon exports include the existing Sora format and a `networkAddons`
+array for public, unconfigured HTTPS manifest URLs. Configured and local
+addresses are left out, with a notice before export. Importing a network
+addon reviews its current manifest again. Local-network permissions do
+not travel in exports.
+
 To stage a Store dependency graph, run
 `python3 tool/stage_store_addon_build.py /path/to/new/staging-directory`. Set
 up generated build files in the staged checkout as for a regular build. Pass

@@ -157,6 +157,11 @@ jobs:
       - name: Build Linux (release)
         run: flutter build linux --release --no-pub
 
+      - name: Stage bundled Linux torrent engine
+        uses: ./.github/actions/stage-torrent-engine
+        with:
+          bundle: build/linux/x64/release/bundle
+
       - name: Read version from pubspec.yaml
         id: ver
         shell: bash
@@ -419,6 +424,11 @@ jobs:
           FVP_DEPS_URL: https://github.com/wang-bin/mdk-sdk/releases/download/v0.36.0
         run: flutter build windows --release
 
+      - name: Stage bundled Windows torrent engine
+        uses: ./.github/actions/stage-torrent-engine
+        with:
+          bundle: build/windows/x64/runner/Release
+
       - name: Read version from pubspec.yaml
         id: ver
         shell: pwsh
@@ -592,6 +602,11 @@ jobs:
 
       - name: Build macOS (release)
         run: flutter build macos --release
+
+      - name: Stage bundled macOS torrent engine
+        uses: ./.github/actions/stage-torrent-engine
+        with:
+          bundle: build/macos/Build/Products/Release/MiruShin.app
 
       - name: Package DMG (drag & drop)
         shell: bash

@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
+import '../application/addon_capabilities.dart';
 import '../application/addon_reader_resume.dart';
 import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
@@ -45,12 +48,7 @@ final addonCatalogResultsProvider = StreamProvider.autoDispose
                     for (final AddonCatalog catalog
                         in addon.capabilities?.catalogs ??
                             const <AddonCatalog>[])
-                      if (!key.comicsOnly ||
-                          const {
-                            'manga',
-                            'manhwa',
-                            'manhua',
-                          }.contains(catalog.type))
+                      if (!key.comicsOnly || addon.canRead(catalog.type))
                         (addon: addon, catalog: catalog, extended: true),
                   ],
               ]
@@ -172,8 +170,7 @@ class AddonContinueReading extends ConsumerWidget {
         .where(
           (entry) =>
               entry.key == reading.addon &&
-              entry.enabled &&
-              entry.capabilities?.versions['reader'] == 1 &&
+              entry.canRead(reading.type) &&
               AddonContentPolicy.current.allows([entry.rating]),
         )
         .firstOrNull;
@@ -207,75 +204,125 @@ class AddonContinueReading extends ConsumerWidget {
   }
 }
 
-class LibraryAddonReaderButton extends ConsumerWidget {
-  const LibraryAddonReaderButton({super.key, required this.item});
-
-  final MediaItem item;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final addons =
-        ref.watch(universalAddonsProvider).value ?? const <NetworkAddon>[];
-    if (!addons.any(
-      (addon) => addon.enabled && addon.capabilities?.versions['reader'] == 1,
-    )) {
-      return const SizedBox.shrink();
-    }
-    return OutlinedButton.icon(
-      icon: const Icon(Icons.menu_book_outlined),
-      label: Text(context.t('Find chapters in addons')),
-      onPressed: () => Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(builder: (_) => _LinkedReaderPage(item: item)),
+Future<void> openLibraryAddonReader(
+  BuildContext context,
+  MediaItem item, {
+  AddonReaderResume? resume,
+  NetworkAddon? addon,
+}) {
+  if (resume != null &&
+      addon != null &&
+      addon.key == resume.addon &&
+      addon.canRead(resume.type)) {
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AddonTitlePage(
+          addon: addon,
+          preview: AddonMedia(
+            {'id': resume.id, 'type': resume.type, 'name': resume.title},
+            expectedType: resume.type,
+            extended: true,
+          ),
+          extended: true,
+          libraryManga: item,
+          resumeOnOpen: true,
+        ),
       ),
     );
   }
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => LibraryAddonReadingSourcesPage(item: item),
+    ),
+  );
 }
 
-class _LinkedReaderPage extends ConsumerWidget {
-  const _LinkedReaderPage({required this.item});
+class LibraryAddonReadingSourcesPage extends ConsumerWidget {
+  const LibraryAddonReadingSourcesPage({super.key, required this.item});
 
   final MediaItem item;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final installed = ref.watch(universalAddonsProvider);
+    final sources = [
+      for (final addon in installed.value ?? const <NetworkAddon>[])
+        if (addon.readingTypes.any(addon.canRead) &&
+            AddonContentPolicy.current.allows([addon.rating]))
+          addon,
+    ];
     final result = ref.watch(
       addonCatalogResultsProvider((query: item.title, comicsOnly: true)),
     );
-    final MediaIdentity established = MediaIdentity(
+    final established = MediaIdentity(
       establishedAddonIds(item),
       scope: 'library',
       id: item.id,
     );
-    final List<AddonCatalogResult> matches = [
-      for (final AddonCatalogResult entry
-          in result.value ?? const <AddonCatalogResult>[])
-        if (entry.addon.capabilities?.versions['reader'] == 1 &&
-            established.matches(
-              MediaIdentity(
-                entry.media.externalIds,
-                scope: entry.addon.key,
-                id: entry.media.id,
-              ),
-            ))
-          entry,
+    final matches = [
+      if (isReadingMedia(item))
+        for (final entry in result.value ?? const <AddonCatalogResult>[])
+          if (entry.extended &&
+              entry.addon.canRead(entry.media.type) &&
+              established.matches(
+                MediaIdentity(
+                  entry.media.externalIds,
+                  scope: entry.addon.key,
+                  id: entry.media.id,
+                ),
+              ))
+            entry,
     ];
     return Scaffold(
-      appBar: AppBar(title: Text(item.title)),
+      appBar: AppBar(title: Text(context.t('Reading Sources'))),
       body: SafeArea(
-        child: result.isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : matches.isEmpty
-            ? Center(
-                child: Text(
-                  context.t('No verified chapter sources for this title.'),
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            Text(item.title, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: AppSpacing.md),
+            if (installed.isLoading || result.isLoading)
+              const LinearProgressIndicator()
+            else if (sources.isEmpty || !isReadingMedia(item))
+              ListTile(
+                title: Text(
+                  context.t('No compatible reading addons installed.'),
+                ),
+                trailing: TextButton(
+                  onPressed: () => context.go(AppRoutes.addons),
+                  child: Text(context.t('Manage addons')),
                 ),
               )
-            : ListView(
-                children: [
-                  for (final AddonCatalogResult entry in matches)
-                    _CatalogTile(result: entry, libraryManga: item),
-                ],
-              ),
+            else ...[
+              if (matches.isEmpty)
+                Text(
+                  context.t(
+                    'No verified chapter sources for this title. Browse a reading addon to find it manually.',
+                  ),
+                ),
+              for (final entry in matches)
+                _CatalogTile(result: entry, libraryManga: item),
+              for (final addon in sources.where(
+                (addon) =>
+                    !matches.any((entry) => entry.addon.key == addon.key),
+              ))
+                ListTile(
+                  leading: const Icon(Icons.menu_book_outlined),
+                  title: Text(addon.manifest.name),
+                  subtitle: Text(context.t('Browse reading catalog')),
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => AddonCatalogPage(
+                        addon: addon,
+                        libraryManga: item,
+                        readingOnly: true,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ),
       ),
     );
   }

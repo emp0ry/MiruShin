@@ -73,6 +73,11 @@ jobs:
       - name: Build Linux (release)
         run: flutter build linux --release --no-pub
 
+      - name: Stage bundled Linux torrent engine
+        uses: ./.github/actions/stage-torrent-engine
+        with:
+          bundle: build/linux/x64/release/bundle
+
       - name: Read version from pubspec.yaml
         id: ver
         shell: bash

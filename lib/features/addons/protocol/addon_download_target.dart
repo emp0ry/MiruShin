@@ -20,7 +20,7 @@ AddonDownloadTarget? parseAddonDownloadTarget(Map<String, Object?> data) {
   if (addon is! String ||
       !RegExp(r'^[a-f0-9]{64}$').hasMatch(addon) ||
       type is! String ||
-      !const {'movie', 'series'}.contains(type) ||
+      !const {'anime', 'movie', 'series'}.contains(type) ||
       media is! String ||
       !downloadableAddonId(media) ||
       video is! String ||

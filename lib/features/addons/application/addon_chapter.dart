@@ -2,6 +2,7 @@ import '../data/addon_transport.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
+import 'addon_capabilities.dart';
 import 'universal_addons.dart';
 
 Future<List<Uri>> addonChapterPages(
@@ -10,6 +11,11 @@ Future<List<Uri>> addonChapterPages(
   String chapter, {
   bool refresh = false,
 }) async {
+  if (!library.addon.canRead(media.type)) {
+    throw const AddonException(
+      'This addon does not support reading this title.',
+    );
+  }
   final result = await library.resource(
     'pages',
     media.type,

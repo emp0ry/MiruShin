@@ -12,8 +12,10 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/media_item.dart';
 import '../../downloads/application/downloads_provider.dart';
+import '../../player/application/player_settings.dart';
 import '../../player/domain/player_models.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
+import '../application/addon_capabilities.dart';
 import '../application/addon_chapter.dart';
 import '../application/addon_playback.dart';
 import '../application/addon_reader_resume.dart';
@@ -25,12 +27,21 @@ import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/media_identity.dart';
+import '../protocol/torrent_source.dart';
 import 'addon_page_reader.dart';
+import 'torrent_playback_consent.dart';
 
 class AddonCatalogPage extends ConsumerStatefulWidget {
-  const AddonCatalogPage({super.key, required this.addon});
+  const AddonCatalogPage({
+    super.key,
+    required this.addon,
+    this.readingOnly = false,
+    this.libraryManga,
+  });
 
   final NetworkAddon addon;
+  final bool readingOnly;
+  final MediaItem? libraryManga;
 
   @override
   ConsumerState<AddonCatalogPage> createState() => _AddonCatalogPageState();
@@ -42,17 +53,24 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
   final List<AddonMedia> _results = [];
   AddonCancellation _cancellation = AddonCancellation();
   late final catalogs = [
-    for (final AddonCatalog catalog in widget.addon.manifest.catalogs)
-      (catalog: catalog, extended: false),
+    if (!widget.readingOnly)
+      for (final AddonCatalog catalog in widget.addon.manifest.catalogs)
+        (catalog: catalog, extended: false),
     for (final AddonCatalog catalog
         in widget.addon.capabilities?.catalogs ?? const <AddonCatalog>[])
-      (catalog: catalog, extended: true),
+      if (!widget.readingOnly || widget.addon.canRead(catalog.type))
+        (catalog: catalog, extended: true),
   ];
   int _catalog = 0;
 
   Set<String> get _directTypes => {
-    ...widget.addon.manifest.typesFor('meta'),
-    ...widget.addon.manifest.typesFor('stream'),
+    if (widget.readingOnly)
+      ...widget.addon.readingTypes
+    else
+      ...{
+        ...widget.addon.manifest.typesFor('meta'),
+        ...widget.addon.manifest.typesFor('stream'),
+      }.where(isAddonVideoType),
   };
   bool _busy = false;
   bool _hasSearched = false;
@@ -131,17 +149,18 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
         );
     if (selected == null || !mounted) return;
     final (String type, String id) = selected;
-    final AddonMedia preview = AddonMedia({
-      'id': id,
-      'type': type,
-      'name': id,
-    }, expectedType: type);
+    final AddonMedia preview = AddonMedia(
+      {'id': id, 'type': type, 'name': id},
+      expectedType: type,
+      extended: widget.readingOnly,
+    );
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => AddonTitlePage(
           addon: widget.addon,
           preview: preview,
-          extended: false,
+          extended: widget.readingOnly,
+          libraryManga: widget.libraryManga,
         ),
       ),
     );
@@ -266,6 +285,7 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
                       addon: widget.addon,
                       preview: item,
                       extended: extended,
+                      libraryManga: widget.libraryManga,
                     ),
                   ),
                 ),
@@ -391,16 +411,46 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     return preferences.getStringList(_checkpointKey);
   }
 
+  bool _canUseReader(AddonMedia media) {
+    final addons = ref.read(universalAddonsProvider).value;
+    final current = addons == null
+        ? widget.addon
+        : addons.where((addon) => addon.key == widget.addon.key).firstOrNull;
+    return widget.extended &&
+        current?.canRead(media.type) == true &&
+        current!.url == widget.addon.url &&
+        current.allowLocal == widget.addon.allowLocal;
+  }
+
+  bool _chapterAvailable(AddonMedia media, AddonJson chapter) =>
+      chapter['id'] is String &&
+      safeAddonRouteValue(chapter['id']! as String) &&
+      _library.allows([
+        media.rating,
+        AddonContentPolicy.rating(chapter['classification']),
+      ]);
+
   Future<void> _openChapter(
     AddonMedia media,
     String id,
     String label,
     int page, {
-    int? trackerChapter,
+    required List<AddonJson> chapters,
   }) async {
+    if (!_canUseReader(media)) return;
+    final usable = chapters
+        .where((chapter) => _chapterAvailable(media, chapter))
+        .toList();
+    final index = usable.indexWhere((chapter) => chapter['id'] == id);
+    if (index < 0 ||
+        usable.where((chapter) => chapter['id'] == id).length != 1) {
+      return;
+    }
+    final trackerChapter = _trackerChapter(usable[index], chapters);
     final canonical = widget.libraryManga;
     final bool matches =
         canonical != null &&
+        isReadingMedia(canonical) &&
         MediaIdentity(
           establishedAddonIds(canonical),
           scope: 'library',
@@ -412,21 +462,27 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             id: media.id,
           ),
         );
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => _AddonReader(
+    final step = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (readerContext) => _AddonReader(
           addon: widget.addon,
           media: media,
           chapter: id,
           label: label,
           initialPage: page,
+          previousChapter: index > 0
+              ? () => Navigator.pop(readerContext, -1)
+              : null,
+          nextChapter: index + 1 < usable.length
+              ? () => Navigator.pop(readerContext, 1)
+              : null,
           onFinish: matches && trackerChapter != null
-              ? () async {
+              ? (automatic) async {
                   try {
                     final saved = await ref
                         .read(trackerSyncCoordinatorProvider)
                         .markAddonChapterRead(canonical, trackerChapter);
-                    if (mounted) {
+                    if (mounted && (!automatic || saved)) {
                       _showError(
                         context,
                         saved
@@ -434,10 +490,12 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                             : 'Only the next chapter of an active tracker entry can be marked read here.',
                       );
                     }
+                    return saved;
                   } on Object {
-                    if (mounted) {
+                    if (mounted && !automatic) {
                       _showError(context, 'Could not save tracker progress.');
                     }
+                    return false;
                   }
                 }
               : null,
@@ -449,17 +507,29 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               type: media.type,
               id: media.id,
               title: media.title,
-            ));
-            if (mounted) ref.invalidate(lastAddonReadingProvider);
+            ), libraryId: matches ? canonical.id : null);
+            if (mounted) {
+              ref.invalidate(lastAddonReadingProvider);
+              if (matches) {
+                ref.invalidate(libraryAddonReadingProvider(canonical.id));
+              }
+            }
           },
         ),
       ),
     );
-    if (mounted) {
-      setState(() {
-        _checkpoint = _readCheckpoint();
-      });
-    }
+    if (!mounted) return;
+    setState(() => _checkpoint = _readCheckpoint());
+    if (step == null) return;
+    final neighbor = usable[index + step];
+    final neighborId = neighbor['id']! as String;
+    await _openChapter(
+      media,
+      neighborId,
+      addonText(neighbor['name']) ?? neighborId,
+      0,
+      chapters: chapters,
+    );
   }
 
   @override
@@ -473,7 +543,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     final List<NetworkAddon> addons =
         ref.read(universalAddonsProvider).value ?? [widget.addon];
     try {
-      final companion = await ref.read(addonTorrentCompanionProvider.future);
+      Future<TorrentCompanion?>? torrent;
       var selectedEpisode = episode;
       var fullscreen = false;
       final List<AddonEpisode> episodes = AddonEpisode.fromMedia(media);
@@ -482,7 +552,8 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           _library.protocol,
           addons,
           _cancellation,
-          torrentCompanion: companion,
+          initializeTorrent: () =>
+              torrent ??= authorizeTorrentPlayback(context, ref),
         ).resolve(widget.addon, media, selectedEpisode);
         if (!mounted) return;
         if (result.item != null) {
@@ -560,6 +631,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     String label,
     int ordinal,
   ) async {
+    if (!_canUseReader(media)) return;
     try {
       final added = await ref
           .read(downloadsProvider.notifier)
@@ -569,6 +641,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             chapterId: id,
             chapterTitle: label,
             ordinal: ordinal,
+            libraryManga: widget.libraryManga,
           );
       if (mounted) {
         _showError(
@@ -589,7 +662,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(addonTorrentCompanionProvider);
+    ref.watch(managedTorrentEngineProvider);
     return Scaffold(
       appBar: AppBar(title: Text(widget.preview.title)),
       body: SafeArea(
@@ -608,9 +681,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               children: [
                 if (media.description.isNotEmpty) Text(media.description),
                 if (_busy) const LinearProgressIndicator(),
-                if (widget.extended &&
-                    widget.addon.capabilities?.versions['reader'] == 1 &&
-                    const {'manga', 'manhwa', 'manhua'}.contains(media.type))
+                if (widget.extended && widget.addon.canRead(media.type))
                   FutureBuilder<List<AddonJson>>(
                     future: _chapters,
                     builder:
@@ -663,6 +734,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                                   ) ??
                                                   saved[0],
                                               page,
+                                              chapters: snapshot.data!,
                                             );
                                           }
                                         });
@@ -675,10 +747,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                       addonText(matches.single['name']) ??
                                           saved[0],
                                       page,
-                                      trackerChapter: _trackerChapter(
-                                        matches.single,
-                                        snapshot.data!,
-                                      ),
+                                      chapters: snapshot.data!,
                                     ),
                                   );
                                 },
@@ -727,23 +796,20 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                         id,
                                         addonText(chapter['name']) ?? id,
                                         0,
-                                        trackerChapter: _trackerChapter(
-                                          chapter,
-                                          snapshot.data!,
-                                        ),
+                                        chapters: snapshot.data!,
                                       ),
                                     ),
                             ],
                           );
                         },
                   )
-                else
+                else if (isAddonVideoType(media.type))
                   for (final AddonEpisode episode in AddonEpisode.fromMedia(
                     media,
                   ))
                     ListTile(
                       title: Text(episode.title),
-                      subtitle: media.type == 'series'
+                      subtitle: const {'series', 'anime'}.contains(media.type)
                           ? Text('S${episode.season} · E${episode.number}')
                           : null,
                       trailing: const Icon(Icons.play_arrow_rounded),
@@ -777,6 +843,8 @@ class _AddonReader extends ConsumerStatefulWidget {
     required this.initialPage,
     required this.onPage,
     this.onFinish,
+    this.previousChapter,
+    this.nextChapter,
   });
 
   final NetworkAddon addon;
@@ -785,7 +853,9 @@ class _AddonReader extends ConsumerStatefulWidget {
   final String label;
   final int initialPage;
   final Future<void> Function(int) onPage;
-  final Future<void> Function()? onFinish;
+  final Future<bool> Function(bool automatic)? onFinish;
+  final VoidCallback? previousChapter;
+  final VoidCallback? nextChapter;
 
   @override
   ConsumerState<_AddonReader> createState() => _AddonReaderState();
@@ -811,33 +881,40 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Uri>>(
-    future: _urls,
-    builder: (context, snapshot) {
-      final urls = snapshot.data;
-      if (urls == null) {
-        return Scaffold(
-          appBar: AppBar(title: Text(widget.label)),
-          body: Center(
-            child: snapshot.hasError
-                ? Text(context.t('Could not open this chapter.'))
-                : const CircularProgressIndicator(),
+  Widget build(BuildContext context) {
+    final autoFinish =
+        ref.watch(playerSettingsProvider).value?.autoAnilistSync == true;
+    return FutureBuilder<List<Uri>>(
+      future: _urls,
+      builder: (context, snapshot) {
+        final urls = snapshot.data;
+        if (urls == null) {
+          return Scaffold(
+            appBar: AppBar(title: Text(widget.label)),
+            body: Center(
+              child: snapshot.hasError
+                  ? Text(context.t('Could not open this chapter.'))
+                  : const CircularProgressIndicator(),
+            ),
+          );
+        }
+        return AddonPageReader(
+          title: widget.label,
+          count: urls.length,
+          rtl: widget.media.direction == 'rtl',
+          initialPage: widget.initialPage,
+          read: (index) => _library.protocol.transport.image(
+            urls[index],
+            allowLocal: widget.addon.permitsLocal(urls[index]),
+            cancellation: _cancellation,
           ),
+          onPage: widget.onPage,
+          onFinish: widget.onFinish,
+          autoFinish: autoFinish,
+          previousChapter: widget.previousChapter,
+          nextChapter: widget.nextChapter,
         );
-      }
-      return AddonPageReader(
-        title: widget.label,
-        count: urls.length,
-        rtl: widget.media.direction == 'rtl',
-        initialPage: widget.initialPage,
-        read: (index) => _library.protocol.transport.image(
-          urls[index],
-          allowLocal: widget.addon.permitsLocal(urls[index]),
-          cancellation: _cancellation,
-        ),
-        onPage: widget.onPage,
-        onFinish: widget.onFinish,
-      );
-    },
-  );
+      },
+    );
+  }
 }

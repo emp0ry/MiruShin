@@ -30,12 +30,12 @@ Future<AddonPayload> fetch(
       RegExp(r'^127(?:\.\d{1,3}){3}$').hasMatch(canonical.host);
   final bool local = isLocalAddonHost(canonical.host);
   if (_restrictedLiteral(canonical.host) ||
-      (local && !allowLocal) ||
-      (canonical.scheme != 'https' && (!loopback || !allowLocal))) {
+      (canonical.scheme != 'https' && !loopback)) {
     throw const AddonException(
       'Use an HTTPS addon, or authorize a localhost addon.',
     );
   }
+  if (local && !allowLocal) throw const AddonLocalPermissionRequired();
   cancellation.check();
   final web.AbortController abort = web.AbortController();
   final Completer<void> finished = Completer<void>();

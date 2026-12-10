@@ -61,9 +61,11 @@ Future<AddonPayload> fetch(
       cancellation.check();
       if (stopped) throw const AddonException('Addon request ended.');
       addonHttpUri(current.toString());
+      if (!allowLocal && isLocalAddonHost(current.host)) {
+        throw const AddonLocalPermissionRequired();
+      }
       if (current.origin != origin ||
-          (!allowLocal &&
-              (current.scheme != 'https' || isLocalAddonHost(current.host)))) {
+          (!allowLocal && current.scheme != 'https')) {
         throw const AddonException(
           'Use HTTPS or authorize the addon’s local network address.',
         );

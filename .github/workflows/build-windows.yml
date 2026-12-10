@@ -43,6 +43,11 @@ jobs:
           FVP_DEPS_URL: https://github.com/wang-bin/mdk-sdk/releases/download/v0.36.0
         run: flutter build windows --release
 
+      - name: Stage bundled Windows torrent engine
+        uses: ./.github/actions/stage-torrent-engine
+        with:
+          bundle: build/windows/x64/runner/Release
+
       - name: Test Legacy Sora redirected-host replay on Windows
         shell: pwsh
         run: |

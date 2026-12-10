@@ -8,6 +8,17 @@ class AddonException implements Exception {
   String toString() => message;
 }
 
+class AddonLocalPermissionRequired extends AddonException {
+  const AddonLocalPermissionRequired()
+    : super('This addon needs permission to use the local network.');
+}
+
+bool isStremioInstallInput(String input) {
+  final uri = Uri.tryParse(input.trim());
+  return uri?.scheme.toLowerCase() == 'stremio' ||
+      uri?.path.endsWith('/manifest.json') == true;
+}
+
 bool isLocalAddonHost(String host) {
   final String name = host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
   if (name.contains(':')) {
@@ -74,6 +85,8 @@ Uri addonEndpoint(Uri manifest, String path) {
   );
   return manifest.replace(path: '$cleanPath$path');
 }
+
+Uri addonConfigureUri(Uri manifest) => addonEndpoint(manifest, 'configure');
 
 bool safeAddonRouteValue(String value) =>
     value.isNotEmpty &&

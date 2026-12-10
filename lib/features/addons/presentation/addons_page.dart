@@ -12,9 +12,12 @@ import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_clipboard/super_clipboard.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_routes.dart';
+import '../../../app/deep_links/mirushin_deep_link_service.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
@@ -24,19 +27,21 @@ import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/compact_switch.dart';
-import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
-import '../../../core/widgets/section_header.dart';
-import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
+import '../application/addon_capabilities.dart';
 import '../application/legacy_addon_access.dart';
 import '../application/sora_addons_provider.dart';
+import '../application/universal_addons.dart';
+import '../data/addon_transport.dart';
 import '../data/sora_addon_clipboard.dart';
 import '../domain/sora_models.dart';
+import '../protocol/addon_urls.dart';
+import '../protocol/torrent_source.dart';
+import 'addon_catalog_page.dart';
 import 'legacy_warning.dart';
-import 'network_addons_section.dart';
 
 class AddonsPage extends ConsumerStatefulWidget {
   const AddonsPage({super.key});
@@ -45,468 +50,778 @@ class AddonsPage extends ConsumerStatefulWidget {
   ConsumerState<AddonsPage> createState() => _AddonsPageState();
 }
 
+enum _AddonProtocol {
+  stremio('Stremio'),
+  extended('MiruShin Extended'),
+  legacy('Legacy Sora');
+
+  const _AddonProtocol(this.label);
+  final String label;
+}
+
+enum _AddonState {
+  enabled('Enabled'),
+  disabled('Disabled');
+
+  const _AddonState(this.label);
+  final String label;
+}
+
+enum _AddonSort {
+  priority('Priority'),
+  name('Name');
+
+  const _AddonSort(this.label);
+  final String label;
+}
+
+class _InstalledAddon {
+  const _InstalledAddon.network(this.network) : legacy = null;
+  const _InstalledAddon.legacy(this.legacy) : network = null;
+
+  final NetworkAddon? network;
+  final SoraInstalledAddon? legacy;
+
+  String get id =>
+      network == null ? 'legacy:${legacy!.id}' : 'network:${network!.key}';
+  String get name => network?.manifest.name ?? legacy!.manifest.sourceName;
+  String get description =>
+      network?.manifest.description ?? legacy!.manifest.description;
+  String get version => network?.manifest.version ?? legacy!.manifest.version;
+  String get icon => legacy?.manifest.iconUrl ?? '';
+  String get author => network == null
+      ? legacy!.manifest.author.name
+      : (network!.rawManifest['author'] is String
+            ? network!.rawManifest['author']! as String
+            : '');
+  bool get enabled => network?.enabled ?? legacy!.enabled;
+
+  _AddonProtocol get protocol {
+    if (network == null) return _AddonProtocol.legacy;
+    return network!.capabilities == null
+        ? _AddonProtocol.stremio
+        : _AddonProtocol.extended;
+  }
+
+  Set<String> get types =>
+      network?.supportedTypes ?? legacyVideoTypes(legacy!.manifest);
+  Set<AddonCapability> get capabilities =>
+      network?.supportedCapabilities ??
+      {
+        if (types.isNotEmpty) AddonCapability.video,
+        if (legacy!.manifest.softsub) AddonCapability.subtitles,
+      };
+}
+
 class _AddonsPageState extends ConsumerState<AddonsPage> {
+  static const _priorityKey = 'addons.displayPriority.v1';
+  final _cancellation = AddonCancellation();
+  final _status = <String, String>{};
+  final _pending = MiruShinDeepLinkService.instance.pendingAddonInstall;
+  List<String> _priority = [];
+  String _search = '';
+  _AddonProtocol? _protocol;
+  _AddonState? _enabled;
+  AddonCapability? _capability;
+  String? _type;
+  _AddonSort _sort = _AddonSort.priority;
+  bool _busy = false;
+  bool _filters = false;
+
   @override
-  Widget build(BuildContext context) {
-    final SoraAddonsState state = ref.watch(soraAddonsProvider);
-    final AsyncValue<LegacyAddonConsent> access = ref.watch(
-      legacyAddonAccessProvider,
-    );
-    final bool enabled = access.value?.enabled == true;
-    return AdaptivePage(
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            PageHeading(context.t('Addons')),
-            const SizedBox(height: AppSpacing.lg),
-            const NetworkAddonsSection(),
-            const SizedBox(height: AppSpacing.xxl),
-            SectionHeader(title: context.t('Legacy Addons')),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              context.t(
-                'Deprecated · untrusted JavaScript runs on this device.',
-              ),
-            ),
-            if (legacyAddonBuildAvailable)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: enabled,
-                title: Text(context.t('Enable Legacy Engine')),
-                subtitle: Text(
-                  context.t(
-                    state.installed.isNotEmpty &&
-                            access.value?.reviewed == false
-                        ? 'Your previous Sora addons are still installed. Review and enable the Legacy Engine to use them.'
-                        : 'Your installed Sora addons and their settings are preserved.',
-                  ),
-                ),
-                onChanged: access.isLoading || state.loading
-                    ? null
-                    : (bool value) async {
-                        if (value &&
-                            !await confirmLegacyAddon(
-                              context,
-                              action: 'Enable Legacy Engine',
-                            )) {
-                          return;
-                        }
-                        if (!context.mounted) return;
-                        try {
-                          await ref
-                              .read(legacyAddonAccessProvider.notifier)
-                              .setEnabled(
-                                value,
-                                acknowledged: state.installed.map(
-                                  (addon) => addon.id,
-                                ),
-                              );
-                        } on Object {
-                          if (context.mounted) {
-                            _showSnack(
-                              context,
-                              context.t(
-                                'Could not save Legacy addon settings.',
-                              ),
-                            );
-                          }
-                        }
-                      },
-              ),
-            if (enabled) _AddonHero(state: state),
-            if (!enabled)
-              if (state.error case final String error) Text(context.t(error)),
-            const SizedBox(height: AppSpacing.lg),
-            if (state.installed.isNotEmpty || enabled)
-              _InstalledAddons(state: state),
-          ],
-        ),
-      ),
-    );
+  void initState() {
+    super.initState();
+    _pending.addListener(_showInstallLink);
+    _showInstallLink();
+    unawaited(_loadPriority());
   }
-}
 
-class _AddonHero extends ConsumerWidget {
-  const _AddonHero({required this.state});
-
-  final SoraAddonsState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: <Widget>[
-            if (state.installed.isNotEmpty)
-              FilledButton.icon(
-                onPressed: state.previewing || state.updating
-                    ? null
-                    : () => _showAddAddonDialog(context),
-                icon: const Icon(Icons.add_rounded),
-                label: Text(context.t('Add Addon')),
-              ),
-            OutlinedButton.icon(
-              onPressed: () => context.push(AppRoutes.addonsSources),
-              icon: const Icon(Icons.travel_explore_rounded),
-              label: Text(context.t('Sources')),
-            ),
-            if (state.installed.isNotEmpty)
-              OutlinedButton.icon(
-                onPressed: state.installed.isEmpty || state.updating
-                    ? null
-                    : () => ref.read(soraAddonsProvider.notifier).updateAll(),
-                icon: const Icon(Icons.update_rounded),
-                label: Text(
-                  state.updating
-                      ? context.t('Updating...')
-                      : context.t('Update All'),
-                ),
-              ),
-            if (state.installed.isNotEmpty)
-              OutlinedButton.icon(
-                onPressed: state.installed.isEmpty || state.updating
-                    ? null
-                    : () => _exportAddons(context, ref),
-                icon: const Icon(Icons.file_upload_outlined),
-                label: Text(context.t('Export')),
-              ),
-            OutlinedButton.icon(
-              onPressed: state.updating || state.previewing
-                  ? null
-                  : () => _importAddons(context, ref),
-              icon: const Icon(Icons.file_download_outlined),
-              label: Text(context.t('Import')),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        _TrustWarning(error: state.error),
-      ],
-    );
-  }
-}
-
-class _TrustWarning extends StatelessWidget {
-  const _TrustWarning({this.error});
-
-  final String? error;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        color: (error == null ? AppColors.warning : AppColors.danger)
-            .withValues(alpha: 0.12),
-        borderRadius: AppRadius.all(AppRadius.lg),
-        border: Border.all(
-          color: (error == null ? AppColors.warning : AppColors.danger)
-              .withValues(alpha: 0.28),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(
-            error == null
-                ? Icons.warning_amber_rounded
-                : Icons.error_outline_rounded,
-            color: error == null ? AppColors.warning : AppColors.danger,
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Text(
-              error ??
-                  context.t(
-                    'Addons are third-party code that can make network requests. Only install modules from creators you trust.',
-                  ),
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InstalledAddons extends ConsumerWidget {
-  const _InstalledAddons({required this.state});
-
-  final SoraAddonsState state;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (state.loading) {
-      return const SkeletonBox(height: 340, radius: AppRadius.xxl);
+  Future<void> _loadPriority() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() => _priority = prefs.getStringList(_priorityKey) ?? []);
     }
-    if (state.installed.isEmpty) {
-      return NeutralPlaceholder(
-        title: context.t('No addons installed'),
-        message: context.t(
-          'Add a source to find episodes. You can preview it before installing.',
-        ),
-        height: 340,
-        icon: Icons.extension_off_rounded,
-        action: FilledButton.icon(
-          onPressed: () => _showAddAddonDialog(context),
-          icon: const Icon(Icons.add_rounded),
-          label: Text(context.t('Add Addon')),
+  }
+
+  void _showInstallLink() {
+    if (_pending.value == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_pending.value case final Uri url when mounted) {
+        _pending.value = null;
+        unawaited(showAddAddonDialog(context, initialUrl: url.toString()));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _pending.removeListener(_showInstallLink);
+    _cancellation.cancel();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } on Object catch (error) {
+      if (mounted) {
+        _showSnack(
+          context,
+          context.t(
+            error is AddonException
+                ? error.message
+                : 'The addon could not be changed.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool> _refresh(NetworkAddon addon) async {
+    String status = 'Connected. Manifest refreshed.';
+    bool connected = true;
+    try {
+      await ref
+          .read(universalAddonsProvider.notifier)
+          .refresh(addon, _cancellation);
+    } on AddonException catch (error) {
+      status = error.message;
+      connected = false;
+    }
+    if (mounted) setState(() => _status['network:${addon.key}'] = status);
+    return connected;
+  }
+
+  Future<void> _updateAll(
+    List<NetworkAddon> network,
+    bool legacyEnabled,
+  ) async {
+    if (legacyEnabled) await ref.read(soraAddonsProvider.notifier).updateAll();
+    bool failed = false;
+    for (final addon in network) {
+      if (!mounted) return;
+      if (addon.enabled && !await _refresh(addon)) failed = true;
+    }
+    if (mounted) {
+      final legacy = ref.read(soraAddonsProvider);
+      failed =
+          failed ||
+          (legacyEnabled &&
+              (legacy.error != null ||
+                  legacy.installed.any(
+                    (addon) => addon.enabled && addon.lastError != null,
+                  )));
+      _showSnack(
+        context,
+        context.t(
+          failed
+              ? 'Some addons could not be updated. Check their status.'
+              : 'Addon update finished',
         ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        SectionHeader(
-          title: context.t('Installed Legacy Addons'),
-          subtitle:
-              '${state.installed.where((SoraInstalledAddon addon) => addon.enabled).length}/${state.installed.length} ${context.t('enabled')}',
-        ),
-        _AddonOrderedList(addons: state.installed),
-      ],
-    );
   }
-}
 
-class _AddonOrderedList extends StatelessWidget {
-  const _AddonOrderedList({required this.addons});
+  Future<void> _move(List<_InstalledAddon> all, int from, int step) async {
+    final target = all[from + step];
+    final entry = all[from];
+    if (entry.network case final NetworkAddon addon) {
+      if (target.network != null) {
+        await ref.read(universalAddonsProvider.notifier).move(addon.key, step);
+      }
+    } else if (target.legacy != null) {
+      final legacy = ref.read(soraAddonsProvider).installed;
+      final old = legacy.indexWhere((addon) => addon.id == entry.legacy!.id);
+      final next = legacy.indexWhere((addon) => addon.id == target.legacy!.id);
+      await ref.read(soraAddonsProvider.notifier).reorder(old, next);
+    }
+    final reordered = [...all];
+    reordered.insert(from + step, reordered.removeAt(from));
+    final ids = reordered.map((addon) => addon.id).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_priorityKey, ids);
+    if (mounted) setState(() => _priority = ids);
+  }
 
-  final List<SoraInstalledAddon> addons;
+  Future<void> _setEnabled(_InstalledAddon entry, bool enabled) async {
+    if (entry.network case final NetworkAddon addon) {
+      await ref
+          .read(universalAddonsProvider.notifier)
+          .setEnabled(addon.key, enabled);
+    } else {
+      await ref
+          .read(soraAddonsProvider.notifier)
+          .setEnabled(entry.legacy!.id, enabled);
+    }
+  }
+
+  Future<void> _remove(_InstalledAddon entry) async {
+    if (!await _confirmRemove(context, entry.name) || !mounted) return;
+    if (entry.network case final NetworkAddon addon) {
+      await ref.read(universalAddonsProvider.notifier).remove(addon.key);
+    } else {
+      await ref.read(soraAddonsProvider.notifier).remove(entry.legacy!.id);
+    }
+  }
+
+  List<_InstalledAddon> _ordered(
+    List<NetworkAddon> network,
+    List<SoraInstalledAddon> legacy,
+  ) {
+    final byId = {
+      for (final addon in network)
+        'network:${addon.key}': _InstalledAddon.network(addon),
+      for (final addon in legacy)
+        'legacy:${addon.id}': _InstalledAddon.legacy(addon),
+    };
+    return [
+      for (final id in _priority)
+        if (byId.remove(id) case final _InstalledAddon entry) entry,
+      ...byId.values,
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: <Widget>[
-        for (int index = 0; index < addons.length; index++)
-          Padding(
-            key: ValueKey<String>(addons[index].id),
-            padding: EdgeInsets.only(
-              bottom: index == addons.length - 1 ? 0 : AppSpacing.md,
-            ),
-            child: _AddonCard(
-              addon: addons[index],
-              index: index,
-              itemCount: addons.length,
-            ),
+    final legacy = ref.watch(soraAddonsProvider);
+    final network = ref.watch(universalAddonsProvider);
+    final access = ref.watch(legacyAddonAccessProvider);
+    final legacyEnabled = access.value?.enabled == true;
+    final addons = network.value ?? const <NetworkAddon>[];
+    final all = _ordered(addons, legacy.installed);
+    final query = _search.trim().toLowerCase();
+    final visible = all
+        .where(
+          (entry) =>
+              (_protocol == null || entry.protocol == _protocol) &&
+              (_enabled == null ||
+                  entry.enabled == (_enabled == _AddonState.enabled)) &&
+              (_capability == null ||
+                  entry.capabilities.contains(_capability)) &&
+              (_type == null || entry.types.contains(_type)) &&
+              ('${entry.name} ${entry.author} ${entry.description}'
+                  .toLowerCase()
+                  .contains(query)),
+        )
+        .toList();
+    if (_sort == _AddonSort.name) {
+      visible.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
+    }
+    return AdaptivePage(
+      child: ListView(
+        children: [
+          Row(
+            children: [
+              Expanded(child: PageHeading(context.t('Addons'))),
+              IconButton(
+                tooltip: context.t('Addon settings'),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => const _AddonSettings(),
+                ),
+                icon: const Icon(Icons.settings_outlined),
+              ),
+            ],
           ),
-      ],
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              FilledButton.icon(
+                onPressed: _busy ? null : () => showAddAddonDialog(context),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(context.t('Add Addon')),
+              ),
+              TextButton.icon(
+                onPressed: () => context.push(AppRoutes.addonsSources),
+                icon: const Icon(Icons.travel_explore_rounded),
+                label: Text(context.t('Sources')),
+              ),
+              TextButton.icon(
+                onPressed:
+                    _busy ||
+                        !(addons.any((addon) => addon.enabled) ||
+                            (legacyEnabled &&
+                                legacy.installed.any((addon) => addon.enabled)))
+                    ? null
+                    : () => _run(() => _updateAll(addons, legacyEnabled)),
+                icon: const Icon(Icons.update_rounded),
+                label: Text(context.t('Update All')),
+              ),
+              TextButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () => _run(() => _importAddons(context, ref)),
+                icon: const Icon(Icons.file_download_outlined),
+                label: Text(context.t('Import')),
+              ),
+              TextButton.icon(
+                onPressed: _busy || all.isEmpty
+                    ? null
+                    : () => _run(() => _exportAddons(context, ref)),
+                icon: const Icon(Icons.file_upload_outlined),
+                label: Text(context.t('Export')),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (_busy) const LinearProgressIndicator(),
+          Row(
+            children: [
+              Expanded(
+                child: TvTextFieldFocus(
+                  child: TextField(
+                    onChanged: (value) => setState(() => _search = value),
+                    decoration: InputDecoration(
+                      labelText: context.t('Search addons'),
+                      prefixIcon: const Icon(Icons.search_rounded),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              IconButton(
+                tooltip: context.t('Filter'),
+                isSelected: _filters,
+                onPressed: () => setState(() => _filters = !_filters),
+                icon: const Icon(Icons.filter_list_rounded),
+              ),
+            ],
+          ),
+          if (_filters)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  _filter(
+                    'Protocol',
+                    _protocol,
+                    _AddonProtocol.values,
+                    (item) => item.label,
+                    (value) => setState(() => _protocol = value),
+                  ),
+                  _filter(
+                    'Media type',
+                    _type,
+                    [...addonVideoTypes, ...addonComicTypes],
+                    addonMediaTypeLabel,
+                    (value) => setState(() => _type = value),
+                  ),
+                  _filter(
+                    'Capability',
+                    _capability,
+                    AddonCapability.values,
+                    (item) => item.label,
+                    (value) => setState(() => _capability = value),
+                  ),
+                  _filter(
+                    'Status',
+                    _enabled,
+                    _AddonState.values,
+                    (item) => item.label,
+                    (value) => setState(() => _enabled = value),
+                  ),
+                  _filter(
+                    'Sort',
+                    _sort,
+                    _AddonSort.values,
+                    (item) => item.label,
+                    (value) =>
+                        setState(() => _sort = value ?? _AddonSort.priority),
+                    includeAll: false,
+                  ),
+                ],
+              ),
+            ),
+          if (network.error case final AddonException error)
+            ListTile(title: Text(context.t(error.message))),
+          if (legacy.loading || network.isLoading)
+            const LinearProgressIndicator()
+          else if (visible.isEmpty)
+            NeutralPlaceholder(
+              title: context.t(
+                all.isEmpty ? 'No addons installed' : 'No matching addons',
+              ),
+              message: context.t(
+                all.isEmpty
+                    ? 'Install an addon to get started.'
+                    : 'Try another search or filter.',
+              ),
+              icon: Icons.extension_off_outlined,
+            ),
+          for (final entry in visible)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: _card(entry, all, access.value),
+            ),
+        ],
+      ),
     );
   }
-}
 
-class _AddonCard extends ConsumerWidget {
-  const _AddonCard({
-    required this.addon,
-    required this.index,
-    required this.itemCount,
-  });
+  Widget _filter<T>(
+    String label,
+    T? selected,
+    List<T> choices,
+    String Function(T) name,
+    ValueChanged<T?> changed, {
+    bool includeAll = true,
+  }) => Semantics(
+    label: context.t(label),
+    child: DropdownButton<T>(
+      value: selected,
+      hint: Text(context.t(label)),
+      items: [
+        if (includeAll) DropdownMenuItem<T>(child: Text(context.t(label))),
+        for (final choice in choices)
+          DropdownMenuItem(value: choice, child: Text(context.t(name(choice)))),
+      ],
+      onChanged: changed,
+    ),
+  );
 
-  final SoraInstalledAddon addon;
-  final int index;
-  final int itemCount;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final SoraAddonManifest manifest = addon.manifest;
-    return GlassCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      borderColor: addon.enabled
-          ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.36)
-          : null,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    _NetworkIcon(url: manifest.iconUrl, size: 44),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            manifest.sourceName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          if (manifest.author.name.isNotEmpty)
-                            Row(
-                              children: <Widget>[
-                                _NetworkIcon(
-                                  url: manifest.author.iconUrl,
-                                  size: 18,
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Expanded(
-                                  child: Text(
-                                    manifest.author.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                ),
-                              ],
-                            ),
-                        ],
-                      ),
+  Widget _card(
+    _InstalledAddon entry,
+    List<_InstalledAddon> all,
+    LegacyAddonConsent? access,
+  ) {
+    final theme = Theme.of(context);
+    final network = entry.network;
+    final legacyUnavailable =
+        entry.legacy != null && access?.allows(entry.legacy!.id) != true;
+    final status = legacyUnavailable
+        ? context.t('Legacy Engine authorization required')
+        : _status[entry.id] ?? entry.legacy?.lastError;
+    final metadata = [
+      entry.protocol.label,
+      if (entry.author.isNotEmpty) entry.author,
+      if (entry.version.isNotEmpty) entry.version,
+      for (final type in entry.types) context.t(addonMediaTypeLabel(type)),
+      for (final cap in entry.capabilities) context.t(cap.label),
+    ];
+    final index = all.indexOf(entry);
+    return Card(
+      key: ValueKey(entry.id),
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (network != null)
+              _GuardedAddonIcon(addon: network)
+            else
+              _NetworkIcon(url: entry.icon, size: 40),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(entry.name, style: theme.textTheme.titleMedium),
+                  Text(metadata.join(' · '), style: theme.textTheme.bodySmall),
+                  if (entry.description.isNotEmpty)
+                    Text(
+                      entry.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                if (manifest.description.isNotEmpty) ...<Widget>[
-                  Text(
-                    manifest.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
+                  if (status != null)
+                    Text(context.t(status), style: theme.textTheme.bodySmall),
                 ],
-                Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  children: <Widget>[
-                    if (manifest.type.isNotEmpty)
-                      MetadataChip(label: manifest.type),
-                    if (manifest.language.isNotEmpty)
-                      MetadataChip(label: manifest.language.toUpperCase()),
-                    if (manifest.quality.isNotEmpty)
-                      MetadataChip(label: manifest.quality),
-                    if (manifest.version.isNotEmpty)
-                      MetadataChip(label: 'v${manifest.version}'),
-                    if (manifest.softsub)
-                      MetadataChip(label: context.t('Softsub')),
-                    if (addon.lastError != null)
-                      MetadataChip(
-                        label: context.t('Update issue'),
-                        icon: Icons.error_outline_rounded,
-                        color: AppColors.danger,
+              ),
+            ),
+            CompactSwitch(
+              value: entry.enabled,
+              onChanged: _busy || legacyUnavailable
+                  ? null
+                  : (value) => _run(() => _setEnabled(entry, value)),
+            ),
+            PopupMenuButton<Future<void> Function()>(
+              enabled: !_busy,
+              tooltip: context.t('Addon actions'),
+              onSelected: (action) => _run(action),
+              itemBuilder: (_) => [
+                if (network != null &&
+                    entry.enabled &&
+                    (entry.capabilities.contains(AddonCapability.catalog) ||
+                        entry.capabilities.contains(AddonCapability.video) ||
+                        entry.capabilities.contains(AddonCapability.metadata)))
+                  _menu('Browse', () async {
+                    await Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => AddonCatalogPage(addon: network),
                       ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  addon.lastCheckedAt == null
-                      ? context.t('Not checked yet')
-                      : '${context.t('Checked')} ${_relativeTime(addon.lastCheckedAt!)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                if (addon.lastError != null) ...<Widget>[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    addon.lastError!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(
+                    );
+                  }),
+                if (network?.manifest.configurable == true)
+                  _menu('Configure', () => _openAddonConfig(network!)),
+                if (network != null && !network.allowLocal)
+                  _menu('Review local network access', () async {
+                    await showAddAddonDialog(
                       context,
-                    ).textTheme.bodySmall?.copyWith(color: AppColors.danger),
+                      initialUrl: network.url.toString(),
+                    );
+                  }),
+                if (network?.allowLocal == true)
+                  _menu(
+                    'Revoke local network access',
+                    () => ref
+                        .read(universalAddonsProvider.notifier)
+                        .revokeLocalAccess(network!.key),
                   ),
-                ],
+                if (network != null)
+                  _menu('Check for updates', () async {
+                    await _refresh(network);
+                  })
+                else if (!legacyUnavailable && entry.enabled)
+                  _menu(
+                    'Check for updates',
+                    () => ref
+                        .read(soraAddonsProvider.notifier)
+                        .updateAddon(entry.legacy!.id),
+                  ),
+                if (index > 0)
+                  _menu('Move addon up', () => _move(all, index, -1)),
+                if (index + 1 < all.length)
+                  _menu('Move addon down', () => _move(all, index, 1)),
+                _menu('Remove', () => _remove(entry)),
               ],
             ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          _AddonCardControls(addon: addon, index: index, itemCount: itemCount),
-        ],
-      ),
-    );
-  }
-}
-
-class _AddonCardControls extends ConsumerWidget {
-  const _AddonCardControls({
-    required this.addon,
-    required this.index,
-    required this.itemCount,
-  });
-
-  final SoraInstalledAddon addon;
-  final int index;
-  final int itemCount;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return SizedBox(
-      width: 52,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          Builder(
-            builder: (BuildContext menuContext) {
-              return IconButton(
-                tooltip: context.t('Addon actions'),
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.more_vert_rounded),
-                onPressed: () => _showAddonActionMenu(menuContext, ref, addon),
-              );
-            },
-          ),
-          if (itemCount > 1)
-            _AddonOrderControls(index: index, itemCount: itemCount),
-          CompactSwitch(
-            value: addon.enabled,
-            semanticLabel: addon.manifest.sourceName,
-            onChanged: (bool value) => ref
-                .read(soraAddonsProvider.notifier)
-                .setEnabled(addon.id, value),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AddonOrderControls extends ConsumerWidget {
-  const _AddonOrderControls({required this.index, required this.itemCount});
-
-  final int index;
-  final int itemCount;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: <Widget>[
-        IconButton(
-          tooltip: context.t('Move addon up'),
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.keyboard_arrow_up_rounded),
-          onPressed: index == 0
-              ? null
-              : () => ref
-                    .read(soraAddonsProvider.notifier)
-                    .reorder(index, index - 1),
+          ],
         ),
-        IconButton(
-          tooltip: context.t('Move addon down'),
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded),
-          onPressed: index == itemCount - 1
-              ? null
-              : () => ref
-                    .read(soraAddonsProvider.notifier)
-                    .reorder(index, index + 1),
+      ),
+    );
+  }
+
+  PopupMenuItem<Future<void> Function()> _menu(
+    String label,
+    Future<void> Function() action,
+  ) => PopupMenuItem(value: action, child: Text(context.t(label)));
+}
+
+class _AddonSettings extends ConsumerWidget {
+  const _AddonSettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(legacyAddonAccessProvider);
+    final installed = ref.watch(soraAddonsProvider);
+    final companion = ref.watch(addonTorrentCompanionProvider).value;
+    return AlertDialog(
+      title: Text(context.t('Addon settings')),
+      scrollable: true,
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (legacyAddonBuildAvailable)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.t('Enable Legacy Engine')),
+                subtitle: Text(
+                  context.t(
+                    'Legacy Sora addons run JavaScript on this device.',
+                  ),
+                ),
+                trailing: CompactSwitch(
+                  value: access.value?.enabled == true,
+                  onChanged: access.isLoading || installed.loading
+                      ? null
+                      : (value) async {
+                          if (value &&
+                              !await confirmLegacyAddon(
+                                context,
+                                action: 'Enable Legacy Engine',
+                              )) {
+                            return;
+                          }
+                          if (!context.mounted) return;
+                          try {
+                            await ref
+                                .read(legacyAddonAccessProvider.notifier)
+                                .setEnabled(
+                                  value,
+                                  acknowledged: installed.installed.map(
+                                    (addon) => addon.id,
+                                  ),
+                                );
+                          } on Object {
+                            if (context.mounted) {
+                              _showSnack(
+                                context,
+                                context.t(
+                                  'Could not save Legacy addon settings.',
+                                ),
+                              );
+                            }
+                          }
+                        },
+                ),
+              ),
+            if (torrentBuildIncluded && !kIsWeb)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.t('External torrent companion')),
+                subtitle: Text(
+                  context.t(companion == null ? 'Optional' : 'Configured'),
+                ),
+                onTap: () => _configureTorrent(context, ref),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.t('Done')),
         ),
       ],
     );
   }
+}
+
+Future<void> _openAddonConfig(NetworkAddon addon) async {
+  if (!await launchUrl(
+    addon.configureUrl,
+    mode: LaunchMode.externalApplication,
+  )) {
+    throw const AddonException('Could not open addon configuration.');
+  }
+}
+
+Future<void> _configureTorrent(BuildContext context, WidgetRef ref) async {
+  String value = '';
+  final updated = await showDialog<String>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(context.t('External torrent companion')),
+      content: TextField(
+        onChanged: (text) => value = text.trim(),
+        autocorrect: false,
+        keyboardType: TextInputType.url,
+        decoration: InputDecoration(labelText: context.t('Companion URL')),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(context.t('Cancel')),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, ''),
+          child: Text(context.t('Clear')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, value),
+          child: Text(context.t('Save')),
+        ),
+      ],
+    ),
+  );
+  if (updated == null || !context.mounted) return;
+  try {
+    if (updated.isNotEmpty) TorrentCompanion(updated);
+    await ref.read(addonStorageProvider).writeAddonTorrentCompanion(updated);
+    if (context.mounted) ref.invalidate(addonTorrentCompanionProvider);
+  } on Object catch (error) {
+    if (context.mounted) {
+      _showSnack(
+        context,
+        context.t(
+          error is AddonException
+              ? error.message
+              : 'Could not save torrent settings.',
+        ),
+      );
+    }
+  }
+}
+
+class _GuardedAddonIcon extends ConsumerStatefulWidget {
+  const _GuardedAddonIcon({required this.addon});
+
+  final NetworkAddon addon;
+
+  @override
+  ConsumerState<_GuardedAddonIcon> createState() => _GuardedAddonIconState();
+}
+
+class _GuardedAddonIconState extends ConsumerState<_GuardedAddonIcon> {
+  AddonCancellation? _cancellation;
+  Future<Uint8List?>? _image;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_GuardedAddonIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.addon;
+    final addon = widget.addon;
+    if (old.url != addon.url ||
+        old.allowLocal != addon.allowLocal ||
+        old.rawManifest['logo'] != addon.rawManifest['logo']) {
+      _load();
+    }
+  }
+
+  void _load() {
+    _cancellation?.cancel();
+    final addon = widget.addon;
+    final logo = addon.rawManifest['logo'];
+    final uri = logo is String ? Uri.tryParse(logo) : null;
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.authority.contains('@') ||
+        uri.hasFragment ||
+        uri.origin != addon.url.origin) {
+      _image = null;
+      return;
+    }
+    final cancellation = _cancellation = AddonCancellation();
+    _image = ref
+        .read(addonProtocolProvider)
+        .transport
+        .image(
+          uri,
+          allowLocal: addon.permitsLocal(uri),
+          cancellation: cancellation,
+        )
+        .then<Uint8List?>((bytes) => bytes, onError: (Object _) => null);
+  }
+
+  @override
+  void dispose() {
+    _cancellation?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+    future: _image,
+    builder: (context, snapshot) {
+      final bytes = snapshot.data;
+      if (bytes == null) return const _NetworkIcon(url: '', size: 40);
+      return ClipRRect(
+        borderRadius: AppRadius.all(AppRadius.md),
+        child: Image.memory(bytes, width: 40, height: 40, fit: BoxFit.cover),
+      );
+    },
+  );
 }
 
 class _NetworkIcon extends StatelessWidget {
@@ -544,79 +859,7 @@ class _NetworkIcon extends StatelessWidget {
   }
 }
 
-enum _AddonAction { copyUrl, update, remove }
-
-Future<void> _showAddonActionMenu(
-  BuildContext context,
-  WidgetRef ref,
-  SoraInstalledAddon addon,
-) async {
-  final RenderBox button = context.findRenderObject()! as RenderBox;
-  final RenderBox overlay =
-      Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
-  final Offset topLeft = button.localToGlobal(Offset.zero, ancestor: overlay);
-  final Offset bottomRight = button.localToGlobal(
-    button.size.bottomRight(Offset.zero),
-    ancestor: overlay,
-  );
-  final _AddonAction? action = await showMenu<_AddonAction>(
-    context: context,
-    position: RelativeRect.fromRect(
-      Rect.fromPoints(topLeft, bottomRight),
-      Offset.zero & overlay.size,
-    ),
-    items: <PopupMenuEntry<_AddonAction>>[
-      PopupMenuItem<_AddonAction>(
-        value: _AddonAction.copyUrl,
-        child: Text(context.t('Copy URL')),
-      ),
-      PopupMenuItem<_AddonAction>(
-        value: _AddonAction.update,
-        child: Text(context.t('Update')),
-      ),
-      PopupMenuItem<_AddonAction>(
-        value: _AddonAction.remove,
-        child: Text(context.t('Remove')),
-      ),
-    ],
-  );
-  if (action != null && context.mounted) {
-    await _handleAction(context, ref, action, addon);
-  }
-}
-
-Future<void> _handleAction(
-  BuildContext context,
-  WidgetRef ref,
-  _AddonAction action,
-  SoraInstalledAddon addon,
-) async {
-  switch (action) {
-    case _AddonAction.copyUrl:
-      await Clipboard.setData(ClipboardData(text: addon.manifestUrl));
-      if (context.mounted) {
-        _showSnack(context, context.t('Addon URL copied'));
-      }
-    case _AddonAction.update:
-      await ref.read(soraAddonsProvider.notifier).updateAddon(addon.id);
-      if (context.mounted) {
-        _showSnack(context, context.t('Addon update finished'));
-      }
-    case _AddonAction.remove:
-      final bool remove = await _confirmRemove(context, addon);
-      if (remove) {
-        await ref.read(soraAddonsProvider.notifier).remove(addon.id);
-        if (context.mounted) {
-          _showSnack(context, context.t('Addon removed'));
-        }
-      }
-  }
-}
-
-Future<bool> _confirmRemove(
-  BuildContext context,
-  SoraInstalledAddon addon,
-) async {
+Future<bool> _confirmRemove(BuildContext context, String name) async {
   final bool? confirmed = await showDialog<bool>(
     context: context,
     builder: (BuildContext context) {
@@ -624,7 +867,7 @@ Future<bool> _confirmRemove(
         title: Text(context.t('Remove Addon')),
         content: Text(
           context.tf('Remove {name} from installed addons?', <String, Object?>{
-            'name': addon.manifest.sourceName,
+            'name': name,
           }),
         ),
         actions: <Widget>[
@@ -650,12 +893,88 @@ const XTypeGroup _addonsJsonTypeGroup = XTypeGroup(
   uniformTypeIdentifiers: <String>['public.json'],
 );
 
+bool _portableNetworkUrl(Uri url) =>
+    url.scheme == 'https' &&
+    !isLocalAddonHost(url.host) &&
+    !url.hasQuery &&
+    url.path == '/manifest.json';
+
+Future<bool> _confirmAddonExport(
+  BuildContext context, {
+  required int excluded,
+  required bool includesLegacy,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(context.t('Export Addons')),
+        content: Text(
+          [
+            if (excluded > 0)
+              context.tf(
+                '{count} configured or local addon addresses will be left out of the export.',
+                {'count': excluded},
+              ),
+            if (includesLegacy)
+              context.t(
+                'Legacy addon exports can contain scripts and configuration. Share the file only with people you trust.',
+              ),
+          ].join('\n\n'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(context.t('Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(context.t('Export')),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
 Future<void> _exportAddons(BuildContext context, WidgetRef ref) async {
   final Rect shareOrigin = _computeShareOrigin(context);
   try {
-    final String raw = await ref
-        .read(soraAddonsProvider.notifier)
-        .exportInstalledJson();
+    final network = await ref.read(universalAddonsProvider.future);
+    if (!context.mounted) return;
+    final included = network
+        .where((addon) => _portableNetworkUrl(addon.url))
+        .toList();
+    final excluded = network.length - included.length;
+    final includesLegacy = ref.read(soraAddonsProvider).installed.isNotEmpty;
+    if ((excluded > 0 || includesLegacy) &&
+        !await _confirmAddonExport(
+          context,
+          excluded: excluded,
+          includesLegacy: includesLegacy,
+        )) {
+      return;
+    }
+    if (!context.mounted) return;
+    final legacy = includesLegacy
+        ? jsonDecode(
+                await ref
+                    .read(soraAddonsProvider.notifier)
+                    .exportInstalledJson(),
+              )
+              as Map<String, Object?>
+        : <String, Object?>{
+            'version': 1,
+            'format': 'mirushin.sora.addons.v1',
+            'addons': [],
+          };
+    // Keep the existing Sora document shape so older clients can still read it.
+    final raw = const JsonEncoder.withIndent('  ').convert({
+      ...legacy,
+      'networkAddons': [
+        for (final addon in included)
+          {'url': addon.url.toString(), 'enabled': addon.enabled},
+      ],
+      'excludedNetworkAddons': excluded,
+    });
     if (!context.mounted) return;
     final String filename = 'mirushin_addons_${_fileStamp()}.json';
     final String? savedPath = await _saveAddonJson(
@@ -689,10 +1008,6 @@ Future<void> _exportAddons(BuildContext context, WidgetRef ref) async {
 }
 
 Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
-  if (!await confirmLegacyAddon(context, action: 'Import Legacy addons') ||
-      !context.mounted) {
-    return;
-  }
   try {
     final String raw;
     if (_useTvFileFallback) {
@@ -721,29 +1036,61 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
       }
       raw = await file.readAsString();
     }
-    if (context.mounted) {
-      _showSnack(context, context.t('Importing addons...'));
+    if (!context.mounted) return;
+    final document = jsonDecode(raw);
+    final network = document is Map ? document['networkAddons'] : null;
+    final legacy =
+        document is! Map ||
+        network == null ||
+        (document['addons'] is List && (document['addons'] as List).isNotEmpty);
+    var imported = 0;
+    var failed = 0;
+    if (legacy &&
+        legacyAddonBuildAvailable &&
+        await confirmLegacyAddon(context, action: 'Import Legacy addons')) {
+      if (!context.mounted) return;
+      final result = await ref
+          .read(soraAddonsProvider.notifier)
+          .importInstalledJson(raw);
+      if (!context.mounted) return;
+      if (result.addonIds.isNotEmpty) {
+        await ref
+            .read(legacyAddonAccessProvider.notifier)
+            .acknowledge(result.addonIds);
+      }
+      imported += result.installed;
+      failed += result.failed;
     }
-    final result = await ref
-        .read(soraAddonsProvider.notifier)
-        .importInstalledJson(raw);
-    if (!context.mounted) return;
-    await ref
-        .read(legacyAddonAccessProvider.notifier)
-        .acknowledge(
-          ref.read(soraAddonsProvider).installed.map((addon) => addon.id),
+    if (network is List) {
+      for (final entry in network.take(50)) {
+        if (!context.mounted) return;
+        final url = entry is Map ? entry['url'] : null;
+        final uri = url is String ? Uri.tryParse(url) : null;
+        if (uri == null ||
+            !_portableNetworkUrl(uri) ||
+            uri.hasFragment ||
+            uri.authority.contains('@')) {
+          failed++;
+          continue;
+        }
+        final installed = await showAddAddonDialog(
+          context,
+          initialUrl: uri.toString(),
+          enabledOnInstall: (entry as Map)['enabled'] != false,
         );
+        if (installed == null) {
+          failed++;
+        } else {
+          imported++;
+        }
+      }
+    }
     if (!context.mounted) return;
-    final String message = result.hasFailures
-        ? context.tf(
-            'Imported {count} addons, {failed} failed',
-            <String, Object?>{
-              'count': result.installed,
-              'failed': result.failed,
-            },
-          )
-        : context.tf('Imported {count} addons', <String, Object?>{
-            'count': result.installed,
+    final message = failed == 0
+        ? context.tf('Imported {count} addons', {'count': imported})
+        : context.tf('Imported {count} addons, {failed} failed', {
+            'count': imported,
+            'failed': failed,
           });
     _showSnack(context, message);
   } on Object catch (error) {
@@ -875,31 +1222,47 @@ String _fileStamp() {
       '${two(now.hour)}${two(now.minute)}${two(now.second)}';
 }
 
-Future<void> _showAddAddonDialog(BuildContext context) async {
-  final SoraInstalledAddon? installed = await showDialog<SoraInstalledAddon>(
+Future<String?> showAddAddonDialog(
+  BuildContext context, {
+  String initialUrl = '',
+  bool? enabledOnInstall,
+  bool legacyFormat = false,
+}) async {
+  final name = await showDialog<String>(
     context: context,
-    builder: (BuildContext context) => const _AddAddonDialog(),
+    builder: (_) => _AddAddonDialog(
+      initialUrl: initialUrl,
+      enabledOnInstall: enabledOnInstall,
+      legacyFormat: legacyFormat,
+    ),
   );
-  if (installed != null && context.mounted) {
-    _showSnack(
-      context,
-      context.tf('{name} installed', <String, Object?>{
-        'name': installed.manifest.sourceName,
-      }),
-    );
+  if (name != null && context.mounted) {
+    _showSnack(context, context.tf('{name} installed', {'name': name}));
   }
+  return name;
 }
 
 class _AddAddonDialog extends ConsumerStatefulWidget {
-  const _AddAddonDialog();
+  const _AddAddonDialog({
+    required this.initialUrl,
+    this.enabledOnInstall,
+    required this.legacyFormat,
+  });
+
+  final String initialUrl;
+  final bool? enabledOnInstall;
+  final bool legacyFormat;
 
   @override
   ConsumerState<_AddAddonDialog> createState() => _AddAddonDialogState();
 }
 
 class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
-  final TextEditingController _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initialUrl);
+  final _cancellation = AddonCancellation();
   SoraAddonPreview? _preview;
+  NetworkAddon? _network;
+  late bool _manualLegacy = widget.legacyFormat;
   String? _error;
   bool _loading = false;
 
@@ -911,6 +1274,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
 
   @override
   void dispose() {
+    _cancellation.cancel();
     ClipboardEvents.instance?.unregisterPasteEventListener(_onWebPaste);
     _controller.dispose();
     super.dispose();
@@ -952,6 +1316,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
             .previewFromLocalFiles(localFiles);
         if (!mounted) return;
         setState(() {
+          _network = null;
           _preview = result;
           _error = result == null
               ? ref.read(soraAddonsProvider).error ??
@@ -963,7 +1328,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
       final String text = replaceText ? content.text.trim() : content.text;
       if (text.isEmpty || !mounted) return;
       _insertClipboardText(text, replaceText: replaceText);
-      setState(() => _preview = null);
+      setState(_clearPreview);
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1048,6 +1413,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
         borderRadius: AppRadius.all(AppRadius.xl),
         side: BorderSide(color: palette.borderColor),
       ),
+      scrollable: true,
       title: Text(context.t('Add Addon')),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
@@ -1074,7 +1440,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                     contextMenuBuilder: _buildContextMenu,
                     decoration: InputDecoration(
                       labelText: context.t('Manifest URL or addon ID'),
-                      hintText: 'https://example.com/addon.json  ·  Ag9V',
+                      hintText: 'https://example.com/manifest.json',
                       prefixIcon: const Icon(Icons.link_rounded),
                       suffixIcon: IconButton(
                         tooltip: context.t('Paste'),
@@ -1082,15 +1448,33 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                         onPressed: _loading ? null : _pasteFromClipboard,
                       ),
                     ),
-                    onChanged: (_) {
-                      if (_preview != null) {
-                        setState(() => _preview = null);
-                      }
-                    },
+                    enabled: !_loading,
+                    onChanged: (_) => setState(_clearPreview),
                     onSubmitted: (_) => _loading ? null : _previewUrl(),
                   ),
                 ),
               ),
+              if (legacyAddonBuildAvailable &&
+                  _network == null &&
+                  _preview == null &&
+                  isStremioInstallInput(_controller.text) &&
+                  !(_controller.text.trim().toLowerCase().startsWith(
+                    'stremio://',
+                  )))
+                CompactSwitchTile(
+                  value: _manualLegacy,
+                  title: Text(context.t('Use Legacy Sora format')),
+                  onChanged: _loading
+                      ? null
+                      : (value) => setState(() {
+                          _clearPreview();
+                          _manualLegacy = value;
+                        }),
+                ),
+              if (_network case final NetworkAddon addon) ...[
+                const SizedBox(height: AppSpacing.md),
+                _NetworkPreview(addon: addon),
+              ],
               if (_error != null) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 Text(
@@ -1118,7 +1502,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                 },
           child: Text(context.t('Cancel')),
         ),
-        if (_preview == null)
+        if (_preview == null && _network == null)
           FilledButton.icon(
             onPressed: _loading ? null : _previewUrl,
             icon: _loading
@@ -1138,63 +1522,182 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.add_rounded),
-            label: Text(context.t('Add')),
+            label: Text(
+              context.t(
+                _network?.manifest.configurationRequired == true
+                    ? 'Configure'
+                    : 'Add',
+              ),
+            ),
           ),
       ],
     );
   }
 
-  Future<void> _previewUrl() async {
+  void _clearPreview() {
+    _network = null;
+    _preview = null;
+    _error = null;
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
     setState(() {
       _loading = true;
       _error = null;
-      _preview = null;
     });
-    final SoraAddonPreview? result = await ref
-        .read(soraAddonsProvider.notifier)
-        .previewFromUrl(_controller.text);
-    if (!mounted) {
-      return;
+    try {
+      await action();
+    } on AddonException catch (error) {
+      if (mounted) setState(() => _error = context.t(error.message));
+    } on Object {
+      if (mounted) {
+        setState(() => _error = context.t('Could not install the addon.'));
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-    setState(() {
-      _preview = result;
-      _error = result == null
-          ? ref.read(soraAddonsProvider).error ??
-                context.t('Could not preview addon.')
-          : null;
-      _loading = false;
-    });
   }
 
-  Future<void> _install() async {
-    final SoraAddonPreview? current = _preview;
-    if (current == null) {
+  Future<void> _previewUrl() => _run(() async {
+    final input = _controller.text.trim();
+    setState(_clearPreview);
+    if (input.isEmpty) throw const AddonException('Enter an addon URL or ID.');
+    if (!_manualLegacy && isStremioInstallInput(input)) {
+      if (!addonTransportAvailable) {
+        throw const AddonException(
+          'Open MiruShin on HTTPS or localhost to use web addons.',
+        );
+      }
+      final url = addonManifestUri(input);
+      final controller = ref.read(universalAddonsProvider.notifier);
+      Future<NetworkAddon> inspect(bool allowLocal) => controller.inspect(
+        input,
+        allowLocal: allowLocal,
+        cancellation: _cancellation,
+      );
+
+      final NetworkAddon addon;
+      try {
+        addon = await inspect(false);
+      } on AddonLocalPermissionRequired {
+        if (!mounted || !await _confirmLocalAccess(context, url)) return;
+        if (!mounted) return;
+        final local = await inspect(true);
+        if (mounted) setState(() => _network = local);
+        return;
+      }
+      if (mounted) setState(() => _network = addon);
       return;
     }
-    if (!await confirmLegacyAddon(context, action: 'Install Legacy addon') ||
+    if (!legacyAddonBuildAvailable) {
+      throw const AddonException(
+        'Enter the addon URL ending in /manifest.json.',
+      );
+    }
+    final result = await ref
+        .read(soraAddonsProvider.notifier)
+        .previewFromUrl(input);
+    if (mounted) {
+      setState(() {
+        _preview = result;
+        _error = result == null
+            ? ref.read(soraAddonsProvider).error ??
+                  context.t('Could not preview addon.')
+            : null;
+      });
+    }
+  });
+
+  Future<void> _install() => _run(() async {
+    if (_network case final NetworkAddon addon) {
+      if (addon.manifest.configurationRequired) {
+        await _openAddonConfig(addon);
+        return;
+      }
+      await ref
+          .read(universalAddonsProvider.notifier)
+          .install(addon, restoreEnabled: widget.enabledOnInstall);
+      if (mounted) Navigator.of(context).pop(addon.manifest.name);
+      return;
+    }
+    final current = _preview;
+    if (current == null ||
+        !await confirmLegacyAddon(context, action: 'Install Legacy addon') ||
         !mounted) {
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final SoraInstalledAddon? installed = await ref
+    final installed = await ref
         .read(soraAddonsProvider.notifier)
         .installPreview(current, acknowledged: true);
-    if (!mounted) {
-      return;
-    }
-    if (installed == null) {
-      setState(() {
-        _loading = false;
-        _error =
+    if (!mounted) return;
+    if (installed != null) {
+      Navigator.of(context).pop(installed.manifest.sourceName);
+    } else {
+      setState(
+        () => _error =
             ref.read(soraAddonsProvider).error ??
-            context.t('Could not install addon.');
-      });
-      return;
+            context.t('Could not install addon.'),
+      );
     }
-    Navigator.of(context).pop(installed);
+  });
+}
+
+Future<bool> _confirmLocalAccess(BuildContext context, Uri url) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(context.t('Local Network Access')),
+        content: Text(
+          '${context.t('This addon is hosted on your device or local network. Allow MiruShin to connect to this address?')}\n\n${url.origin}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(context.t('Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(context.t('Allow')),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+class _NetworkPreview extends StatelessWidget {
+  const _NetworkPreview({required this.addon});
+  final NetworkAddon addon;
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = _InstalledAddon.network(addon);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(entry.name, style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          [
+            entry.protocol.label,
+            entry.version,
+            for (final type in entry.types)
+              context.t(addonMediaTypeLabel(type)),
+            for (final capability in entry.capabilities)
+              context.t(capability.label),
+          ].where((value) => value.isNotEmpty).join(' · '),
+        ),
+        if (entry.description.isNotEmpty) Text(entry.description),
+        const SizedBox(height: AppSpacing.sm),
+        Text(context.t('Code runs on the addon server.')),
+        if (addon.allowLocal)
+          Text(context.t('Local network access authorized for this origin.')),
+        if (addon.manifest.configurationRequired)
+          Text(
+            context.t(
+              'Configure this addon and return with the install URL it provides.',
+            ),
+          ),
+      ],
+    );
   }
 }
 
@@ -1271,30 +1774,11 @@ class _PreviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          Text(
-            preview.scriptUrl,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          Text(context.t('Legacy Sora addons run JavaScript on this device.')),
         ],
       ),
     );
   }
-}
-
-String _relativeTime(DateTime date) {
-  final Duration difference = DateTime.now().difference(date);
-  if (difference.inMinutes < 1) {
-    return 'now';
-  }
-  if (difference.inHours < 1) {
-    return '${difference.inMinutes}m ago';
-  }
-  if (difference.inDays < 1) {
-    return '${difference.inHours}h ago';
-  }
-  return '${difference.inDays}d ago';
 }
 
 void _showSnack(BuildContext context, String message) {

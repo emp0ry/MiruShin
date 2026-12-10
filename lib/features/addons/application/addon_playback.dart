@@ -13,6 +13,7 @@ import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
+import 'addon_capabilities.dart';
 import 'universal_addons.dart';
 
 class AddonEpisode {
@@ -29,6 +30,7 @@ class AddonEpisode {
   String get selectionId => sha256.convert(utf8.encode(id)).toString();
 
   static List<AddonEpisode> fromMedia(AddonMedia media) {
+    if (!isAddonVideoType(media.type)) return const [];
     if (media.videos.isEmpty &&
         (media.type == 'movie' ||
             media.type == 'tv' ||
@@ -56,12 +58,14 @@ class AddonPlayback {
     this.addons,
     this.cancellation, {
     this.torrentCompanion,
+    this.initializeTorrent,
   });
 
   final AddonProtocol protocol;
   final List<NetworkAddon> addons;
   final AddonCancellation cancellation;
   final TorrentCompanion? torrentCompanion;
+  final Future<TorrentCompanion?> Function()? initializeTorrent;
 
   AddonLibrary _library(NetworkAddon addon) =>
       AddonLibrary(protocol, addon, cancellation);
@@ -72,9 +76,14 @@ class AddonPlayback {
     AddonMedia media,
     AddonEpisode episode, {
     List<String>? videoIds,
+    List<String>? streamTypes,
     MediaItem? libraryItem,
     bool refresh = false,
   }) async {
+    if (!isAddonVideoType(media.type) ||
+        (libraryItem != null && isReadingMedia(libraryItem))) {
+      throw const AddonException('This title does not support video playback.');
+    }
     final AddonRating episodeRating = AddonContentPolicy.rating(
       media.extended ? episode.data['classification'] : null,
     );
@@ -88,35 +97,50 @@ class AddonPlayback {
       );
     }
     final List<String> ids = videoIds ?? [episode.id];
+    final types = (streamTypes ?? [media.type])
+        .where(isAddonVideoType)
+        .toList();
     final List<AddonJson> embedded = addonObjects(episode.data['streams']);
     final eligible = addons
         .where(
           (addon) =>
-              addon.enabled &&
               _library(addon).allows(const []) &&
-              ids.any(
-                (id) => addon.manifest.supports('stream', media.type, id),
+              types.any(
+                (type) =>
+                    addon.canStream(type) &&
+                    ids.any(
+                      (id) => addon.manifest.supports('stream', type, id),
+                    ),
               ),
         )
         .take(8);
-    final List<({NetworkAddon addon, String videoId, List<AddonJson> streams})>
-    sources = owner != null && embedded.isNotEmpty
-        ? [(addon: owner, videoId: episode.id, streams: embedded)]
+    final sources = owner != null && owner.enabled && embedded.isNotEmpty
+        ? [
+            (
+              addon: owner,
+              videoId: episode.id,
+              type: media.type,
+              streams: embedded,
+            ),
+          ]
         : await Future.wait([
-            for (final NetworkAddon addon in eligible)
-              _findStreams(addon, media.type, ids, refresh: refresh),
+            for (final addon in eligible)
+              _findStreams(addon, types, ids, refresh: refresh),
           ]);
     final List<MediaServer> servers = [];
     final List<Uri> external = [];
     final subtitleResponses = <String, List<AddonJson>>{};
     var unsupported = 0;
+    Future<TorrentCompanion?>? initialization;
+    AddonException? torrentFailure;
     for (final source in sources) {
       final NetworkAddon addon = source.addon;
       if (source.streams.isEmpty) continue;
       final String videoId = source.videoId;
+      final String type = source.type;
       final List<AddonJson> extra = await _streamDetails(
         addon,
-        media.type,
+        type,
         videoId,
         refresh: refresh,
       );
@@ -137,9 +161,22 @@ class AddonPlayback {
           continue;
         }
         final TorrentSource? torrent = stream.torrent;
-        final TorrentCompanion? companion = torrentBuildIncluded && !kIsWeb
-            ? torrentCompanion
-            : null;
+        TorrentCompanion? companion;
+        if (torrentBuildIncluded &&
+            !kIsWeb &&
+            torrent != null &&
+            stream.kind == AddonStreamKind.torrent) {
+          try {
+            companion =
+                torrentCompanion ??
+                await (initialization ??=
+                    initializeTorrent?.call() ??
+                    Future<TorrentCompanion?>.value());
+          } on AddonException catch (error) {
+            torrentFailure = error;
+          }
+          cancellation.check();
+        }
         final bool viaTorrent =
             stream.kind == AddonStreamKind.torrent &&
             torrent != null &&
@@ -216,18 +253,19 @@ class AddonPlayback {
                     (candidate) =>
                         candidate.enabled &&
                         _library(candidate).allows(const []) &&
-                        candidate.manifest.supports(
-                          'subtitles',
-                          media.type,
-                          videoId,
-                        ),
+                        candidate.manifest.supports('subtitles', type, videoId),
                   )
                   .take(4)) {
-            final requestKey = jsonEncode([provider.key, videoId, extras]);
+            final requestKey = jsonEncode([
+              provider.key,
+              type,
+              videoId,
+              extras,
+            ]);
             final entries = subtitleResponses[requestKey] ??= await _list(
               provider,
               'subtitles',
-              media.type,
+              type,
               videoId,
               'subtitles',
               extras: extras,
@@ -250,14 +288,15 @@ class AddonPlayback {
               addonMedia: access,
               addonDownload:
                   embedded.isEmpty &&
+                      !viaTorrent &&
                       stream.hints['downloadAllowed'] != false &&
                       details['downloadAllowed'] != false &&
                       downloadableAddonId(media.id) &&
                       downloadableAddonId(videoId) &&
-                      const {'movie', 'series'}.contains(media.type)
+                      addonVideoTypes.contains(type)
                   ? (
                       addonKey: addon.key,
-                      mediaType: media.type,
+                      mediaType: type,
                       mediaId: media.id,
                       videoId: videoId,
                       sourceId: key,
@@ -274,7 +313,7 @@ class AddonPlayback {
               },
               timing: StreamTiming(
                 videoId: videoId,
-                mediaType: media.type,
+                mediaType: type,
                 releaseId: release,
                 duration:
                     lengthMs != null &&
@@ -292,7 +331,11 @@ class AddonPlayback {
       }
     }
     cancellation.check();
-    final List<AddonEpisode> episodes = media.type == 'series'
+    if (servers.isEmpty && external.isEmpty && torrentFailure != null) {
+      throw torrentFailure;
+    }
+    final List<AddonEpisode> episodes =
+        const {'series', 'anime'}.contains(media.type)
         ? AddonEpisode.fromMedia(media)
         : const [];
     final Map<int, List<Episode>> bySeason = {};
@@ -315,7 +358,11 @@ class AddonPlayback {
               title: libraryItem?.title ?? media.title,
               mediaType:
                   libraryItem?.type ??
-                  (media.type == 'movie' ? MediaType.movie : MediaType.series),
+                  (switch (media.type) {
+                    'movie' => MediaType.movie,
+                    'anime' => MediaType.anime,
+                    _ => MediaType.series,
+                  }),
               subtitle: episode.title,
               originalTitle: libraryItem?.originalTitle ?? '',
               posterUrl: libraryItem?.posterUrl ?? '',
@@ -400,29 +447,33 @@ class AddonPlayback {
     return _key([url.origin, hash, '$size', release]);
   }
 
-  Future<({NetworkAddon addon, String videoId, List<AddonJson> streams})>
+  Future<
+    ({NetworkAddon addon, String videoId, String type, List<AddonJson> streams})
+  >
   _findStreams(
     NetworkAddon addon,
-    String type,
+    List<String> types,
     List<String> videoIds, {
     required bool refresh,
   }) async {
-    for (final String id in videoIds) {
-      cancellation.check();
-      if (!addon.manifest.supports('stream', type, id)) continue;
-      final List<AddonJson> streams = await _list(
-        addon,
-        'stream',
-        type,
-        id,
-        'streams',
-        refresh: refresh,
-      );
-      if (streams.isNotEmpty) {
-        return (addon: addon, videoId: id, streams: streams);
+    for (final type in types.where(addon.canStream)) {
+      for (final id in videoIds) {
+        cancellation.check();
+        if (!addon.manifest.supports('stream', type, id)) continue;
+        final streams = await _list(
+          addon,
+          'stream',
+          type,
+          id,
+          'streams',
+          refresh: refresh,
+        );
+        if (streams.isNotEmpty) {
+          return (addon: addon, videoId: id, type: type, streams: streams);
+        }
       }
     }
-    return (addon: addon, videoId: '', streams: const <AddonJson>[]);
+    return (addon: addon, videoId: '', type: '', streams: const <AddonJson>[]);
   }
 
   void _addSubtitle(

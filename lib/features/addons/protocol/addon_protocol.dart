@@ -134,6 +134,11 @@ class StremioManifest {
   bool get configurable =>
       configurationRequired || _hints['configurable'] == true;
 
+  Set<String> get types => {
+    ..._types,
+    for (final catalog in catalogs) catalog.type,
+  };
+
   Set<String> get resources => {
     if (catalogs.isNotEmpty) 'catalog',
     for (final Object? item in _resources)

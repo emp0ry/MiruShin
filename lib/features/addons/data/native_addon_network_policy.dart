@@ -11,6 +11,14 @@ Future<List<InternetAddress>> resolveAllowedAddonAddresses(
   final List<InternetAddress> addresses = literal == null
       ? await InternetAddress.lookup(uri.host)
       : [literal];
+  if (!allowLocal &&
+      addresses.isNotEmpty &&
+      addresses.every(
+        (address) =>
+            _allowedAddress(address, true) && !_allowedAddress(address, false),
+      )) {
+    throw const AddonLocalPermissionRequired();
+  }
   if (addresses.isEmpty ||
       addresses.any((address) => !_allowedAddress(address, allowLocal))) {
     throw const AddonException(

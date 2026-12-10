@@ -1,0 +1,17 @@
+name: Stage desktop torrent engine
+description: Bundle the pinned desktop torrent sidecar as a local application resource
+inputs:
+  bundle:
+    description: Path to the built desktop bundle
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '22.24.0'
+    - name: Stage and test the bundled runtime
+      shell: bash
+      env:
+        MIRUSHIN_TORRENT_BUNDLE: ${{ inputs.bundle }}
+      run: python3 tool/addon-torrent-companion/stage.py "$MIRUSHIN_TORRENT_BUNDLE"

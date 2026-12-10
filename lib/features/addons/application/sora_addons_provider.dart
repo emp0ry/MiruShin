@@ -246,11 +246,12 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
   }
 
   Future<void> updateAll() async {
+    if (!_legacyEnabled) return;
     state = state.copyWith(updating: true, clearError: true);
     try {
       final List<SoraInstalledAddon> updated = await ref
           .read(soraAddonStoreProvider)
-          .updateAll();
+          .updateAll(enabledOnly: true);
       ref.read(soraJsRuntimeProvider).invalidateAll();
       state = state.copyWith(installed: updated, updating: false);
     } on Object catch (error) {
@@ -293,7 +294,7 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
     try {
       final List<SoraInstalledAddon> updated = await ref
           .read(soraAddonStoreProvider)
-          .updateAll(onlyStale: true);
+          .updateAll(onlyStale: true, enabledOnly: true);
       ref.read(soraJsRuntimeProvider).invalidateAll();
       state = state.copyWith(installed: updated, autoUpdating: false);
     } on Object catch (error) {
@@ -336,7 +337,7 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
       ref.read(legacyAddonAccessProvider).value?.enabled == true;
 
   void _requireConsent(bool acknowledged) {
-    if (!_legacyEnabled || !acknowledged) {
+    if (!legacyAddonBuildAvailable || !acknowledged) {
       throw const SoraAddonException(
         'Legacy addon installation requires explicit acknowledgment.',
       );

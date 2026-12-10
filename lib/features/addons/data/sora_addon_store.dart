@@ -15,11 +15,13 @@ class SoraAddonImportResult {
     required this.installed,
     required this.failed,
     required this.failures,
+    this.addonIds = const [],
   });
 
   final int installed;
   final int failed;
   final List<String> failures;
+  final List<String> addonIds;
 
   bool get hasFailures => failed > 0;
 }
@@ -370,6 +372,7 @@ class SoraAddonStore {
 
   Future<List<SoraInstalledAddon>> updateAll({
     bool onlyStale = false,
+    bool enabledOnly = false,
     Duration staleAfter = const Duration(hours: 24),
   }) async {
     final List<SoraInstalledAddon> addons = await loadInstalled();
@@ -379,7 +382,11 @@ class SoraAddonStore {
       final DateTime? checkedAt = addon.lastCheckedAt;
       final bool stale =
           checkedAt == null || now.difference(checkedAt) >= staleAfter;
-      updated.add(onlyStale && !stale ? addon : await update(addon));
+      updated.add(
+        (enabledOnly && !addon.enabled) || (onlyStale && !stale)
+            ? addon
+            : await update(addon),
+      );
     }
     return updated;
   }
@@ -481,6 +488,7 @@ class SoraAddonStore {
     }
 
     var installedCount = 0;
+    final addonIds = <String>[];
     final List<String> failures = <String>[];
     for (final _SoraAddonImportCandidate candidate in candidates) {
       try {
@@ -498,6 +506,7 @@ class SoraAddonStore {
         }
         final SoraInstalledAddon addon = await installFromPreview(preview);
         await setEnabled(addon.id, candidate.enabled);
+        addonIds.add(addon.id);
         installedCount++;
       } on Object catch (error) {
         failures.add('${candidate.manifestUrl}: ${_friendlyError(error)}');
@@ -512,6 +521,7 @@ class SoraAddonStore {
       installed: installedCount,
       failed: failures.length,
       failures: failures,
+      addonIds: addonIds,
     );
   }
 

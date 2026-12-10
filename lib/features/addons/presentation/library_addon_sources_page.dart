@@ -8,6 +8,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/media_item.dart';
 import '../../player/domain/player_models.dart';
+import '../application/addon_capabilities.dart';
 import '../application/addon_playback.dart';
 import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
@@ -15,7 +16,9 @@ import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_urls.dart';
+import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
+import 'torrent_playback_consent.dart';
 
 class LibraryAddonSourcesButton extends ConsumerWidget {
   const LibraryAddonSourcesButton({super.key, required this.item, this.season});
@@ -27,17 +30,15 @@ class LibraryAddonSourcesButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final List<NetworkAddon> addons =
         ref.watch(universalAddonsProvider).value ?? const [];
-    if (item.type == MediaType.manga ||
-        !addons.any(
-          (addon) =>
-              addon.enabled && addon.manifest.resources.contains('stream'),
-        )) {
+    final identity = LibraryAddonIdentity(item, const {});
+    if (isReadingMedia(item) ||
+        !addons.any((addon) => identity.streamTypes.any(addon.canStream))) {
       return const SizedBox.shrink();
     }
     if (!addonMediaPlaybackAvailable) return const SizedBox.shrink();
     return OutlinedButton.icon(
       icon: const Icon(Icons.extension_outlined),
-      label: Text(context.t('Browse network sources')),
+      label: Text(context.t('Video Sources')),
       onPressed: () => Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (_) =>
@@ -80,6 +81,7 @@ class _LibraryAddonSourcesPageState
       : (_counts.keys.firstOrNull ?? 1);
   AddonCancellation? _cancellation;
   String? _error;
+  String? _selectedAddon;
   late final List<MediaItem> _related = relatedAnimeAddonEntries(widget.item);
 
   @override
@@ -92,6 +94,7 @@ class _LibraryAddonSourcesPageState
     LibraryAddonIdentity identity,
     int episode,
     int season,
+    String? addonKey,
   ) async {
     final AddonCancellation cancellation = AddonCancellation();
     setState(() {
@@ -129,21 +132,27 @@ class _LibraryAddonSourcesPageState
     );
     var fullscreen = false;
     try {
-      final companion = await ref.read(addonTorrentCompanionProvider.future);
+      Future<TorrentCompanion?>? torrent;
       while (mounted && !cancellation.isCancelled) {
-        final addons = ref.read(universalAddonsProvider).value ?? const [];
+        final addons =
+            ref.read(universalAddonsProvider).value ?? const <NetworkAddon>[];
+        final candidates = addonKey == null
+            ? addons
+            : addons.where((addon) => addon.key == addonKey).toList();
         final result =
             await AddonPlayback(
               protocol,
-              addons,
+              candidates,
               cancellation,
-              torrentCompanion: companion,
+              initializeTorrent: () =>
+                  torrent ??= authorizeTorrentPlayback(context, ref),
             ).resolve(
               null,
               media,
               selected,
               libraryItem: widget.item,
               videoIds: identity.videoIds(selected.season, selected.number),
+              streamTypes: identity.streamTypes,
             );
         if (!mounted || cancellation.isCancelled) return;
         final MediaPlaybackItem? item = result.item;
@@ -199,29 +208,66 @@ class _LibraryAddonSourcesPageState
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(addonTorrentCompanionProvider);
+    ref.watch(managedTorrentEngineProvider);
     final identity = ref.watch(libraryAddonIdentityProvider(widget.item));
     final LibraryAddonIdentity? resolved = identity.value;
-    final String videoType =
-        (resolved ?? LibraryAddonIdentity(widget.item, const {})).videoType;
+    final request = resolved ?? LibraryAddonIdentity(widget.item, const {});
     final bool busy = _cancellation != null;
-    final addons =
-        ref
-            .watch(universalAddonsProvider)
-            .value
-            ?.where(
-              (addon) =>
-                  addon.enabled &&
-                  addon.manifest.typesFor('stream').contains(videoType),
-            )
-            .toList() ??
-        const <NetworkAddon>[];
+    final addons = [
+      if (!isReadingMedia(widget.item))
+        for (final addon
+            in ref.watch(universalAddonsProvider).value ??
+                const <NetworkAddon>[])
+          if (request.streamTypes.any(addon.canStream)) addon,
+    ];
+    final selectedAddon = addons.any((addon) => addon.key == _selectedAddon)
+        ? _selectedAddon
+        : null;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.item.title)),
+      appBar: AppBar(title: Text(context.t('Video Sources'))),
       body: SafeArea(
         child: Column(
           children: [
+            ListTile(title: Text(widget.item.title)),
             if (identity.isLoading || busy) const LinearProgressIndicator(),
+            if (addons.isEmpty && !identity.isLoading)
+              ListTile(
+                title: Text(context.t('No compatible video addons installed.')),
+                trailing: TextButton(
+                  onPressed: () => context.go(AppRoutes.addons),
+                  child: Text(context.t('Manage addons')),
+                ),
+              ),
+            if (addons.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(selectedAddon),
+                  initialValue: selectedAddon ?? '',
+                  decoration: InputDecoration(
+                    labelText: context.t('Video source'),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: '',
+                      child: Text(context.t('Automatic')),
+                    ),
+                    for (final addon in addons)
+                      DropdownMenuItem(
+                        value: addon.key,
+                        child: Text(addon.manifest.name),
+                      ),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (value) => setState(() {
+                          _selectedAddon = value?.isEmpty ?? true
+                              ? null
+                              : value;
+                          _error = null;
+                        }),
+                ),
+              ),
             if (_related.isNotEmpty)
               PopupMenuButton<MediaItem>(
                 enabled: !busy,
@@ -275,7 +321,7 @@ class _LibraryAddonSourcesPageState
                   context.t('Could not resolve the title for network addons.'),
                 ),
               ),
-            if (resolved != null)
+            if (resolved != null && addons.isNotEmpty)
               if (resolved.videoIds(_season, 1).isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(AppSpacing.md),
@@ -285,7 +331,9 @@ class _LibraryAddonSourcesPageState
                 )
               else if (resolved.movie)
                 FilledButton.icon(
-                  onPressed: busy ? null : () => _play(resolved, 1, 1),
+                  onPressed: busy
+                      ? null
+                      : () => _play(resolved, 1, 1, selectedAddon),
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: Text(context.t('Find playable streams')),
                 )
@@ -341,7 +389,12 @@ class _LibraryAddonSourcesPageState
                       trailing: const Icon(Icons.play_arrow_rounded),
                       onTap: busy
                           ? null
-                          : () => _play(resolved, index + 1, _season),
+                          : () => _play(
+                              resolved,
+                              index + 1,
+                              _season,
+                              selectedAddon,
+                            ),
                     ),
                   ),
                 ),

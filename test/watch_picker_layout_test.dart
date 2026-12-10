@@ -127,7 +127,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => AppLocalizations.load(const Locale('en')));
   setUp(() {
-    SharedPreferences.setMockInitialValues({'catalog.mode': 'anilist'});
+    SharedPreferences.setMockInitialValues({
+      'catalog.mode': 'anilist',
+      'legacyAddons.enabled.v1': true,
+      'legacyAddons.acknowledgedIds.v1': <String>['fixture'],
+    });
   });
 
   for (final (size, trackerProgress, localProgress) in [

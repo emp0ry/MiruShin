@@ -14,6 +14,7 @@ import '../data/anime_titles_service.dart';
 import '../data/sora_js_runtime.dart';
 import '../domain/sora_models.dart';
 import '../domain/sora_parsers.dart';
+import 'addon_capabilities.dart';
 import 'legacy_addon_access.dart';
 import 'sora_addons_provider.dart';
 import 'title_variant_session.dart';
@@ -266,13 +267,26 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
       final LegacyAddonConsent consent =
           ref.watch(legacyAddonAccessProvider).value ??
           const LegacyAddonConsent();
-      if (!consent.enabled) {
+      if (!consent.enabled || isReadingMedia(request.media)) {
         return const SoraSourceSearchBundle(
           variants: [],
           results: [],
           errors: [],
         );
       }
+      final addons = ref
+          .watch(soraAddonsProvider)
+          .enabled
+          .where(
+            (addon) =>
+                consent.allows(addon.id) &&
+                legacyVideoTypes(
+                  addon.manifest,
+                ).contains(request.media.type.name) &&
+                (request.addonId == null || addon.id == request.addonId),
+          )
+          .toList(growable: false);
+      final addonIds = addons.map((addon) => addon.id).toSet();
       final String cacheKey = _soraSearchCacheKey(request);
 
       final SoraSourceSearchBundle? cached =
@@ -284,7 +298,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
         return SoraSourceSearchBundle(
           variants: cached.variants,
           results: cached.results
-              .where((result) => consent.allows(result.addonId))
+              .where((result) => addonIds.contains(result.addonId))
               .toList(),
           errors: cached.errors,
         );
@@ -308,14 +322,6 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
       bool shouldStop() => providerDisposed || _soraSearchEpoch != myEpoch;
 
       try {
-        final SoraAddonsState addonsState = ref.watch(soraAddonsProvider);
-        final List<SoraInstalledAddon> addons = addonsState.enabled
-            .where(
-              (SoraInstalledAddon addon) =>
-                  consent.allows(addon.id) &&
-                  (request.addonId == null || addon.id == request.addonId),
-            )
-            .toList(growable: false);
         final TitleVariantSession titleSession = ref.watch(
           _titleSessionProvider(
             _TitleVariantsKey(
@@ -546,8 +552,12 @@ final soraStreamResolveProvider =
       final SoraInstalledAddon? addon = ref
           .watch(soraAddonsProvider)
           .byId(request.addonId);
-      if (addon == null) {
-        throw const SoraAddonException('Addon is no longer installed.');
+      if (addon == null ||
+          !addon.enabled ||
+          legacyVideoTypes(addon.manifest).isEmpty) {
+        throw const SoraAddonException(
+          'This addon is unavailable for video playback.',
+        );
       }
       return ref
           .watch(soraJsRuntimeProvider)
@@ -566,8 +576,12 @@ final soraStreamBundleProvider =
       final SoraInstalledAddon? addon = ref
           .watch(soraAddonsProvider)
           .byId(request.addonId);
-      if (addon == null) {
-        throw const SoraAddonException('Addon is no longer installed.');
+      if (addon == null ||
+          !addon.enabled ||
+          legacyVideoTypes(addon.manifest).isEmpty) {
+        throw const SoraAddonException(
+          'This addon is unavailable for video playback.',
+        );
       }
       final SoraResolvedStreams streams = await ref.watch(
         soraStreamResolveProvider(request).future,

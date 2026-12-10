@@ -30,9 +30,15 @@ import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_status_formatter.dart';
+import '../../addons/application/addon_capabilities.dart';
+import '../../addons/application/addon_reader_resume.dart';
+import '../../addons/application/universal_addons.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
+import '../../addons/protocol/addon_protocol.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
+import '../../downloads/application/downloads_provider.dart';
+import '../../downloads/domain/download_models.dart';
 import '../../library/application/local_library_provider.dart';
 import '../../library/presentation/anilist_progress_sync_notice.dart';
 import '../../library/presentation/local_library_editor.dart';
@@ -189,14 +195,7 @@ class _DetailsBody extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _ActionPanel(item: item),
-            if (item.type == MediaType.manga)
-              LibraryAddonReaderButton(item: item),
-          ],
-        ),
+        _ActionPanel(item: item),
         if (mode == CatalogMode.anilist && !isAniListManga(item))
           AniListProgressSyncNotice(mediaId: item.id),
         const SizedBox(height: AppSpacing.xl),
@@ -1407,9 +1406,20 @@ class _ActionPanel extends ConsumerWidget {
       mediaId: item.id,
     );
     final bool isAniListAnime = _isAniListAnime(item);
+    final bool canRead = isReadingMedia(item);
+    final hasDownloadedChapters =
+        canRead &&
+        ref
+            .watch(downloadsProvider)
+            .any(
+              (chapter) =>
+                  chapter.mediaId == item.id &&
+                  chapter.kind == DownloadKind.manga,
+            );
     final bool canWatch =
-        mode == CatalogMode.tmdb ||
-        (mode == CatalogMode.anilist && isAniListAnime);
+        !canRead &&
+        (mode == CatalogMode.tmdb ||
+            (mode == CatalogMode.anilist && isAniListAnime));
     final bool canPlayTrailer =
         item.trailer?.isYouTube == true &&
         (item.trailer?.youtubeId.isNotEmpty ?? false);
@@ -1425,14 +1435,43 @@ class _ActionPanel extends ConsumerWidget {
         ? _findAniListEntry(ref, item)
         : null;
 
+    final resume = canRead
+        ? ref.watch(libraryAddonReadingProvider(item.id)).value
+        : null;
+    final reader = resume == null
+        ? null
+        : ref
+              .watch(universalAddonsProvider)
+              .value
+              ?.where(
+                (addon) =>
+                    addon.key == resume.addon &&
+                    addon.canRead(resume.type) &&
+                    AddonContentPolicy.current.allows([addon.rating]),
+              )
+              .firstOrNull;
+
     final List<_DetailsActionButton> actions = <_DetailsActionButton>[
+      if (canRead)
+        _DetailsActionButton(
+          key: const ValueKey<String>('details-read-action'),
+          onPressed: () => openLibraryAddonReader(
+            context,
+            item,
+            resume: resume,
+            addon: reader,
+          ),
+          icon: Icons.menu_book_outlined,
+          label: context.t(reader == null ? 'Read' : 'Continue reading'),
+          style: _DetailsActionStyle.primary,
+        ),
       if (canWatch)
         _DetailsActionButton(
           key: const ValueKey<String>('details-watch-action'),
           onPressed: () =>
               context.push(AppRoutes.watchPath(item.id), extra: item),
           icon: Icons.play_arrow_rounded,
-          label: context.t(isAniListManga(item) ? 'Read' : 'Watch'),
+          label: context.t('Watch'),
           style: _DetailsActionStyle.primary,
         ),
       if (canPlayTrailer)
@@ -1455,7 +1494,9 @@ class _ActionPanel extends ConsumerWidget {
                 )
               : null,
           icon: Icons.tune_rounded,
-          label: context.t('Edit'),
+          label: context.t(
+            canRead && anilistEntry == null ? 'Add to Library' : 'Edit',
+          ),
           style: _DetailsActionStyle.utility,
         ),
       if (mode == CatalogMode.tmdb)
@@ -1492,11 +1533,47 @@ class _ActionPanel extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: actions,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ...actions,
+              if (reader != null)
+                TextButton(
+                  onPressed: () => openLibraryAddonReader(context, item),
+                  child: Text(context.t('Reading Sources')),
+                ),
+              if (hasDownloadedChapters)
+                TextButton.icon(
+                  onPressed: () =>
+                      context.push(AppRoutes.offlineTitlePath(item.id)),
+                  icon: const Icon(Icons.download_outlined),
+                  label: Text(context.t('Downloads')),
+                ),
+            ],
+          ),
+          if (canRead && anilistEntry != null)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                [
+                  context.t(_aniListStatusLabel(anilistEntry.status, item)),
+                  context.tf('Chapters read: {count}', {
+                    'count': anilistEntry.progress,
+                  }),
+                  if (anilistEntry.progressVolumes > 0)
+                    context.tf('Volumes read: {count}', {
+                      'count': anilistEntry.progressVolumes,
+                    }),
+                ].join(' · '),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+        ],
       ),
     );
   }

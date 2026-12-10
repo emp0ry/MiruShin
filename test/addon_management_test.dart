@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/features/addons/application/legacy_addon_access.dart';
 import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
 import 'package:mirushin/features/addons/application/universal_addons.dart';
@@ -21,7 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
-    'install an HTTP addon and explicitly authorize the Legacy Engine',
+    'install a configured addon and review Legacy Engine in addon settings',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -46,7 +47,7 @@ void main() {
                 if (!uri.path.endsWith('/manifest.json')) {
                   throw const AddonException(
                     'No extended resources.',
-                    status: 404,
+                    status: 400,
                   );
                 }
                 return AddonPayload(
@@ -93,24 +94,31 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Install from URL'));
+      await tester.tap(find.text('Add Addon'));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.byType(TextField),
-        'https://video.example/manifest.json',
+        find.widgetWithText(TextField, 'Manifest URL or addon ID'),
+        'stremio://video.example/language=russian%7Cprofile=a%2Fb/manifest.json?profile=av1',
       );
+      expect(find.text('Local Network Access'), findsNothing);
       expect(requests, isEmpty);
-      await tester.tap(find.text('Review addon'));
+      await tester.tap(find.text('Preview'));
       await tester.pumpAndSettle();
-      expect(requests, hasLength(2));
+      expect(requests.map((uri) => uri.toString()), [
+        'https://video.example/language=russian%7Cprofile=a%2Fb/manifest.json?profile=av1',
+        'https://video.example/language=russian%7Cprofile=a%2Fb/mirushin/v1/capabilities.json?profile=av1',
+      ]);
       expect(container.read(universalAddonsProvider).value, isEmpty);
-      await tester.tap(find.text('Install addon'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
       await tester.pumpAndSettle();
       expect(find.text('Mock Video Library'), findsOneWidget);
-
-      final Finder legacy = find.widgetWithText(
-        SwitchListTile,
-        'Enable Legacy Engine',
+      expect(find.text('Legacy Addons'), findsNothing);
+      expect(find.text('Sources'), findsOneWidget);
+      await tester.tap(find.byTooltip('Addon settings'));
+      await tester.pumpAndSettle();
+      final Finder legacy = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(CompactSwitch),
       );
       await tester.ensureVisible(legacy);
       await tester.tap(legacy);

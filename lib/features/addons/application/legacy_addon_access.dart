@@ -84,8 +84,8 @@ class LegacyAddonAccess extends AsyncNotifier<LegacyAddonConsent> {
 
   Future<void> acknowledge(Iterable<String> addonIds) => _writes.run(() async {
     final LegacyAddonConsent current = await future;
-    if (!legacyAddonBuildAvailable || !current.enabled) {
-      throw StateError('Enable the Legacy Engine to authorize Legacy addons.');
+    if (!legacyAddonBuildAvailable) {
+      throw StateError('Legacy addons are unavailable in this build.');
     }
     final Set<String> next = {...current.addonIds, ...addonIds};
     final SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -93,7 +93,11 @@ class LegacyAddonAccess extends AsyncNotifier<LegacyAddonConsent> {
       throw StateError('Could not save Legacy addon acknowledgment.');
     }
     state = AsyncData(
-      LegacyAddonConsent(enabled: true, reviewed: true, addonIds: next),
+      LegacyAddonConsent(
+        enabled: current.enabled,
+        reviewed: current.reviewed,
+        addonIds: next,
+      ),
     );
   });
 }
