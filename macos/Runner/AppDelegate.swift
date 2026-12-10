@@ -8,10 +8,31 @@ import Darwin
 class AppDelegate: FlutterAppDelegate {
   private var exitChannel: FlutterMethodChannel?
   private var terminationPending = false
+  private var quitShortcutMonitor: Any?
+
+  deinit {
+    if let quitShortcutMonitor {
+      NSEvent.removeMonitor(quitShortcutMonitor)
+    }
+  }
 
   func installExitHandshake(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "mirushin/lifecycle", binaryMessenger: messenger)
     exitChannel = channel
+    if quitShortcutMonitor == nil {
+      // Reserve AppKit's Quit shortcut before a focused Flutter control can
+      // interpret the Q key as a playback action.
+      quitShortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "q" else {
+          return event
+        }
+        if !event.isARepeat {
+          NSApp.terminate(nil)
+        }
+        return nil
+      }
+    }
     channel.setMethodCallHandler { [weak self] call, result in
       guard call.method == "prepareForUpdateRestart" else {
         return result(FlutterMethodNotImplemented)
