@@ -159,7 +159,7 @@ jobs:
             exit 1
           fi
           ICON_PATH="${LINUX_APP_ID}.png"
-          python3 -c "from PIL import Image; Image.open('$ICON_SOURCE').resize((256, 256), Image.LANCZOS).save('$ICON_PATH')"
+          /usr/bin/python3 -c "from PIL import Image; Image.open('$ICON_SOURCE').resize((256, 256), Image.LANCZOS).save('$ICON_PATH')"
           if [ ! -f "$ICON_PATH" ]; then
             echo "ERROR: icon was not created at $ICON_PATH"
             exit 1
@@ -261,7 +261,7 @@ jobs:
           for sz in 16 32 48 64 128 256 512; do
             d="$DEB_DIR/usr/share/icons/hicolor/${sz}x${sz}/apps"
             mkdir -p "$d"
-            python3 -c "from PIL import Image; Image.open('$ICON_SRC').convert('RGBA').resize(($sz,$sz), Image.LANCZOS).save('$d/${LINUX_APP_ID}.png')"
+            /usr/bin/python3 -c "from PIL import Image; Image.open('$ICON_SRC').convert('RGBA').resize(($sz,$sz), Image.LANCZOS).save('$d/${LINUX_APP_ID}.png')"
           done
           cp "$DEB_DIR/usr/share/icons/hicolor/256x256/apps/${LINUX_APP_ID}.png" \
              "$DEB_DIR/usr/share/pixmaps/${LINUX_APP_ID}.png"
