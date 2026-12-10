@@ -70,7 +70,15 @@ class AddonPlayback {
   AddonLibrary _library(NetworkAddon addon) =>
       AddonLibrary(protocol, addon, cancellation);
 
-  Future<({MediaPlaybackItem? item, List<Uri> external, int unsupported})>
+  Future<
+    ({
+      MediaPlaybackItem? item,
+      List<Uri> external,
+      int unsupported,
+      int failedSources,
+      int compatibleSources,
+    })
+  >
   resolve(
     NetworkAddon? owner,
     AddonMedia media,
@@ -78,6 +86,8 @@ class AddonPlayback {
     List<String>? videoIds,
     List<String>? streamTypes,
     MediaItem? libraryItem,
+    String? preferredAddonKey,
+    List<AddonEpisode>? libraryEpisodes,
     bool refresh = false,
   }) async {
     if (!isAddonVideoType(media.type) ||
@@ -104,6 +114,7 @@ class AddonPlayback {
     final eligible = addons
         .where(
           (addon) =>
+              (preferredAddonKey == null || addon.key == preferredAddonKey) &&
               _library(addon).allows(const []) &&
               types.any(
                 (type) =>
@@ -113,7 +124,8 @@ class AddonPlayback {
                     ),
               ),
         )
-        .take(8);
+        .take(8)
+        .toList(growable: false);
     final sources = owner != null && owner.enabled && embedded.isNotEmpty
         ? [
             (
@@ -121,6 +133,7 @@ class AddonPlayback {
               videoId: episode.id,
               type: media.type,
               streams: embedded,
+              failed: false,
             ),
           ]
         : await Future.wait([
@@ -334,10 +347,11 @@ class AddonPlayback {
     if (servers.isEmpty && external.isEmpty && torrentFailure != null) {
       throw torrentFailure;
     }
-    final List<AddonEpisode> episodes =
-        const {'series', 'anime'}.contains(media.type)
-        ? AddonEpisode.fromMedia(media)
-        : const [];
+    final episodes =
+        libraryEpisodes ??
+        (const {'series', 'anime'}.contains(media.type)
+            ? AddonEpisode.fromMedia(media)
+            : const <AddonEpisode>[]);
     final Map<int, List<Episode>> bySeason = {};
     for (final AddonEpisode listed in episodes) {
       (bySeason[listed.season] ??= []).add(
@@ -386,6 +400,8 @@ class AddonPlayback {
             ),
       external: external,
       unsupported: unsupported,
+      failedSources: sources.where((source) => source.failed).length,
+      compatibleSources: eligible.length,
     );
   }
 
@@ -448,7 +464,13 @@ class AddonPlayback {
   }
 
   Future<
-    ({NetworkAddon addon, String videoId, String type, List<AddonJson> streams})
+    ({
+      NetworkAddon addon,
+      String videoId,
+      String type,
+      List<AddonJson> streams,
+      bool failed,
+    })
   >
   _findStreams(
     NetworkAddon addon,
@@ -456,24 +478,38 @@ class AddonPlayback {
     List<String> videoIds, {
     required bool refresh,
   }) async {
+    var failed = false;
     for (final type in types.where(addon.canStream)) {
       for (final id in videoIds) {
         cancellation.check();
         if (!addon.manifest.supports('stream', type, id)) continue;
-        final streams = await _list(
-          addon,
-          'stream',
-          type,
-          id,
-          'streams',
-          refresh: refresh,
-        );
-        if (streams.isNotEmpty) {
-          return (addon: addon, videoId: id, type: type, streams: streams);
+        try {
+          final data = await _library(
+            addon,
+          ).resource('stream', type, id, refresh: refresh);
+          final streams = addonObjects(data['streams']);
+          if (streams.isNotEmpty) {
+            return (
+              addon: addon,
+              videoId: id,
+              type: type,
+              streams: streams,
+              failed: false,
+            );
+          }
+        } on AddonException {
+          cancellation.check();
+          failed = true;
         }
       }
     }
-    return (addon: addon, videoId: '', type: '', streams: const <AddonJson>[]);
+    return (
+      addon: addon,
+      videoId: '',
+      type: '',
+      streams: const <AddonJson>[],
+      failed: failed,
+    );
   }
 
   void _addSubtitle(

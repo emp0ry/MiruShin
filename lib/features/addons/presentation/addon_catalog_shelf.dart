@@ -10,6 +10,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
 import '../application/addon_capabilities.dart';
+import '../application/addon_display_priority.dart';
 import '../application/addon_reader_resume.dart';
 import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
@@ -19,6 +20,7 @@ import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/media_identity.dart';
 import 'addon_catalog_page.dart';
+import 'source_selection_widgets.dart';
 
 typedef AddonCatalogResult = ({
   NetworkAddon addon,
@@ -237,20 +239,38 @@ Future<void> openLibraryAddonReader(
   );
 }
 
-class LibraryAddonReadingSourcesPage extends ConsumerWidget {
+class LibraryAddonReadingSourcesPage extends ConsumerStatefulWidget {
   const LibraryAddonReadingSourcesPage({super.key, required this.item});
 
   final MediaItem item;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LibraryAddonReadingSourcesPage> createState() =>
+      _LibraryAddonReadingSourcesPageState();
+}
+
+class _LibraryAddonReadingSourcesPageState
+    extends ConsumerState<LibraryAddonReadingSourcesPage> {
+  AddonCatalogResult? _selected;
+  int _tab = 0;
+
+  void _pick(AddonCatalogResult result) => setState(() {
+    _selected = result;
+    _tab = 1;
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
     final installed = ref.watch(universalAddonsProvider);
-    final sources = [
+    final priority =
+        ref.watch(addonDisplayPriorityProvider).value ?? const <String>[];
+    final sources = orderAddonEntries({
       for (final addon in installed.value ?? const <NetworkAddon>[])
         if (addon.readingTypes.any(addon.canRead) &&
             AddonContentPolicy.current.allows([addon.rating]))
-          addon,
-    ];
+          'network:${addon.key}': addon,
+    }, priority);
     final result = ref.watch(
       addonCatalogResultsProvider((query: item.title, comicsOnly: true)),
     );
@@ -261,66 +281,132 @@ class LibraryAddonReadingSourcesPage extends ConsumerWidget {
     );
     final matches = [
       if (isReadingMedia(item))
-        for (final entry in result.value ?? const <AddonCatalogResult>[])
-          if (entry.extended &&
-              entry.addon.canRead(entry.media.type) &&
-              established.matches(
-                MediaIdentity(
-                  entry.media.externalIds,
-                  scope: entry.addon.key,
-                  id: entry.media.id,
-                ),
-              ))
-            entry,
+        for (final addon in sources)
+          for (final entry in result.value ?? const <AddonCatalogResult>[])
+            if (entry.addon.key == addon.key &&
+                entry.extended &&
+                addon.canRead(entry.media.type) &&
+                established.matches(
+                  MediaIdentity(
+                    entry.media.externalIds,
+                    scope: addon.key,
+                    id: entry.media.id,
+                  ),
+                ))
+              entry,
     ];
+    final selected = _selected;
+    final selectedAvailable =
+        selected != null &&
+        sources.any(
+          (addon) =>
+              addon.key == selected.addon.key &&
+              addon.canRead(selected.media.type),
+        );
     return Scaffold(
-      appBar: AppBar(title: Text(context.t('Reading Sources'))),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(item.title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: AppSpacing.md),
-            if (installed.isLoading || result.isLoading)
-              const LinearProgressIndicator()
-            else if (sources.isEmpty || !isReadingMedia(item))
-              ListTile(
-                title: Text(
-                  context.t('No compatible reading addons installed.'),
-                ),
-                trailing: TextButton(
-                  onPressed: () => context.go(AppRoutes.addons),
-                  child: Text(context.t('Manage addons')),
-                ),
-              )
-            else ...[
-              if (matches.isEmpty)
-                Text(
-                  context.t(
-                    'No verified chapter sources for this title. Browse a reading addon to find it manually.',
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SourceMediaHeader(item: item),
+                  const SizedBox(height: AppSpacing.md),
+                  SourceSelectionTabs(
+                    selectedTab: selectedAvailable ? _tab : 0,
+                    hasEpisodes: selectedAvailable,
+                    reading: true,
+                    onTabSelected: (tab) => setState(() => _tab = tab),
                   ),
-                ),
-              for (final entry in matches)
-                _CatalogTile(result: entry, libraryManga: item),
-              for (final addon in sources.where(
-                (addon) =>
-                    !matches.any((entry) => entry.addon.key == addon.key),
-              ))
-                ListTile(
-                  leading: const Icon(Icons.menu_book_outlined),
-                  title: Text(addon.manifest.name),
-                  subtitle: Text(context.t('Browse reading catalog')),
-                  onTap: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => AddonCatalogPage(
-                        addon: addon,
-                        libraryManga: item,
-                        readingOnly: true,
-                      ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: selectedAvailable && _tab == 1
+                  ? AddonTitlePage(
+                      key: ValueKey((selected.addon.key, selected.media.id)),
+                      addon: selected.addon,
+                      preview: selected.media,
+                      extended: selected.extended,
+                      libraryManga: item,
+                      embedded: true,
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      children: [
+                        if (installed.isLoading || result.isLoading)
+                          const LinearProgressIndicator()
+                        else if (sources.isEmpty || !isReadingMedia(item))
+                          ListTile(
+                            title: Text(
+                              context.t(
+                                'No compatible reading addons installed.',
+                              ),
+                            ),
+                            trailing: TextButton(
+                              onPressed: () => context.go(AppRoutes.addons),
+                              child: Text(context.t('Manage addons')),
+                            ),
+                          )
+                        else ...[
+                          if (matches.isEmpty)
+                            Text(
+                              context.t(
+                                'No verified chapter sources for this title. Browse a reading addon to find it manually.',
+                              ),
+                            ),
+                          if (matches.length > 1)
+                            ListTile(
+                              title: Text(context.t('Automatic')),
+                              leading: const Icon(Icons.auto_awesome_rounded),
+                              onTap: () => _pick(matches.first),
+                            ),
+                          for (final entry in matches)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.sm,
+                              ),
+                              child: SourceSelectionTile(
+                                selected: identical(entry, selected),
+                                onTap: () => _pick(entry),
+                                child: ListTile(
+                                  leading: const Icon(Icons.menu_book_outlined),
+                                  title: Text(entry.addon.manifest.name),
+                                  subtitle: Text(entry.media.title),
+                                  trailing: const Icon(
+                                    Icons.chevron_right_rounded,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          for (final addon in sources.where(
+                            (addon) => !matches.any(
+                              (entry) => entry.addon.key == addon.key,
+                            ),
+                          ))
+                            ListTile(
+                              leading: const Icon(Icons.menu_book_outlined),
+                              title: Text(addon.manifest.name),
+                              subtitle: Text(
+                                context.t('Browse reading catalog'),
+                              ),
+                              onTap: () => Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => AddonCatalogPage(
+                                    addon: addon,
+                                    libraryManga: item,
+                                    readingOnly: true,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ],
                     ),
-                  ),
-                ),
-            ],
+            ),
           ],
         ),
       ),
@@ -329,10 +415,9 @@ class LibraryAddonReadingSourcesPage extends ConsumerWidget {
 }
 
 class _CatalogTile extends StatelessWidget {
-  const _CatalogTile({required this.result, this.libraryManga});
+  const _CatalogTile({required this.result});
 
   final AddonCatalogResult result;
-  final MediaItem? libraryManga;
 
   @override
   Widget build(BuildContext context) => ListTile(
@@ -345,7 +430,6 @@ class _CatalogTile extends StatelessWidget {
           addon: result.addon,
           preview: result.media,
           extended: result.extended,
-          libraryManga: libraryManga,
         ),
       ),
     ),

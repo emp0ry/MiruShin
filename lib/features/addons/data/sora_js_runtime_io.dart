@@ -303,7 +303,10 @@ class SoraJsRuntime {
   /// This intentionally does not queue behind an addon call, which may itself
   /// be waiting for a browser request during application shutdown.
   Future<void> shutdown() async {
-    cancelActiveSearches();
+    for (final module in _loaded.values) {
+      module.cancelPendingFetches();
+      module.cancelPendingDelays();
+    }
     await _disposeCloudflareWebViewSessions(waitForRequests: false);
   }
 
@@ -314,9 +317,10 @@ class SoraJsRuntime {
         .values
         .toList(growable: false);
     _cloudflareWebViewSessions.clear();
-    for (final _CloudflareWebViewSession session in sessions) {
-      await session.dispose(waitForRequests: waitForRequests);
-    }
+    await Future.wait<void>([
+      for (final session in sessions)
+        session.dispose(waitForRequests: waitForRequests),
+    ]);
   }
 
   void cancelActiveSearches() {

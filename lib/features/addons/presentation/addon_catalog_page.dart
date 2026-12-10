@@ -368,12 +368,14 @@ class AddonTitlePage extends ConsumerStatefulWidget {
     required this.extended,
     this.libraryManga,
     this.resumeOnOpen = false,
+    this.embedded = false,
   });
   final NetworkAddon addon;
   final AddonMedia preview;
   final bool extended;
   final MediaItem? libraryManga;
   final bool resumeOnOpen;
+  final bool embedded;
 
   @override
   ConsumerState<AddonTitlePage> createState() => _AddonTitlePageState();
@@ -663,163 +665,153 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
   @override
   Widget build(BuildContext context) {
     ref.watch(managedTorrentEngineProvider);
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.preview.title)),
-      body: SafeArea(
-        child: FutureBuilder<AddonMedia>(
-          future: _media,
-          builder: (BuildContext context, AsyncSnapshot<AddonMedia> snapshot) {
-            if (snapshot.hasError) {
-              return Center(child: Text('${snapshot.error}'));
-            }
-            final AddonMedia? media = snapshot.data;
-            if (media == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            return ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              children: [
-                if (media.description.isNotEmpty) Text(media.description),
-                if (_busy) const LinearProgressIndicator(),
-                if (widget.extended && widget.addon.canRead(media.type))
-                  FutureBuilder<List<AddonJson>>(
-                    future: _chapters,
-                    builder:
-                        (
-                          BuildContext context,
-                          AsyncSnapshot<List<AddonJson>> snapshot,
-                        ) {
-                          if (snapshot.hasError) {
-                            return Text('${snapshot.error}');
-                          }
-                          if (!snapshot.hasData) {
-                            return const LinearProgressIndicator();
-                          }
-                          return Column(
-                            children: [
-                              FutureBuilder<List<String>?>(
-                                future: _checkpoint,
-                                builder: (context, checkpoint) {
-                                  final saved = checkpoint.data;
-                                  if (saved == null || saved.length != 2) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  final int? page = int.tryParse(saved[1]);
-                                  final matches = snapshot.data!.where(
-                                    (chapter) =>
-                                        chapter['id'] == saved[0] &&
-                                        safeAddonRouteValue(saved[0]) &&
-                                        _library.allows([
-                                          media.rating,
-                                          AddonContentPolicy.rating(
-                                            chapter['classification'],
-                                          ),
-                                        ]),
-                                  );
-                                  if (page == null ||
-                                      page < 0 ||
-                                      matches.length != 1) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  if (widget.resumeOnOpen && !_resumeOpened) {
-                                    _resumeOpened = true;
-                                    WidgetsBinding.instance
-                                        .addPostFrameCallback((_) {
-                                          if (mounted) {
-                                            _openChapter(
-                                              media,
-                                              saved[0],
-                                              addonText(
-                                                    matches.single['name'],
-                                                  ) ??
-                                                  saved[0],
-                                              page,
-                                              chapters: snapshot.data!,
-                                            );
-                                          }
-                                        });
-                                  }
-                                  return ListTile(
-                                    title: Text(context.t('Continue reading')),
-                                    onTap: () => _openChapter(
+    final content = FutureBuilder<AddonMedia>(
+      future: _media,
+      builder: (BuildContext context, AsyncSnapshot<AddonMedia> snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text('${snapshot.error}'));
+        }
+        final AddonMedia? media = snapshot.data;
+        if (media == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            if (!widget.embedded && media.description.isNotEmpty)
+              Text(media.description),
+            if (_busy) const LinearProgressIndicator(),
+            if (widget.extended && widget.addon.canRead(media.type))
+              FutureBuilder<List<AddonJson>>(
+                future: _chapters,
+                builder:
+                    (
+                      BuildContext context,
+                      AsyncSnapshot<List<AddonJson>> snapshot,
+                    ) {
+                      if (snapshot.hasError) {
+                        return Text('${snapshot.error}');
+                      }
+                      if (!snapshot.hasData) {
+                        return const LinearProgressIndicator();
+                      }
+                      return Column(
+                        children: [
+                          FutureBuilder<List<String>?>(
+                            future: _checkpoint,
+                            builder: (context, checkpoint) {
+                              final saved = checkpoint.data;
+                              if (saved == null || saved.length != 2) {
+                                return const SizedBox.shrink();
+                              }
+                              final int? page = int.tryParse(saved[1]);
+                              final matches = snapshot.data!.where(
+                                (chapter) =>
+                                    chapter['id'] == saved[0] &&
+                                    safeAddonRouteValue(saved[0]) &&
+                                    _library.allows([
+                                      media.rating,
+                                      AddonContentPolicy.rating(
+                                        chapter['classification'],
+                                      ),
+                                    ]),
+                              );
+                              if (page == null ||
+                                  page < 0 ||
+                                  matches.length != 1) {
+                                return const SizedBox.shrink();
+                              }
+                              if (widget.resumeOnOpen && !_resumeOpened) {
+                                _resumeOpened = true;
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (mounted) {
+                                    _openChapter(
                                       media,
                                       saved[0],
                                       addonText(matches.single['name']) ??
                                           saved[0],
                                       page,
                                       chapters: snapshot.data!,
-                                    ),
-                                  );
-                                },
+                                    );
+                                  }
+                                });
+                              }
+                              return ListTile(
+                                title: Text(context.t('Continue reading')),
+                                onTap: () => _openChapter(
+                                  media,
+                                  saved[0],
+                                  addonText(matches.single['name']) ?? saved[0],
+                                  page,
+                                  chapters: snapshot.data!,
+                                ),
+                              );
+                            },
+                          ),
+                          for (final (ordinal, chapter)
+                              in snapshot.data!.indexed)
+                            if (_library.allows([
+                              media.rating,
+                              AddonContentPolicy.rating(
+                                chapter['classification'],
                               ),
-                              for (final (ordinal, chapter)
-                                  in snapshot.data!.indexed)
-                                if (_library.allows([
-                                  media.rating,
-                                  AddonContentPolicy.rating(
-                                    chapter['classification'],
+                            ]))
+                              if (addonText(chapter['id']) case final String id
+                                  when safeAddonRouteValue(id))
+                                ListTile(
+                                  title: Text(addonText(chapter['name']) ?? id),
+                                  trailing:
+                                      !kIsWeb &&
+                                          chapter['downloadAllowed'] != false &&
+                                          downloadableAddonId(media.id) &&
+                                          downloadableAddonId(id)
+                                      ? IconButton(
+                                          icon: const Icon(
+                                            Icons.download_outlined,
+                                          ),
+                                          tooltip: context.t(
+                                            'Download chapter',
+                                          ),
+                                          onPressed: () => _downloadChapter(
+                                            media,
+                                            id,
+                                            addonText(chapter['name']) ?? id,
+                                            ordinal + 1,
+                                          ),
+                                        )
+                                      : const Icon(Icons.menu_book_outlined),
+                                  onTap: () => _openChapter(
+                                    media,
+                                    id,
+                                    addonText(chapter['name']) ?? id,
+                                    0,
+                                    chapters: snapshot.data!,
                                   ),
-                                ]))
-                                  if (addonText(chapter['id'])
-                                      case final String id
-                                      when safeAddonRouteValue(id))
-                                    ListTile(
-                                      title: Text(
-                                        addonText(chapter['name']) ?? id,
-                                      ),
-                                      trailing:
-                                          !kIsWeb &&
-                                              chapter['downloadAllowed'] !=
-                                                  false &&
-                                              downloadableAddonId(media.id) &&
-                                              downloadableAddonId(id)
-                                          ? IconButton(
-                                              icon: const Icon(
-                                                Icons.download_outlined,
-                                              ),
-                                              tooltip: context.t(
-                                                'Download chapter',
-                                              ),
-                                              onPressed: () => _downloadChapter(
-                                                media,
-                                                id,
-                                                addonText(chapter['name']) ??
-                                                    id,
-                                                ordinal + 1,
-                                              ),
-                                            )
-                                          : const Icon(
-                                              Icons.menu_book_outlined,
-                                            ),
-                                      onTap: () => _openChapter(
-                                        media,
-                                        id,
-                                        addonText(chapter['name']) ?? id,
-                                        0,
-                                        chapters: snapshot.data!,
-                                      ),
-                                    ),
-                            ],
-                          );
-                        },
-                  )
-                else if (isAddonVideoType(media.type))
-                  for (final AddonEpisode episode in AddonEpisode.fromMedia(
-                    media,
-                  ))
-                    ListTile(
-                      title: Text(episode.title),
-                      subtitle: const {'series', 'anime'}.contains(media.type)
-                          ? Text('S${episode.season} · E${episode.number}')
-                          : null,
-                      trailing: const Icon(Icons.play_arrow_rounded),
-                      onTap: _busy ? null : () => _play(media, episode),
-                    ),
-              ],
-            );
-          },
-        ),
-      ),
+                                ),
+                        ],
+                      );
+                    },
+              )
+            else if (isAddonVideoType(media.type))
+              for (final AddonEpisode episode in AddonEpisode.fromMedia(media))
+                ListTile(
+                  title: Text(episode.title),
+                  subtitle: const {'series', 'anime'}.contains(media.type)
+                      ? Text('S${episode.season} · E${episode.number}')
+                      : null,
+                  trailing: const Icon(Icons.play_arrow_rounded),
+                  onTap: _busy ? null : () => _play(media, episode),
+                ),
+          ],
+        );
+      },
+    );
+    if (widget.embedded) return content;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.preview.title)),
+      body: SafeArea(child: content),
     );
   }
 

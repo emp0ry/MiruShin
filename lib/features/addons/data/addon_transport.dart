@@ -50,6 +50,20 @@ class AddonTransport {
   final Map<Uri, _CachedJson> _cache = {};
   final Map<Uri, Object> _pendingJsonWrites = {};
   int _active = 0;
+  final Map<AddonCancellation, int> _activeCancellations = {};
+  bool _closed = false;
+
+  void close() {
+    _closed = true;
+    for (final cancellation in _activeCancellations.keys) {
+      cancellation.cancel();
+    }
+    clearCache();
+  }
+
+  void _checkOpen() {
+    if (_closed) throw const AddonException('Addon request was cancelled.');
+  }
 
   Future<AddonJson> json(
     Uri uri, {
@@ -57,6 +71,7 @@ class AddonTransport {
     required AddonCancellation cancellation,
     bool refresh = false,
   }) async {
+    _checkOpen();
     cancellation.check();
     final _CachedJson? cached = _cache[uri];
     if (!refresh &&
@@ -165,6 +180,7 @@ class AddonTransport {
     required int maxBytes,
     required String accept,
   }) async {
+    _checkOpen();
     cancellation.check();
     if (_active >= 8) {
       throw const AddonException(
@@ -172,6 +188,11 @@ class AddonTransport {
       );
     }
     _active++;
+    _activeCancellations.update(
+      cancellation,
+      (count) => count + 1,
+      ifAbsent: () => 1,
+    );
     try {
       final AddonPayload result = await _fetch(
         uri,
@@ -193,6 +214,12 @@ class AddonTransport {
       );
     } finally {
       _active--;
+      final remaining = _activeCancellations[cancellation]! - 1;
+      if (remaining == 0) {
+        _activeCancellations.remove(cancellation);
+      } else {
+        _activeCancellations[cancellation] = remaining;
+      }
     }
   }
 

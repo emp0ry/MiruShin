@@ -77,8 +77,10 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   final Map<String, CancelToken> _tokens = <String, CancelToken>{};
   Future<void>? _initFuture;
   bool _pumping = false;
+  bool _closing = false;
   String? _rootPath;
   Timer? _persistTimer;
+  Future<void>? _registryWrite;
 
   @override
   List<DownloadedEpisode> build() {
@@ -99,6 +101,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     if (kIsWeb) return;
     _rootPath = await _store.rootPath();
     final List<DownloadedEpisode> loaded = await _store.load();
+    if (_closing || !ref.mounted) return;
     // Anything left mid-flight from a previous run is re-queued so it resumes
     // automatically on launch. Explicitly paused/failed items are left alone.
     state = loaded
@@ -530,10 +533,10 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   // Queue runner
 
   Future<void> _pump() async {
-    if (_pumping) return;
+    if (_pumping || _closing) return;
     _pumping = true;
     try {
-      while (true) {
+      while (!_closing) {
         DownloadedEpisode? next;
         for (final DownloadedEpisode e in state) {
           if (e.status == DownloadStatus.queued) {
@@ -1477,7 +1480,26 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     if (changed) state = next;
   }
 
+  Future<void> prepareForExit() async {
+    _closing = true;
+    final pendingWrite = _persistTimer != null;
+    _persistTimer?.cancel();
+    _persistTimer = null;
+    final active = _tokens.isNotEmpty;
+    final snapshot = state;
+    for (final token in _tokens.values) {
+      token.cancel('MiruShin is closing.');
+    }
+    await _initFuture;
+    await _registryWrite;
+    if (!active && !pendingWrite) return;
+    // Snapshot before the cancelled transfer can mark itself paused.
+    // The next launch already re-queues entries that were downloading.
+    await _saveRegistry(snapshot);
+  }
+
   void _schedulePersist() {
+    if (_closing) return;
     _persistTimer ??= Timer(const Duration(seconds: 2), () {
       _persistTimer = null;
       unawaited(_persist());
@@ -1485,12 +1507,17 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   }
 
   Future<void> _persist() async {
+    if (_closing) return;
     _persistTimer?.cancel();
     _persistTimer = null;
+    await (_registryWrite = _saveRegistry(state));
+  }
+
+  Future<void> _saveRegistry(List<DownloadedEpisode> entries) async {
     try {
-      await _store.save(state);
+      await _store.save(entries);
     } on Object catch (error) {
-      debugPrint('Could not save downloads: $error');
+      debugPrint('Could not save downloads (${error.runtimeType}).');
     }
   }
 

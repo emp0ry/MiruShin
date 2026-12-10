@@ -249,6 +249,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   static const Duration _offlineStallKickDelay = Duration(milliseconds: 90);
   static const Duration _engineOpenTimeout = Duration(seconds: 20);
   static const Duration _engineCommandTimeout = Duration(seconds: 5);
+  static const Duration _exitResourceTimeout = Duration(milliseconds: 700);
   static const Duration _playbackStartupBudget = Duration(seconds: 45);
   static const List<Duration> _startupSpeedReapplyDelays = <Duration>[
     Duration(milliseconds: 500),
@@ -490,8 +491,10 @@ class PlaybackController extends Notifier<PlaybackState> {
     final AddonMediaSession? media = _addonMediaSessions.remove(engine);
     _addonMediaRequests.remove(engine)?.cancel();
     final Future<void> disposal = _ignorePlaybackTeardownErrors(
-      engine.dispose(),
-    ).whenComplete(() => media?.close());
+      _ignorePlaybackTeardownErrors(
+        engine.dispose(),
+      ).whenComplete(() => media?.close()),
+    );
     _engineDisposeFutures[engine] = disposal;
     _pendingEngineTeardown = disposal;
     unawaited(
@@ -2409,9 +2412,6 @@ class PlaybackController extends Notifier<PlaybackState> {
   Future<void> prepareForExit() async {
     _preparingForExit = true;
     await stop();
-    // Timer/event callbacks may have started saves before stop cancelled them.
-    // Drain those too: native exit must not abandon a SQLite checkpoint.
-    await Future.wait<void>(_progressSaves.toList(), eagerError: false);
   }
 
   Future<void> stop() async {
@@ -2462,20 +2462,49 @@ class PlaybackController extends Notifier<PlaybackState> {
     final Future<void>? engineDisposal = engine == null
         ? null
         : _disposeEngineOnce(engine);
+    final pendingTeardown = engineDisposal ?? _pendingEngineTeardown;
+    final previewTeardown = _ignorePlaybackTeardownErrors(
+      _seekThumbnailService.reset().then((_) {
+        _seekThumbnailPlan = null;
+        _seekThumbnailBackend = PlayerBackend.auto;
+      }),
+    );
     try {
-      await _seekThumbnailService.reset().timeout(_engineCommandTimeout);
-      _seekThumbnailPlan = null;
-      _seekThumbnailBackend = PlayerBackend.auto;
-    } catch (_) {
-      // Preview teardown must not prevent the main player from being released.
-    }
-
-    try {
-      if (engineDisposal != null) {
-        await engineDisposal.timeout(_engineCommandTimeout, onTimeout: () {});
+      if (_preparingForExit) {
+        final elapsed = Stopwatch()..start();
+        // Decoder teardown can wait on a seek or a remote media read. Only
+        // resources which cannot write to the library share this deadline.
+        final resources = Future.wait<void>([previewTeardown, ?pendingTeardown])
+            .timeout(
+              _exitResourceTimeout,
+              onTimeout: () {
+                debugPrint(
+                  'MiruShin shutdown: player resources reached the deadline.',
+                );
+                return [];
+              },
+            );
+        // Older timer checkpoints may still be writing. Drain them all even
+        // when decoder teardown reached its deadline.
+        final checkpoints =
+            Future.wait<void>([
+              ..._progressSaves,
+              ?finalProgressSave,
+            ]).whenComplete(() {
+              debugPrint(
+                'MiruShin shutdown: player checkpoints settled in ${elapsed.elapsedMilliseconds}ms.',
+              );
+            });
+        await Future.wait<void>([
+          resources.then((_) {}),
+          checkpoints.then((_) {}),
+        ]);
+      } else {
+        await previewTeardown.timeout(_engineCommandTimeout, onTimeout: () {});
+        await pendingTeardown?.timeout(_engineCommandTimeout, onTimeout: () {});
       }
     } finally {
-      await finalProgressSave;
+      if (!_preparingForExit) await finalProgressSave;
       _resumeGuardPosition = Duration.zero;
       _resumeGuardUntil = null;
       // Loading can still be awaiting progress with state.item == null. Only

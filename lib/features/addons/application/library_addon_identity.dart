@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../shared/models/anime_airing.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/data/anime_episode_metadata_client.dart';
@@ -282,4 +283,42 @@ class LibraryAddonIdentity {
       if (tmdb != null) movie ? 'tmdb:$tmdb' : 'tmdb:$tmdb:$season:$episode',
     ];
   }
+}
+
+/// Uses numbers known by the title's own provider. Anime numbering is local to
+/// the entry, including split cours, and must never become an IMDb TV ordinal.
+Map<int, List<int>> libraryAddonEpisodeNumbers(
+  MediaItem item, {
+  Iterable<int> animeMetadataNumbers = const [],
+  DateTime? now,
+}) {
+  List<int> numbered(int count) =>
+      List.generate(count.clamp(0, 10000), (index) => index + 1);
+
+  if (item.type == MediaType.series) {
+    return {
+      for (final season in item.seasons)
+        if (season.seasonNumber >= 0 && season.episodeCount > 0)
+          season.seasonNumber: numbered(season.episodeCount),
+    };
+  }
+  if ((item.episodeCount ?? 0) > 0) return {1: numbered(item.episodeCount!)};
+  if (item.type != MediaType.anime) return const {};
+  final at = now ?? DateTime.now();
+  final airing = AnimeAiringSchedule.forLibrary(item, now: at);
+  final aired = airing.airedEpisodes(at);
+  final shikimori = int.tryParse(
+    item.externalIds[shikimoriEpisodesAiredKey] ?? '',
+  );
+  final bound = aired ?? shikimori;
+  if (bound != null && bound >= 0) {
+    return bound == 0 ? const {} : {1: numbered(bound)};
+  }
+  final episodes =
+      animeMetadataNumbers
+          .where((number) => number > 0 && number <= 10000)
+          .toSet()
+          .toList()
+        ..sort();
+  return episodes.isEmpty ? const {} : {1: episodes};
 }

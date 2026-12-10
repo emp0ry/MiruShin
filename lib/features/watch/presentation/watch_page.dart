@@ -14,10 +14,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
-import '../../../app/navigation_helpers.dart';
 import '../../../app/router.dart' show PlayerRouteArgs;
 import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
@@ -25,7 +23,6 @@ import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
-import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
@@ -33,13 +30,17 @@ import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/application/addon_capabilities.dart';
+import '../../addons/application/addon_display_priority.dart';
 import '../../addons/application/legacy_addon_access.dart';
+import '../../addons/application/library_addon_identity.dart';
 import '../../addons/application/sora_addons_provider.dart';
 import '../../addons/application/sora_source_providers.dart';
+import '../../addons/application/universal_addons.dart';
 import '../../addons/domain/sora_models.dart';
 import '../../addons/domain/sora_parsers.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
+import '../../addons/presentation/source_selection_widgets.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../downloads/application/download_episode_availability.dart';
@@ -225,6 +226,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       return;
     }
     _session = null;
+    _networkSource = null;
     _lastItem = null;
     _lastWatchDebugSignature = null;
     _sourceEpisodesRequest = null;
@@ -358,6 +360,18 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _scrollToKey(_sourceKey);
   }
 
+  LibraryVideoSource? _networkSource;
+
+  void _pickNetworkSource(LibraryVideoSource source) {
+    cancelAllSoraSearches(ref.read(soraJsRuntimeProvider));
+    setState(() {
+      _networkSource = source;
+      _visibleTab = 1;
+      _episodeDownloadMode = false;
+    });
+    _scrollToKey(_episodeKey);
+  }
+
   void _pickSource(SoraSearchResult result) {
     // Synchronously bump the epoch so every in-flight search loop sees a stale
     // epoch on its next await and exits without restarting providers.
@@ -371,6 +385,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       request,
     );
     setState(() {
+      _networkSource = null;
       _visibleTab = sourceSeasonFlow ? 0 : 1;
       _continueEpisode = null;
       _continueEpisodeMeta = null;
@@ -1828,6 +1843,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     final bool showContinueButton =
         !_onlineNextResolutionUi.ownsDirectResolution &&
         _visibleTab == 1 &&
+        _networkSource == null &&
         !_episodeDownloadMode &&
         _continueEpisode != null &&
         _continueDisplayNum > 0;
@@ -1858,11 +1874,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                     ),
                   )
                 else ...<Widget>[
-                  _WatchHeader(item: _heroDisplayItem(item, session)),
-                  LibraryAddonSourcesButton(
-                    item: item,
-                    season: session?.seasonNumber,
-                  ),
+                  SourceMediaHeader(item: _heroDisplayItem(item, session)),
                   const SizedBox(height: AppSpacing.lg),
                   if (session != null) ...<Widget>[
                     // Step 1: season picker for series with multiple seasons.
@@ -1889,9 +1901,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
                     // Tab bar (Find Sources / Choose Episode)
                     if (watchTabsRemainVisible(session.step)) ...<Widget>[
-                      _WatchTabBar(
+                      SourceSelectionTabs(
                         selectedTab: _visibleTab,
-                        hasEpisodes: session.source != null,
+                        hasEpisodes:
+                            session.source != null || _networkSource != null,
                         onTabSelected: (int tab) => setState(() {
                           _visibleTab = tab;
                           if (tab != 1) _episodeDownloadMode = false;
@@ -1911,11 +1924,24 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                           item: _seasonSearchItem(item, session),
                           selectedHref: session.source?.href,
                           onSourcePicked: _pickSource,
+                          onNetworkSourcePicked: _pickNetworkSource,
+                          networkItem: item,
+                          networkSource: _networkSource,
                         ),
                       ),
 
                     // Tab 1: episode picker.
-                    if (watchEpisodePickerRemainsVisible(
+                    if (_visibleTab == 1 && _networkSource != null)
+                      KeyedSubtree(
+                        key: _episodeKey,
+                        child: LibraryAddonEpisodePicker(
+                          key: ValueKey((item.id, _networkSource!.addonKey)),
+                          item: item,
+                          source: _networkSource!,
+                          initialSeason: session.seasonNumber,
+                        ),
+                      )
+                    else if (watchEpisodePickerRemainsVisible(
                       step: session.step,
                       visibleTab: _visibleTab,
                       hasSource: session.source != null,
@@ -1998,112 +2024,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                 ),
               ),
             ),
-          ),
-      ],
-    );
-  }
-}
-
-class _WatchHeader extends ConsumerWidget {
-  const _WatchHeader({required this.item});
-
-  final MediaItem item;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogMode mode = ref.watch(catalogModeProvider);
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    final TextTheme type = Theme.of(context).textTheme;
-    final List<String> facts = <String>[
-      if (mode != CatalogMode.anilist) context.t(item.type.labelKey),
-      if (item.year > 0) item.year.toString(),
-      if (item.episodeCount != null || item.runtimeMinutes != null)
-        item.durationLabel,
-    ];
-    return Row(
-      children: <Widget>[
-        PageBackButton(
-          onPressed: () =>
-              goBackOrGo(context, AppRoutes.mediaDetailsPath(item.id)),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        if (item.posterUrl.isNotEmpty) ...<Widget>[
-          ClipRRect(
-            borderRadius: AppRadius.all(AppRadius.md),
-            child: SizedBox(
-              width: 48,
-              height: 72,
-              child: CachedNetworkImage(
-                imageUrl: item.posterUrl,
-                fit: BoxFit.cover,
-                memCacheWidth: (48 * MediaQuery.devicePixelRatioOf(context))
-                    .ceil(),
-                errorWidget: (_, _, _) =>
-                    ColoredBox(color: palette.surfaceSoftColor),
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-        ],
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: AppText(
-                  item.title,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppFonts.forMediaTitle(item, type.headlineMedium),
-                ),
-              ),
-              if (facts.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.xs),
-                Text(facts.join(' · '), style: type.bodyMedium),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _WatchTabBar extends StatelessWidget {
-  const _WatchTabBar({
-    required this.selectedTab,
-    required this.hasEpisodes,
-    required this.onTabSelected,
-  });
-
-  final int selectedTab;
-  final bool hasEpisodes;
-  final ValueChanged<int> onTabSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: [
-        for (final (index, (label, icon)) in const [
-          ('Find Sources', Icons.search_rounded),
-          ('Choose Episode', Icons.list_rounded),
-        ].indexed)
-          ChoiceChip(
-            label: Text(context.t(label)),
-            labelStyle: Theme.of(context).textTheme.labelLarge,
-            avatar: Icon(icon, size: 18),
-            showCheckmark: false,
-            selected: selectedTab == index,
-            side: BorderSide.none,
-            backgroundColor: scheme.surface,
-            disabledColor: scheme.surface.withValues(alpha: 0.6),
-            onSelected: index == 0 || hasEpisodes
-                ? (_) => onTabSelected(index)
-                : null,
           ),
       ],
     );
@@ -2474,10 +2394,16 @@ class _SourceSearchSection extends ConsumerStatefulWidget {
   const _SourceSearchSection({
     required this.item,
     required this.onSourcePicked,
+    required this.onNetworkSourcePicked,
+    required this.networkItem,
+    required this.networkSource,
     this.selectedHref,
   });
 
   final MediaItem item;
+  final MediaItem networkItem;
+  final LibraryVideoSource? networkSource;
+  final ValueChanged<LibraryVideoSource> onNetworkSourcePicked;
   final String? selectedHref;
   final ValueChanged<SoraSearchResult> onSourcePicked;
 
@@ -2499,29 +2425,12 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
       soraSourceLanguagesProvider.notifier,
     );
 
-    if (addonsState.loading) {
-      return const SkeletonBox(height: 160, radius: AppRadius.xl);
-    }
-
-    if (languageCodes.isEmpty) {
-      return const SkeletonBox(height: 160, radius: AppRadius.xl);
-    }
-
+    final networkState = ref.watch(universalAddonsProvider);
+    final network = compatibleLibraryVideoAddons(
+      widget.networkItem,
+      networkState.value ?? const [],
+    );
     _debugSourceSearchItem(languageCodes);
-
-    if (addonsState.installed.isEmpty) {
-      return NeutralPlaceholder(
-        title: context.t('No addons installed'),
-        message: context.t('Install an addon to search for sources.'),
-        height: 200,
-        icon: Icons.extension_off_rounded,
-        action: OutlinedButton.icon(
-          onPressed: () => context.go(AppRoutes.addons),
-          icon: const Icon(Icons.extension_rounded),
-          label: Text(context.t('Addons')),
-        ),
-      );
-    }
 
     // Load each enabled addon independently in its configured order.
     final consent = ref.watch(legacyAddonAccessProvider).value;
@@ -2533,10 +2442,13 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
         )
         .toList();
 
-    if (enabledAddons.isEmpty) {
+    if (enabledAddons.isEmpty && network.isEmpty) {
+      if (addonsState.loading || networkState.isLoading) {
+        return const SkeletonBox(height: 160, radius: AppRadius.xl);
+      }
       return NeutralPlaceholder(
-        title: context.t('Enable addons'),
-        message: context.t('Enable an addon to search for sources.'),
+        title: context.t('No compatible video addons installed.'),
+        message: context.t('Install an addon to search for sources.'),
         icon: Icons.extension_off_rounded,
         action: FilledButton.tonalIcon(
           onPressed: () => context.go(AppRoutes.addons),
@@ -2545,37 +2457,93 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
         ),
       );
     }
+    final priority =
+        ref.watch(addonDisplayPriorityProvider).value ?? const <String>[];
+    final related = network.isEmpty
+        ? const <MediaItem>[]
+        : relatedAnimeAddonEntries(widget.networkItem);
+    final sourceRows = orderAddonEntries<Widget>({
+      for (final addon in network)
+        'network:${addon.key}': SourceSelectionTile(
+          selected: widget.networkSource?.addonKey == addon.key,
+          onTap: () =>
+              widget.onNetworkSourcePicked(LibraryVideoSource(addon.key)),
+          child: ListTile(
+            leading: const Icon(Icons.extension_outlined),
+            title: Text(addon.manifest.name),
+            trailing: const Icon(Icons.chevron_right_rounded),
+          ),
+        ),
+      for (final addon in enabledAddons)
+        'legacy:${addon.id}': _AddonSearchRow(
+          addon: addon,
+          request: SoraSourceSearchRequest(
+            media: widget.item,
+            languageCodes: languageCodes,
+            addonId: addon.id,
+            customQuery: _customQueries[addon.id],
+          ),
+          showMore: _showMore[addon.id] ?? false,
+          selectedHref: widget.networkSource == null
+              ? widget.selectedHref
+              : null,
+          onToggleMore: () => setState(() {
+            _showMore[addon.id] = !(_showMore[addon.id] ?? false);
+          }),
+          onResultTapped: widget.onSourcePicked,
+          onCustomSearch: (query) => setState(() {
+            _customQueries[addon.id] = query;
+          }),
+        ),
+    }, priority);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _LanguagePriorityRow(
-          languages: languageCodes,
-          onMove: (code, direction) => langController.move(code, direction),
-          onToggle: (code) => langController.toggle(code),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        for (final addon in enabledAddons) ...[
-          _AddonSearchRow(
-            addon: addon,
-            request: SoraSourceSearchRequest(
-              media: widget.item,
-              languageCodes: languageCodes,
-              addonId: addon.id,
-              customQuery: _customQueries[addon.id],
-            ),
-            showMore: _showMore[addon.id] ?? false,
-            selectedHref: widget.selectedHref,
-            onToggleMore: () => setState(() {
-              _showMore[addon.id] = !(_showMore[addon.id] ?? false);
-            }),
-            onResultTapped: widget.onSourcePicked,
-            onCustomSearch: (query) => setState(() {
-              _customQueries[addon.id] = query;
-            }),
+        if (enabledAddons.isNotEmpty && languageCodes.isNotEmpty) ...[
+          _LanguagePriorityRow(
+            languages: languageCodes,
+            onMove: (code, direction) => langController.move(code, direction),
+            onToggle: (code) => langController.toggle(code),
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.md),
         ],
+        if (network.length > 1) ...[
+          SourceSelectionTile(
+            selected:
+                widget.networkSource != null &&
+                widget.networkSource!.addonKey == null,
+            onTap: () =>
+                widget.onNetworkSourcePicked(const LibraryVideoSource(null)),
+            child: ListTile(
+              leading: const Icon(Icons.auto_awesome_rounded),
+              title: Text(context.t('Automatic')),
+              trailing: const Icon(Icons.chevron_right_rounded),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        for (final row in sourceRows) ...[
+          row,
+          const SizedBox(height: AppSpacing.md),
+        ],
+        if (related.isNotEmpty)
+          PopupMenuButton<MediaItem>(
+            tooltip: context.t('Find sources for a related anime'),
+            onSelected: (entry) => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => WatchPage(id: entry.id, initialItem: entry),
+              ),
+            ),
+            itemBuilder: (_) => [
+              for (final entry in related)
+                PopupMenuItem(value: entry, child: Text(entry.title)),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+              child: Text(context.t('Find sources for a related anime')),
+            ),
+          ),
       ],
     );
   }
@@ -3035,7 +3003,7 @@ class _SourceResultTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: _WatchSelectionTile(
+      child: SourceSelectionTile(
         selected: selected,
         onTap: onTap,
         child: LayoutBuilder(
@@ -4254,7 +4222,7 @@ class _EpisodeTile extends StatelessWidget {
     final bool highlight = isSelected || (downloadMode && selectedForDownload);
     final hasBadge = episode.number != 0 && (isWatched || isContinue);
     final compact = MediaQuery.sizeOf(context).width < 520;
-    return _WatchSelectionTile(
+    return SourceSelectionTile(
       selected: highlight,
       onTap: onTap,
       child: Row(
@@ -4355,45 +4323,6 @@ class _EpisodeTile extends StatelessWidget {
           else
             const Icon(Icons.chevron_right, size: 20),
         ],
-      ),
-    );
-  }
-}
-
-class _WatchSelectionTile extends StatelessWidget {
-  const _WatchSelectionTile({
-    required this.selected,
-    required this.onTap,
-    required this.child,
-  });
-
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: Material(
-        color: selected
-            ? Color.alphaBlend(
-                scheme.primary.withValues(alpha: 0.18),
-                scheme.surfaceContainerHigh,
-              )
-            : scheme.surface,
-        borderRadius: AppRadius.all(AppRadius.md),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          focusColor: scheme.primary.withValues(alpha: 0.23),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            child: child,
-          ),
-        ),
       ),
     );
   }

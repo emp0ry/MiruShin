@@ -7,82 +7,69 @@ import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/media_item.dart';
+import '../../library/application/episode_progress_provider.dart';
+import '../../metadata/application/metadata_providers.dart';
 import '../../player/domain/player_models.dart';
+import '../../watch/domain/normalized_models.dart';
 import '../application/addon_capabilities.dart';
+import '../application/addon_display_priority.dart';
 import '../application/addon_playback.dart';
 import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
 import '../protocol/addon_media.dart';
+import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
+import 'source_selection_widgets.dart';
 import 'torrent_playback_consent.dart';
 
-class LibraryAddonSourcesButton extends ConsumerWidget {
-  const LibraryAddonSourcesButton({super.key, required this.item, this.season});
-
-  final MediaItem item;
-  final int? season;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final List<NetworkAddon> addons =
-        ref.watch(universalAddonsProvider).value ?? const [];
-    final identity = LibraryAddonIdentity(item, const {});
-    if (isReadingMedia(item) ||
-        !addons.any((addon) => identity.streamTypes.any(addon.canStream))) {
-      return const SizedBox.shrink();
-    }
-    if (!addonMediaPlaybackAvailable) return const SizedBox.shrink();
-    return OutlinedButton.icon(
-      icon: const Icon(Icons.extension_outlined),
-      label: Text(context.t('Video Sources')),
-      onPressed: () => Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              LibraryAddonSourcesPage(item: item, initialSeason: season),
-        ),
-      ),
-    );
-  }
+List<NetworkAddon> compatibleLibraryVideoAddons(
+  MediaItem item,
+  List<NetworkAddon> addons,
+) {
+  if (isReadingMedia(item) || !addonMediaPlaybackAvailable) return const [];
+  final identity = LibraryAddonIdentity(item, const {});
+  return [
+    for (final addon in addons)
+      if (identity.streamTypes.any(addon.canStream) &&
+          AddonContentPolicy.current.allows([addon.rating]))
+        addon,
+  ];
 }
 
-class LibraryAddonSourcesPage extends ConsumerStatefulWidget {
-  const LibraryAddonSourcesPage({
+/// A null addon key selects streams from compatible sources in priority order.
+class LibraryVideoSource {
+  const LibraryVideoSource(this.addonKey);
+  final String? addonKey;
+}
+
+class LibraryAddonEpisodePicker extends ConsumerStatefulWidget {
+  const LibraryAddonEpisodePicker({
     super.key,
     required this.item,
-    this.initialSeason,
+    required this.source,
+    required this.initialSeason,
   });
 
   final MediaItem item;
-  final int? initialSeason;
+  final LibraryVideoSource source;
+  final int initialSeason;
 
   @override
-  ConsumerState<LibraryAddonSourcesPage> createState() =>
-      _LibraryAddonSourcesPageState();
+  ConsumerState<LibraryAddonEpisodePicker> createState() =>
+      _LibraryAddonEpisodePickerState();
 }
 
-class _LibraryAddonSourcesPageState
-    extends ConsumerState<LibraryAddonSourcesPage> {
-  late final Map<int, int> _counts = widget.item.type == MediaType.series
-      ? {
-          for (final MediaSeason season in widget.item.seasons)
-            if (season.seasonNumber >= 0 && season.episodeCount > 0)
-              season.seasonNumber: season.episodeCount.clamp(1, 10000),
-        }
-      : {
-          if ((widget.item.episodeCount ?? 0) > 0)
-            1: widget.item.episodeCount!.clamp(1, 10000),
-        };
-  late int _season = _counts.containsKey(widget.initialSeason)
-      ? widget.initialSeason!
-      : (_counts.keys.firstOrNull ?? 1);
+class _LibraryAddonEpisodePickerState
+    extends ConsumerState<LibraryAddonEpisodePicker> {
+  late int _season = widget.initialSeason;
+  int _page = 0;
+  static const _pageSize = 40;
   AddonCancellation? _cancellation;
   String? _error;
-  String? _selectedAddon;
-  late final List<MediaItem> _related = relatedAnimeAddonEntries(widget.item);
 
   @override
   void dispose() {
@@ -94,7 +81,7 @@ class _LibraryAddonSourcesPageState
     LibraryAddonIdentity identity,
     int episode,
     int season,
-    String? addonKey,
+    Map<int, List<int>> groups,
   ) async {
     final AddonCancellation cancellation = AddonCancellation();
     setState(() {
@@ -107,19 +94,19 @@ class _LibraryAddonSourcesPageState
       'id': widget.item.id,
       'type': identity.videoType,
       'name': widget.item.title,
-      'videos': [
-        if (!identity.movie)
-          for (final MapEntry<int, int> group in _counts.entries)
-            for (int number = 1; number <= group.value; number++)
-              {
-                'id': 'library:${group.key}:$number',
-                'title': context.tf('Episode {episode}', {'episode': number}),
-                'season': group.key,
-                'episode': number,
-              },
-      ],
     }, expectedType: identity.videoType);
-    final List<AddonEpisode> episodes = AddonEpisode.fromMedia(media);
+    final episodes = [
+      if (!identity.movie)
+        for (final group in groups.entries)
+          for (final number in group.value)
+            AddonEpisode(
+              'library:${group.key}:$number',
+              context.tf('Episode {episode}', {'episode': number}),
+              group.key,
+              number,
+              const {},
+            ),
+    ];
     var selected = episodes.firstWhere(
       (entry) => entry.season == season && entry.number == episode,
       orElse: () => AddonEpisode(
@@ -136,13 +123,13 @@ class _LibraryAddonSourcesPageState
       while (mounted && !cancellation.isCancelled) {
         final addons =
             ref.read(universalAddonsProvider).value ?? const <NetworkAddon>[];
-        final candidates = addonKey == null
-            ? addons
-            : addons.where((addon) => addon.key == addonKey).toList();
+        final ordered = orderAddonEntries({
+          for (final addon in addons) 'network:${addon.key}': addon,
+        }, ref.read(addonDisplayPriorityProvider).value ?? const []);
         final result =
             await AddonPlayback(
               protocol,
-              candidates,
+              ordered,
               cancellation,
               initializeTorrent: () =>
                   torrent ??= authorizeTorrentPlayback(context, ref),
@@ -153,6 +140,8 @@ class _LibraryAddonSourcesPageState
               libraryItem: widget.item,
               videoIds: identity.videoIds(selected.season, selected.number),
               streamTypes: identity.streamTypes,
+              preferredAddonKey: widget.source.addonKey,
+              libraryEpisodes: episodes,
             );
         if (!mounted || cancellation.isCancelled) return;
         final MediaPlaybackItem? item = result.item;
@@ -165,7 +154,11 @@ class _LibraryAddonSourcesPageState
                         : 'The addon returned stream types this build cannot play.',
                   )
                 : context.t(
-                    'No enabled addon returned a playable stream for this episode.',
+                    result.compatibleSources == 0
+                        ? 'The selected sources do not support this title’s video IDs.'
+                        : result.failedSources > 0
+                        ? 'Some sources could not be reached. Try again or choose another source.'
+                        : 'No enabled addon returned a playable stream for this episode.',
                   ),
           );
           return;
@@ -206,202 +199,261 @@ class _LibraryAddonSourcesPageState
     }
   }
 
+  String _episodeRange(List<int> episodes, int page) {
+    final start = episodes[page * _pageSize];
+    final end =
+        episodes[((page + 1) * _pageSize - 1).clamp(0, episodes.length - 1)];
+    return start == end ? '$start' : '$start–$end';
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(managedTorrentEngineProvider);
     final identity = ref.watch(libraryAddonIdentityProvider(widget.item));
-    final LibraryAddonIdentity? resolved = identity.value;
-    final request = resolved ?? LibraryAddonIdentity(widget.item, const {});
-    final bool busy = _cancellation != null;
-    final addons = [
-      if (!isReadingMedia(widget.item))
-        for (final addon
-            in ref.watch(universalAddonsProvider).value ??
-                const <NetworkAddon>[])
-          if (request.streamTypes.any(addon.canStream)) addon,
-    ];
-    final selectedAddon = addons.any((addon) => addon.key == _selectedAddon)
-        ? _selectedAddon
+    final resolved = identity.value;
+    final installed = ref.watch(universalAddonsProvider);
+    final addons = compatibleLibraryVideoAddons(
+      widget.item,
+      installed.value ?? const [],
+    );
+    final selected = addons
+        .where((addon) => addon.key == widget.source.addonKey)
+        .firstOrNull;
+    final busy = _cancellation != null;
+
+    final initial = libraryAddonEpisodeNumbers(widget.item);
+    final anilistId = int.tryParse(
+      establishedAddonIds(widget.item)['anilist'] ?? '',
+    );
+    final episodeMetadata =
+        initial.isEmpty &&
+            widget.item.type == MediaType.anime &&
+            resolved?.movie != true &&
+            anilistId != null
+        ? ref.watch(
+            animeEpisodeMetadataProvider(
+              AnimeEpisodeMetadataRequest(
+                anilistId: anilistId,
+                languageCode: Localizations.localeOf(context).languageCode,
+              ),
+            ),
+          )
         : null;
-    return Scaffold(
-      appBar: AppBar(title: Text(context.t('Video Sources'))),
-      body: SafeArea(
-        child: Column(
-          children: [
-            ListTile(title: Text(widget.item.title)),
-            if (identity.isLoading || busy) const LinearProgressIndicator(),
-            if (addons.isEmpty && !identity.isLoading)
-              ListTile(
-                title: Text(context.t('No compatible video addons installed.')),
-                trailing: TextButton(
-                  onPressed: () => context.go(AppRoutes.addons),
-                  child: Text(context.t('Manage addons')),
+    final groups = episodeMetadata?.hasValue == true
+        ? libraryAddonEpisodeNumbers(
+            widget.item,
+            animeMetadataNumbers: episodeMetadata!.requireValue.episodes.keys,
+          )
+        : initial;
+    final season = groups.containsKey(_season)
+        ? _season
+        : groups.keys.firstOrNull ?? 1;
+    final episodes = groups[season] ?? const <int>[];
+    final page = _page.clamp(
+      0,
+      episodes.isEmpty ? 0 : (episodes.length - 1) ~/ _pageSize,
+    );
+    final checkpoints = currentEpisodeCheckpoints(
+      ref.watch(mediaEpisodeProgressProvider(widget.item.id)),
+    );
+    final resume = checkpoints.entries
+        .where(
+          (entry) =>
+              entry.key.$1 == season &&
+              episodes.contains(entry.key.$2) &&
+              !entry.value.completed &&
+              entry.value.positionSeconds > 0,
+        )
+        .fold<MapEntry<(int, double), EpisodeProgress>?>(null, (latest, entry) {
+          return latest == null ||
+                  entry.value.updatedAt.isAfter(latest.value.updatedAt)
+              ? entry
+              : latest;
+        });
+
+    if (identity.isLoading ||
+        installed.isLoading ||
+        episodeMetadata?.isLoading == true) {
+      return const LinearProgressIndicator();
+    }
+    if (addons.isEmpty ||
+        (widget.source.addonKey != null && selected == null)) {
+      return Text(context.t('No compatible video addons installed.'));
+    }
+    final ids =
+        resolved?.videoIds(season, episodes.firstOrNull ?? 1) ??
+        const <String>[];
+    final compatible = resolved == null
+        ? false
+        : (selected == null ? addons : [selected]).any(
+            (addon) => resolved.streamTypes.any(
+              (type) =>
+                  addon.canStream(type) &&
+                  ids.any((id) => addon.manifest.supports('stream', type, id)),
+            ),
+          );
+    if (identity.hasError ||
+        ids.isEmpty ||
+        !compatible ||
+        (resolved.movie != true && episodes.isEmpty)) {
+      final message = identity.hasError
+          ? 'Could not resolve the title for network addons.'
+          : ids.isEmpty
+          ? 'No verified network addon ID for this title.'
+          : !compatible
+          ? 'The selected sources do not support this title’s video IDs.'
+          : 'Episode information is unavailable for this title.';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(context.t(message)),
+          PopupMenuButton<NetworkAddon>(
+            tooltip: context.t('Open addon catalog or enter a video ID'),
+            onSelected: (addon) => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => AddonCatalogPage(addon: addon)),
+            ),
+            itemBuilder: (_) => [
+              for (final addon in selected == null ? addons : [selected])
+                PopupMenuItem(value: addon, child: Text(addon.manifest.name)),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+              child: Text(context.t('Open addon catalog or enter a video ID')),
+            ),
+          ),
+        ],
+      );
+    }
+    final verified = resolved;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          selected?.manifest.name ?? context.t('Automatic'),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (busy) const LinearProgressIndicator(),
+        if (_error case final String message)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Text(message),
+          ),
+        if (verified.movie)
+          FilledButton.icon(
+            onPressed: busy ? null : () => _play(verified, 1, 1, groups),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: Text(context.t('Find playable streams')),
+          )
+        else ...[
+          if (groups.length > 1)
+            Wrap(
+              spacing: AppSpacing.sm,
+              children: [
+                for (final number in groups.keys)
+                  ChoiceChip(
+                    selected: season == number,
+                    label: Text(
+                      number == 0
+                          ? context.t('Specials')
+                          : context.tf('Season {season}', {'season': number}),
+                    ),
+                    onSelected: busy
+                        ? null
+                        : (_) => setState(() {
+                            _season = number;
+                            _page = 0;
+                            _error = null;
+                          }),
+                  ),
+              ],
+            ),
+          if (resume != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton.tonalIcon(
+                onPressed: busy
+                    ? null
+                    : () => _play(
+                        verified,
+                        resume.key.$2.toInt(),
+                        season,
+                        groups,
+                      ),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: Text(
+                  context.tf('Continue Episode {episode}', {
+                    'episode': resume.key.$2.toInt(),
+                  }),
                 ),
               ),
-            if (addons.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: DropdownButtonFormField<String>(
-                  key: ValueKey(selectedAddon),
-                  initialValue: selectedAddon ?? '',
-                  decoration: InputDecoration(
-                    labelText: context.t('Video source'),
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: '',
-                      child: Text(context.t('Automatic')),
-                    ),
-                    for (final addon in addons)
-                      DropdownMenuItem(
-                        value: addon.key,
-                        child: Text(addon.manifest.name),
+            ),
+          if (episodes.length > _pageSize)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                IconButton(
+                  tooltip: context.t('Previous'),
+                  onPressed: busy || page == 0
+                      ? null
+                      : () => setState(() => _page = page - 1),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+                PopupMenuButton<int>(
+                  enabled: !busy,
+                  tooltip: context.t('Choose Episode'),
+                  initialValue: page,
+                  onSelected: (value) => setState(() => _page = value),
+                  itemBuilder: (_) => [
+                    for (
+                      var index = 0;
+                      index * _pageSize < episodes.length;
+                      index++
+                    )
+                      PopupMenuItem(
+                        value: index,
+                        child: Text(_episodeRange(episodes, index)),
                       ),
                   ],
-                  onChanged: busy
-                      ? null
-                      : (value) => setState(() {
-                          _selectedAddon = value?.isEmpty ?? true
-                              ? null
-                              : value;
-                          _error = null;
-                        }),
-                ),
-              ),
-            if (_related.isNotEmpty)
-              PopupMenuButton<MediaItem>(
-                enabled: !busy,
-                tooltip: context.t('Find sources for a related anime'),
-                onSelected: (entry) => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => LibraryAddonSourcesPage(item: entry),
-                  ),
-                ),
-                itemBuilder: (_) => [
-                  for (final entry in _related)
-                    PopupMenuItem(value: entry, child: Text(entry.title)),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Text(context.t('Find sources for a related anime')),
-                ),
-              ),
-            if (addons.isNotEmpty)
-              PopupMenuButton<NetworkAddon>(
-                enabled: !busy,
-                tooltip: context.t('Open addon catalog or enter a video ID'),
-                onSelected: (addon) => Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => AddonCatalogPage(addon: addon),
-                  ),
-                ),
-                itemBuilder: (_) => [
-                  for (final addon in addons)
-                    PopupMenuItem(
-                      value: addon,
-                      child: Text(addon.manifest.name),
-                    ),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Text(
-                    context.t('Open addon catalog or enter a video ID'),
-                  ),
-                ),
-              ),
-            if (_error case final String message)
-              Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Text(message),
-              ),
-            if (identity.hasError)
-              Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Text(
-                  context.t('Could not resolve the title for network addons.'),
-                ),
-              ),
-            if (resolved != null && addons.isNotEmpty)
-              if (resolved.videoIds(_season, 1).isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Text(
-                    context.t('No verified network addon ID for this title.'),
-                  ),
-                )
-              else if (resolved.movie)
-                FilledButton.icon(
-                  onPressed: busy
-                      ? null
-                      : () => _play(resolved, 1, 1, selectedAddon),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(context.t('Find playable streams')),
-                )
-              else if (_counts.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Text(
-                    context.t(
-                      'Episode information is unavailable for this title.',
-                    ),
-                  ),
-                )
-              else ...[
-                if (_counts.length > 1)
-                  Padding(
+                  child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
+                      horizontal: AppSpacing.sm,
                     ),
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _season,
-                      items: [
-                        for (final int season in _counts.keys)
-                          DropdownMenuItem(
-                            value: season,
-                            child: Text(
-                              season == 0
-                                  ? context.t('Specials')
-                                  : context.tf('Season {season}', {
-                                      'season': season,
-                                    }),
-                            ),
-                          ),
-                      ],
-                      onChanged: busy
-                          ? null
-                          : (int? value) {
-                              if (value != null) {
-                                setState(() {
-                                  _season = value;
-                                  _error = null;
-                                });
-                              }
-                            },
-                    ),
+                    child: Text(_episodeRange(episodes, page)),
                   ),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: _counts[_season] ?? 0,
-                    itemBuilder: (BuildContext context, int index) => ListTile(
-                      title: Text(
-                        context.tf('Episode {episode}', {'episode': index + 1}),
-                      ),
-                      trailing: const Icon(Icons.play_arrow_rounded),
-                      onTap: busy
-                          ? null
-                          : () => _play(
-                              resolved,
-                              index + 1,
-                              _season,
-                              selectedAddon,
-                            ),
-                    ),
-                  ),
+                ),
+                IconButton(
+                  tooltip: context.t('Next'),
+                  onPressed: busy || (page + 1) * _pageSize >= episodes.length
+                      ? null
+                      : () => setState(() => _page = page + 1),
+                  icon: const Icon(Icons.chevron_right_rounded),
                 ),
               ],
-          ],
-        ),
-      ),
+            ),
+          for (final episode in episodes.skip(page * _pageSize).take(_pageSize))
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: SourceSelectionTile(
+                selected: false,
+                onTap: busy
+                    ? null
+                    : () => _play(verified, episode, season, groups),
+                child: ListTile(
+                  dense: true,
+                  title: Text(
+                    context.tf('Episode {episode}', {'episode': episode}),
+                  ),
+                  trailing: Icon(
+                    checkpoints[(season, episode.toDouble())]?.completed == true
+                        ? Icons.check_circle_outline
+                        : Icons.play_arrow_rounded,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ],
     );
   }
 }

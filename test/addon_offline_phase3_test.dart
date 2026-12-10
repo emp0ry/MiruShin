@@ -31,6 +31,40 @@ Uint8List _mp4({bool external = false}) {
 }
 
 void main() {
+  test('ongoing anime uses entry-local airing or explicit episode metadata', () {
+    final today = DateTime.utc(2026, 12, 10);
+    final anime = MediaItem.fromJson({
+      'id': 'anilist:21',
+      'type': 'anime',
+      'title': 'Fixture',
+      'statusLabel': 'RELEASING',
+      'externalIds': {
+        'anilist': '21',
+        'anilist_next_airing_episode': '1201',
+        'anilist_next_airing_at':
+            '${today.add(const Duration(days: 1)).millisecondsSinceEpoch ~/ 1000}',
+      },
+    });
+    expect(anime.episodeCount, isNull);
+    final aired = libraryAddonEpisodeNumbers(anime, now: today)[1]!;
+    expect(aired.length, 1200);
+    expect(aired.last, 1200);
+    final identity = LibraryAddonIdentity(anime, {
+      'kitsu': '12',
+      'imdb': 'tt0388629',
+    });
+    expect(identity.videoIds(1, aired.last), ['kitsu:12:1200']);
+    expect(identity.videoIds(2, 10), isEmpty);
+
+    final undated = anime.copyWith(externalIds: {'anilist': '21'});
+    expect(
+      libraryAddonEpisodeNumbers(undated, animeMetadataNumbers: [12, 0, 3, 3]),
+      {
+        1: [3, 12],
+      },
+    );
+  });
+
   test(
     'browser MP4 validation rejects external references and truncated boxes',
     () {

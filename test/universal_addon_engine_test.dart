@@ -58,6 +58,130 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'stream-only sources resolve independently of empty and failed sources',
+    () async {
+      NetworkAddon source(String key, String resource) => NetworkAddon(
+        key: key,
+        url: Uri.parse('https://$key.example.test/manifest.json'),
+        rawManifest: {
+          ..._manifest,
+          'resources': [resource],
+        },
+        rawCapabilities: null,
+        allowLocal: false,
+      );
+      final contacts = <String>[];
+      final protocol = AddonProtocol(
+        AddonTransport(
+          fetch:
+              (
+                uri, {
+                required allowLocal,
+                required cancellation,
+                required maxBytes,
+                required accept,
+              }) async {
+                final name = uri.host.split('.').first;
+                contacts.add(name);
+                if (name == 'failed') {
+                  throw const AddonException('fixture unavailable');
+                }
+                return AddonPayload(
+                  Uint8List.fromList(
+                    utf8.encode(
+                      jsonEncode({
+                        'streams': name == 'works'
+                            ? [
+                                {'url': 'https://media.example.test/video.mp4'},
+                              ]
+                            : [],
+                      }),
+                    ),
+                  ),
+                );
+              },
+        ),
+      );
+      final works = source('works', 'stream');
+      final playback = AddonPlayback(protocol, [
+        source('catalog', 'catalog'),
+        source('failed', 'stream'),
+        source('empty', 'stream'),
+        works,
+      ], AddonCancellation());
+      final media = AddonMedia({
+        'id': 'mock:title',
+        'name': 'Fixture',
+        'type': 'movie',
+      }, expectedType: 'movie');
+      const episode = AddonEpisode('mock:title', 'Fixture', 1, 1, {});
+      final mixed = await playback.resolve(works, media, episode);
+      expect(contacts, unorderedEquals(['failed', 'empty', 'works']));
+      expect(mixed.compatibleSources, 3);
+      expect(mixed.failedSources, 1);
+      expect(mixed.item!.servers, hasLength(1));
+      final empty = await playback.resolve(
+        works,
+        media,
+        episode,
+        preferredAddonKey: 'empty',
+      );
+      expect(empty.item, isNull);
+      expect(empty.failedSources, 0);
+      final failed = await playback.resolve(
+        works,
+        media,
+        episode,
+        preferredAddonKey: 'failed',
+      );
+      expect(failed.item, isNull);
+      expect(failed.failedSources, 1);
+    },
+  );
+
+  test(
+    'closing addon transport cancels all active callers and prevents new work',
+    () async {
+      final transport = AddonTransport(
+        fetch:
+            (
+              uri, {
+              required allowLocal,
+              required cancellation,
+              required maxBytes,
+              required accept,
+            }) async {
+              await cancellation.cancelled;
+              cancellation.check();
+              throw StateError('Expected cancellation');
+            },
+      );
+      final uri = Uri.parse('https://fixture.example.test/manifest.json');
+      final scope = AddonCancellation();
+      final pending = [
+        transport.json(uri, allowLocal: false, cancellation: scope),
+        transport.json(uri, allowLocal: false, cancellation: scope),
+      ];
+      final checks = pending
+          .map(
+            (request) => expectLater(request, throwsA(isA<AddonException>())),
+          )
+          .toList();
+      transport.close();
+      await Future.wait(checks);
+      expect(scope.isCancelled, isTrue);
+      await expectLater(
+        transport.json(
+          uri,
+          allowLocal: false,
+          cancellation: AddonCancellation(),
+        ),
+        throwsA(isA<AddonException>()),
+      );
+    },
+  );
+
+  test(
     'reading, video and supplemental capabilities route independently',
     () async {
       NetworkAddon addon(

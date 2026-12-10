@@ -15,9 +15,12 @@ import '../core/platform/native_exit_handshake.dart';
 import '../core/platform/tv_platform.dart';
 import '../features/addons/application/cloudflare_challenge_service.dart';
 import '../features/addons/application/sora_addons_provider.dart';
+import '../features/addons/application/universal_addons.dart';
+import '../features/addons/data/addon_transport.dart';
 import '../features/addons/data/sora_js_runtime.dart';
 import '../features/addons/presentation/cloudflare_challenge_page.dart';
 import '../features/catalog/application/catalog_mode.dart';
+import '../features/downloads/application/downloads_provider.dart';
 import '../features/library/application/canonical_library_repository.dart';
 import '../features/library/application/google_drive_sync_controller.dart';
 import '../features/metadata/application/metadata_cache_provider.dart';
@@ -45,12 +48,16 @@ class MiruShinApp extends ConsumerStatefulWidget {
 
 class _MiruShinAppState extends ConsumerState<MiruShinApp>
     with WidgetsBindingObserver {
-  static const Duration _exitWebViewCleanupTimeout = Duration(seconds: 2);
+  static const Duration _exitWebViewCleanupTimeout = Duration(
+    milliseconds: 700,
+  );
 
   late final GoRouter _router;
+  late final ProviderContainer _providerContainer;
   late final AppLifecycleListener _lifecycleListener;
   late final PlaybackController _playbackController;
   late final SoraJsRuntime _soraRuntime;
+  late final AddonTransport _addonTransport;
   late final GoogleDriveSyncController _googleDriveSyncController;
   late final CanonicalLibraryDatabaseRegistry _libraryDatabaseRegistry;
   late final TrackerSyncCoordinatorRegistry _trackerCoordinatorRegistry;
@@ -63,11 +70,13 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _providerContainer = ProviderScope.containerOf(context, listen: false);
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
       _nativeExitHandshake.attach(_cleanupForExit);
     }
     _playbackController = ref.read(playbackControllerProvider.notifier);
     _soraRuntime = ref.read(soraJsRuntimeProvider);
+    _addonTransport = ref.read(addonProtocolProvider).transport;
     _googleDriveSyncController = ref.read(
       googleDriveSyncControllerProvider.notifier,
     );
@@ -124,11 +133,11 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     return _exitCleanup = () async {
       final elapsed = Stopwatch()..start();
       debugPrint('MiruShin shutdown: started.');
-      Future<void> step(String name, Future<void> work) async {
+      Future<void> step(String name, Future<void> Function() work) async {
         final startedAt = elapsed.elapsedMilliseconds;
         debugPrint('MiruShin shutdown: $name started at ${startedAt}ms.');
         try {
-          await work;
+          await work();
           debugPrint(
             'MiruShin shutdown: $name completed in '
             '${elapsed.elapsedMilliseconds - startedAt}ms.',
@@ -140,31 +149,55 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
       }
 
       _stopDriveLifecycle();
-      final trackerReconciliationStopped = step(
+      final downloads = step('download registry', () async {
+        if (_providerContainer.exists(downloadsProvider)) {
+          await _providerContainer
+              .read(downloadsProvider.notifier)
+              .prepareForExit();
+        }
+      });
+      _addonTransport.close();
+      final torrent = step('torrent companion', () async {
+        if (_providerContainer.exists(managedTorrentEngineProvider)) {
+          await _providerContainer.read(managedTorrentEngineProvider).close();
+        }
+      });
+      final reconciliation = step(
         'tracker reconciliation',
-        _stopTrackerReconciliation(),
+        _stopTrackerReconciliation,
       );
-      final driveStopped = step(
-        'Drive',
-        _googleDriveSyncController.prepareForExit(),
-      );
-      // Do not time out persistence: a timeout leaves SQLite writes running
-      // while the native engine tears down. Save the player's final checkpoint
-      // before stopping the local mutation lane.
-      await step('player and checkpoint', _playbackController.prepareForExit());
-      await Future.wait<void>(<Future<void>>[
-        driveStopped,
-        step('tracker requests', _trackerCoordinatorRegistry.prepareForExit()),
-        trackerReconciliationStopped,
-        _soraRuntime.shutdown().timeout(_exitWebViewCleanupTimeout).catchError((
-          _,
-        ) {
-          // Native WebView teardown is best-effort during process exit.
-        }),
+      final drive = step('Drive', _googleDriveSyncController.prepareForExit);
+      final legacyResources = step('addon WebViews', () async {
+        try {
+          await _soraRuntime.shutdown().timeout(_exitWebViewCleanupTimeout);
+        } on TimeoutException {
+          debugPrint('MiruShin shutdown: addon WebViews reached the deadline.');
+        } on Object {
+          debugPrint(
+            'MiruShin shutdown: addon WebViews could not be disposed.',
+          );
+        }
+      });
+
+      // The player checkpoints can enqueue a final durable tracker mutation.
+      // Close that lane only after those checkpoints settle.
+      final playerAndTracker = () async {
+        await step('player and checkpoint', _playbackController.prepareForExit);
+        await step(
+          'tracker requests',
+          _trackerCoordinatorRegistry.prepareForExit,
+        );
+      }();
+      await Future.wait<void>([
+        playerAndTracker,
+        drive,
+        reconciliation,
+        legacyResources,
+        downloads,
+        torrent,
       ]);
-      // This must be the final step: all sync/database users are stopped first,
-      // then Drift is closed and awaited before Flutter tears down the Dart VM.
-      await step('library databases', _libraryDatabaseRegistry.closeAll());
+      // Wait for Drift to finish closing every connection before native exit.
+      await step('library databases', _libraryDatabaseRegistry.closeAll);
       debugPrint(
         'MiruShin shutdown: ready in ${elapsed.elapsedMilliseconds}ms.',
       );

@@ -32,6 +32,7 @@ import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../application/addon_capabilities.dart';
+import '../application/addon_display_priority.dart';
 import '../application/legacy_addon_access.dart';
 import '../application/sora_addons_provider.dart';
 import '../application/universal_addons.dart';
@@ -114,7 +115,6 @@ class _InstalledAddon {
 }
 
 class _AddonsPageState extends ConsumerState<AddonsPage> {
-  static const _priorityKey = 'addons.displayPriority.v1';
   final _cancellation = AddonCancellation();
   final _status = <String, String>{};
   final _pending = MiruShinDeepLinkService.instance.pendingAddonInstall;
@@ -139,7 +139,9 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
   Future<void> _loadPriority() async {
     final prefs = await SharedPreferences.getInstance();
     if (mounted) {
-      setState(() => _priority = prefs.getStringList(_priorityKey) ?? []);
+      setState(
+        () => _priority = prefs.getStringList(addonDisplayPriorityKey) ?? [],
+      );
     }
   }
 
@@ -243,8 +245,10 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
     reordered.insert(from + step, reordered.removeAt(from));
     final ids = reordered.map((addon) => addon.id).toList();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_priorityKey, ids);
-    if (mounted) setState(() => _priority = ids);
+    await prefs.setStringList(addonDisplayPriorityKey, ids);
+    if (!mounted) return;
+    ref.invalidate(addonDisplayPriorityProvider);
+    setState(() => _priority = ids);
   }
 
   Future<void> _setEnabled(_InstalledAddon entry, bool enabled) async {
@@ -278,11 +282,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
       for (final addon in legacy)
         'legacy:${addon.id}': _InstalledAddon.legacy(addon),
     };
-    return [
-      for (final id in _priority)
-        if (byId.remove(id) case final _InstalledAddon entry) entry,
-      ...byId.values,
-    ];
+    return orderAddonEntries(byId, _priority);
   }
 
   @override
@@ -405,13 +405,6 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                 runSpacing: AppSpacing.xs,
                 children: [
                   _filter(
-                    'Protocol',
-                    _protocol,
-                    _AddonProtocol.values,
-                    (item) => item.label,
-                    (value) => setState(() => _protocol = value),
-                  ),
-                  _filter(
                     'Media type',
                     _type,
                     [...addonVideoTypes, ...addonComicTypes],
@@ -444,6 +437,23 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                 ],
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: AppSpacing.sm,
+                children: [
+                  for (final protocol in [null, ..._AddonProtocol.values])
+                    ChoiceChip(
+                      label: Text(context.t(protocol?.label ?? 'All')),
+                      selected: _protocol == protocol,
+                      onSelected: (_) => setState(() => _protocol = protocol),
+                    ),
+                ],
+              ),
+            ),
+          ),
           if (network.error case final AddonException error)
             ListTile(title: Text(context.t(error.message))),
           if (legacy.loading || network.isLoading)

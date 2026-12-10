@@ -12,6 +12,7 @@ class ManagedTorrentEngine {
   Process? _process;
   Future<TorrentCompanion?>? _starting;
   bool _closing = false;
+  Future<void>? _closed;
 
   static String? get _directory {
     if (!torrentBuildIncluded) return null;
@@ -113,15 +114,28 @@ class ManagedTorrentEngine {
 
   static Future<void> _stop(Process process) async {
     try {
-      await process.stdin.close();
-      await process.exitCode.timeout(const Duration(seconds: 3));
+      await (() async {
+        await process.stdin.close();
+        await process.exitCode;
+      })().timeout(const Duration(milliseconds: 700));
     } on Object {
       process.kill(ProcessSignal.sigkill);
     }
   }
 
-  Future<void> close() async {
+  Future<void> close() => _closed ??= _close();
+
+  Future<void> _close() async {
     _closing = true;
-    if (_process case final Process process) await _stop(process);
+    if (_process case final Process process) {
+      await _stop(process);
+    } else if (_starting case final Future<TorrentCompanion?> starting) {
+      // An in-flight Process.start checks _closing as soon as it gets a PID.
+      try {
+        await starting.timeout(const Duration(milliseconds: 700));
+      } on Object {
+        // stdin is also closed by the OS when MiruShin exits.
+      }
+    }
   }
 }

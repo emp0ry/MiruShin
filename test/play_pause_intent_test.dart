@@ -667,6 +667,40 @@ void main() {
     );
 
     test(
+      'exit releases a stalled decoder after committing playback progress',
+      () async {
+        final c = container();
+        final controller = c.read(playbackControllerProvider.notifier);
+        final library = c.read(localLibraryProvider.notifier);
+        final item = _testPlaybackItem('shutdown-stalled-decoder');
+        final release = Completer<void>();
+        final engine = _StalledDisposalEngine(
+          const PlayerEngineState(
+            isInitialized: true,
+            position: Duration(minutes: 4),
+            duration: Duration(minutes: 24),
+          ),
+          release,
+        );
+        await c.read(playerSettingsProvider.future);
+        await library.loadEpisodeProgress(item.id, 1, 1);
+        controller.debugSetPlaybackState(
+          PlaybackState(item: item, engine: engine),
+        );
+        try {
+          await controller.prepareForExit().timeout(const Duration(seconds: 2));
+          expect(engine.disposeCalls, 1);
+          expect(
+            (await library.loadEpisodeProgress(item.id, 1, 1))?.positionSeconds,
+            240,
+          );
+        } finally {
+          release.complete();
+        }
+      },
+    );
+
+    test(
       'next-episode route is used first and proven only after video plays',
       () async {
         SharedPreferences.setMockInitialValues(<String, Object>{
@@ -2588,6 +2622,18 @@ class _FakePlayerEngine extends PlayerEngine {
   Future<void> dispose() async {
     disposeCalls += 1;
     _state.dispose();
+  }
+}
+
+class _StalledDisposalEngine extends _FakePlayerEngine {
+  _StalledDisposalEngine(super.initialState, this.release);
+
+  final Completer<void> release;
+
+  @override
+  Future<void> dispose() async {
+    await super.dispose();
+    await release.future;
   }
 }
 

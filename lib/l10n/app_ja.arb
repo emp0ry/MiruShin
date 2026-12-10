@@ -1862,5 +1862,13 @@
   "Automatic torrent playback is unavailable in this build.": "このビルドではトレントの自動再生を利用できません。",
   "This title does not support video playback.": "この作品は動画再生に対応していません。",
   "This addon does not support reading this title.": "このアドオンではこの作品を読めません。",
-  "This addon is unavailable for video playback.": "このアドオンは動画再生に利用できません。"
+  "This addon is unavailable for video playback.": "このアドオンは動画再生に利用できません。",
+  "Choose Chapter": "チャプターを選択",
+  "Continue Episode {episode}": "エピソード {episode} の続きを見る",
+  "The selected sources do not support this title’s video IDs.": "選択したソースはこの作品の動画 ID に対応していません。",
+  "Some sources could not be reached. Try again or choose another source.": "一部のソースに接続できませんでした。再試行するか、別のソースを選択してください。",
+  "No verified network addon ID for this title.": "この作品に対応する確認済みのアドオン ID がありません。",
+  "Episode information is unavailable for this title.": "この作品のエピソード情報を取得できません。",
+  "No enabled addon returned a playable stream for this episode.": "有効なアドオンからこのエピソードの再生可能なストリームが返されませんでした。",
+  "Open addon catalog or enter a video ID": "アドオンのカタログを開くか動画 ID を入力"
 }
