@@ -2,9 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../core/platform/browser_oauth_popup.dart';
 import '../data/browser_oauth_handoff.dart';
-import 'browser_tracker_popup_stub.dart'
-    if (dart.library.js_interop) 'browser_tracker_popup_web.dart';
 
 Future<T?> openBrowserTrackerLogin<T>(
   BuildContext context, {
@@ -13,7 +12,7 @@ Future<T?> openBrowserTrackerLogin<T>(
   required Future<T> Function(CancelToken) waitForLogin,
 }) {
   // Open synchronously from the click so Safari accepts the new tab.
-  final launched = _openSite(authorizeUri);
+  final launched = openBrowserOAuthPopup(authorizeUri);
   return showDialog<T>(
     context: context,
     builder: (_) => _BrowserTrackerLoginDialog<T>(
@@ -23,14 +22,6 @@ Future<T?> openBrowserTrackerLogin<T>(
       waitForLogin: waitForLogin,
     ),
   );
-}
-
-bool _openSite(Uri uri) {
-  try {
-    return openTrackerPopup(uri);
-  } catch (_) {
-    return false;
-  }
 }
 
 class _BrowserTrackerLoginDialog<T> extends StatefulWidget {
@@ -126,7 +117,7 @@ class _BrowserTrackerLoginDialogState<T>
         if (_blocked)
           FilledButton(
             onPressed: () {
-              final launched = _openSite(widget.authorizeUri);
+              final launched = openBrowserOAuthPopup(widget.authorizeUri);
               setState(() => _blocked = false);
               _complete(launched);
             },

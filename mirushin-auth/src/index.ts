@@ -154,6 +154,7 @@ const SHIKIMORI_DESKTOP_CALLBACK = 'http://localhost:28374/';
 
 interface GoogleTvSession {
 	codeChallenge: string;
+	browser?: boolean;
 	code?: string;
 	error?: string;
 	errorDescription?: string;
@@ -188,9 +189,15 @@ async function callbackPage(request: Request, url: URL, env: Env): Promise<Respo
 				JSON.stringify({ ...session, error: error || 'missing_code', errorDescription }),
 				{ expirationTtl: 2 * 60 },
 			);
+			if (session.browser) {
+				return error === 'access_denied'
+					? trackerLoginComplete('Google Drive', true)
+					: trackerLoginPage('Google Drive', 'error', { code: 400 });
+			}
 			return html(`<h1>Login failed</h1><p>${escapeHtml(errorDescription || error || 'No authorization code received.')}</p>`, 400);
 		}
 		await env.WATCH_PARTY.put(key, JSON.stringify({ ...session, code }), { expirationTtl: 5 * 60 });
+		if (session.browser) return trackerLoginComplete('Google Drive', false);
 		return html(`
 <!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -657,7 +664,7 @@ async function googleDeviceCode(payload: Record<string, unknown>, env: Env): Pro
 	if (!/^[A-Za-z0-9._~-]{43,128}$/.test(codeChallenge)) return json({ error: 'invalid_code_challenge' }, 400);
 
 	const state = `${GOOGLE_TV_STATE_PREFIX}${crypto.randomUUID().replaceAll('-', '')}`;
-	const session: GoogleTvSession = { codeChallenge };
+	const session: GoogleTvSession = { codeChallenge, browser: payload.browser === 'true' };
 	await env.WATCH_PARTY.put(googleTvSessionKey(state), JSON.stringify(session), {
 		expirationTtl: GOOGLE_TV_SESSION_TTL_SECONDS,
 	});
@@ -669,7 +676,7 @@ async function googleDeviceCode(payload: Record<string, unknown>, env: Env): Pro
 	authorizeUrl.searchParams.set('scope', GOOGLE_DRIVE_APPDATA_SCOPE);
 	authorizeUrl.searchParams.set('code_challenge', codeChallenge);
 	authorizeUrl.searchParams.set('code_challenge_method', 'S256');
-	authorizeUrl.searchParams.set('access_type', payload.browser === 'true' ? 'online' : 'offline');
+	authorizeUrl.searchParams.set('access_type', session.browser ? 'online' : 'offline');
 	authorizeUrl.searchParams.set('prompt', 'consent');
 	authorizeUrl.searchParams.set('state', state);
 
@@ -781,7 +788,7 @@ function aniListCallbackPage(): Response {
 async function anilistRoute(request: Request, url: URL, env: Env): Promise<Response> {
 	if (request.method === 'GET' && url.pathname === '/anilist/complete') {
 		const tracker = url.searchParams.get('tracker');
-		const provider = tracker === 'Shikimori' || tracker === 'MyAnimeList' ? tracker : 'AniList';
+		const provider = tracker === 'Shikimori' || tracker === 'MyAnimeList' || tracker === 'Google Drive' ? tracker : 'AniList';
 		const status = url.searchParams.get('status');
 		return trackerLoginPage(provider, status === 'error' || status === 'denied' ? status : 'success');
 	}

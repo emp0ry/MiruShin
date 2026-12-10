@@ -1,4 +1,4 @@
-export type TrackerName = 'AniList' | 'Shikimori' | 'MyAnimeList';
+export type OAuthProvider = 'AniList' | 'Shikimori' | 'MyAnimeList' | 'Google Drive';
 type LoginStatus = 'waiting' | 'success' | 'denied' | 'error';
 
 const messages = {
@@ -24,7 +24,7 @@ const styles = `
 `;
 
 export function trackerLoginPage(
-	provider: TrackerName,
+	provider: OAuthProvider,
 	status: LoginStatus,
 	options: { code?: number; script?: string } = {},
 ): Response {
@@ -52,7 +52,7 @@ export function trackerLoginPage(
 	});
 }
 
-export function trackerLoginComplete(provider: TrackerName, denied: boolean, clearCookie?: string): Response {
+export function trackerLoginComplete(provider: OAuthProvider, denied: boolean, clearCookie?: string): Response {
 	const url = new URL('https://auth.emp0ry.com/anilist/complete');
 	url.searchParams.set('tracker', provider);
 	if (denied) url.searchParams.set('status', 'denied');

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/platform/browser_oauth_popup.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../tracking/data/oauth_code_listener.dart';
 import '../../tracking/data/oauth_token_bundle.dart';
@@ -120,10 +121,20 @@ Future<void> _loginGoogleDriveDevice(
   if (!AppConstants.googleOAuthTvConfigured) {
     throw StateError('Google browser sign-in is not configured in this build.');
   }
+  final popup = kIsWeb ? reserveBrowserOAuthPopup() : null;
   final GoogleDriveOAuthService service = GoogleDriveOAuthService();
-  final GoogleDriveDeviceAuthorization authorization = await service
-      .requestDeviceAuthorization(browser: kIsWeb);
-  if (!context.mounted) return;
+  final GoogleDriveDeviceAuthorization authorization;
+  try {
+    authorization = await service.requestDeviceAuthorization(browser: kIsWeb);
+  } catch (_) {
+    popup?.close();
+    rethrow;
+  }
+  if (!context.mounted) {
+    popup?.close();
+    return;
+  }
+  final browserOpened = popup?.navigate(authorization.verificationUri) ?? false;
   final GoogleDriveTokenBundle? tokens =
       await showDialog<GoogleDriveTokenBundle>(
         context: context,
@@ -131,6 +142,7 @@ Future<void> _loginGoogleDriveDevice(
         builder: (BuildContext context) => _GoogleDriveDeviceDialog(
           service: service,
           authorization: authorization,
+          browserOpened: browserOpened,
         ),
       );
   if (tokens == null) return;
@@ -142,10 +154,12 @@ class _GoogleDriveDeviceDialog extends StatefulWidget {
   const _GoogleDriveDeviceDialog({
     required this.service,
     required this.authorization,
+    required this.browserOpened,
   });
 
   final GoogleDriveOAuthService service;
   final GoogleDriveDeviceAuthorization authorization;
+  final bool browserOpened;
 
   @override
   State<_GoogleDriveDeviceDialog> createState() =>
@@ -154,6 +168,7 @@ class _GoogleDriveDeviceDialog extends StatefulWidget {
 
 class _GoogleDriveDeviceDialogState extends State<_GoogleDriveDeviceDialog> {
   bool _cancelled = false;
+  late bool _browserOpened = widget.browserOpened;
   Object? _error;
 
   @override
@@ -193,7 +208,13 @@ class _GoogleDriveDeviceDialogState extends State<_GoogleDriveDeviceDialog> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             if (kIsWeb)
-              Text(context.t('Open Google in your browser to connect Drive.'))
+              Text(
+                context.t(
+                  _browserOpened
+                      ? 'Approve access in the browser, then return to MiruShin.'
+                      : 'Could not open the browser.',
+                ),
+              )
             else ...[
               Text(
                 context.t(
@@ -246,26 +267,17 @@ class _GoogleDriveDeviceDialogState extends State<_GoogleDriveDeviceDialog> {
         ),
       ),
       actions: <Widget>[
-        if (kIsWeb)
+        if (kIsWeb && !_browserOpened && _error == null)
           FilledButton.icon(
-            onPressed: _error == null
-                ? () async {
-                    final launched = await launchUrl(
-                      verificationUri,
-                      mode: LaunchMode.externalApplication,
-                      webOnlyWindowName: '_blank',
-                    );
-                    if (!launched && mounted) {
-                      setState(
-                        () => _error = StateError('Browser did not open.'),
-                      );
-                    }
-                  }
-                : null,
+            onPressed: () {
+              if (openBrowserOAuthPopup(verificationUri)) {
+                setState(() => _browserOpened = true);
+              }
+            },
             icon: const Icon(Icons.open_in_new_rounded),
             label: Text(context.t('Open login page')),
-          )
-        else
+          ),
+        if (!kIsWeb)
           TextButton.icon(
             onPressed: () => Clipboard.setData(
               ClipboardData(

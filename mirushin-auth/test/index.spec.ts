@@ -178,6 +178,14 @@ describe('mirushin-auth worker', () => {
 		expect(authorize.searchParams.get('response_type')).toBe('code');
 		expect(authorize.searchParams.get('access_type')).toBe('online');
 		expect(authorize.searchParams.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
+		const state = authorize.searchParams.get('state')!;
+		const callback = await fetchWorker('/callback?' + new URLSearchParams({
+			code: 'browser-google-code', state,
+		}), { redirect: 'manual' }, { proof: false });
+		expect(callback.status).toBe(303);
+		expect(callback.headers.get('location')).not.toContain('browser-google-code');
+		const complete = await fetchWorker(callback.headers.get('location')!, {}, { proof: false });
+		expect(await complete.text()).toContain('Google Drive · MiruShin');
 	});
 
 	it('identifies a Shikimori upstream failure without forwarding its body', async () => {
