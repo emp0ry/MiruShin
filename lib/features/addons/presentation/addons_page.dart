@@ -319,14 +319,16 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
           Row(
             children: [
               Expanded(child: PageHeading(context.t('Addons'))),
-              IconButton(
-                tooltip: context.t('Addon settings'),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => const _AddonSettings(),
+              if (legacyAddonBuildAvailable ||
+                  (torrentBuildIncluded && !kIsWeb))
+                IconButton(
+                  tooltip: context.t('Addon settings'),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => const _AddonSettings(),
+                  ),
+                  icon: const Icon(Icons.settings_outlined),
                 ),
-                icon: const Icon(Icons.settings_outlined),
-              ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
