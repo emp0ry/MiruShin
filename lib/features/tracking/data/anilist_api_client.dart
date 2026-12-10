@@ -2758,6 +2758,23 @@ class AniListApiClient {
     }
     final Object? errors = body['errors'];
     if (errors is List<dynamic> && errors.isNotEmpty) {
+      // AniList can report a rejection inside a successful HTTP response.
+      // Forward the status into the same recovery paths as HTTP 401 and 429.
+      for (final error in errors) {
+        if (error case {
+          'status': final int status,
+        } when status == 401 || status == 429) {
+          throw DioException.badResponse(
+            statusCode: status,
+            requestOptions: response.requestOptions,
+            response: Response<dynamic>(
+              requestOptions: response.requestOptions,
+              statusCode: status,
+              headers: response.headers,
+            ),
+          );
+        }
+      }
       throw StateError('AniList error: ${errors.first}');
     }
     final Object? data = body['data'];

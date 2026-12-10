@@ -20,6 +20,56 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
+  test('Drive tracker edits cannot restore an older AniList token', () async {
+    SharedPreferences.setMockInitialValues({});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final controller = container.read(settingsProvider.notifier);
+    await controller.ready;
+    final expiry = DateTime.now().toUtc().add(const Duration(days: 330));
+    await controller.connectAniList(
+      oauth: AniListOAuthResult(accessToken: 'fresh-token', expiresAt: expiry),
+      viewer: const AniListViewer(id: 1, name: 'Alice'),
+    );
+
+    await controller.applyDriveAniListAccounts(
+      accounts: [
+        AniListSavedAccount(
+          viewerId: 1,
+          viewerName: 'Alice',
+          accessToken: 'older-token',
+          expiresAt: expiry.subtract(const Duration(days: 30)),
+          malConnection: const TrackerConnectionSnapshot(
+            accessToken: 'mal-from-other-device',
+            viewerId: 101,
+          ),
+        ),
+      ],
+      preferredActiveViewerId: 1,
+    );
+    final restored = container.read(settingsProvider);
+    expect(restored.anilistAccessToken, 'fresh-token');
+    expect(restored.anilistExpiresAt, expiry);
+    expect(restored.malViewerId, 101);
+    expect(controller.driveAniListAccounts().single.accessToken, 'fresh-token');
+
+    await controller.applyDriveAniListAccounts(
+      accounts: [
+        AniListSavedAccount(
+          viewerId: 1,
+          viewerName: 'Alice',
+          accessToken: 'newer-on-other-device',
+          expiresAt: expiry.add(const Duration(days: 1)),
+        ),
+      ],
+      preferredActiveViewerId: 1,
+    );
+    expect(
+      container.read(settingsProvider).anilistAccessToken,
+      'newer-on-other-device',
+    );
+  });
+
   test(
     'account replica restores connections and propagates tombstones',
     () async {

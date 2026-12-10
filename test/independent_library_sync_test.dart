@@ -322,6 +322,42 @@ void main() {
   );
 
   test(
+    'manual retry sends waiting progress after an AniList auth failure',
+    () async {
+      const source = TrackerSource.anilist;
+      final repo = memory();
+      await repo.approveProviderAccount(provider: source.name, accountId: '1');
+      final adapter = Adapter(source, accountId: '1')
+        ..failures = 1
+        ..failure = const TrackerAuthenticationException(source);
+      final sync = await coordinator(repo, {source: adapter});
+      final failed = await sync.refreshSelectedLibrary(mediaKind: 'anime');
+      expect(failed.refreshIssue, TrackerLibraryRefreshIssue.authentication);
+
+      await sync.pushEpisodeProgress(
+        externalIds: {'anilist': '10'},
+        episode: 4,
+      );
+      await sync.flushPending();
+      expect(adapter.fetches, 1);
+      expect(adapter.applied, isEmpty);
+      expect((await repo.loadJournal()).single.patch.progress, 4);
+
+      // Library Log's Retry sync uses this forced refresh with the same session.
+      await sync.refreshAllConnectedLibraries(force: true);
+      expect(adapter.fetches, 2);
+      expect(adapter.applied.single.patch.progress, 4);
+      expect(await repo.loadJournal(), isEmpty);
+      expect(
+        (await CanonicalTrackingSyncStore(
+          repository: repo,
+        ).loadHealth())[source]?.availability,
+        TrackerProviderAvailability.healthy,
+      );
+    },
+  );
+
+  test(
     'verified addon manga progress retries on reconnect and rejects conflicting IDs',
     () async {
       final repo = memory();

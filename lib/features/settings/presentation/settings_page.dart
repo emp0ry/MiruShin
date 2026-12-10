@@ -49,6 +49,9 @@ import '../../player/presentation/widgets/player_diagnostics_controls.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/application/tracker_library_provider.dart';
+import '../../tracking/application/tracker_sync_coordinator.dart';
+import '../../tracking/domain/tracker_models.dart';
+import '../../tracking/domain/tracking_sync_models.dart';
 import '../../tracking/presentation/anilist_login_flow.dart';
 import '../../tracking/presentation/tracker_login_flow.dart';
 import '../../watch_party/application/watch_party_connection_settings.dart';
@@ -1517,6 +1520,13 @@ class _AccountSection extends ConsumerWidget {
     final SettingsController controller = ref.read(settingsProvider.notifier);
 
     final bool connected = settings.hasAniListSession;
+    final bool needsReconnect =
+        connected &&
+        ref
+                .watch(trackerProviderHealthProvider)
+                .value?[TrackerSource.anilist]
+                ?.availability ==
+            TrackerProviderAvailability.authRequired;
     final String name = settings.anilistViewerName ?? 'AniList';
     final String? avatarUrl = settings.anilistAvatarUrl;
     final List<AniListSavedAccount> saved = settings.anilistSavedAccounts;
@@ -1530,16 +1540,24 @@ class _AccountSection extends ConsumerWidget {
           name: name,
           avatarUrl: avatarUrl,
           isActive: true,
-          isConnected: connected,
+          isConnected: connected && !needsReconnect,
+          needsReconnect: needsReconnect,
           isExpired:
               settings.anilistAccessToken.trim().isNotEmpty &&
               (settings.anilistExpiresAt?.isAfter(DateTime.now()) == false),
           onSync: connected
-              ? () {
-                  invalidateAniListLibraryProviders(ref.invalidate);
+              ? () async {
+                  await ref
+                      .read(trackerSyncCoordinatorProvider)
+                      .recheckAniListSession();
+                  if (context.mounted) {
+                    invalidateAniListLibraryProviders(ref.invalidate);
+                  }
                 }
               : null,
-          onSignIn: connected ? null : () => loginAniList(context, ref),
+          onSignIn: connected && !needsReconnect
+              ? null
+              : () => loginAniList(context, ref),
           onSignOut: connected
               ? () async {
                   await controller.disconnectAniList();
@@ -1583,6 +1601,7 @@ class _AccountCard extends StatelessWidget {
     required this.isActive,
     required this.isConnected,
     required this.isExpired,
+    this.needsReconnect = false,
     this.onSync,
     this.onSignIn,
     this.onSignOut,
@@ -1595,6 +1614,7 @@ class _AccountCard extends StatelessWidget {
   final bool isActive;
   final bool isConnected;
   final bool isExpired;
+  final bool needsReconnect;
   final VoidCallback? onSync;
   final VoidCallback? onSignIn;
   final VoidCallback? onSignOut;
@@ -1628,9 +1648,13 @@ class _AccountCard extends StatelessWidget {
             children: <Widget>[
               AppText(name, style: Theme.of(context).textTheme.titleMedium),
               Text(
-                isConnected
-                    ? context.t(isActive ? 'Connected' : 'Saved')
-                    : context.t(isExpired ? 'Expired' : 'Not connected'),
+                context.t(
+                  needsReconnect
+                      ? 'Reconnect AniList to sync episode progress.'
+                      : isConnected
+                      ? (isActive ? 'Connected' : 'Saved')
+                      : (isExpired ? 'Expired' : 'Not connected'),
+                ),
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: isConnected ? AppColors.success : AppColors.textMuted,
                 ),

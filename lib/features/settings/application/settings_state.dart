@@ -1215,9 +1215,14 @@ class SettingsController extends Notifier<SettingsState> {
     required int? preferredActiveViewerId,
   }) async {
     await ready;
+    final localAccounts = {
+      for (final account in driveAniListAccounts()) account.viewerId: account,
+    };
     final Map<int, AniListSavedAccount> byId = <int, AniListSavedAccount>{
       for (final AniListSavedAccount account in accounts)
-        account.viewerId: account,
+        account.viewerId: account.withPreferredLocalSession(
+          localAccounts[account.viewerId],
+        ),
     };
     int? activeId = state.anilistViewerId;
     AniListSavedAccount? active = activeId == null ? null : byId[activeId];
@@ -1240,7 +1245,7 @@ class SettingsController extends Notifier<SettingsState> {
       if (active != null && active.isValid) activeId = active.viewerId;
     }
     if (active != null && activeId == active.viewerId) {
-      await _activateAniListAccount(active);
+      await _activateAniListAccount(active, fromDrive: true);
     }
     final List<AniListSavedAccount> saved =
         byId.values
@@ -1289,7 +1294,10 @@ class SettingsController extends Notifier<SettingsState> {
     );
   }
 
-  Future<void> _activateAniListAccount(AniListSavedAccount account) async {
+  Future<void> _activateAniListAccount(
+    AniListSavedAccount account, {
+    bool fromDrive = false,
+  }) async {
     final TrackerConnectionSnapshot mal = account.malConnection;
     final TrackerConnectionSnapshot shikimori = account.shikimoriConnection;
     final TrackerSource primary = TrackerSource.fromName(
@@ -1302,9 +1310,13 @@ class SettingsController extends Notifier<SettingsState> {
       await preferences.saveCanonicalLibraryOwnerAniListId(ownerId);
     }
     await preferences.saveSelectedLibraryAniListId(account.viewerId);
+    // A browser sign-in can finish while the Drive restore is awaiting I/O.
+    final session = fromDrive && state.anilistViewerId == account.viewerId
+        ? account.withPreferredLocalSession(_activeAniListAccount())
+        : account;
     state = state.copyWith(
-      anilistAccessToken: account.accessToken,
-      anilistExpiresAt: account.expiresAt,
+      anilistAccessToken: session.accessToken,
+      anilistExpiresAt: session.expiresAt,
       anilistViewerId: account.viewerId,
       anilistViewerName: account.viewerName,
       anilistAvatarUrl: account.avatarUrl,
@@ -1333,8 +1345,8 @@ class SettingsController extends Notifier<SettingsState> {
       selectedLibraryAniListId: account.viewerId,
     );
 
-    await _secureStorage.writeAniListAccessToken(account.accessToken);
-    await _secureStorage.writeAniListExpiresAt(account.expiresAt);
+    await _secureStorage.writeAniListAccessToken(session.accessToken);
+    await _secureStorage.writeAniListExpiresAt(session.expiresAt);
     await preferences.saveAniListViewer(
       id: account.viewerId,
       name: account.viewerName,

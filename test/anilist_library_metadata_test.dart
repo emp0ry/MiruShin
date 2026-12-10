@@ -6,6 +6,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
 
 void main() {
+  for (final status in [401, 429]) {
+    test(
+      'AniList interprets GraphQL status $status inside HTTP 200',
+      () async {
+        final adapter = _AniListLibraryAdapter()..graphQlStatus = status;
+        final client = AniListApiClient(
+          accessToken: 'token',
+          dio: Dio()..httpClientAdapter = adapter,
+        );
+        await expectLater(
+          client.fetchAnimeListCollection(userId: 7),
+          throwsA(
+            isA<DioException>().having(
+              (error) => error.response?.statusCode,
+              'status from GraphQL',
+              status,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   test(
     'AniList fetches every list chunk before returning a complete snapshot',
     () async {
@@ -71,6 +94,7 @@ class _AniListLibraryAdapter implements HttpClientAdapter {
   int chunks = 1;
   int calls = 0;
   bool malformed = false;
+  int? graphQlStatus;
 
   @override
   Future<ResponseBody> fetch(
@@ -81,6 +105,20 @@ class _AniListLibraryAdapter implements HttpClientAdapter {
     final Object? data = options.data;
     calls++;
     if (data is Map) query = '${data['query'] ?? ''}';
+    if (graphQlStatus case final status?) {
+      return ResponseBody.fromString(
+        jsonEncode({
+          'data': null,
+          'errors': [
+            {'status': status},
+          ],
+        }),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
     return ResponseBody.fromString(
       jsonEncode(<String, dynamic>{
         'data': <String, dynamic>{

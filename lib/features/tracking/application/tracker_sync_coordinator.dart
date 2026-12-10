@@ -1152,18 +1152,13 @@ class TrackerSyncCoordinator {
   /// wait for the provider queues, readbacks, or outage retries.
   void requestDelivery() => _scheduleDelivery();
 
-  /// A successful Viewer request can revalidate the very same access token.
-  /// Probe both catalogs again without discarding this account's outbox.
+  /// Probe both lists with the active session and retry its saved changes.
   Future<void> recheckAniListSession() async {
     const source = TrackerSource.anilist;
     if (!_accountIds.containsKey(source) || !await _canContactTrackers()) {
       return;
     }
     try {
-      await _serialProvider(source, () async {
-        _authBlockedCredentials.remove(source);
-        _snapshotCompletedAt.removeWhere((key, _) => key.$1 == source);
-      });
       await Future.wait([
         _refreshSource(source, 'anime', force: true),
         _refreshSource(source, 'manga', force: true),
@@ -1188,8 +1183,11 @@ class TrackerSyncCoordinator {
     bool force = false,
   }) async {
     final blocked = _authBlockedCredentials[source];
-    if (blocked != null && blocked == _credentials(source)) return true;
-    if (blocked != null) {
+    if (blocked != null && blocked == _credentials(source)) {
+      // A previous rejection pauses background delivery. A forced AniList
+      // refresh can recheck its token. Other trackers use token refresh.
+      if (!force || source != TrackerSource.anilist) return true;
+    } else if (blocked != null) {
       _authBlockedCredentials.remove(source);
       _snapshotCompletedAt.removeWhere((key, _) => key.$1 == source);
     }
@@ -1222,9 +1220,11 @@ class TrackerSyncCoordinator {
               health?.consecutiveFailures !=
                   authAttempt.previous?.consecutiveFailures)) {
         _authBlockedCredentials[source] = authAttempt.credentials;
+        _snapshotCompletedAt.removeWhere((key, _) => key.$1 == source);
       }
       return;
     }
+    _authBlockedCredentials.remove(source);
     if (health?.consecutiveFailures != 0 &&
         health?.consecutiveFailures != null) {
       _snapshotCompletedAt.removeWhere((key, _) => key.$1 == source);

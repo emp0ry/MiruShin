@@ -367,6 +367,27 @@ class AniListSavedAccount {
   bool get isValid =>
       accessToken.isNotEmpty && expiresAt.isAfter(DateTime.now());
 
+  /// A Drive edit to the account's settings or a linked tracker can carry an
+  /// older AniList token. Keep the current token when it lasts at least as long.
+  AniListSavedAccount withPreferredLocalSession(AniListSavedAccount? local) {
+    if (local == null ||
+        local.viewerId != viewerId ||
+        !local.isValid ||
+        (accessToken.isNotEmpty && expiresAt.isAfter(local.expiresAt))) {
+      return this;
+    }
+    return AniListSavedAccount(
+      viewerId: viewerId,
+      viewerName: viewerName,
+      avatarUrl: avatarUrl,
+      accessToken: local.accessToken,
+      expiresAt: local.expiresAt,
+      malConnection: malConnection,
+      shikimoriConnection: shikimoriConnection,
+      primaryTrackerSource: primaryTrackerSource,
+    );
+  }
+
   factory AniListSavedAccount.fromJson(Map<String, dynamic> json) {
     return AniListSavedAccount(
       viewerId: _int(json['viewerId']),
