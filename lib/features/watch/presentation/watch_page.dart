@@ -27,7 +27,6 @@ import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
-import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_display_priority.dart';
@@ -53,12 +52,10 @@ import '../../metadata/domain/anime_episode_metadata.dart';
 import '../../metadata/domain/tmdb_episode_metadata.dart';
 import '../../player/domain/player_models.dart';
 import '../../settings/application/settings_state.dart';
-import '../../tracking/application/anilist_library_provider.dart';
-import '../../tracking/application/tracker_library_provider.dart';
-import '../../tracking/domain/tracking_sync_models.dart';
 import '../application/stream_selection_preferences.dart';
 import '../application/watch_session.dart';
 import '../domain/normalized_models.dart';
+import 'watch_episode_tile.dart';
 
 // Title-based fallback provider
 // When a stored item has a stale/wrong TVDB ID (returns 404), this searches
@@ -211,6 +208,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   final GlobalKey _streamKey = GlobalKey();
   int _visibleTab = 0; // 0 = Find Sources, 1 = Choose Episode
   SoraEpisode? _continueEpisode;
+  ({int episode, VoidCallback play})? _networkContinue;
   AnimeEpisodeMetadata? _continueEpisodeMeta;
   TmdbEpisodeMetadata? _continueTmdbEpisodeMeta;
   int _continueDisplayNum = 0;
@@ -366,6 +364,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     cancelAllSoraSearches(ref.read(soraJsRuntimeProvider));
     setState(() {
       _networkSource = source;
+      _networkContinue = null;
       _visibleTab = 1;
       _episodeDownloadMode = false;
     });
@@ -1701,7 +1700,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         animeEpisodeMetadataProvider(
           AnimeEpisodeMetadataRequest(
             anilistId: anilistId,
-            languageCode: _episodeMetadataLanguage(settings),
+            languageCode: watchEpisodeMetadataLanguage(settings),
             loadNetwork: false,
           ),
         ).future,
@@ -1840,13 +1839,17 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       );
     }
 
+    final networkContinue = _visibleTab == 1 && _networkSource != null
+        ? _networkContinue
+        : null;
     final bool showContinueButton =
-        !_onlineNextResolutionUi.ownsDirectResolution &&
-        _visibleTab == 1 &&
-        _networkSource == null &&
-        !_episodeDownloadMode &&
-        _continueEpisode != null &&
-        _continueDisplayNum > 0;
+        networkContinue != null ||
+        (!_onlineNextResolutionUi.ownsDirectResolution &&
+            _visibleTab == 1 &&
+            _networkSource == null &&
+            !_episodeDownloadMode &&
+            _continueEpisode != null &&
+            _continueDisplayNum > 0);
 
     return Stack(
       children: <Widget>[
@@ -1907,7 +1910,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                             session.source != null || _networkSource != null,
                         onTabSelected: (int tab) => setState(() {
                           _visibleTab = tab;
-                          if (tab != 1) _episodeDownloadMode = false;
+                          if (tab != 1) {
+                            _episodeDownloadMode = false;
+                            _networkContinue = null;
+                          }
                         }),
                       ),
                       const SizedBox(height: AppSpacing.lg),
@@ -1939,6 +1945,18 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                           item: item,
                           source: _networkSource!,
                           initialSeason: session.seasonNumber,
+                          onContinueChanged: (episode, play) {
+                            if (!mounted ||
+                                _lastItem?.id != item.id ||
+                                _visibleTab != 1) {
+                              return;
+                            }
+                            setState(() {
+                              _networkContinue = episode == null || play == null
+                                  ? null
+                                  : (episode: episode, play: play);
+                            });
+                          },
                         ),
                       )
                     else if (watchEpisodePickerRemainsVisible(
@@ -2008,17 +2026,19 @@ class _WatchPageState extends ConsumerState<WatchPage> {
               child: Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: FilledButton.icon(
-                  onPressed: () => _pickEpisode(
-                    _episodeForPlayback(
-                      _continueEpisode!,
-                      _continueEpisodeMeta,
-                      _continueTmdbEpisodeMeta,
-                    ),
-                  ),
+                  onPressed:
+                      networkContinue?.play ??
+                      () => _pickEpisode(
+                        _episodeForPlayback(
+                          _continueEpisode!,
+                          _continueEpisodeMeta,
+                          _continueTmdbEpisodeMeta,
+                        ),
+                      ),
                   icon: const Icon(Icons.play_arrow_rounded, size: 18),
                   label: Text(
                     context.tf('Continue EP {number}', <String, Object?>{
-                      'number': _continueDisplayNum,
+                      'number': networkContinue?.episode ?? _continueDisplayNum,
                     }),
                   ),
                 ),
@@ -2345,7 +2365,7 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
                                                             ),
                                                   ),
                                             if (watched)
-                                              const _WatchedBadge(
+                                              const WatchEpisodeBadge(
                                                 isContinue: false,
                                               ),
                                           ],
@@ -3287,7 +3307,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
     if (episodes.isEmpty) return false;
     if (!_episodesNeedExternalVisuals(episodes)) return false;
 
-    final String languageCode = _episodeMetadataLanguage(settings);
+    final String languageCode = watchEpisodeMetadataLanguage(settings);
     final String key =
         '${widget.item.id}:${widget.source.addonId}:'
         '${widget.source.href}:$anilistId:$languageCode';
@@ -3358,48 +3378,6 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
           data: (AnimeEpisodeMetadataBundle value) => value,
           orElse: () => AnimeEpisodeMetadataBundle.empty,
         );
-  }
-
-  ({bool found, int progress}) _trackerEpisodeProgress({
-    required bool useTrackerProgress,
-    required MediaItem item,
-  }) {
-    if (!useTrackerProgress) return (found: false, progress: 0);
-    final MediaIdentity identity = MediaIdentity.fromExternalIds(
-      item.externalIds,
-      mediaId: item.id,
-    );
-    if (!identity.hasProviderId) return (found: false, progress: 0);
-
-    int progress = 0;
-    bool found = false;
-    void scanFolders(List<AniListAnimeListFolder> folders) {
-      for (final AniListAnimeListFolder folder in folders) {
-        for (final AniListAnimeListEntry entry in folder.entries) {
-          final MediaIdentity entryIdentity = MediaIdentity.fromExternalIds(
-            entry.mediaItem.externalIds,
-            mediaId: entry.mediaItem.id,
-          );
-          if (entryIdentity.matches(identity)) {
-            found = true;
-            if (entry.progress > progress) progress = entry.progress;
-          }
-        }
-      }
-    }
-
-    ref
-        .watch(trackerLocalAnimeLibraryProvider)
-        .whenData(
-          (TrackerLocalAnimeLibrary value) => scanFolders(value.folders),
-        );
-    if (!found) {
-      ref.watch(anilistAnimeListProvider).whenData(scanFolders);
-    }
-    if (!found) {
-      ref.watch(anilistAnimePreviewListProvider).whenData(scanFolders);
-    }
-    return (found: found, progress: progress);
   }
 
   TmdbSeasonEpisodeMetadataBundle _tmdbEpisodeMetadata({
@@ -3526,9 +3504,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               final List<SoraEpisode> episodes = _downloadMode
                   ? airedDownloadEpisodes(sourceEpisodes, widget.item)
                   : sourceEpisodes;
-              final String episodeMetadataLanguage = _episodeMetadataLanguage(
-                settings,
-              );
+              final String episodeMetadataLanguage =
+                  watchEpisodeMetadataLanguage(settings);
               final bool externalVisualsEnabled =
                   _externalEpisodeVisualsEnabled(
                     settings: settings,
@@ -3631,40 +3608,32 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               // The tracker and local completions establish a watched range.
               // An older partial checkpoint in that range still has a seek
               // position, but no longer determines the row's watched status.
-              double watchedThrough = _trackerEpisodeProgress(
-                useTrackerProgress: useAniListProgress,
-                item: widget.item,
-              ).progress.toDouble();
-              for (final entry in checkpoints.entries) {
-                final (season, number) = entry.key;
-                if (season == widget.seasonNumber &&
-                    number >= 1 &&
-                    number > watchedThrough &&
-                    entry.value.isWatched) {
-                  watchedThrough = number;
-                }
-              }
-              for (final SoraEpisode episode in sourceEpisodes) {
-                if (episode.number >= 1 &&
-                    episode.number > watchedThrough &&
-                    isRecordedWatched(episode, progressFor(episode))) {
-                  watchedThrough = episode.number;
-                }
-              }
-
+              final watchedThrough = watchWatchedEpisodeThrough(
+                trackerProgress: watchTrackerEpisodeProgress(
+                  ref: ref,
+                  useTrackerProgress: useAniListProgress,
+                  item: widget.item,
+                ).progress,
+                checkpoints: checkpoints,
+                season: widget.seasonNumber,
+                sourceWatched: sourceEpisodes
+                    .where(
+                      (episode) =>
+                          isRecordedWatched(episode, progressFor(episode)),
+                    )
+                    .map((episode) => episode.number),
+              );
               final int lastWholeEpisode = watchedThrough.floor();
-              SoraEpisode? continueEp;
-              AnimeEpisodeMetadata? continueEpMeta;
-              if (lastWholeEpisode > 0) {
-                for (final SoraEpisode ep in episodes) {
-                  if (ep.number > watchedThrough &&
-                      ep.number.round() == lastWholeEpisode + 1) {
-                    continueEp = ep;
-                    continueEpMeta = episodeMetadata.forNumber(ep.number);
-                    break;
-                  }
-                }
-              }
+              final nextNumber = watchContinueEpisode(
+                watchedThrough,
+                episodes.map((episode) => episode.number),
+              );
+              final continueEp = episodes
+                  .where((episode) => episode.number == nextNumber)
+                  .firstOrNull;
+              final continueEpMeta = nextNumber == null
+                  ? null
+                  : episodeMetadata.forNumber(nextNumber);
               final TmdbEpisodeMetadata? continueTmdbMeta = continueEp == null
                   ? null
                   : tmdbEpisodeMetadata.forNumber(continueEp.number);
@@ -3714,14 +3683,14 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                   final bool selectedForDownload = _selectedForDownload
                       .contains(episode.href);
 
-                  return _EpisodeTile(
+                  return WatchEpisodeTile(
                     episode: episode,
-                    displayTitle: _episodeCardTitle(
+                    displayTitle: watchEpisodeCardTitle(
                       episode,
                       metadata,
                       tmdbMetadata,
                     ),
-                    imageUrl: _episodeImageUrl(
+                    imageUrl: watchEpisodeImageUrl(
                       episode: episode,
                       metadata: metadata,
                       tmdbMetadata: tmdbMetadata,
@@ -4174,230 +4143,6 @@ class _DownloadStreamChoice {
   final DownloadStreamPreference preference;
 }
 
-class _EpisodeTile extends StatelessWidget {
-  const _EpisodeTile({
-    required this.episode,
-    required this.displayTitle,
-    required this.imageUrl,
-    required this.isSelected,
-    required this.isWatched,
-    required this.isContinue,
-    required this.onTap,
-    this.localProgress,
-    this.downloadMode = false,
-    this.selectedForDownload = false,
-    this.downloadStatus,
-  });
-
-  final bool downloadMode;
-  final bool selectedForDownload;
-  final DownloadStatus? downloadStatus;
-  final SoraEpisode episode;
-  final String displayTitle;
-  final String imageUrl;
-  final bool isSelected;
-  final bool isWatched;
-  final bool isContinue;
-  final EpisodeProgress? localProgress;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final String header = episode.displayNumber.isNotEmpty
-        ? '${context.t('Episode')} ${episode.displayNumber}'
-        : displayTitle.isNotEmpty
-        ? displayTitle
-        : context.t('Episode 0');
-    final bool showDisplayTitle =
-        displayTitle.isNotEmpty &&
-        displayTitle.toLowerCase() != header.toLowerCase();
-    final String subtitle = showDisplayTitle
-        ? displayTitle
-        : episode.description;
-
-    final double progressFraction = localProgress?.fraction ?? 0.0;
-    final bool showProgressBar =
-        !isWatched && progressFraction > 0.02 && progressFraction < 0.99;
-
-    final bool highlight = isSelected || (downloadMode && selectedForDownload);
-    final hasBadge = episode.number != 0 && (isWatched || isContinue);
-    final compact = MediaQuery.sizeOf(context).width < 520;
-    return SourceSelectionTile(
-      selected: highlight,
-      onTap: onTap,
-      child: Row(
-        children: <Widget>[
-          ClipRRect(
-            borderRadius: AppRadius.all(AppRadius.md),
-            child: SizedBox(
-              width: compact ? 88 : 112,
-              height: compact ? 50 : 63,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  imageUrl.isEmpty
-                      ? _EpisodeThumbFallback(
-                          number: episode.number,
-                          hasBadge: hasBadge,
-                        )
-                      : CachedNetworkImage(
-                          imageUrl: imageUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (context, url, err) =>
-                              _EpisodeThumbFallback(
-                                number: episode.number,
-                                hasBadge: hasBadge,
-                              ),
-                        ),
-                  if (hasBadge) _WatchedBadge(isContinue: isContinue),
-                  if (showProgressBar)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: LinearProgressIndicator(
-                        value: progressFraction,
-                        minHeight: 3,
-                        backgroundColor: Colors.black38,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  header,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                if (subtitle.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: AppSpacing.xs),
-                  AppText(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          if (downloadMode)
-            Icon(
-              selectedForDownload
-                  ? Icons.check_box_rounded
-                  : Icons.check_box_outline_blank_rounded,
-              color: selectedForDownload
-                  ? Theme.of(context).colorScheme.primary
-                  : null,
-              size: 22,
-            )
-          else if (downloadStatus == DownloadStatus.completed)
-            Icon(
-              Icons.download_done_rounded,
-              color: Theme.of(context).colorScheme.primary,
-              size: 20,
-            )
-          else if (downloadStatus == DownloadStatus.failed)
-            const Icon(Icons.error_outline_rounded, size: 20)
-          else if (downloadStatus != null)
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else if (isSelected)
-            Icon(
-              Icons.radio_button_checked,
-              color: Theme.of(context).colorScheme.primary,
-              size: 20,
-            )
-          else
-            const Icon(Icons.chevron_right, size: 20),
-        ],
-      ),
-    );
-  }
-}
-
-class _WatchedBadge extends StatelessWidget {
-  const _WatchedBadge({required this.isContinue});
-  final bool isContinue;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: AlignmentDirectional.bottomStart,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: const BoxDecoration(
-          color: Color(0xB8000000),
-          borderRadius: BorderRadiusDirectional.only(
-            topEnd: Radius.circular(6),
-          ),
-        ),
-        child: Text(
-          context.t(isContinue ? 'Continue' : 'Watched'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EpisodeThumbFallback extends StatelessWidget {
-  const _EpisodeThumbFallback({required this.number, required this.hasBadge});
-
-  final double number;
-  final bool hasBadge;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final int n = number.round();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            scheme.primary.withValues(alpha: 0.18),
-            scheme.secondary.withValues(alpha: 0.12),
-          ],
-        ),
-      ),
-      child: hasBadge
-          ? null
-          : Center(
-              child: Text(
-                n > 0 ? n.toString().padLeft(2, '0') : '▶',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: scheme.primary,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-    );
-  }
-}
-
 int? _animeAnilistId(MediaItem item) {
   if (item.type != MediaType.anime) return null;
   final int? direct = int.tryParse(item.externalIds['anilist'] ?? '');
@@ -4408,65 +4153,6 @@ int? _animeAnilistId(MediaItem item) {
     if (id != null && id > 0) return id;
   }
   return null;
-}
-
-String _episodeMetadataLanguage(SettingsState settings) {
-  return (settings.metadataLocale ?? settings.appLocale)?.languageCode ??
-      settings.effectiveTmdbLanguage.split('-').first.toLowerCase();
-}
-
-String _episodeCardTitle(
-  SoraEpisode episode,
-  AnimeEpisodeMetadata? metadata,
-  TmdbEpisodeMetadata? tmdbMetadata,
-) {
-  final String moduleTitle = episode.title.trim();
-  if (moduleTitle.isNotEmpty &&
-      !isGenericEpisodeTitle(moduleTitle, episode.number)) {
-    return moduleTitle;
-  }
-
-  final String tmdbTitle = tmdbMetadata?.title.trim() ?? '';
-  if (tmdbTitle.isNotEmpty) {
-    return _cleanEpisodePrefix(tmdbTitle);
-  }
-
-  final String fallbackTitle = metadata == null
-      ? ''
-      : (metadata.aniListTitle.trim().isNotEmpty
-            ? metadata.aniListTitle
-            : metadata.aniZipTitle);
-  return _cleanEpisodePrefix(fallbackTitle);
-}
-
-String _cleanEpisodePrefix(String title) {
-  return title
-      .trim()
-      .replaceFirst(
-        RegExp(r'^\s*(episode|ep)\s*\d+\s*[-:–—]?\s*', caseSensitive: false),
-        '',
-      )
-      .trim();
-}
-
-String _episodeImageUrl({
-  required SoraEpisode episode,
-  required AnimeEpisodeMetadata? metadata,
-  required TmdbEpisodeMetadata? tmdbMetadata,
-  required MediaItem item,
-  required bool allowExternalVisuals,
-}) {
-  for (final String image in <String>[
-    tmdbMetadata?.imageUrl ?? '',
-    if (allowExternalVisuals) metadata?.aniZipImage ?? '',
-    if (allowExternalVisuals) metadata?.aniListThumbnail ?? '',
-    episode.image,
-    if (allowExternalVisuals) item.posterUrl,
-  ]) {
-    final String trimmed = image.trim();
-    if (trimmed.isNotEmpty) return trimmed;
-  }
-  return '';
 }
 
 String? _streamRequestKey(SoraSearchResult? source, SoraEpisode? episode) {

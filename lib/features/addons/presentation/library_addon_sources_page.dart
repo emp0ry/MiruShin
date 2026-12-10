@@ -6,11 +6,16 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
+import '../../catalog/application/catalog_mode.dart';
+import '../../downloads/application/downloads_provider.dart';
 import '../../library/application/episode_progress_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
+import '../../metadata/domain/tmdb_media_identity.dart';
 import '../../player/domain/player_models.dart';
-import '../../watch/domain/normalized_models.dart';
+import '../../settings/application/settings_state.dart';
+import '../../watch/presentation/watch_episode_tile.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_playback.dart';
@@ -18,12 +23,12 @@ import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
+import '../domain/sora_models.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
-import 'source_selection_widgets.dart';
 import 'torrent_playback_consent.dart';
 
 List<NetworkAddon> compatibleLibraryVideoAddons(
@@ -52,11 +57,13 @@ class LibraryAddonEpisodePicker extends ConsumerStatefulWidget {
     required this.item,
     required this.source,
     required this.initialSeason,
+    this.onContinueChanged,
   });
 
   final MediaItem item;
   final LibraryVideoSource source;
   final int initialSeason;
+  final void Function(int? episode, VoidCallback? play)? onContinueChanged;
 
   @override
   ConsumerState<LibraryAddonEpisodePicker> createState() =>
@@ -70,6 +77,23 @@ class _LibraryAddonEpisodePickerState
   static const _pageSize = 40;
   AddonCancellation? _cancellation;
   String? _error;
+  bool _downloadMode = false;
+  VoidCallback? _playContinue;
+  int? _continueNumber;
+
+  void _updateContinue(int? episode, VoidCallback? play) {
+    _playContinue = play;
+    if (_continueNumber == episode) return;
+    _continueNumber = episode;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _continueNumber == episode) {
+        widget.onContinueChanged?.call(
+          episode,
+          episode == null ? null : () => _playContinue?.call(),
+        );
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -82,7 +106,10 @@ class _LibraryAddonEpisodePickerState
     int episode,
     int season,
     Map<int, List<int>> groups,
-  ) async {
+    String Function(int season, int episode) episodeTitle, {
+    bool download = false,
+  }) async {
+    if (_cancellation != null) return;
     final AddonCancellation cancellation = AddonCancellation();
     setState(() {
       _cancellation?.cancel();
@@ -101,7 +128,7 @@ class _LibraryAddonEpisodePickerState
           for (final number in group.value)
             AddonEpisode(
               'library:${group.key}:$number',
-              context.tf('Episode {episode}', {'episode': number}),
+              episodeTitle(group.key, number),
               group.key,
               number,
               const {},
@@ -131,8 +158,9 @@ class _LibraryAddonEpisodePickerState
               protocol,
               ordered,
               cancellation,
-              initializeTorrent: () =>
-                  torrent ??= authorizeTorrentPlayback(context, ref),
+              initializeTorrent: download
+                  ? null
+                  : () => torrent ??= authorizeTorrentPlayback(context, ref),
             ).resolve(
               null,
               media,
@@ -161,6 +189,10 @@ class _LibraryAddonEpisodePickerState
                         : 'No enabled addon returned a playable stream for this episode.',
                   ),
           );
+          return;
+        }
+        if (download) {
+          await _download(item);
           return;
         }
         final Object? next = await context.push(
@@ -192,11 +224,68 @@ class _LibraryAddonEpisodePickerState
       if (mounted && !cancellation.isCancelled) {
         setState(() => _error = context.t(error.message));
       }
+    } on Object {
+      if (mounted && !cancellation.isCancelled) {
+        setState(
+          () => _error = context.t(
+            download
+                ? 'Could not queue this download.'
+                : 'Could not open this episode.',
+          ),
+        );
+      }
     } finally {
       if (mounted && identical(_cancellation, cancellation)) {
         setState(() => _cancellation = null);
       }
     }
+  }
+
+  Future<void> _download(MediaPlaybackItem item) async {
+    final sources = item.servers
+        .where((server) => server.addonDownload != null)
+        .toList();
+    if (sources.isEmpty) {
+      setState(
+        () => _error = context.t(
+          'No enabled addon returned a downloadable stream for this episode.',
+        ),
+      );
+      return;
+    }
+    final server = await showModalBottomSheet<MediaServer>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final source in sources)
+              ListTile(
+                leading: const Icon(Icons.download_outlined),
+                title: Text(source.name),
+                onTap: () => Navigator.of(sheet).pop(source),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || server == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final queued = await ref
+        .read(downloadsProvider.notifier)
+        .enqueueAddon(item, server);
+    if (!mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          context.t(
+            queued
+                ? 'Added to Downloads'
+                : 'This source is already in Downloads.',
+          ),
+        ),
+      ),
+    );
   }
 
   String _episodeRange(List<int> episodes, int page) {
@@ -211,6 +300,14 @@ class _LibraryAddonEpisodePickerState
     ref.watch(managedTorrentEngineProvider);
     final identity = ref.watch(libraryAddonIdentityProvider(widget.item));
     final resolved = identity.value;
+    final fallback = LibraryAddonIdentity(
+      widget.item,
+      establishedAddonIds(widget.item),
+    );
+    final verified = resolved ?? fallback;
+    final settings = ref.watch(settingsProvider);
+    final useTrackerProgress =
+        ref.watch(catalogModeProvider) == CatalogMode.anilist;
     final installed = ref.watch(universalAddonsProvider);
     final addons = compatibleLibraryVideoAddons(
       widget.item,
@@ -225,24 +322,25 @@ class _LibraryAddonEpisodePickerState
     final anilistId = int.tryParse(
       establishedAddonIds(widget.item)['anilist'] ?? '',
     );
+    final language = watchEpisodeMetadataLanguage(settings);
     final episodeMetadata =
-        initial.isEmpty &&
-            widget.item.type == MediaType.anime &&
-            resolved?.movie != true &&
+        widget.item.type == MediaType.anime &&
+            !verified.movie &&
             anilistId != null
         ? ref.watch(
             animeEpisodeMetadataProvider(
               AnimeEpisodeMetadataRequest(
                 anilistId: anilistId,
-                languageCode: Localizations.localeOf(context).languageCode,
+                languageCode: language,
               ),
             ),
           )
         : null;
-    final groups = episodeMetadata?.hasValue == true
+    final animeDetails = episodeMetadata?.asData?.value;
+    final groups = initial.isEmpty && animeDetails != null
         ? libraryAddonEpisodeNumbers(
             widget.item,
-            animeMetadataNumbers: episodeMetadata!.requireValue.episodes.keys,
+            animeMetadataNumbers: animeDetails.episodes.keys,
           )
         : initial;
     final season = groups.containsKey(_season)
@@ -256,83 +354,169 @@ class _LibraryAddonEpisodePickerState
     final checkpoints = currentEpisodeCheckpoints(
       ref.watch(mediaEpisodeProgressProvider(widget.item.id)),
     );
-    final resume = checkpoints.entries
-        .where(
-          (entry) =>
-              entry.key.$1 == season &&
-              episodes.contains(entry.key.$2) &&
-              !entry.value.completed &&
-              entry.value.positionSeconds > 0,
-        )
-        .fold<MapEntry<(int, double), EpisodeProgress>?>(null, (latest, entry) {
-          return latest == null ||
-                  entry.value.updatedAt.isAfter(latest.value.updatedAt)
-              ? entry
-              : latest;
-        });
-
-    if (identity.isLoading ||
-        installed.isLoading ||
-        episodeMetadata?.isLoading == true) {
-      return const LinearProgressIndicator();
-    }
-    if (addons.isEmpty ||
-        (widget.source.addonKey != null && selected == null)) {
-      return Text(context.t('No compatible video addons installed.'));
-    }
-    final ids =
-        resolved?.videoIds(season, episodes.firstOrNull ?? 1) ??
-        const <String>[];
-    final compatible = resolved == null
-        ? false
-        : (selected == null ? addons : [selected]).any(
-            (addon) => resolved.streamTypes.any(
-              (type) =>
-                  addon.canStream(type) &&
-                  ids.any((id) => addon.manifest.supports('stream', type, id)),
-            ),
-          );
-    if (identity.hasError ||
-        ids.isEmpty ||
-        !compatible ||
-        (resolved.movie != true && episodes.isEmpty)) {
-      final message = identity.hasError
-          ? 'Could not resolve the title for network addons.'
-          : ids.isEmpty
-          ? 'No verified network addon ID for this title.'
-          : !compatible
-          ? 'The selected sources do not support this title’s video IDs.'
-          : 'Episode information is unavailable for this title.';
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(context.t(message)),
-          PopupMenuButton<NetworkAddon>(
-            tooltip: context.t('Open addon catalog or enter a video ID'),
-            onSelected: (addon) => Navigator.of(context).push<void>(
-              MaterialPageRoute(builder: (_) => AddonCatalogPage(addon: addon)),
-            ),
-            itemBuilder: (_) => [
-              for (final addon in selected == null ? addons : [selected])
-                PopupMenuItem(value: addon, child: Text(addon.manifest.name)),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-              child: Text(context.t('Open addon catalog or enter a video ID')),
-            ),
-          ),
-        ],
+    final tmdbIdentity = TmdbMediaIdentity.fromMediaItem(widget.item);
+    final tmdbDetails =
+        widget.item.type == MediaType.series &&
+            tmdbIdentity != null &&
+            season > 0
+        ? ref
+              .watch(
+                tmdbSeasonEpisodeMetadataProvider(
+                  TmdbSeasonEpisodeMetadataRequest(
+                    tmdbId: tmdbIdentity.id,
+                    seasonNumber: season,
+                  ),
+                ),
+              )
+              .asData
+              ?.value
+        : null;
+    SoraEpisode episodeRow(int number) => SoraEpisode(
+      number: number.toDouble(),
+      href: 'library:$season:$number',
+      title: '',
+      image: '',
+      description: '',
+      duration: '',
+    );
+    String titleFor(int group, int number) {
+      final title = watchEpisodeCardTitle(
+        episodeRow(number),
+        group == 1 ? animeDetails?.forNumber(number.toDouble()) : null,
+        group == season ? tmdbDetails?.forNumber(number.toDouble()) : null,
       );
+      return title.isNotEmpty
+          ? title
+          : context.tf('Episode {episode}', {'episode': number});
     }
-    final verified = resolved;
+
+    final watchedThrough = watchWatchedEpisodeThrough(
+      trackerProgress: watchTrackerEpisodeProgress(
+        ref: ref,
+        useTrackerProgress:
+            useTrackerProgress && widget.item.type == MediaType.anime,
+        item: widget.item,
+      ).progress,
+      checkpoints: checkpoints,
+      season: season,
+    );
+    final next = watchContinueEpisode(
+      watchedThrough,
+      episodes.map((episode) => episode.toDouble()),
+    )?.toInt();
+    final partial =
+        checkpoints.entries
+            .where(
+              (entry) =>
+                  entry.key.$1 == season &&
+                  entry.key.$2 > watchedThrough &&
+                  episodes.contains(entry.key.$2) &&
+                  entry.value.positionSeconds > 0 &&
+                  !entry.value.isWatched,
+            )
+            .toList()
+          ..sort(
+            (left, right) =>
+                right.value.updatedAt.compareTo(left.value.updatedAt),
+          );
+    final continueEpisode = next ?? partial.firstOrNull?.key.$2.toInt();
+
+    final ids = verified.videoIds(season, episodes.firstOrNull ?? 1);
+    final selectedAddons = selected == null
+        ? (widget.source.addonKey == null ? addons : const <NetworkAddon>[])
+        : [selected];
+    final compatible = selectedAddons.any(
+      (addon) => verified.streamTypes.any(
+        (type) =>
+            addon.canStream(type) &&
+            ids.any((id) => addon.manifest.supports('stream', type, id)),
+      ),
+    );
+    final canPlay = !identity.isLoading && !installed.isLoading && compatible;
+    final message = selectedAddons.isEmpty
+        ? 'No compatible video addons installed.'
+        : ids.isEmpty
+        ? 'No verified network addon ID for this title.'
+        : !compatible
+        ? 'The selected sources do not support this title’s video IDs.'
+        : null;
+    void play(int episode) => _play(
+      verified,
+      episode,
+      season,
+      groups,
+      titleFor,
+      download: _downloadMode,
+    );
+    _updateContinue(
+      canPlay && !_downloadMode && !busy ? continueEpisode : null,
+      continueEpisode == null ? null : () => play(continueEpisode),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          selected?.manifest.name ?? context.t('Automatic'),
-          style: Theme.of(context).textTheme.titleMedium,
+        SectionHeader(
+          title: context.t(
+            verified.movie ? 'Start Watching' : 'Choose Episode',
+          ),
+          subtitle: _downloadMode
+              ? context.t('Choose an episode to download.')
+              : null,
+          trailing: !kIsWeb && canPlay
+              ? IconButton(
+                  tooltip: context.t(_downloadMode ? 'Cancel' : 'Download'),
+                  icon: Icon(
+                    _downloadMode
+                        ? Icons.close_rounded
+                        : Icons.download_rounded,
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () => setState(() => _downloadMode = !_downloadMode),
+                )
+              : null,
         ),
-        const SizedBox(height: AppSpacing.sm),
+        if (!installed.isLoading && !identity.isLoading && message != null)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(context.t(message)),
+              if (selectedAddons.isNotEmpty)
+                PopupMenuButton<NetworkAddon>(
+                  tooltip: context.t('Open addon catalog or enter a video ID'),
+                  onSelected: (addon) => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => AddonCatalogPage(addon: addon),
+                    ),
+                  ),
+                  itemBuilder: (_) => [
+                    for (final addon in selectedAddons)
+                      PopupMenuItem(
+                        value: addon,
+                        child: Text(addon.manifest.name),
+                      ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.md,
+                    ),
+                    child: Text(
+                      context.t('Open addon catalog or enter a video ID'),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        if (!verified.movie &&
+            episodes.isEmpty &&
+            episodeMetadata?.isLoading != true &&
+            !identity.isLoading)
+          Text(context.t('Episode information is unavailable for this title.')),
+        if (identity.isLoading ||
+            installed.isLoading ||
+            (episodes.isEmpty && episodeMetadata?.isLoading == true))
+          const LinearProgressIndicator(),
         if (busy) const LinearProgressIndicator(),
         if (_error case final String message)
           Padding(
@@ -341,7 +525,7 @@ class _LibraryAddonEpisodePickerState
           ),
         if (verified.movie)
           FilledButton.icon(
-            onPressed: busy ? null : () => _play(verified, 1, 1, groups),
+            onPressed: busy || !canPlay ? null : () => play(1),
             icon: const Icon(Icons.play_arrow_rounded),
             label: Text(context.t('Find playable streams')),
           )
@@ -367,26 +551,6 @@ class _LibraryAddonEpisodePickerState
                           }),
                   ),
               ],
-            ),
-          if (resume != null)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: FilledButton.tonalIcon(
-                onPressed: busy
-                    ? null
-                    : () => _play(
-                        verified,
-                        resume.key.$2.toInt(),
-                        season,
-                        groups,
-                      ),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: Text(
-                  context.tf('Continue Episode {episode}', {
-                    'episode': resume.key.$2.toInt(),
-                  }),
-                ),
-              ),
             ),
           if (episodes.length > _pageSize)
             Wrap(
@@ -433,23 +597,29 @@ class _LibraryAddonEpisodePickerState
             ),
           for (final episode in episodes.skip(page * _pageSize).take(_pageSize))
             Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-              child: SourceSelectionTile(
-                selected: false,
-                onTap: busy
-                    ? null
-                    : () => _play(verified, episode, season, groups),
-                child: ListTile(
-                  dense: true,
-                  title: Text(
-                    context.tf('Episode {episode}', {'episode': episode}),
-                  ),
-                  trailing: Icon(
-                    checkpoints[(season, episode.toDouble())]?.completed == true
-                        ? Icons.check_circle_outline
-                        : Icons.play_arrow_rounded,
-                  ),
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: WatchEpisodeTile(
+                episode: episodeRow(episode),
+                displayTitle: titleFor(season, episode),
+                imageUrl: watchEpisodeImageUrl(
+                  episode: episodeRow(episode),
+                  metadata: animeDetails?.forNumber(episode.toDouble()),
+                  tmdbMetadata: tmdbDetails?.forNumber(episode.toDouble()),
+                  item: widget.item,
+                  allowExternalVisuals: true,
                 ),
+                isSelected: false,
+                isWatched: episode <= watchedThrough,
+                isContinue:
+                    episode > watchedThrough &&
+                    (episode == continueEpisode ||
+                        (checkpoints[(season, episode.toDouble())]
+                                    ?.positionSeconds ??
+                                0) >
+                            0),
+                localProgress: checkpoints[(season, episode.toDouble())],
+                downloadMode: _downloadMode,
+                onTap: busy || !canPlay ? null : () => play(episode),
               ),
             ),
         ],

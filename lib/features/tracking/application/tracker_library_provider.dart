@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/models/anilist_models.dart';
@@ -60,7 +63,11 @@ Future<TrackerLocalAnimeLibrary> _loadCanonicalLibrary(
   // workspace's physically isolated canonical library.
   final store = ref.watch(trackingSyncStoreProvider);
   final cached = ref.watch(_canonicalTrackingStatesProvider).asData?.value;
-  final states = cached ?? await store.loadStates();
+  final states =
+      cached ??
+      await (kIsWeb
+          ? store.loadStates().timeout(const Duration(seconds: 12))
+          : store.loadStates());
   final List<UserMediaState> visibleStates = states
       .where((UserMediaState state) => state.identity.mediaKind == mediaKind)
       .toList(growable: false);

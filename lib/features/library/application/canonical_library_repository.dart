@@ -205,10 +205,10 @@ final canonicalLibraryDatabaseRegistryProvider =
     );
 
 final _canonicalLibraryDatabaseByNameProvider =
-    Provider.family<CanonicalLibraryDatabase, LibraryWorkspaceScope>((
-      Ref ref,
-      LibraryWorkspaceScope scope,
-    ) {
+    Provider.family<
+      CanonicalLibraryDatabase,
+      ({String name, String? legacyName})
+    >((Ref ref, ({String name, String? legacyName}) paths) {
       final CanonicalLibraryDatabaseRegistry registry = ref.watch(
         canonicalLibraryDatabaseRegistryProvider,
       );
@@ -217,7 +217,7 @@ final _canonicalLibraryDatabaseByNameProvider =
       }
       final CanonicalLibraryDatabase database = ref.watch(
         canonicalLibraryDatabaseFactoryProvider,
-      )(scope.databaseName, scope.legacyDatabaseName);
+      )(paths.name, paths.legacyName);
       registry.register(database);
       ref.onDispose(() => unawaited(registry.close(database)));
       return database;
@@ -231,7 +231,12 @@ final canonicalLibraryDatabaseProvider = Provider<CanonicalLibraryDatabase>((
   // workspace for a few milliseconds. The per-name provider keeps that DB
   // alive until the root ProviderContainer shuts down instead of closing its
   // isolate channel underneath the operation.
-  return ref.watch(_canonicalLibraryDatabaseByNameProvider(scope));
+  return ref.watch(
+    _canonicalLibraryDatabaseByNameProvider((
+      name: scope.databaseName,
+      legacyName: scope.legacyDatabaseName,
+    )),
+  );
 });
 
 final canonicalLibraryRepositoryProvider = Provider<CanonicalLibraryRepository>(

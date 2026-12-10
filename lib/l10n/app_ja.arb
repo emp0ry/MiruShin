@@ -1891,5 +1891,11 @@
   "Sign-in expired. Close this dialog and connect again.": "サインインの有効期限が切れました。この画面を閉じて接続し直してください。",
   "Browser sign-in is unavailable.": "ブラウザーでサインインできません。",
   "Could not complete sign-in.": "サインインを完了できませんでした。",
-  "Could not connect to MyAnimeList.": "MyAnimeList に接続できませんでした。"
+  "Could not connect to MyAnimeList.": "MyAnimeList に接続できませんでした。",
+  "The local library is taking too long to open. Try closing any other MiruShin tabs, then retry.": "ローカルライブラリを開くのに時間がかかっています。ほかの MiruShin タブを閉じてから再試行してください。",
+  "Could not read the local library. Try again.": "ローカルライブラリを読み込めませんでした。もう一度お試しください。",
+  "Choose an episode to download.": "ダウンロードするエピソードを選択してください。",
+  "No enabled addon returned a downloadable stream for this episode.": "このエピソードをダウンロードできるストリームが見つかりませんでした。",
+  "Could not queue this download.": "ダウンロードをキューに追加できませんでした。",
+  "Could not open this episode.": "エピソードを開けませんでした。"
 }

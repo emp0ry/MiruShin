@@ -728,7 +728,18 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
           state: _AniListTabViewState(
             phase: _AniListTabPhase.offline,
             offlineTitle: 'Local Library is unavailable',
-            offlineMessage: '$error',
+            offlineMessage: context.t(
+              error is TimeoutException
+                  ? 'The local library is taking too long to open. Try closing any other MiruShin tabs, then retry.'
+                  : 'Could not read the local library. Try again.',
+            ),
+            onRetry: () async {
+              if (widget.mediaType == 'MANGA') {
+                ref.invalidate(trackerLocalMangaLibraryProvider);
+              } else {
+                ref.invalidate(trackerLocalAnimeLibraryProvider);
+              }
+            },
           ),
           mediaType: widget.mediaType,
           defaultPage: widget.defaultPage,

@@ -1896,5 +1896,11 @@
   "Sign-in expired. Close this dialog and connect again.": "Сеанс входа истёк. Закройте окно и подключитесь снова.",
   "Browser sign-in is unavailable.": "Вход через браузер недоступен.",
   "Could not complete sign-in.": "Не удалось завершить вход.",
-  "Could not connect to MyAnimeList.": "Не удалось подключить MyAnimeList."
+  "Could not connect to MyAnimeList.": "Не удалось подключить MyAnimeList.",
+  "The local library is taking too long to open. Try closing any other MiruShin tabs, then retry.": "Локальная библиотека открывается слишком долго. Закройте другие вкладки MiruShin и повторите попытку.",
+  "Could not read the local library. Try again.": "Не удалось прочитать локальную библиотеку. Повторите попытку.",
+  "Choose an episode to download.": "Выберите эпизод для скачивания.",
+  "No enabled addon returned a downloadable stream for this episode.": "Подключённые аддоны не вернули поток для скачивания этого эпизода.",
+  "Could not queue this download.": "Не удалось поставить загрузку в очередь.",
+  "Could not open this episode.": "Не удалось открыть эпизод."
 }
