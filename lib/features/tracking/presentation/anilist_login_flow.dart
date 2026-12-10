@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation/app_page_transition.dart';
-import '../../../app/theme/app_spacing.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -18,6 +17,7 @@ import '../application/tracker_sync_coordinator.dart';
 import '../data/anilist_api_client.dart';
 import '../data/anilist_oauth_service.dart';
 import 'anilist_login_page.dart';
+import 'browser_tracker_login_dialog.dart';
 
 /// Launches the platform-appropriate AniList OAuth flow and, on success,
 /// stores the token and refreshes the library providers.
@@ -33,7 +33,7 @@ Future<void> loginAniList(BuildContext context, WidgetRef ref) async {
       : current.anilistDesktopClientId;
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
 
-  if (clientId.trim().isEmpty) {
+  if (!kIsWeb && clientId.trim().isEmpty) {
     messenger.showSnackBar(
       SnackBar(
         content: Text(context.t('Configure an AniList client ID first.')),
@@ -45,37 +45,44 @@ Future<void> loginAniList(BuildContext context, WidgetRef ref) async {
   try {
     final AniListOAuthService oauthService = const AniListOAuthService();
     AniListOAuthResult? oauth;
-    final bool useBrowser =
-        kIsWeb ||
-        (isMobile &&
-            !TvPlatform.isAndroidTv &&
-            clientId.trim() == AppConstants.aniListMobileClientId);
-    final browserResult = useBrowser
-        ? await showDialog<({AniListOAuthResult? oauth, bool fallback})>(
-            context: context,
-            builder: (_) => const _AniListBrowserLoginDialog(),
-          )
-        : (oauth: null, fallback: true);
-    if (!context.mounted || browserResult == null) return;
-    if (!browserResult.fallback) {
-      oauth = browserResult.oauth;
-    } else if (kIsWeb) {
-      oauth = await _loginOnWeb(context, oauthService, clientId);
-    } else if (isMobile) {
-      oauth = await Navigator.of(context).push<AniListOAuthResult>(
-        appPageRoute<AniListOAuthResult>(
-          (BuildContext ctx) => AniListLoginPage(
-            authUrl: oauthService
-                .buildImplicitAuthUri(clientId: clientId)
-                .toString(),
-          ),
-        ),
+    if (kIsWeb) {
+      final login = AniListBrowserLogin();
+      oauth = await openBrowserTrackerLogin(
+        context,
+        provider: 'AniList',
+        authorizeUri: login.authorizeUri,
+        waitForLogin: login.waitForLogin,
       );
+      if (oauth == null || !context.mounted) return;
     } else {
-      oauth = await oauthService.loginWithDesktopBrowser(
-        clientId: clientId,
-        port: current.anilistDesktopPort,
-      );
+      final browserResult =
+          isMobile &&
+              !TvPlatform.isAndroidTv &&
+              clientId.trim() == AppConstants.aniListMobileClientId
+          ? await showDialog<({AniListOAuthResult? oauth, bool fallback})>(
+              context: context,
+              builder: (_) => const _AniListBrowserLoginDialog(),
+            )
+          : (oauth: null, fallback: true);
+      if (!context.mounted || browserResult == null) return;
+      if (!browserResult.fallback) {
+        oauth = browserResult.oauth;
+      } else if (isMobile) {
+        oauth = await Navigator.of(context).push<AniListOAuthResult>(
+          appPageRoute<AniListOAuthResult>(
+            (BuildContext ctx) => AniListLoginPage(
+              authUrl: oauthService
+                  .buildImplicitAuthUri(clientId: clientId)
+                  .toString(),
+            ),
+          ),
+        );
+      } else {
+        oauth = await oauthService.loginWithDesktopBrowser(
+          clientId: clientId,
+          port: current.anilistDesktopPort,
+        );
+      }
     }
 
     if (oauth == null) {
@@ -221,9 +228,7 @@ class _AniListBrowserLoginDialogState
             _cancelToken?.cancel();
             Navigator.of(context).pop((oauth: null, fallback: true));
           },
-          child: Text(
-            context.t(kIsWeb ? 'Enter token manually' : 'Use in-app login'),
-          ),
+          child: Text(context.t('Use in-app login')),
         ),
         FilledButton(
           onPressed: waiting || _browserAvailable != true ? null : _openBrowser,
@@ -232,110 +237,4 @@ class _AniListBrowserLoginDialogState
       ],
     );
   }
-}
-
-Future<AniListOAuthResult?> _loginOnWeb(
-  BuildContext context,
-  AniListOAuthService oauthService,
-  String clientId,
-) async {
-  final Uri authUri = oauthService.buildImplicitAuthUri(clientId: clientId);
-  String rawInput = '';
-  String? errorText;
-  return showDialog<AniListOAuthResult>(
-    context: context,
-    builder: (BuildContext dialogContext) {
-      return StatefulBuilder(
-        builder: (BuildContext ctx, StateSetter setState) {
-          return AlertDialog(
-            title: Text(ctx.t('Login with AniList')),
-            content: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: 560,
-                maxHeight: MediaQuery.sizeOf(ctx).height * 0.55,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      ctx.t(
-                        'Web cannot listen on localhost. Open AniList, approve access, then paste the redirected URL or access_token here.',
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    TextField(
-                      minLines: 1,
-                      maxLines: 4,
-                      onChanged: (String value) => rawInput = value,
-                      decoration: InputDecoration(
-                        labelText: ctx.t('AniList access token'),
-                        errorText: errorText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: Text(ctx.t('Cancel')),
-              ),
-              OutlinedButton.icon(
-                onPressed: () =>
-                    launchUrl(authUri, mode: LaunchMode.externalApplication),
-                icon: const Icon(Icons.open_in_new_rounded),
-                label: Text(ctx.t('Open AniList')),
-              ),
-              FilledButton.icon(
-                onPressed: () {
-                  final AniListOAuthResult? result = _parseToken(rawInput);
-                  if (result == null) {
-                    setState(() {
-                      errorText = ctx.t('Paste a valid AniList access token.');
-                    });
-                    return;
-                  }
-                  Navigator.of(dialogContext).pop(result);
-                },
-                icon: const Icon(Icons.check_rounded),
-                label: Text(ctx.t('Connect account')),
-              ),
-            ],
-          );
-        },
-      );
-    },
-  );
-}
-
-AniListOAuthResult? _parseToken(String rawInput) {
-  final String raw = rawInput.trim();
-  if (raw.isEmpty) return null;
-  String token = raw;
-  String? expiresIn;
-  final int fragmentIndex = raw.indexOf('#');
-  final int queryIndex = raw.indexOf('?');
-  final String rawParams = fragmentIndex >= 0
-      ? raw.substring(fragmentIndex + 1)
-      : queryIndex >= 0
-      ? raw.substring(queryIndex + 1)
-      : raw;
-  if (rawParams.contains('access_token=')) {
-    try {
-      final Map<String, String> params = Uri.splitQueryString(rawParams);
-      token = params['access_token'] ?? '';
-      expiresIn = params['expires_in'];
-    } catch (_) {
-      return null;
-    }
-  }
-  if (token.trim().isEmpty || token.contains(' ')) return null;
-  final int validSeconds = int.tryParse(expiresIn ?? '') ?? 31536000;
-  return AniListOAuthResult(
-    accessToken: token.trim(),
-    expiresAt: DateTime.now().add(Duration(seconds: validSeconds)),
-  );
 }

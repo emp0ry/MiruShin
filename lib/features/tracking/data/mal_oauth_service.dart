@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/network/auth_worker_proof.dart';
@@ -91,7 +92,7 @@ class MalOAuthService {
   }) {
     if (clientId.trim().isEmpty) {
       return _tokenViaProxy(<String, String>{
-        'platform': isMobile ? 'mobile' : 'desktop',
+        'platform': kIsWeb ? 'web' : (isMobile ? 'mobile' : 'desktop'),
         'grant_type': 'refresh_token',
         'refresh_token': refreshToken,
       });

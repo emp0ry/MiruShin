@@ -1884,5 +1884,12 @@
   "Shikimori sign-in expired. Open the browser again.": "Shikimori のサインインの有効期限が切れました。ブラウザーをもう一度開いてください。",
   "Shikimori browser sign-in is unavailable.": "Shikimori のブラウザーサインインは利用できません。",
   "Could not connect your Shikimori account.": "Shikimori アカウントに接続できませんでした。",
-  "Open Google in your browser to connect Drive.": "Google をブラウザーで開いて Drive を接続してください。"
+  "Open Google in your browser to connect Drive.": "Google をブラウザーで開いて Drive を接続してください。",
+  "Connect to {provider}": "{provider} に接続",
+  "Approve access in the browser, then return to MiruShin.": "ブラウザーでアクセスを許可してから MiruShin に戻ってください。",
+  "Sign-in was declined.": "サインインが拒否されました。",
+  "Sign-in expired. Close this dialog and connect again.": "サインインの有効期限が切れました。この画面を閉じて接続し直してください。",
+  "Browser sign-in is unavailable.": "ブラウザーでサインインできません。",
+  "Could not complete sign-in.": "サインインを完了できませんでした。",
+  "Could not connect to MyAnimeList.": "MyAnimeList に接続できませんでした。"
 }

@@ -1,3 +1,4 @@
+import { trackerLoginComplete, trackerLoginPage } from './tracker-login-page';
 import { handleWatchParty } from './watch-party';
 import {
 	aniListAuthorizeUrl, aniListConfigured, anilistProofPattern, aniListTokenPattern,
@@ -15,6 +16,8 @@ interface Env extends AniListEnv {
 	MAL_CLIENT_ID_MOBILE: string;
 	MAL_CLIENT_SECRET_DESKTOP?: string;
 	MAL_CLIENT_SECRET_MOBILE?: string;
+	MAL_CLIENT_ID_WEB?: string;
+	MAL_CLIENT_SECRET_WEB?: string;
 
 	GOOGLE_DESKTOP_CLIENT_ID: string;
 	GOOGLE_DESKTOP_CLIENT_SECRET: string;
@@ -33,9 +36,12 @@ const SHIKIMORI_AUTHORIZE_URL = 'https://shikimori.io/oauth/authorize';
 const SHIKIMORI_TOKEN_URL = 'https://shikimori.io/oauth/token';
 
 const MAL_AUTHORIZE_URL = 'https://myanimelist.net/v1/oauth2/authorize';
+const MAL_API_URL = 'https://api.myanimelist.net/v2';
 const MAL_TOKEN_URL = 'https://myanimelist.net/v1/oauth2/token';
 const MAL_DESKTOP_REDIRECT_URI = 'http://localhost:28373/token';
 const MAL_MOBILE_REDIRECT_URI = 'app://mirushin/auth';
+const MAL_WEB_REDIRECT_URI = 'https://auth.emp0ry.com/callback';
+const MAL_WEB_STATE_PREFIX = 'mal_web_';
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -49,7 +55,7 @@ const GOOGLE_TV_SESSION_TTL_SECONDS = 10 * 60;
 
 export const corsHeaders = {
 	'Access-Control-Allow-Origin': '*',
-	'Access-Control-Allow-Headers': 'content-type, x-mirushin-timestamp, x-mirushin-signature',
+	'Access-Control-Allow-Headers': 'authorization, content-type, x-mirushin-timestamp, x-mirushin-signature',
 	'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
 };
 
@@ -163,6 +169,10 @@ async function callbackPage(request: Request, url: URL, env: Env): Promise<Respo
 	const error = url.searchParams.get('error')?.trim() ?? '';
 	const errorDescription = url.searchParams.get('error_description')?.trim() ?? '';
 
+	if (state.startsWith(MAL_WEB_STATE_PREFIX)) {
+		return malBrowserCallback(request, state, code, !!error, env);
+	}
+
 	if (state.startsWith(SHIKIMORI_BROWSER_STATE_PREFIX)) {
 		return shikimoriBrowserCallback(request, state, code, !!error, env);
 	}
@@ -230,7 +240,8 @@ function malRedirectUri(platform: 'desktop' | 'mobile'): string {
 	return platform === 'mobile' ? MAL_MOBILE_REDIRECT_URI : MAL_DESKTOP_REDIRECT_URI;
 }
 
-function malAuthorize(url: URL, env: Env): Response {
+async function malAuthorize(url: URL, env: Env): Promise<Response> {
+	if (url.searchParams.get('state')?.startsWith(MAL_WEB_STATE_PREFIX)) return malBrowserAuthorize(url, env);
 	const platform = platformFrom(url.searchParams.get('platform'));
 	const codeChallenge = url.searchParams.get('code_challenge')?.trim() ?? '';
 	const state = url.searchParams.get('state')?.trim() || 'mal';
@@ -268,13 +279,18 @@ async function shikimoriAuthorize(url: URL, env: Env): Promise<Response> {
 	return Response.redirect(shikimoriAuthorizeUrl(env, state).toString(), 302);
 }
 
-function validShikimoriBrowserState(state: string): boolean {
-	return state.startsWith(SHIKIMORI_BROWSER_STATE_PREFIX) &&
-		anilistProofPattern.test(state.slice(SHIKIMORI_BROWSER_STATE_PREFIX.length));
+function validBrowserState(state: string, prefix: string): boolean {
+	return state.startsWith(prefix) && anilistProofPattern.test(state.slice(prefix.length));
 }
 
-function shikimoriBrowserCookie(state: string, value: string, seconds: number): string {
+function trackerBrowserCookie(state: string, value: string, seconds: number): string {
 	return '__Host-mirushin-' + state + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=' + seconds;
+}
+
+function trackerBrowserProof(request: Request, state: string): string | undefined {
+	const prefix = '__Host-mirushin-' + state + '=';
+	return request.headers.get('Cookie')?.split(';').map(cookie => cookie.trim())
+		.find(cookie => cookie.startsWith(prefix))?.slice(prefix.length);
 }
 
 function shikimoriBrowserConfigured(env: Env): boolean {
@@ -289,81 +305,150 @@ function shikimoriEncryptionSecret(env: Env): string {
 async function shikimoriBrowserCallback(
 	request: Request, state: string, code: string, denied: boolean, env: Env,
 ): Promise<Response> {
-	if (!validShikimoriBrowserState(state) || !shikimoriBrowserConfigured(env) ||
+	if (!validBrowserState(state, SHIKIMORI_BROWSER_STATE_PREFIX) || !shikimoriBrowserConfigured(env) ||
 		(!denied && (!code || code.length > 4096))) {
-		return html('<h1>Shikimori sign-in failed</h1><p>Start again in MiruShin.</p>', 400);
+		return trackerLoginPage('Shikimori', 'error', { code: 400 });
 	}
-	const prefix = '__Host-mirushin-' + state + '=';
-	const proof = request.headers.get('Cookie')?.split(';').map(cookie => cookie.trim())
-		.find(cookie => cookie.startsWith(prefix))?.slice(prefix.length);
+	const proof = trackerBrowserProof(request, state);
 	if (!proof || !anilistProofPattern.test(proof)) {
-		return html('<h1>Shikimori sign-in expired</h1><p>Start again in MiruShin.</p>', 403);
+		return trackerLoginPage('Shikimori', 'error', { code: 403 });
 	}
 	const result = denied ? null : await sealLoginResult(shikimoriEncryptionSecret(env), state, code, 300);
 	if (!await env.ANILIST_LOGIN.getByName(state).complete(proof, result)) {
-		return html('<h1>Shikimori sign-in expired</h1><p>Start again in MiruShin.</p>', 403);
+		return trackerLoginPage('Shikimori', 'error', { code: 403 });
 	}
-	const page = html('<h1>Shikimori sign-in</h1><p>Return to MiruShin to finish signing in. You can close this tab.</p>');
-	page.headers.set('Set-Cookie', shikimoriBrowserCookie(state, '', 0));
-	page.headers.set('Referrer-Policy', 'no-referrer');
-	return page;
+	return trackerLoginComplete('Shikimori', denied, trackerBrowserCookie(state, '', 0));
 }
 
-function shikimoriBrowserError(error: string, status: number): Response {
+function trackerBrowserError(error: string, status: number): Response {
 	return Response.json({ error }, { status, headers: authResponseHeaders });
 }
 
 async function shikimoriBrowserAuthorize(url: URL, env: Env): Promise<Response> {
-	if (!shikimoriBrowserConfigured(env)) return shikimoriBrowserError('shikimori_not_configured', 503);
+	if (!shikimoriBrowserConfigured(env)) return trackerBrowserError('shikimori_not_configured', 503);
 	const state = url.searchParams.get('state') ?? '';
 	const challenge = url.searchParams.get('challenge') ?? '';
-	if (!validShikimoriBrowserState(state) || !anilistProofPattern.test(challenge)) {
-		return shikimoriBrowserError('invalid_session', 400);
+	if (!validBrowserState(state, SHIKIMORI_BROWSER_STATE_PREFIX) || !anilistProofPattern.test(challenge)) {
+		return trackerBrowserError('invalid_session', 400);
 	}
 	const proof = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-	if (!await env.ANILIST_LOGIN.getByName(state).start(challenge, proof)) return shikimoriBrowserError('invalid_session', 409);
+	if (!await env.ANILIST_LOGIN.getByName(state).start(challenge, proof)) return trackerBrowserError('invalid_session', 409);
 	return new Response(null, {
 		status: 302,
 		headers: {
 			...authResponseHeaders,
 			Location: shikimoriAuthorizeUrl(env, state).toString(),
-			'Set-Cookie': shikimoriBrowserCookie(state, proof, 300),
+			'Set-Cookie': trackerBrowserCookie(state, proof, 300),
 		},
 	});
 }
 
 async function shikimoriBrowserToken(body: Record<string, unknown>, env: Env): Promise<Response> {
-	if (!shikimoriBrowserConfigured(env)) return shikimoriBrowserError('shikimori_not_configured', 503);
+	if (!shikimoriBrowserConfigured(env)) return trackerBrowserError('shikimori_not_configured', 503);
 	const { state, verifier } = body;
-	if (typeof state !== 'string' || !validShikimoriBrowserState(state) ||
-		typeof verifier !== 'string' || !anilistProofPattern.test(verifier)) return shikimoriBrowserError('invalid_session', 400);
+	if (typeof state !== 'string' || !validBrowserState(state, SHIKIMORI_BROWSER_STATE_PREFIX) ||
+		typeof verifier !== 'string' || !anilistProofPattern.test(verifier)) return trackerBrowserError('invalid_session', 400);
 	const session = await env.ANILIST_LOGIN.getByName(state).redeem(verifier);
-	if ('error' in session) return shikimoriBrowserError(session.error, session.status);
+	if ('error' in session) return trackerBrowserError(session.error, session.status);
 	let code: string;
 	try {
 		code = await openLoginResult(shikimoriEncryptionSecret(env), state, session.token);
 	} catch {
-		return shikimoriBrowserError('session_expired', 410);
+		return trackerBrowserError('session_expired', 410);
 	}
 	return shikimoriToken({ grant_type: 'authorization_code', code }, env);
 }
 
-async function malToken(payload: Record<string, unknown>, env: Env): Promise<Response> {
+function malBrowserConfigured(env: Env): boolean {
+	return !!env.MAL_CLIENT_ID_WEB?.trim() && !!env.MAL_CLIENT_SECRET_WEB?.trim();
+}
+
+async function malBrowserAuthorize(url: URL, env: Env): Promise<Response> {
+	if (!malBrowserConfigured(env)) return trackerLoginPage('MyAnimeList', 'error', { code: 503 });
+	const state = url.searchParams.get('state') ?? '';
+	const challenge = url.searchParams.get('challenge') ?? '';
+	if (!validBrowserState(state, MAL_WEB_STATE_PREFIX) || !anilistProofPattern.test(challenge)) {
+		return trackerLoginPage('MyAnimeList', 'error', { code: 400 });
+	}
+	const proof = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+	const malVerifier = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+	if (!await env.ANILIST_LOGIN.getByName(state).start(challenge, proof)) {
+		return trackerLoginPage('MyAnimeList', 'error', { code: 409 });
+	}
+	// MAL only supports plain PKCE. Keep it separate from the verifier the
+	// initiating MiruShin tab uses to redeem its result.
+	const authorization = new URL(MAL_AUTHORIZE_URL);
+	authorization.search = new URLSearchParams({
+		response_type: 'code', client_id: env.MAL_CLIENT_ID_WEB!.trim(),
+		code_challenge: malVerifier, code_challenge_method: 'plain',
+		redirect_uri: MAL_WEB_REDIRECT_URI, state,
+	}).toString();
+	return new Response(null, {
+		status: 302,
+		headers: {
+			...authResponseHeaders,
+			Location: authorization.toString(),
+			'Set-Cookie': trackerBrowserCookie(state, proof + '.' + malVerifier, 300),
+		},
+	});
+}
+
+async function malBrowserCallback(
+	request: Request, state: string, code: string, denied: boolean, env: Env,
+): Promise<Response> {
+	const [proof, malVerifier] = trackerBrowserProof(request, state)?.split('.') ?? [];
+	if (!malBrowserConfigured(env) || !validBrowserState(state, MAL_WEB_STATE_PREFIX) ||
+		!proof || !anilistProofPattern.test(proof) || !malVerifier || !anilistProofPattern.test(malVerifier) ||
+		(!denied && (!code || code.length > 4096))) {
+		return trackerLoginPage('MyAnimeList', 'error', { code: 403 });
+	}
+	const result = denied ? null : await sealLoginResult(
+		'mirushin-mal-login-v1:' + env.MAL_CLIENT_SECRET_WEB!.trim(), state, JSON.stringify({ code, malVerifier }), 300,
+	);
+	if (!await env.ANILIST_LOGIN.getByName(state).complete(proof, result)) {
+		return trackerLoginPage('MyAnimeList', 'error', { code: 403 });
+	}
+	return trackerLoginComplete('MyAnimeList', denied, trackerBrowserCookie(state, '', 0));
+}
+
+async function malBrowserToken(payload: Record<string, unknown>, env: Env): Promise<Response> {
+	if (!malBrowserConfigured(env)) return trackerBrowserError('mal_not_configured', 503);
+	const { state, verifier } = payload;
+	if (typeof state !== 'string' || !validBrowserState(state, MAL_WEB_STATE_PREFIX) ||
+		typeof verifier !== 'string' || !anilistProofPattern.test(verifier)) {
+		return trackerBrowserError('invalid_session', 400);
+	}
+	const session = await env.ANILIST_LOGIN.getByName(state).redeem(verifier);
+	if ('error' in session) return trackerBrowserError(session.error, session.status);
+	let code: string, malVerifier: string;
+	try {
+		({ code, malVerifier } = JSON.parse(await openLoginResult(
+			'mirushin-mal-login-v1:' + env.MAL_CLIENT_SECRET_WEB!.trim(), state, session.token,
+		)));
+	} catch {
+		return trackerBrowserError('session_expired', 410);
+	}
+	return malToken({ platform: 'web', grant_type: 'authorization_code', code, code_verifier: malVerifier }, env, true);
+}
+
+async function malToken(payload: Record<string, unknown>, env: Env, browserSession = false): Promise<Response> {
 	const platform = platformFrom(payload.platform);
 	const grantType = payload.grant_type;
-	const clientId = malClientId(env, platform).trim();
-
+	const web = payload.platform === 'web';
+	if (web && !malBrowserConfigured(env)) return trackerBrowserError('mal_not_configured', 503);
+	const clientId = web ? env.MAL_CLIENT_ID_WEB!.trim() : malClientId(env, platform).trim();
 	if (!clientId) return json({ error: 'missing_mal_client_id' }, 500);
+	if (web && !browserSession && grantType !== 'refresh_token') return trackerBrowserError('invalid_session', 400);
 
 	if (grantType !== 'authorization_code' && grantType !== 'refresh_token') {
 		return json({ error: 'unsupported_grant_type' }, 400);
 	}
 
-	const form = new FormData();
+	const form = new URLSearchParams();
 	form.set('client_id', clientId);
 	form.set('grant_type', grantType);
 
-	const clientSecret = malClientSecret(env, platform).trim();
+	const clientSecret = web ? env.MAL_CLIENT_SECRET_WEB!.trim() : malClientSecret(env, platform).trim();
 	if (clientSecret) form.set('client_secret', clientSecret);
 
 	if (grantType === 'authorization_code') {
@@ -375,7 +460,7 @@ async function malToken(payload: Record<string, unknown>, env: Env): Promise<Res
 
 		form.set('code', code);
 		form.set('code_verifier', codeVerifier);
-		form.set('redirect_uri', malRedirectUri(platform));
+		form.set('redirect_uri', web ? MAL_WEB_REDIRECT_URI : malRedirectUri(platform));
 	}
 
 	if (grantType === 'refresh_token') {
@@ -385,15 +470,73 @@ async function malToken(payload: Record<string, unknown>, env: Env): Promise<Res
 		form.set('refresh_token', refreshToken);
 	}
 
-	const upstream = await fetch(MAL_TOKEN_URL, { method: 'POST', body: form });
+	let upstream: Response;
+	try {
+		upstream = await fetch(MAL_TOKEN_URL, {
+			method: 'POST', body: form, redirect: 'manual', signal: AbortSignal.timeout(12_000),
+		});
+	} catch {
+		return trackerBrowserError('mal_token_unavailable', 502);
+	}
+	if (upstream.status >= 300 && upstream.status < 400) {
+		return trackerBrowserError('mal_token_unavailable', 502);
+	}
 
 	return new Response(await upstream.text(), {
 		status: upstream.status,
 		headers: {
-			...corsHeaders,
+			...authResponseHeaders,
 			'Content-Type': upstream.headers.get('Content-Type') ?? 'application/json',
 		},
 	});
+}
+
+// MAL does not provide browser CORS. Relay only the routes MiruShin uses, with
+// the caller's own MAL bearer. Never accept a host or follow upstream redirects.
+async function malApi(request: Request, payload: Record<string, unknown>): Promise<Response> {
+	const bearer = request.headers.get('Authorization');
+	if (!bearer || !/^Bearer [\w.~+\/-]{1,8192}={0,2}$/.test(bearer)) {
+		return trackerBrowserError('missing_mal_bearer', 401);
+	}
+	const { method, path, form } = payload;
+	if (typeof path !== 'string' || path.length > 8192 || !/^\/(?:users|anime|manga)(?:[/?]|$)/.test(path) || path.includes('#')) {
+		return trackerBrowserError('invalid_mal_endpoint', 400);
+	}
+	const endpoint = new URL(MAL_API_URL + path);
+	const read = /^\/v2\/(?:users\/@me(?:\/(?:animelist|mangalist))?|anime\/(?:[1-9]\d*|ranking|season\/[1-9]\d{3}\/(?:winter|spring|summer|fall))|manga\/(?:[1-9]\d*|ranking))$/.test(endpoint.pathname);
+	const catalogSearch = endpoint.pathname === '/v2/anime' || endpoint.pathname === '/v2/manga';
+	const write = /^\/v2\/(?:anime|manga)\/[1-9]\d*\/my_list_status$/.test(endpoint.pathname);
+	if (!(method === 'GET' && (read || catalogSearch)) && !(write && (method === 'PATCH' || method === 'DELETE'))) {
+		return trackerBrowserError('invalid_mal_endpoint', 400);
+	}
+	let body: URLSearchParams | undefined;
+	if (method === 'PATCH') {
+		if (!form || typeof form !== 'object' || Array.isArray(form)) return trackerBrowserError('invalid_mal_form', 400);
+		body = new URLSearchParams();
+		for (const [name, value] of Object.entries(form)) {
+			if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+				return trackerBrowserError('invalid_mal_form', 400);
+			}
+			body.set(name, String(value));
+		}
+		if (body.toString().length > 32_768) return trackerBrowserError('invalid_mal_form', 400);
+	}
+	try {
+		const upstream = await fetch(endpoint, {
+			method: method as string, body, headers: { Authorization: bearer, Accept: 'application/json' },
+			redirect: 'manual', signal: AbortSignal.timeout(15_000),
+		});
+		if (upstream.status === 204) return new Response(null, { status: 204, headers: authResponseHeaders });
+		if (upstream.status >= 300 && upstream.status < 400) return trackerBrowserError('mal_api_unavailable', 502);
+		if (!upstream.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')) {
+			return trackerBrowserError('mal_api_unavailable', upstream.status === 401 ? 401 : 502);
+		}
+		return new Response(upstream.body, {
+			status: upstream.status, headers: { ...authResponseHeaders, 'Content-Type': 'application/json' },
+		});
+	} catch {
+		return trackerBrowserError('mal_api_unavailable', 502);
+	}
 }
 
 async function shikimoriToken(payload: Record<string, unknown>, env: Env): Promise<Response> {
@@ -615,41 +758,32 @@ function aniListBrowserProofCookie(state: string, value: string, maxAge: number)
 }
 
 function aniListCallbackPage(): Response {
-	const nonce = crypto.randomUUID();
-	return new Response(
-		'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">' +
-		'<title>MiruShin · AniList</title><p id="status">Finishing sign-in…</p><script nonce="' + nonce + '">' +
-		'const fragment = new URLSearchParams(location.hash.slice(1));' +
-		'const query = new URLSearchParams(location.search);' +
-		'history.replaceState(null, "", location.pathname);' +
-		'const state = fragment.get("state") || query.get("state");' +
-		'const token = fragment.get("access_token");' +
-		'const error = fragment.get("error") || query.get("error");' +
-		'const expiry = Number(fragment.get("expires_in"));' +
-		'const failed = () => document.getElementById("status").textContent = "AniList sign-in could not finish. Start again in MiruShin.";' +
-		'if (state && (token || error)) {' +
-		'  fetch(location.pathname, {method:"POST", headers:{"Content-Type":"application/json"},' +
-		'    body:JSON.stringify({state, access_token:token, expires_in:expiry, denied:!!error})})' +
-		'    .then(result => { if (result.ok) location.replace("/anilist/complete"); else failed(); }).catch(failed);' +
-		'} else failed();' +
-		'</script></html>',
-		{
-			headers: {
-				'Cache-Control': 'no-store',
-				'Referrer-Policy': 'no-referrer',
-				'Content-Type': 'text/html; charset=utf-8',
-				'Content-Security-Policy': "default-src 'none'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; script-src 'nonce-" + nonce + "'",
-			},
-		},
-	);
+	return trackerLoginPage('AniList', 'waiting', { script: `
+		const fragment = new URLSearchParams(location.hash.slice(1));
+		const query = new URLSearchParams(location.search);
+		history.replaceState(null, "", location.pathname);
+		const state = fragment.get("state") || query.get("state");
+		const token = fragment.get("access_token");
+		const error = fragment.get("error") || query.get("error");
+		const expiry = Number(fragment.get("expires_in"));
+		const failed = () => location.replace("/anilist/complete?status=error");
+		if (state && (token || error)) {
+			fetch(location.pathname, {method:"POST", headers:{"Content-Type":"application/json"},
+				body:JSON.stringify({state, access_token:token, expires_in:expiry, denied:!!error})})
+				.then(result => {
+					if (result.ok) location.replace("/anilist/complete" + (error ? "?status=denied" : ""));
+					else failed();
+				}).catch(failed);
+		} else failed();
+	` });
 }
 
 async function anilistRoute(request: Request, url: URL, env: Env): Promise<Response> {
 	if (request.method === 'GET' && url.pathname === '/anilist/complete') {
-		return new Response(
-			'<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>MiruShin · AniList</title><p>Return to MiruShin to finish signing in. You can close this tab.</p></html>',
-			{ headers: { ...authResponseHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" } },
-		);
+		const tracker = url.searchParams.get('tracker');
+		const provider = tracker === 'Shikimori' || tracker === 'MyAnimeList' ? tracker : 'AniList';
+		const status = url.searchParams.get('status');
+		return trackerLoginPage(provider, status === 'error' || status === 'denied' ? status : 'success');
 	}
 	if (!aniListConfigured(env)) {
 		return Response.json({ error: 'anilist_not_configured' }, { status: 503, headers: authResponseHeaders });
@@ -774,7 +908,11 @@ export default {
 
 		const payload = body as Record<string, unknown>;
 
-		if (url.pathname === '/mal/token') return malToken(payload, env);
+		if (url.pathname === '/mal/token') {
+			if (payload.action === 'browser_login') return malBrowserToken(payload, env);
+			if (payload.action === 'api') return malApi(request, payload);
+			return malToken(payload, env);
+		}
 		if (payload.provider === 'google') {
 			if (payload.action === 'device_code') return googleDeviceCode(payload, env);
 			if (payload.action === 'token') return googleToken(payload, env);

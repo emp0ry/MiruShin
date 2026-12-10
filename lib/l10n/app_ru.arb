@@ -1889,5 +1889,12 @@
   "Shikimori sign-in expired. Open the browser again.": "Сеанс входа в Shikimori истёк. Откройте браузер снова.",
   "Shikimori browser sign-in is unavailable.": "Вход в Shikimori через браузер недоступен.",
   "Could not connect your Shikimori account.": "Не удалось подключить аккаунт Shikimori.",
-  "Open Google in your browser to connect Drive.": "Откройте Google в браузере, чтобы подключить Drive."
+  "Open Google in your browser to connect Drive.": "Откройте Google в браузере, чтобы подключить Drive.",
+  "Connect to {provider}": "Подключение к {provider}",
+  "Approve access in the browser, then return to MiruShin.": "Разрешите доступ в браузере, затем вернитесь в MiruShin.",
+  "Sign-in was declined.": "Вход отменён.",
+  "Sign-in expired. Close this dialog and connect again.": "Сеанс входа истёк. Закройте окно и подключитесь снова.",
+  "Browser sign-in is unavailable.": "Вход через браузер недоступен.",
+  "Could not complete sign-in.": "Не удалось завершить вход.",
+  "Could not connect to MyAnimeList.": "Не удалось подключить MyAnimeList."
 }

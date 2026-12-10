@@ -1377,27 +1377,25 @@ class _TrackerConnectionsSection extends ConsumerWidget {
                 })
               : context.t('No active AniList account'),
           subtitle: context.t(
-            kIsWeb
-                ? 'Your Shikimori connection switches with this AniList account.'
-                : 'MAL and Shikimori connections belong to this AniList account and switch with it.',
+            'MAL and Shikimori connections belong to this AniList account and switch with it.',
           ),
         ),
         const SizedBox(height: AppSpacing.xl),
-        if (!kIsWeb) ...<Widget>[
-          SettingsRow(
-            title: 'MyAnimeList',
-            subtitle: settings.hasMalSession
-                ? (settings.malViewerName ?? context.t('Connected'))
-                : context.t('Not connected'),
-            trailing: _TrackerConnectButton(
-              connected: settings.hasMalSession,
-              onConnect: () => loginMal(context, ref),
-              onDisconnect: () async {
-                await controller.disconnectMal();
-                ref.invalidate(trackerAnimeListProvider);
-              },
-            ),
+        SettingsRow(
+          title: 'MyAnimeList',
+          subtitle: settings.hasMalSession
+              ? (settings.malViewerName ?? context.t('Connected'))
+              : context.t('Not connected'),
+          trailing: _TrackerConnectButton(
+            connected: settings.hasMalSession,
+            onConnect: () => loginMal(context, ref),
+            onDisconnect: () async {
+              await controller.disconnectMal();
+              ref.invalidate(trackerAnimeListProvider);
+            },
           ),
+        ),
+        if (!kIsWeb) ...<Widget>[
           SettingsRow(
             title: context.t('Use custom MyAnimeList credentials'),
             trailing: CompactSwitch(
@@ -1647,7 +1645,7 @@ class _AccountCard extends StatelessWidget {
               FilledButton.icon(
                 onPressed: onSignIn,
                 icon: const Icon(Icons.login_rounded, size: 18),
-                label: Text(context.t('Sign in')),
+                label: Text(context.t(kIsWeb ? 'Connect' : 'Sign in')),
               ),
             if (onSync != null)
               IconButton(

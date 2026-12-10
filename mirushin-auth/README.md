@@ -152,6 +152,8 @@ npx wrangler secret put SHIKIMORI_CLIENT_ID
 npx wrangler secret put SHIKIMORI_CLIENT_SECRET
 npx wrangler secret put MAL_CLIENT_ID_DESKTOP
 npx wrangler secret put MAL_CLIENT_ID_MOBILE
+npx wrangler secret put MAL_CLIENT_ID_WEB
+npx wrangler secret put MAL_CLIENT_SECRET_WEB
 npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
 npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET
 ```
@@ -207,6 +209,7 @@ Configure OAuth apps with these redirect URLs:
 - Google Web client (web browser and Android TV QR handoff): `https://auth.emp0ry.com/callback`
 - MAL desktop app: `http://localhost:28373/token`
 - MAL mobile app: `app://mirushin/auth`
+- MAL web app (also used by browser builds on localhost): `https://auth.emp0ry.com/callback`. Register it as a Web client in MyAnimeList.
 
 Register the AniList browser client separately so that the existing native and
 desktop redirects stay usable. Set `ANILIST_CLIENT_ID` and

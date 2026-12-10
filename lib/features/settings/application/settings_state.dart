@@ -249,7 +249,7 @@ class SettingsState {
   /// The MAL client id used for OAuth. MAL client ids are not bundled in public
   /// builds, so users must enable custom credentials and provide their own.
   String effectiveMalClientId({required bool isMobile}) {
-    if (malUseCustomCredentials) {
+    if (!kIsWeb && malUseCustomCredentials) {
       return (isMobile ? malCustomClientIdMobile : malCustomClientIdDesktop)
           .trim();
     }
@@ -271,7 +271,7 @@ class SettingsState {
   }
 
   bool get hasMalSession {
-    return !kIsWeb && malAccessToken.trim().isNotEmpty && malViewerId != null;
+    return malAccessToken.trim().isNotEmpty && malViewerId != null;
   }
 
   bool get hasShikimoriSession {
@@ -279,10 +279,10 @@ class SettingsState {
   }
 
   bool get malConfigured =>
-      !kIsWeb &&
-      (!malUseCustomCredentials ||
-          effectiveMalClientId(isMobile: false).isNotEmpty ||
-          effectiveMalClientId(isMobile: true).isNotEmpty);
+      kIsWeb ||
+      !malUseCustomCredentials ||
+      effectiveMalClientId(isMobile: false).isNotEmpty ||
+      effectiveMalClientId(isMobile: true).isNotEmpty;
 
   bool get shikimoriConfigured =>
       kIsWeb ||
@@ -1487,7 +1487,9 @@ class SettingsController extends Notifier<SettingsState> {
     final String clientId = state.effectiveMalClientId(
       isMobile: _isMobilePlatform,
     );
-    if (state.malUseCustomCredentials && clientId.isEmpty) return null;
+    if (!kIsWeb && state.malUseCustomCredentials && clientId.isEmpty) {
+      return null;
+    }
     if (refresh.isEmpty) return null;
     try {
       final OAuthTokenBundle tokens = await MalOAuthService().refresh(

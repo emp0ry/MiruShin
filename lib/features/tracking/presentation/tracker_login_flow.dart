@@ -19,6 +19,7 @@ import '../data/oauth_token_bundle.dart';
 import '../data/shikimori_api_client.dart';
 import '../data/shikimori_oauth_service.dart';
 import '../domain/tracker_models.dart';
+import 'browser_tracker_login_dialog.dart';
 import 'oauth_code_webview_page.dart';
 
 bool get _isMobile =>
@@ -29,14 +30,13 @@ bool get _isMobile =>
 /// Launches the MyAnimeList OAuth2 (authorization code + PKCE) flow and, on
 /// success, stores the tokens and refreshes the tracker library.
 Future<void> loginMal(BuildContext context, WidgetRef ref) async {
-  if (kIsWeb) return;
   final SettingsController controller = ref.read(settingsProvider.notifier);
   final SettingsState settings = ref.read(settingsProvider);
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
   final String clientId = settings.effectiveMalClientId(isMobile: _isMobile);
   final String canceledMessage = context.t('Login canceled or failed.');
 
-  if (settings.malUseCustomCredentials && clientId.isEmpty) {
+  if (!kIsWeb && settings.malUseCustomCredentials && clientId.isEmpty) {
     messenger.showSnackBar(
       SnackBar(
         content: Text(context.t('Configure a MyAnimeList client ID first.')),
@@ -45,38 +45,52 @@ Future<void> loginMal(BuildContext context, WidgetRef ref) async {
     return;
   }
 
-  final String verifier = MalOAuthService.generateCodeVerifier();
-  final String redirectUri = _isMobile
-      ? AppConstants.trackerMobileRedirectUri
-      : AppConstants.malDesktopRedirectUri;
-  final String oauthState = _newOAuthState('mal');
-  final MalOAuthService service = MalOAuthService();
-  final Uri authUri = service.buildAuthorizeUri(
-    clientId: clientId,
-    codeChallenge: verifier,
-    redirectUri: redirectUri,
-    state: oauthState,
-  );
-
   try {
-    final OAuthCodeResult? result = await _obtainAuthCode(
-      context: context,
-      authUri: authUri,
-      redirectUri: redirectUri,
-      desktopPort: AppConstants.malDesktopCallbackPort,
-      title: context.t('MyAnimeList Login'),
-      expectedState: oauthState,
-    );
-    if (result == null) {
-      messenger.showSnackBar(SnackBar(content: Text(canceledMessage)));
-      return;
+    final OAuthTokenBundle tokens;
+    if (kIsWeb) {
+      final result = await _loginTrackerOnWeb(
+        context,
+        provider: 'MyAnimeList',
+        authorizeUrl: AppConstants.malAuthorizeProxyUrl,
+        tokenUrl: AppConstants.malTokenProxyUrl,
+        tokenFields: const {'action': 'browser_login'},
+        statePrefix: 'mal_web_',
+      );
+      if (result == null || !context.mounted) return;
+      tokens = result;
+    } else {
+      final String verifier = MalOAuthService.generateCodeVerifier();
+      final String redirectUri = _isMobile
+          ? AppConstants.trackerMobileRedirectUri
+          : AppConstants.malDesktopRedirectUri;
+      final String oauthState = _newOAuthState('mal');
+      final MalOAuthService service = MalOAuthService();
+      final Uri authUri = service.buildAuthorizeUri(
+        clientId: clientId,
+        codeChallenge: verifier,
+        redirectUri: redirectUri,
+        state: oauthState,
+      );
+
+      final OAuthCodeResult? result = await _obtainAuthCode(
+        context: context,
+        authUri: authUri,
+        redirectUri: redirectUri,
+        desktopPort: AppConstants.malDesktopCallbackPort,
+        title: context.t('MyAnimeList Login'),
+        expectedState: oauthState,
+      );
+      if (result == null) {
+        messenger.showSnackBar(SnackBar(content: Text(canceledMessage)));
+        return;
+      }
+      tokens = await service.exchangeCode(
+        clientId: clientId,
+        code: result.code,
+        codeVerifier: verifier,
+        redirectUri: redirectUri,
+      );
     }
-    final OAuthTokenBundle tokens = await service.exchangeCode(
-      clientId: clientId,
-      code: result.code,
-      codeVerifier: verifier,
-      redirectUri: redirectUri,
-    );
     final TrackerViewer viewer = await MalApiClient(
       accessToken: tokens.accessToken,
     ).fetchViewer();
@@ -92,16 +106,10 @@ Future<void> loginMal(BuildContext context, WidgetRef ref) async {
         ),
       ),
     );
-  } catch (error) {
+  } catch (_) {
     if (!context.mounted) return;
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          context.tf('MyAnimeList login failed: {error}', <String, Object?>{
-            'error': error,
-          }),
-        ),
-      ),
+      SnackBar(content: Text(context.t('Could not connect to MyAnimeList.'))),
     );
   }
 }
@@ -140,9 +148,13 @@ Future<void> loginShikimori(BuildContext context, WidgetRef ref) async {
   try {
     final OAuthTokenBundle tokens;
     if (kIsWeb) {
-      final result = await showDialog<OAuthTokenBundle>(
-        context: context,
-        builder: (_) => const _ShikimoriBrowserLoginDialog(),
+      final result = await _loginTrackerOnWeb(
+        context,
+        provider: 'Shikimori',
+        authorizeUrl: AppConstants.shikimoriAuthorizeProxyUrl,
+        tokenUrl: AppConstants.shikimoriTokenProxyUrl,
+        tokenFields: const {'provider': 'shikimori', 'action': 'browser_login'},
+        statePrefix: 'shikimori_web_',
       );
       if (result == null || !context.mounted) return;
       tokens = result;
@@ -232,102 +244,34 @@ Future<void> loginShikimori(BuildContext context, WidgetRef ref) async {
   }
 }
 
-class _ShikimoriBrowserLoginDialog extends StatefulWidget {
-  const _ShikimoriBrowserLoginDialog();
-
-  @override
-  State<_ShikimoriBrowserLoginDialog> createState() =>
-      _ShikimoriBrowserLoginDialogState();
-}
-
-class _ShikimoriBrowserLoginDialogState
-    extends State<_ShikimoriBrowserLoginDialog> {
-  CancelToken? _request;
-  String? _error;
-
-  Future<void> _openBrowser() async {
-    final handoff = BrowserOAuthHandoff(
-      authorizeUrl: Uri.parse(AppConstants.shikimoriAuthorizeProxyUrl),
-      tokenUrl: Uri.parse(AppConstants.shikimoriTokenProxyUrl),
-      tokenFields: const {'provider': 'shikimori', 'action': 'browser_login'},
-      statePrefix: 'shikimori_web_',
-    );
-    final request = CancelToken();
-    setState(() {
-      _request = request;
-      _error = null;
-    });
-    try {
-      final launched = await launchUrl(
-        handoff.authorizeUri,
-        mode: LaunchMode.externalApplication,
-        webOnlyWindowName: '_blank',
-      );
-      if (!launched) {
-        if (mounted) setState(() => _error = 'Could not open the browser.');
-        return;
-      }
+Future<OAuthTokenBundle?> _loginTrackerOnWeb(
+  BuildContext context, {
+  required String provider,
+  required String authorizeUrl,
+  required String tokenUrl,
+  required Map<String, String> tokenFields,
+  required String statePrefix,
+}) {
+  final handoff = BrowserOAuthHandoff(
+    authorizeUrl: Uri.parse(authorizeUrl),
+    tokenUrl: Uri.parse(tokenUrl),
+    tokenFields: tokenFields,
+    statePrefix: statePrefix,
+  );
+  return openBrowserTrackerLogin(
+    context,
+    provider: provider,
+    authorizeUri: handoff.authorizeUri,
+    waitForLogin: (request) async {
       final tokens = OAuthTokenBundle.fromTokenResponse(
         await handoff.waitForToken(request),
       );
       if (tokens.accessToken.isEmpty) {
         throw const BrowserOAuthHandoffException();
       }
-      if (mounted) Navigator.of(context).pop(tokens);
-    } on BrowserOAuthHandoffException catch (error) {
-      if (!mounted) return;
-      setState(
-        () => _error = switch (error) {
-          BrowserOAuthHandoffException(denied: true) =>
-            'Shikimori sign-in was declined.',
-          BrowserOAuthHandoffException(expired: true) =>
-            'Shikimori sign-in expired. Open the browser again.',
-          BrowserOAuthHandoffException(unavailable: true) =>
-            'Shikimori browser sign-in is unavailable.',
-          _ => 'Could not connect your Shikimori account.',
-        },
-      );
-    } on Object {
-      if (mounted) {
-        setState(() => _error = 'Could not connect your Shikimori account.');
-      }
-    } finally {
-      if (mounted) setState(() => _request = null);
-    }
-  }
-
-  @override
-  void dispose() {
-    _request?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final waiting = _request != null;
-    return AlertDialog(
-      title: Text(context.t('Shikimori Login')),
-      content: Text(
-        context.t(
-          _error ??
-              (waiting
-                  ? 'Waiting for Shikimori. Return to MiruShin after approving access.'
-                  : 'Open Shikimori in your browser to connect your account.'),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(context.t('Cancel')),
-        ),
-        FilledButton.icon(
-          onPressed: waiting ? null : _openBrowser,
-          icon: const Icon(Icons.open_in_new_rounded),
-          label: Text(context.t('Open login page')),
-        ),
-      ],
-    );
-  }
+      return tokens;
+    },
+  );
 }
 
 /// Obtains an authorization `code` using the platform-appropriate flow.
@@ -336,7 +280,6 @@ class _ShikimoriBrowserLoginDialogState
 ///   [oobCodePathPrefix] is set).
 /// - Desktop (MAL, Shikimori): localhost callback server on [desktopPort]. For
 ///   Shikimori the Worker callback page forwards the code to that listener.
-/// - Web: manual URL/code paste.
 Future<OAuthCodeResult?> _obtainAuthCode({
   required BuildContext context,
   required Uri authUri,
@@ -350,7 +293,7 @@ Future<OAuthCodeResult?> _obtainAuthCode({
 }) async {
   final bool oob = oobCodePathPrefix != null;
   OAuthCodeResult? result;
-  if (kIsWeb || manualCodeEntry || (oob && !_isMobile)) {
+  if (manualCodeEntry || (oob && !_isMobile)) {
     result = await _pasteCodeOnWeb(
       context,
       authUri,

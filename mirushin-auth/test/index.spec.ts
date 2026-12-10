@@ -14,6 +14,8 @@ const baseEnv = {
 	SHIKIMORI_USER_AGENT: 'MiruShin',
 	MAL_CLIENT_ID_DESKTOP: 'mal-desktop',
 	MAL_CLIENT_ID_MOBILE: 'mal-mobile',
+	MAL_CLIENT_ID_WEB: 'mal-web',
+	MAL_CLIENT_SECRET_WEB: 'mal-web-secret',
 	GOOGLE_DESKTOP_CLIENT_ID: 'google-desktop-client',
 	GOOGLE_DESKTOP_CLIENT_SECRET: 'google-desktop-secret',
 	GOOGLE_WEB_CLIENT_ID: 'google-web-client',
@@ -147,9 +149,11 @@ describe('mirushin-auth worker', () => {
 		const callback = '/callback?' + new URLSearchParams({ state, code: 'example-code' });
 		expect((await fetchWorker(callback, {}, { proof: false })).status).toBe(403);
 		const accepted = await fetchWorker(callback, { headers: { Cookie: cookie.split(';')[0] } }, { proof: false });
-		expect(accepted.status).toBe(200);
+		expect(accepted.status).toBe(303);
 		expect(accepted.headers.get('set-cookie')).toContain('Max-Age=0');
-		expect(await accepted.text()).not.toContain('example-code');
+		const location = accepted.headers.get('location')!;
+		expect(location).not.toContain('example-code');
+		expect(await (await fetchWorker(location, {}, { proof: false })).text()).toContain('Access approved');
 		expect((await redeem('b'.repeat(43))).status).toBe(403);
 		fetchMock.get('https://shikimori.io').intercept({ path: '/oauth/token', method: 'POST' })
 			.reply(200, { access_token: 'example-access', refresh_token: 'example-refresh', expires_in: 3600 });
@@ -279,6 +283,60 @@ describe('mirushin-auth worker', () => {
 		expect(location.pathname).toBe('/v1/oauth2/authorize');
 		expect(location.searchParams.get('client_id')).toBe('mal-mobile');
 		expect(location.searchParams.get('redirect_uri')).toBe('app://mirushin/auth');
+	});
+
+	it('completes browser MAL authorization with separate verifiers and the registered redirect', async () => {
+		const state = 'mal_web_' + 'm'.repeat(43);
+		const verifier = 'v'.repeat(43);
+		const start = await fetchWorker('/mal/authorize?' + new URLSearchParams({ state, challenge: await pkceChallenge(verifier) }));
+		expect(start.status).toBe(302);
+		const destination = new URL(start.headers.get('location')!);
+		expect(destination.origin).toBe('https://myanimelist.net');
+		expect(destination.searchParams.get('client_id')).toBe('mal-web');
+		expect(destination.searchParams.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
+		expect(destination.searchParams.get('code_challenge_method')).toBe('plain');
+		const malVerifier = destination.searchParams.get('code_challenge');
+		expect(malVerifier).not.toBe(verifier);
+		const callbackUrl = '/callback?' + new URLSearchParams({ state, code: 'test-code' });
+		expect((await fetchWorker(callbackUrl, {}, { proof: false })).status).toBe(403);
+		const accepted = await fetchWorker(callbackUrl, {
+			headers: { Cookie: start.headers.get('set-cookie')!.split(';')[0] },
+		}, { proof: false });
+		expect(accepted.status).toBe(303);
+		expect(accepted.headers.get('location')).toBe('/anilist/complete?tracker=MyAnimeList');
+		const post = (proof: string) => fetchWorker('/mal/token', {
+			method: 'POST', body: JSON.stringify({ action: 'browser_login', state, verifier: proof }),
+		});
+		expect((await post(malVerifier!)).status).toBe(403);
+		fetchMock.get('https://myanimelist.net').intercept({
+			path: '/v1/oauth2/token', method: 'POST',
+			body: (body) => {
+				const form = new URLSearchParams(body);
+				expect(form.get('client_secret')).toBe('mal-web-secret');
+				expect(form.get('code_verifier')).toBe(malVerifier);
+				expect(form.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
+				return true;
+			},
+		}).reply(200, { access_token: 'test-access', expires_in: 3600 }, { headers: { 'content-type': 'application/json' } });
+		expect(await (await post(verifier)).json()).toMatchObject({ access_token: 'test-access' });
+		expect((await post(verifier)).status).toBe(410);
+	});
+
+	it('relays the browser MAL profile with CORS and rejects arbitrary endpoints and methods', async () => {
+		const api = (method: string, path: string) => fetchWorker('/mal/token', {
+			method: 'POST', headers: { Authorization: 'Bearer fixture-bearer', Origin: 'http://127.0.0.1:18987' },
+			body: JSON.stringify({ action: 'api', method, path }),
+		});
+		fetchMock.get('https://api.myanimelist.net').intercept({
+			path: '/v2/users/@me?fields=id', method: 'GET', headers: { Authorization: 'Bearer fixture-bearer' },
+		}).reply(200, { id: 123 }, { headers: { 'content-type': 'application/json' } });
+		const profile = await api('GET', '/users/@me?fields=id');
+		expect(profile.headers.get('access-control-allow-origin')).toBe('*');
+		expect(profile.headers.get('cache-control')).toBe('no-store');
+		expect(await profile.json()).toEqual({ id: 123 });
+		expect((await api('GET', 'https://example.org/users/@me')).status).toBe(400);
+		expect((await api('GET', '/users/@me/../../oauth/token')).status).toBe(400);
+		expect((await api('DELETE', '/users/@me')).status).toBe(400);
 	});
 
 	it('exchanges a desktop Google code with server-side credentials and fixed redirect', async () => {

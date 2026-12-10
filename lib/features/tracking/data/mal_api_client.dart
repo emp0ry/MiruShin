@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/network/auth_worker_proof.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/network/request_cancellation_scope.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -657,23 +659,24 @@ class MalApiClient {
     bool publicCatalogRead = false,
   }) async {
     try {
-      Future<Response<dynamic>> send(CancelToken? token) =>
-          _dio.request<dynamic>(
-            path,
-            cancelToken: token,
-            data: data,
-            queryParameters: queryParameters,
-            options: Options(
-              method: method,
-              contentType: contentType,
-              headers: <String, String>{
-                if (publicCatalogRead && _catalogClientId.isNotEmpty)
-                  'X-MAL-CLIENT-ID': _catalogClientId
-                else if (_accessToken.trim().isNotEmpty)
-                  'Authorization': 'Bearer $_accessToken',
-              },
-            ),
-          );
+      Future<Response<dynamic>> send(CancelToken? token) => kIsWeb
+          ? _requestOnWeb(method, path, data, queryParameters, token)
+          : _dio.request<dynamic>(
+              path,
+              cancelToken: token,
+              data: data,
+              queryParameters: queryParameters,
+              options: Options(
+                method: method,
+                contentType: contentType,
+                headers: <String, String>{
+                  if (publicCatalogRead && _catalogClientId.isNotEmpty)
+                    'X-MAL-CLIENT-ID': _catalogClientId
+                  else if (_accessToken.trim().isNotEmpty)
+                    'Authorization': 'Bearer $_accessToken',
+                },
+              ),
+            );
       final scope =
           cancellationScope ??
           (cancelToken == null
@@ -706,6 +709,47 @@ class MalApiClient {
       }
       rethrow;
     }
+  }
+
+  Future<Response<dynamic>> _requestOnWeb(
+    String method,
+    String path,
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+    CancelToken? cancelToken,
+  ) {
+    final uri = Uri.parse(path);
+    final upstream = Uri.parse(AppConstants.malApiBaseUrl);
+    if (uri.hasAuthority && uri.origin != upstream.origin) {
+      throw const FormatException('Unexpected MAL pagination host.');
+    }
+    final endpoint = uri.hasAuthority
+        ? uri.path.replaceFirst(RegExp(r'^/v2/'), '/')
+        : uri.path;
+    final target = Uri(
+      path: endpoint,
+      queryParameters: {
+        ...uri.queryParameters,
+        for (final entry in (queryParameters ?? {}).entries)
+          if (entry.value != null) entry.key: entry.value.toString(),
+      },
+    );
+    return _dio.post<dynamic>(
+      AppConstants.malTokenProxyUrl,
+      data: {
+        'action': 'api',
+        'method': method,
+        'path': target.toString(),
+        'form': ?data,
+      },
+      options: Options(
+        headers: {
+          ...AuthWorkerProof.headers(),
+          'Authorization': 'Bearer $_accessToken',
+        },
+      ),
+      cancelToken: cancelToken,
+    );
   }
 
   static int _int(Object? value) {
