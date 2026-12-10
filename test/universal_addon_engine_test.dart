@@ -328,6 +328,10 @@ void main() {
       final Uri url = addonManifestUri(
         'stremio://test.example/private%2Fvalue/manifest.json?key=redacted',
       );
+      expect(
+        addonConfigureUri(url).toString(),
+        'https://test.example/private%2Fvalue/configure?key=redacted',
+      );
       await client.resource(
         manifest: url,
         type: 'movie',

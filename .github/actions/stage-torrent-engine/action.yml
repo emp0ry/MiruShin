@@ -10,8 +10,11 @@ runs:
     - uses: actions/setup-node@v6
       with:
         node-version: '22.24.0'
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.12'
     - name: Stage and test the bundled runtime
       shell: bash
       env:
         MIRUSHIN_TORRENT_BUNDLE: ${{ inputs.bundle }}
-      run: python3 tool/addon-torrent-companion/stage.py "$MIRUSHIN_TORRENT_BUNDLE"
+      run: python tool/addon-torrent-companion/stage.py "$MIRUSHIN_TORRENT_BUNDLE"
