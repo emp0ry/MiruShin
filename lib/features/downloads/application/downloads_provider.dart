@@ -96,6 +96,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   }
 
   Future<void> _init() async {
+    if (kIsWeb) return;
     _rootPath = await _store.rootPath();
     final List<DownloadedEpisode> loaded = await _store.load();
     // Anything left mid-flight from a previous run is re-queued so it resumes
