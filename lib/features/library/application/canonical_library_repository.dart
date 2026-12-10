@@ -5171,42 +5171,47 @@ class CanonicalLibraryRepository {
 
   Stream<List<LocalMediaFavoriteState>> watchFavorites() =>
       Stream<void>.fromFuture(initialize()).asyncExpand(
-        (_) =>
-            (database.select(database.legacyBucketRecords)
-                  ..where((table) => table.bucket.equals('tracking.favorites')))
-                .watch()
-                .map(
-                  (rows) => rows.isEmpty
-                      ? <LocalMediaFavoriteState>[]
-                      : _jsonList(rows.single.valueJson)
-                            .whereType<Map>()
-                            .map(
-                              (value) => LocalMediaFavoriteState.fromJson(
-                                Map<String, dynamic>.from(value),
-                              ),
-                            )
-                            .toList(),
-                ),
+        (_) => database
+            .trackReadStream(
+              (database.select(database.legacyBucketRecords)..where(
+                    (table) => table.bucket.equals('tracking.favorites'),
+                  ))
+                  .watch(),
+            )
+            .map(
+              (rows) => rows.isEmpty
+                  ? <LocalMediaFavoriteState>[]
+                  : _jsonList(rows.single.valueJson)
+                        .whereType<Map>()
+                        .map(
+                          (value) => LocalMediaFavoriteState.fromJson(
+                            Map<String, dynamic>.from(value),
+                          ),
+                        )
+                        .toList(),
+            ),
       );
 
   Stream<List<UserMediaState>> watchTrackingStates() =>
       Stream<void>.fromFuture(initialize()).asyncExpand(
-        (_) =>
-            (database.select(database.canonicalLibraryRecords)
-                  ..where((table) => table.inLibrary.equals(true)))
-                .watch()
-                .distinct((left, right) {
-                  if (left.length != right.length) return false;
-                  for (int index = 0; index < left.length; index++) {
-                    if (left[index].localId != right[index].localId ||
-                        left[index].canonicalStateJson !=
-                            right[index].canonicalStateJson) {
-                      return false;
-                    }
-                  }
-                  return true;
-                })
-                .asyncMap(_decodeTrackingRows),
+        (_) => database
+            .trackReadStream(
+              (database.select(
+                database.canonicalLibraryRecords,
+              )..where((table) => table.inLibrary.equals(true))).watch(),
+            )
+            .distinct((left, right) {
+              if (left.length != right.length) return false;
+              for (int index = 0; index < left.length; index++) {
+                if (left[index].localId != right[index].localId ||
+                    left[index].canonicalStateJson !=
+                        right[index].canonicalStateJson) {
+                  return false;
+                }
+              }
+              return true;
+            })
+            .asyncMap(_decodeTrackingRows),
       );
 
   Future<void> _setFavoriteLocked({
@@ -5711,7 +5716,7 @@ class CanonicalLibraryRepository {
                   table.target.equals('drive') &
                   table.state.isIn(const <String>['pending', 'retry']),
             );
-          return query.watch();
+          return database.trackReadStream(query.watch());
         })
         .map((List<OutboxDeliveryRecord> rows) => rows.length)
         .distinct();
@@ -7564,7 +7569,7 @@ class CanonicalLibraryRepository {
       ..orderBy(<OrderClauseGenerator<LibraryConflictRecords>>[
         (LibraryConflictRecords table) => OrderingTerm.desc(table.createdAtMs),
       ]);
-    return query.watch().asyncMap((rows) async {
+    return database.trackReadStream(query.watch()).asyncMap((rows) async {
       final media = rows.isEmpty
           ? const <CanonicalMediaRecord>[]
           : await (database.select(database.canonicalMediaRecords)..where(
@@ -7987,7 +7992,9 @@ class CanonicalLibraryRepository {
         database.outboxDeliveryRecords,
       },
     );
-    return trigger.watch().asyncMap((List<QueryRow> _) async {
+    return database.trackReadStream(trigger.watch()).asyncMap((
+      List<QueryRow> _,
+    ) async {
       final List<LibraryOperationRecord> rows =
           await (database.select(database.libraryOperationRecords)
                 ..where(
@@ -8328,24 +8335,26 @@ class CanonicalLibraryRepository {
         database.providerBindingRecords,
       },
     );
-    yield* query.watch().map(
-      (rows) => {
-        for (final row in rows)
-          (
-            row.read<int>('season_number'),
-            row.read<double>('episode_number'),
-          ): CanonicalEpisodeProgress(
-            positionSeconds: row.read<int>('position_seconds'),
-            durationSeconds: row.readNullable<int>('duration_seconds'),
-            updatedAt: DateTime.fromMillisecondsSinceEpoch(
-              row.read<int>('updated_at_ms'),
-              isUtc: true,
-            ),
-            completed: row.read<bool>('completed'),
-            watchCycle: row.read<int>('watch_cycle'),
-          ),
-      },
-    );
+    yield* database
+        .trackReadStream(query.watch())
+        .map(
+          (rows) => {
+            for (final row in rows)
+              (
+                row.read<int>('season_number'),
+                row.read<double>('episode_number'),
+              ): CanonicalEpisodeProgress(
+                positionSeconds: row.read<int>('position_seconds'),
+                durationSeconds: row.readNullable<int>('duration_seconds'),
+                updatedAt: DateTime.fromMillisecondsSinceEpoch(
+                  row.read<int>('updated_at_ms'),
+                  isUtc: true,
+                ),
+                completed: row.read<bool>('completed'),
+                watchCycle: row.read<int>('watch_cycle'),
+              ),
+          },
+        );
   }
 
   Future<void> saveEpisodeProgress({

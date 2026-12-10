@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 
 import 'canonical_library_database_open.dart';
@@ -259,6 +261,51 @@ class CanonicalLibraryDatabase extends _$CanonicalLibraryDatabase {
                legacyDatabaseName: legacyDatabaseName,
              ),
        );
+
+  final _readSubscriptions = <StreamSubscription<Object?>, void Function()>{};
+  bool _closingReads = false;
+  Future<void>? _closeFuture;
+
+  /// A covered route may keep its subscription paused while native quit is
+  /// waiting. Unsubscribe from Drift before awaiting its stream store close.
+  Stream<T> trackReadStream<T>(Stream<T> stream) =>
+      Stream<T>.multi((controller) {
+        if (_closingReads) {
+          unawaited(controller.close());
+          return;
+        }
+        late final StreamSubscription<T> subscription;
+        subscription = stream.listen(
+          controller.add,
+          onError: controller.addError,
+          onDone: () {
+            _readSubscriptions.remove(subscription);
+            unawaited(controller.close());
+          },
+        );
+        _readSubscriptions[subscription] = () => unawaited(controller.close());
+        controller
+          ..onPause = subscription.pause
+          ..onResume = subscription.resume
+          ..onCancel = () {
+            _readSubscriptions.remove(subscription);
+            return subscription.cancel();
+          };
+      }, isBroadcast: stream.isBroadcast);
+
+  @override
+  Future<void> close() => _closeFuture ??= _close();
+
+  Future<void> _close() async {
+    _closingReads = true;
+    final subscriptions = _readSubscriptions.entries.toList();
+    _readSubscriptions.clear();
+    await Future.wait<void>([
+      for (final entry in subscriptions)
+        entry.key.cancel().whenComplete(entry.value),
+    ]);
+    await super.close();
+  }
 
   @override
   int get schemaVersion => 3;

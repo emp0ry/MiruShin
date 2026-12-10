@@ -1541,6 +1541,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyQ) {
+      // Let AppKit route Command+Q through the native exit handshake.
+      if (_isMacOS && HardwareKeyboard.instance.isMetaPressed) {
+        return KeyEventResult.ignored;
+      }
       if (event is! KeyDownEvent) return KeyEventResult.handled;
       _showQualityMenu(context, ref);
       return KeyEventResult.handled;

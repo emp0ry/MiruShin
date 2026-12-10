@@ -103,6 +103,43 @@ void main() {
   );
 
   test(
+    'paused playback progress watch cannot block native database close',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'mirushin-paused-watch-',
+      );
+      final database = CanonicalLibraryDatabase(
+        canonicalLibraryNativeConnection(
+          File('${directory.path}/library.sqlite'),
+        ),
+      );
+      final repository = CanonicalLibraryRepository(database);
+      final registry = CanonicalLibraryDatabaseRegistry()..register(database);
+      final initial = Completer<void>();
+      final subscription = repository.watchEpisodeProgress('anilist:21').listen(
+        (_) {
+          if (!initial.isCompleted) initial.complete();
+        },
+      );
+      try {
+        await initial.future.timeout(const Duration(seconds: 5));
+        // Navigating from Choose Episode to Player leaves the underlying route
+        // mounted but paused. Native quit doesn't pop it before draining Drift.
+        subscription.pause();
+        await registry.closeAll().timeout(const Duration(seconds: 3));
+        await expectLater(
+          database.customSelect('SELECT 1').get(),
+          throwsStateError,
+        );
+      } finally {
+        await subscription.cancel();
+        await registry.closeAll();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
     'native read-pool connections are drained and closed before exit',
     () async {
       final directory = await Directory.systemTemp.createTemp(
