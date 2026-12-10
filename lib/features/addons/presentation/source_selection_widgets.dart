@@ -13,6 +13,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
+import '../application/addon_capabilities.dart';
 
 class SourceSelectionTabs extends StatelessWidget {
   const SourceSelectionTabs({
@@ -110,7 +111,12 @@ class SourceMediaHeader extends ConsumerWidget {
     final List<String> facts = <String>[
       if (mode != CatalogMode.anilist) context.t(item.type.labelKey),
       if (item.year > 0) item.year.toString(),
-      if (item.episodeCount != null || item.runtimeMinutes != null)
+      if (isReadingMedia(item)) ...[
+        if (item.episodeCount case final int count)
+          context.tf(count == 1 ? '{count} chapter' : '{count} chapters', {
+            'count': count,
+          }),
+      ] else if (item.episodeCount != null || item.runtimeMinutes != null)
         item.durationLabel,
     ];
     return Row(

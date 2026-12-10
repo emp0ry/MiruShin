@@ -1870,5 +1870,7 @@
   "No verified network addon ID for this title.": "この作品に対応する確認済みのアドオン ID がありません。",
   "Episode information is unavailable for this title.": "この作品のエピソード情報を取得できません。",
   "No enabled addon returned a playable stream for this episode.": "有効なアドオンからこのエピソードの再生可能なストリームが返されませんでした。",
-  "Open addon catalog or enter a video ID": "アドオンのカタログを開くか動画 ID を入力"
+  "Open addon catalog or enter a video ID": "アドオンのカタログを開くか動画 ID を入力",
+  "{count} chapter": "全{count}章",
+  "{count} chapters": "全{count}章"
 }

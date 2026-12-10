@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
 import '../application/addon_capabilities.dart';
@@ -304,12 +305,13 @@ class _LibraryAddonReadingSourcesPageState
               addon.canRead(selected.media.type),
         );
     return Scaffold(
-      body: SafeArea(
+      body: AdaptivePage(
+        maxWidth: 930,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -335,7 +337,7 @@ class _LibraryAddonReadingSourcesPageState
                       embedded: true,
                     )
                   : ListView(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      padding: EdgeInsets.zero,
                       children: [
                         if (installed.isLoading || result.isLoading)
                           const LinearProgressIndicator()

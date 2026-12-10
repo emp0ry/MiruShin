@@ -1875,5 +1875,7 @@
   "No verified network addon ID for this title.": "Для этого тайтла нет подтверждённого идентификатора для аддонов.",
   "Episode information is unavailable for this title.": "Для этого тайтла нет сведений об эпизодах.",
   "No enabled addon returned a playable stream for this episode.": "Включённые аддоны не нашли доступных потоков для этого эпизода.",
-  "Open addon catalog or enter a video ID": "Открыть каталог аддона или ввести ID видео"
+  "Open addon catalog or enter a video ID": "Открыть каталог аддона или ввести ID видео",
+  "{count} chapter": "Главы · {count}",
+  "{count} chapters": "Главы · {count}"
 }
