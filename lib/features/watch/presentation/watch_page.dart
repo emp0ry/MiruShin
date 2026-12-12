@@ -47,6 +47,7 @@ import '../../downloads/application/downloads_provider.dart';
 import '../../downloads/domain/download_models.dart';
 import '../../library/application/episode_progress_provider.dart';
 import '../../library/application/local_library_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/domain/anime_episode_metadata.dart';
 import '../../metadata/domain/tmdb_episode_metadata.dart';
@@ -850,7 +851,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     const Duration startPosition = Duration.zero;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _lastItem == null || _session == null) {
+      if (!mounted ||
+          _lastItem == null ||
+          _session == null ||
+          !ref.read(metadataContentPolicyProvider).allowsSources(_lastItem!)) {
         if (transitionId != null) {
           _failOnlineAdvance(transitionId, 'route-context-unavailable');
         }
@@ -1789,9 +1793,19 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
     // When the stored ID is stale/wrong and returns 404, fall back to a title
     // search so we can resolve the correct TVDB ID and load season data.
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final initial = widget.initialItem;
+    // TMDB list responses lack regional certifications. The detail request
+    // can reject a title that looked general in search or in a cached rail.
+    final allowedInitial =
+        initial != null &&
+            !widget.id.startsWith('tmdb:') &&
+            policy.allowsSources(initial)
+        ? initial
+        : null;
     final bool primaryFailed = asyncDetails.hasValue && primaryDetails == null;
     final String fallbackTitle = primaryFailed
-        ? (widget.initialItem?.title ?? '')
+        ? (allowedInitial?.title ?? '')
         : '';
     final AsyncValue<MediaItem?> asyncFallback = ref.watch(
       _titleFallbackDetailsProvider(
@@ -1807,7 +1821,20 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     );
 
     final MediaItem? details = primaryDetails ?? fallbackDetails;
-    final MediaItem? item = details ?? widget.initialItem;
+    final candidate = details ?? allowedInitial;
+    final MediaItem? item = candidate != null && policy.allowsSources(candidate)
+        ? policy.forDisplay(candidate)
+        : null;
+    if ((candidate ?? initial ?? _lastItem) != null && item == null) {
+      return NeutralPlaceholder(
+        title: context.t('Details unavailable'),
+        message: context.t(
+          'Try loading this title again or return to Discovery.',
+        ),
+        height: 360,
+        icon: Icons.info_outline_rounded,
+      );
+    }
     if (item != null && isReadingMedia(item)) {
       return LibraryAddonReadingSourcesPage(item: item);
     }

@@ -1,3 +1,5 @@
+import '../../../core/content/content_safety_policy.dart';
+import '../../../core/content/distribution_profile.dart';
 import '../data/addon_transport.dart';
 import 'addon_urls.dart';
 
@@ -11,22 +13,49 @@ List<String> _strings(Object? value) => value is List
     ? value.whereType<String>().where(safeAddonRouteValue).take(200).toList()
     : const [];
 
-enum AddonRating { general, teen, mature, explicit, unknown, prohibited }
+typedef AddonRating = ContentRating;
 
 class AddonContentPolicy {
-  const AddonContentPolicy({this.storeEdition = false});
+  const AddonContentPolicy({
+    this.storeEdition = false,
+    this.adultEligible = false,
+    this.knownMinor = false,
+    this.showMature = true,
+    this.distribution = DistributionProfile.current,
+  });
+
+  factory AddonContentPolicy.fromPolicy(ContentSafetyPolicy policy) =>
+      AddonContentPolicy(
+        storeEdition: policy.storeEdition,
+        adultEligible: policy.adultEligible,
+        knownMinor: policy.knownMinor,
+        showMature: policy.showMature,
+        distribution: policy.distribution,
+      );
 
   final bool storeEdition;
+  final bool adultEligible;
+  final bool knownMinor;
+  final bool showMature;
+  final DistributionProfile distribution;
 
-  static const current = AddonContentPolicy(
-    storeEdition: String.fromEnvironment('MIRUSHIN_EDITION') == 'store',
-  );
+  static const current = AddonContentPolicy();
 
   bool allows(Iterable<AddonRating> levels) => levels.every(
-    (AddonRating level) => storeEdition
-        ? level == AddonRating.general || level == AddonRating.teen
-        : level != AddonRating.prohibited,
+    ContentSafetyPolicy(
+      storeEdition: storeEdition,
+      adultEligible: adultEligible,
+      knownMinor: knownMinor,
+      showMature: showMature,
+      distribution: distribution,
+    ).allowsAddonClaim,
   );
+
+  // Manifest and stream labels describe optional transport capabilities.
+  // A catalog card or playback still requires eligible title metadata.
+  bool allowsTransport(Iterable<AddonRating> labels) =>
+      allows(labels.where((level) => level != AddonRating.unknown)) &&
+      (!storeEdition || !labels.contains(AddonRating.unknown));
 
   static AddonRating rating(Object? value) => AddonRating.values.firstWhere(
     (AddonRating rating) => rating.name == value,

@@ -11,6 +11,7 @@ import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/core/widgets/metadata_chip.dart';
 import 'package:mirushin/features/calendar/application/calendar_items_provider.dart';
 import 'package:mirushin/features/calendar/presentation/calendar_page.dart';
+import 'package:mirushin/features/library/application/local_library_provider.dart';
 import 'package:mirushin/features/media_details/application/imdb_rating_provider.dart';
 import 'package:mirushin/features/media_details/application/watch_order_provider.dart';
 import 'package:mirushin/features/media_details/domain/watch_order.dart';
@@ -26,6 +27,7 @@ import 'package:mirushin/features/watch_party/presentation/join_room_screen.dart
 import 'package:mirushin/features/watch_party/presentation/watch_party_screen.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/calendar_item.dart';
+import 'package:mirushin/shared/models/library_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -179,7 +181,7 @@ void main() {
         rating: 0,
         genres: [],
         sourceProvider: 'TMDB',
-        externalIds: {},
+        externalIds: {'tmdb_adult': 'false'},
       );
       final events = [
         for (final day in [today, next])
@@ -432,7 +434,7 @@ void main() {
         'Comedy',
       ],
       sourceProvider: 'TMDB',
-      externalIds: <String, String>{'tmdb': '1'},
+      externalIds: <String, String>{'tmdb': '1', 'tmdb_adult': 'false'},
       runtimeMinutes: 126,
       statusLabel: 'Released',
       trailer: MediaTrailer(id: 'demo-trailer', site: 'YouTube'),
@@ -448,6 +450,8 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            tmdbProviderProvider.overrideWithValue(null),
+            localLibraryProvider.overrideWith(() => _SavedMovieLibrary(item)),
             imdbRatingProvider.overrideWith(
               (Ref ref, ImdbRatingRequest request) async => 8.4,
             ),
@@ -462,9 +466,7 @@ void main() {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
-            home: const Scaffold(
-              body: MediaDetailsPage(id: 'tmdb:movie:1', initialItem: item),
-            ),
+            home: const Scaffold(body: MediaDetailsPage(id: 'tmdb:movie:1')),
           ),
         ),
       );
@@ -743,6 +745,7 @@ void main() {
       sourceProvider: 'AniList',
       externalIds: <String, String>{
         'anilist': '1',
+        'anilist_is_adult': 'false',
         'anilist_type': 'ANIME',
         'anilist_popularity': '142000',
         'anilist_favourites': '4300',
@@ -818,7 +821,7 @@ void main() {
       rating: 9.1,
       genres: <String>['Action'],
       sourceProvider: 'MyAnimeList',
-      externalIds: <String, String>{'mal': '5114'},
+      externalIds: <String, String>{'mal': '5114', 'mal_nsfw': 'white'},
       episodeCount: 64,
       statusLabel: 'FINISHED_AIRING',
     );
@@ -921,6 +924,28 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+}
+
+class _SavedMovieLibrary extends LocalLibraryController {
+  _SavedMovieLibrary(this.item);
+
+  final MediaItem item;
+
+  @override
+  List<LibraryItem> build() {
+    final savedAt = DateTime.utc(2026);
+    return [
+      LibraryItem(
+        id: item.id,
+        mediaItem: item,
+        status: LibraryStatus.planned,
+        progress: 0,
+        addedAt: savedAt,
+        updatedAt: savedAt,
+        trackingSyncState: '',
+      ),
+    ];
+  }
 }
 
 class _AniListOutageSettings extends SettingsController {

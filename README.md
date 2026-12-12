@@ -30,7 +30,7 @@
 MiruShin lets you browse trending titles, build your library, keep your progress in sync, and watch everything in a polished player, on your phone, TV, or computer.
 </p>
 
-[Universal Addon Engine developer guide](docs/addon-engine/README.md)
+The Universal Addon Engine supports user-installed Stremio-compatible manifests and MiruShin Extended resources. Native Full builds also support opt-in Legacy Sora modules. Available resources and playback capabilities depend on the addon, platform and edition. [Universal Addon Engine developer guide](docs/addon-engine/README.md)
 
 ## Screenshots
 
@@ -101,6 +101,7 @@ assumed MAL ID, and only fields supported by its importer (which has no date fie
 - 🔐 **Per-account workspaces** so switching AniList accounts also switches that account's Local Library and MAL/Shikimori connections.
 - 📤 **Exports** to MyAnimeList XML and Shikimori JSON.
 - 🧩 **Addons** for source search, installable from a manifest URL.
+- **Content & Safety** for mature content, optional neutral adult metadata, and supported sensitive-artwork controls. [Content policy](CONTENT_POLICY.md)
 
 ## Download
 
@@ -150,9 +151,9 @@ https://mirushin.emp0ry.com/source.json
 
 ## Getting Started
 
-Just install and open the app. Discovery and metadata work right away. No setup needed.
+Install and open the app to browse the available metadata catalogs. If your build lacks a public TMDB credential, enter your TMDB Read Access Token under Settings → API Connections to use TMDB.
 
-Want more? Two optional steps unlock the rest:
+Optional connections and features
 
 - **Sign in to AniList, MyAnimeList, or Shikimori** to sync library status and progress. AniList also unlocks profile pages, social surfaces, exports, and the AniList catalog.
 - **Choose Library sync source** in Settings → Library Log. AniList is the default; only the selected catalog imports tracking changes. Local edits are sent to all connected catalogs, and an outage never silently changes the source. With full-library Drive sync off, changes from that catalog apply automatically; a newer pending local edit is preserved. Pull down in Library or use its refresh button to fetch the current list.
@@ -179,12 +180,13 @@ Love MiruShin? Fuel its development with a coffee! ☕
 > [!IMPORTANT]
 > **MiruShin is a media player and interface layer. It does not host, upload, stream, or otherwise provide any media content, and it contains no built-in sources, catalogs, or modules. Offline files are saved locally only when the user chooses to download from their own configured sources.**
 
-- MiruShin ships **no** media content, media links, addons, addon manifests, or third-party API tokens of its own. All content, sources, and modules are supplied entirely by the user.
+- MiruShin ships no media files, source links, addon manifests, or private API credentials. Metadata comes from external catalog services. Users supply their own addons and media sources. Builds can include provider-approved public client configuration.
 - Any watch functionality depends solely on content, services, and modules that the **user** chooses to add. The developer (`emp0ry`) neither provides nor endorses any such source.
 - Addons are third-party code, created and maintained by their own authors. They may make network requests. **Only install modules from creators you trust.** Their content and behavior are the responsibility of their creators, not of MiruShin or `emp0ry`.
 - By using MiruShin you accept sole responsibility for the content you access and for complying with all applicable local, national, and international laws, including copyright, licensing terms, and other intellectual property rights. You must ensure you hold the legal right to access or use any content.
 - The software is provided **"as is"** and **"as available"**, without warranties of any kind. To the maximum extent permitted by law, the developer accepts no liability for user actions, user-provided content, or third-party services or modules.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
+- Media Details gallery backgrounds are provided by [Fanart.tv](https://fanart.tv/). Maintainers can supply the registered project key through `FANART_TV_PUBLIC_API_KEY`. Users can optionally add their Fanart.tv personal key in API Connections for earlier access to newly added artwork.
 
 For the full terms, see the [Legal Notice](LEGAL.md).
 
@@ -216,10 +218,14 @@ For the full terms, see the [Legal Notice](LEGAL.md).
 git clone https://github.com/emp0ry/MiruShin.git
 cd MiruShin
 flutter pub get
+cp .env.example .env
+dart run build_runner build
 flutter run
 ```
 
 Run a specific target with `flutter run -d macos`, `-d windows`, `-d linux`, or `-d android`.
+
+For release profile selection and public client configuration, see [Distribution and age assurance](docs/distribution-readiness.md).
 
 ### AniList client defaults
 
@@ -290,6 +296,16 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 - [MyAnimeList](https://myanimelist.net/) for tracker sync and export workflows
 - [Shikimori](https://shikimori.io/) for tracker sync and Russian-title enrichment flows
 - [AniSkip](https://aniskip.com/) for OP/ED marker support
+
+## Experimental MiruShin ID
+
+MiruShin ID is an optional account for a small set of portable preferences. Guest mode, tracker connections and Google Drive sync remain available. The hosted preview uses Supabase Auth, Cloudflare Turnstile and Resend for account emails. Public registration is closed. Google sign-in for MiruShin ID is planned and remains disabled. Contact [support@emp0ry.com](mailto:support@emp0ry.com) for help or follow the [account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html).
+
+[Preview terms](TERMS_OF_SERVICE.md) · [Privacy](PRIVACY_POLICY.md) · [Content policy](CONTENT_POLICY.md) · [Security reporting](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Distribution profiles
+
+MiruShin is a media client with optional tracker accounts and user-installed data sources. Structured Stremio-compatible and MiruShin Extended addons use fixed app capabilities. Legacy Sora executes downloaded scripts and is available with consent in supported independent builds. Marketplace build profiles are experimental and preserve standard playback, metadata and local library functions. See the channel-specific feature and review matrix. [Distribution readiness](docs/distribution-readiness.md)
 
 ## Website
 

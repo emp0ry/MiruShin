@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/network/catalog_request_context.dart';
-
 import '../../../shared/models/calendar_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../domain/metadata_provider.dart';
@@ -23,7 +23,7 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
     Dio? dio,
     this.language = 'en-US',
     this.region = 'US',
-    this.includeAdult = false,
+    this.policy = ContentSafetyPolicy.current,
   }) : _readAccessToken = readAccessToken.trim(),
        _dio =
            dio ??
@@ -45,13 +45,21 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
 
   /// When `true`, adult (18+) results are included in TMDB search and discovery.
   /// Trailer lookups always force this off regardless of this flag.
-  final bool includeAdult;
+  final ContentSafetyPolicy policy;
+  bool get includeAdult => policy.allowsTmdbAdult;
 
   @override
   String get id => 'tmdb';
 
   @override
   String get name => 'TMDB';
+
+  Future<bool> verifyCredentials() async {
+    _assertConfigured();
+    final response = await _get('/authentication');
+    final data = response.data;
+    return data is Map && data['success'] == true;
+  }
 
   @override
   Future<List<MediaItem>> search(String query, {int page = 1}) async {
@@ -126,9 +134,9 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
 
     return results
         .whereType<Map<String, dynamic>>()
-        .where((Map<String, dynamic> json) => !_blocksAdult(json))
         .map(_fromTrending)
         .whereType<MediaItem>()
+        .where(policy.allowsMedia)
         .toList();
   }
 
@@ -231,7 +239,7 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
       'sort_by': sortBy,
       if (minRating != null && minRating > 0) 'vote_average.gte': minRating,
       if (filter == 'Top Rated') 'vote_count.gte': 50,
-      'include_adult': ?includeAdult,
+      'include_adult': this.includeAdult && includeAdult != false,
     };
 
     if (type == MediaType.anime) {
@@ -386,11 +394,16 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
     final String path = parsed.type == MediaType.movie
         ? '/movie/${parsed.id}'
         : '/tv/${parsed.id}';
-    final Map<String, dynamic> data = await _getDataWithEnglishFallback(
-      path,
-      parsed.type,
-    );
+    final Map<String, dynamic> data =
+        await _getDataWithEnglishFallback(path, parsed.type, {
+          'append_to_response': parsed.type == MediaType.movie
+              ? 'release_dates'
+              : 'content_ratings',
+        });
+    if (data.isEmpty) return null;
     final MediaItem item = _fromDetails(data, parsed.type);
+    if (!policy.allowsMedia(item)) return null;
+    if (!policy.allowsSources(item)) return item;
     try {
       final MediaTrailer? trailer = await _getTrailer(path);
       return trailer == null ? item : item.copyWith(trailer: trailer);
@@ -913,8 +926,9 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
       queryParameters: <String, dynamic>{
         'language': languageOverride ?? language,
         'region': region,
-        'include_adult': includeAdult,
         ...query,
+        if (path.startsWith('/search/') || path.startsWith('/discover/'))
+          'include_adult': includeAdult && query['include_adult'] != false,
       },
       options: Options(
         headers: <String, String>{
@@ -1141,6 +1155,10 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
             originalTitle.isNotEmpty &&
             localizedTitle == originalTitle);
     final Map<String, dynamic> merged = <String, dynamic>{...localized};
+    if (english['adult'] == true ||
+        (localized['adult'] is! bool && english['adult'] is bool)) {
+      merged['adult'] = english['adult'];
+    }
     if (missingLocalizedTitle && englishTitle.isNotEmpty) {
       merged[titleKey] = englishTitle;
     }
@@ -1157,13 +1175,6 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
   bool get _isJapaneseLanguage =>
       language.split('-').first.toLowerCase() == 'ja';
 
-  /// Curated TMDB endpoints (popular, top_rated, trending, upcoming) ignore the
-  /// `include_adult` query param, so we also drop adult items client-side using
-  /// the per-item `adult` flag. This makes the toggle effective everywhere.
-  bool _blocksAdult(Map<String, dynamic> json) {
-    return !includeAdult && json['adult'] == true;
-  }
-
   List<MediaItem> _parseList(Object? data, MediaType type) {
     if (data is! Map<String, dynamic>) {
       return <MediaItem>[];
@@ -1174,8 +1185,8 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
     }
     return results
         .whereType<Map<String, dynamic>>()
-        .where((Map<String, dynamic> json) => !_blocksAdult(json))
         .map((Map<String, dynamic> json) => _fromListItem(json, type))
+        .where(policy.allowsMedia)
         .toList();
   }
 
@@ -1189,7 +1200,6 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
     }
     return results
         .whereType<Map<String, dynamic>>()
-        .where((Map<String, dynamic> json) => !_blocksAdult(json))
         .map((Map<String, dynamic> json) {
           final List<int> genreIds = _intList(json['genre_ids']);
           final bool looksLikeAnime =
@@ -1200,6 +1210,7 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
             looksLikeAnime ? MediaType.anime : MediaType.series,
           );
         })
+        .where(policy.allowsMedia)
         .toList();
   }
 
@@ -1217,11 +1228,10 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
     }
     return results
         .whereType<Map<String, dynamic>>()
-        .where((Map<String, dynamic> json) => !_blocksAdult(json))
         .map((Map<String, dynamic> json) {
           final MediaItem media = _fromListItem(json, type);
           final DateTime? date = _releaseDate(json, type);
-          if (date == null) {
+          if (date == null || !policy.allowsMedia(media)) {
             return null;
           }
           final String typeLabel = switch (type) {
@@ -1308,6 +1318,7 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
       externalIds: <String, String>{
         'tmdb': id.toString(),
         'tmdb_media_type': type == MediaType.movie ? 'movie' : 'tv',
+        if (json['adult'] is bool) 'tmdb_adult': json['adult'].toString(),
       },
       statusLabel: 'TMDB',
     );
@@ -1336,7 +1347,11 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
       rating: base.rating,
       genres: genres,
       sourceProvider: base.sourceProvider,
-      externalIds: base.externalIds,
+      externalIds: {
+        ...base.externalIds,
+        if (_regionalCertification(json) case final String certification)
+          'tmdb_certification': certification,
+      },
       runtimeMinutes: type == MediaType.movie ? _int(json['runtime']) : null,
       episodeCount: type == MediaType.series || type == MediaType.anime
           ? _int(json['number_of_episodes'])
@@ -1346,6 +1361,29 @@ class TmdbMetadataProvider implements PagedDiscoveryProvider {
           : const <MediaSeason>[],
       statusLabel: _string(json['status'], fallback: 'TMDB'),
     );
+  }
+
+  String? _regionalCertification(Map<String, dynamic> json) {
+    final section = json['release_dates'] ?? json['content_ratings'];
+    final results = section is Map ? section['results'] : null;
+    if (results is! List) return null;
+    String? certification;
+    var strongest = ContentRating.unknown;
+    for (final entry in results.whereType<Map>()) {
+      if (entry['iso_3166_1'] != region) continue;
+      final releases = entry['release_dates'];
+      final values = releases is List
+          ? releases.whereType<Map>().map((release) => release['certification'])
+          : [entry['rating']];
+      for (final value in values.whereType<String>()) {
+        final rating = ContentSafetyPolicy.classifyCertification(value);
+        if (rating.index > strongest.index) {
+          strongest = rating;
+          certification = value;
+        }
+      }
+    }
+    return certification;
   }
 
   List<MediaSeason> _seasonList(Object? value) {

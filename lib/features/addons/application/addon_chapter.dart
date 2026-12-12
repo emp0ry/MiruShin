@@ -10,6 +10,7 @@ Future<List<Uri>> addonChapterPages(
   AddonMedia media,
   String chapter, {
   bool refresh = false,
+  void Function(Set<AddonRating>)? onClassifications,
 }) async {
   if (!library.addon.canRead(media.type)) {
     throw const AddonException(
@@ -36,13 +37,28 @@ Future<List<Uri>> addonChapterPages(
       'The addon returned invalid or restricted reader pages.',
     );
   }
-  return [
+  final resolved = [
     for (final page in urls)
-      if (page is AddonJson && addonText(page['url'], max: 8192) != null)
+      if (page is AddonJson &&
+          (!page.containsKey('artworkClassification') ||
+              library.policy.allows([
+                AddonContentPolicy.rating(page['artworkClassification']),
+              ])) &&
+          addonText(page['url'], max: 8192) != null)
         library.addon.mediaUrl(addonText(page['url'], max: 8192)!)
       else
         throw const AddonException(
-          'The addon returned a reader page without a URL.',
+          'The addon returned an invalid or restricted reader page.',
         ),
   ];
+  onClassifications?.call({
+    if (AddonContentPolicy.rating(result['classification']) case final rating
+        when rating != AddonRating.unknown)
+      rating,
+    for (final page in urls.whereType<AddonJson>())
+      if (AddonContentPolicy.rating(page['artworkClassification'])
+          case final rating when rating != AddonRating.unknown)
+        rating,
+  });
+  return resolved;
 }

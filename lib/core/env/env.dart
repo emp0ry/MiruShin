@@ -4,19 +4,17 @@ part 'env.g.dart';
 
 /// Compile-time configuration bundled into the app.
 ///
-/// Values come from the `.env` file at the project root and are XOR-obfuscated
-/// at build time by `envied` so the raw token never appears as a plain string
-/// in the compiled binary. Regenerate after editing `.env` with:
+/// These values are recoverable from distributed binaries and Web builds.
+/// Only pass public configuration to `envied`. Regenerate after editing `.env`:
 ///
 ///   dart run build_runner build --delete-conflicting-outputs
 ///
-/// Neither `.env` nor `env.g.dart` is committed; CI recreates both from build
-/// secrets before building.
+/// CI recreates both untracked files from distribution configuration.
 @Envied(path: '.env', obfuscate: true)
 abstract final class Env {
-  /// Default TMDB v4 Read Access Token used when the user has not enabled a
-  /// custom API key in Settings -> API Connections.
-  @EnviedField(varName: 'TMDB_READ_ACCESS_TOKEN', obfuscate: true)
+  /// Optional TMDB read credential expressly approved for public clients.
+  /// Personal credentials are entered through Settings > API Connections.
+  @EnviedField(varName: 'TMDB_PUBLIC_READ_ACCESS_TOKEN', defaultValue: '')
   static final String tmdbReadAccessToken = _Env.tmdbReadAccessToken;
 
   /// Public addon catalog used to resolve a short addon id (e.g.
@@ -25,7 +23,7 @@ abstract final class Env {
   @EnviedField(varName: 'MODULE_LIBRARY_URL', obfuscate: true)
   static final String moduleLibraryUrl = _Env.moduleLibraryUrl;
 
-  /// Fanart.tv project API key used for supplementary Media Details galleries.
-  @EnviedField(varName: 'FANART_TV_API_KEY', obfuscate: true, defaultValue: '')
+  /// Optional public Fanart.tv project credential for Media Details galleries.
+  @EnviedField(varName: 'FANART_TV_PUBLIC_API_KEY', defaultValue: '')
   static final String fanartTvApiKey = _Env.fanartTvApiKey;
 }

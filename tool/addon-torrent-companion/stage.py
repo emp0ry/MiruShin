@@ -70,6 +70,7 @@ def stage(bundle: Path, archives: Path | None) -> None:
         payload.mkdir()
         for name in ("companion.mjs", "package.json", "package-lock.json"):
             shutil.copy2(SOURCE / name, payload / name)
+        shutil.copytree(SOURCE / "vendor", payload / "vendor")
         npm = shutil.which("npm.cmd" if host == "Windows" else "npm")
         if npm is None:
             raise ValueError("Install Node.js and npm on the build machine.")

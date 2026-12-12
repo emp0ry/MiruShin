@@ -138,6 +138,27 @@ class AppSecureStorage {
     }
   }
 
+  // MiruShin ID credentials stay outside app backups and preference fallbacks.
+  Future<String?> readMirushinIdSession(String project) {
+    final key = 'mirushinId.session.v1.$project';
+    if (_canUseMacLoginKeychain) {
+      return _withMacLoginKeychain((options) {
+        return _storage.read(key: key, mOptions: options);
+      });
+    }
+    return _storage.read(key: key);
+  }
+
+  Future<void> writeMirushinIdSession(String project, String? session) {
+    final key = 'mirushinId.session.v1.$project';
+    if (_canUseMacLoginKeychain) {
+      return _withMacLoginKeychain((options) {
+        return _storage.write(key: key, value: session, mOptions: options);
+      });
+    }
+    return _storage.write(key: key, value: session);
+  }
+
   Future<String?> readTmdbReadAccessToken() {
     return _read(tmdbReadAccessTokenKey);
   }

@@ -16,6 +16,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../downloads/application/downloads_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../watch_party/application/watch_party_controller.dart';
 import '../../watch_party/domain/watch_party_models.dart';
 import '../application/playback_controller.dart';
@@ -238,6 +239,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   bool _stoppedPlayback = false;
   bool _exitingPlayer = false;
   bool _allowRoutePop = false;
+  bool _contentStopped = false;
   bool _isFullscreen = false;
   PlayerFullscreenLayout _fullscreenLayout = const PlayerFullscreenLayout(
     fullscreen: false,
@@ -293,10 +295,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _isTv = TvPlatform.isAndroidTv;
     _nativePipSupported =
         NativePlayerService.isSupported &&
+        !widget.item.hasRevocableContent &&
         !widget.item.servers.any((server) => server.addonMedia != null);
     _windowPipSupported =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
     _playbackNotifier = ref.read(playbackControllerProvider.notifier);
+    ref.listenManual(metadataContentPolicyProvider, (_, policy) {
+      if (!widget.item.allowedBy(policy)) _stopForContentPolicy();
+    });
     _timelineInteractions = TimelineInteractionTracker(
       _handleTimelineInteractionChanged,
     );
@@ -337,6 +343,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _inPipMode = ref.read(pipControllerProvider).isInPipMode;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!widget.item.allowedBy(ref.read(metadataContentPolicyProvider))) {
+        _stopForContentPolicy();
+        return;
+      }
       unawaited(_prepareMacFullscreen());
       unawaited(_syncFullscreenState());
       if (_shouldStartFullscreen) {
@@ -954,6 +965,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     } catch (_) {
       // Native players can reject teardown while the window is already closing.
     }
+  }
+
+  void _stopForContentPolicy() {
+    if (_contentStopped || !mounted) return;
+    setState(() => _contentStopped = true);
+    _autoNextTimer?.cancel();
+    _hideTimer?.cancel();
+    unawaited(Future.microtask(_stopPlayback));
   }
 
   Future<void> _exitPlayer({
@@ -1656,6 +1675,23 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   @override
   Widget build(BuildContext context) {
+    if (_contentStopped ||
+        !widget.item.allowedBy(ref.watch(metadataContentPolicyProvider))) {
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(context.t('Playback stopped due to content settings.')),
+              TextButton(
+                onPressed: () => unawaited(_exitPlayer()),
+                child: Text(context.t('Back')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final PlaybackState state = ref.watch(playbackControllerProvider);
     _syncTvPlaybackObserver(state.engine);
     final PlayerSettings settings =

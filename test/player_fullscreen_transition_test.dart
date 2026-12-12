@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
+import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/application/player_settings.dart';
 import 'package:mirushin/features/player/data/pip_controller.dart';
@@ -57,6 +59,74 @@ void main() {
       null,
     );
   });
+
+  testWidgets(
+    'active playback stops once when mature sources become restricted',
+    (tester) async {
+      final engine = _FullscreenTestEngine();
+      addTearDown(engine.disposeNotifier);
+      const item = MediaPlaybackItem(
+        id: 'synthetic',
+        title: 'Generated clip',
+        mediaType: MediaType.movie,
+        servers: [
+          MediaServer(
+            id: 'fixture',
+            name: 'Fixture',
+            sourceName: 'Fixture',
+            url: 'https://fixture.test/pattern.mp4',
+          ),
+        ],
+        sourceRatings: {ContentRating.mature},
+      );
+      final controller = _FullscreenTestPlaybackController(item, engine);
+      final access = NotifierProvider<_PlaybackContentAccess, bool>(
+        _PlaybackContentAccess.new,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            metadataContentPolicyProvider.overrideWith(
+              (ref) => ContentSafetyPolicy(showMature: ref.watch(access)),
+            ),
+            playbackControllerProvider.overrideWith(() => controller),
+            watchPartyProvider.overrideWith(_IdleWatchPartyController.new),
+            pipControllerProvider.overrideWithValue(
+              const UnsupportedPipController(),
+            ),
+          ],
+          child: const MaterialApp(
+            locale: Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: PlayerPage(item: item),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(controller.loadCalls, 1);
+      expect(find.byType(PlayerVideoSurface), findsWidgets);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlayerPage)),
+      );
+      container.read(access.notifier).restrict();
+      await tester.pump();
+      expect(find.byType(PlayerVideoSurface), findsNothing);
+      expect(
+        find.text('Playback stopped due to content settings.'),
+        findsOneWidget,
+      );
+      expect(controller.stopCalls, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.stopCalls, 1);
+    },
+  );
 
   test('desktop continuation inherits the last actual fullscreen state', () {
     for (final ({bool routeStart, bool current}) scenario
@@ -741,6 +811,13 @@ void main() {
 class _IdleWatchPartyController extends WatchPartyController {
   @override
   WatchPartyRoomState build() => WatchPartyRoomState.idle;
+}
+
+class _PlaybackContentAccess extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void restrict() => state = false;
 }
 
 class _FullscreenTestPlaybackController extends PlaybackController {

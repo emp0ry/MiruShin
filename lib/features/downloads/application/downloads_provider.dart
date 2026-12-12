@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/content/distribution_profile.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_chapter.dart';
@@ -23,6 +24,7 @@ import '../../addons/protocol/addon_protocol.dart';
 import '../../addons/protocol/addon_urls.dart';
 import '../../addons/protocol/media_identity.dart';
 import '../../catalog/application/catalog_mode.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../player/domain/player_models.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../data/download_engine.dart';
@@ -202,7 +204,11 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     MediaServer server,
   ) async {
     final target = server.addonDownload;
-    if (kIsWeb || target == null || playback.mediaType == MediaType.manga) {
+    if (!DistributionProfile.current.allowsAddonDownloads ||
+        !playback.allowedBy(ref.read(metadataContentPolicyProvider)) ||
+        kIsWeb ||
+        target == null ||
+        playback.mediaType == MediaType.manga) {
       return false;
     }
     await ensureLoaded();
@@ -229,7 +235,14 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       'type': playback.mediaType.name,
       'posterUrl': playback.posterUrl,
       'backdropUrl': playback.backdropUrl,
-      'externalIds': playback.externalIds,
+      'externalIds': {
+        ...playback.externalIds,
+        if (playback.sourceRatings.isNotEmpty)
+          'addon_source_ratings': playback.sourceRatings
+              .map((rating) => rating.name)
+              .join(','),
+      },
+      'genres': playback.contentMedia?.genres,
       'episodeCount': playback.episodeCount,
       'statusLabel': playback.mediaStatusLabel,
     });
@@ -284,9 +297,14 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     required String chapterId,
     required String chapterTitle,
     required int ordinal,
+    bool? sourceAllowsDownload,
     MediaItem? libraryManga,
   }) async {
-    if (kIsWeb ||
+    if (!DistributionProfile.current.allowsAddonDownloadClaim(
+          sourceAllows: sourceAllowsDownload == true,
+          sourceDenies: sourceAllowsDownload == false,
+        ) ||
+        kIsWeb ||
         !addon.canRead(title.type) ||
         !downloadableAddonId(title.id) ||
         !downloadableAddonId(chapterId)) {
@@ -316,7 +334,21 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         ).matches(
           MediaIdentity(title.externalIds, scope: addon.key, id: title.id),
         );
-    final media = matchesLibrary ? libraryManga : local;
+    final existing = matchesLibrary ? libraryManga : local;
+    final sourceRatings = {title.rating, addon.rating}
+      ..remove(AddonRating.unknown);
+    final media = existing.copyWith(
+      externalIds: {
+        ...existing.externalIds,
+        if (sourceRatings.isNotEmpty)
+          'addon_source_ratings': sourceRatings
+              .map((rating) => rating.name)
+              .join(','),
+      },
+    );
+    if (!ref.read(metadataContentPolicyProvider).allowsRecordedSource(media)) {
+      return false;
+    }
     if (_byId(chapterHash) != null) return false;
     final now = DateTime.now();
     state = [
@@ -944,6 +976,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       addons,
       cancellation,
       torrentCompanion: companion,
+      policy: ref.read(metadataContentPolicyProvider),
     );
     final server = await playback.resolveDownload(target);
     if (token.isCancelled) throw const DownloadCancelledException();
@@ -1066,7 +1099,8 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     final id = item.episodeData['networkTitle'];
     final chapter = item.episodeData['networkChapter'];
     final type = item.episodeData['networkType'];
-    if (id is! String ||
+    if (!DistributionProfile.current.allowsAddonDownloads ||
+        id is! String ||
         !downloadableAddonId(id) ||
         chapter is! String ||
         !downloadableAddonId(chapter) ||
@@ -1097,7 +1131,13 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     }
 
     final protocol = ref.read(addonProtocolProvider);
-    final library = AddonLibrary(protocol, addon, cancellation);
+    final policy = ref.read(metadataContentPolicyProvider);
+    final library = AddonLibrary(
+      protocol,
+      addon,
+      cancellation,
+      policy: AddonContentPolicy.fromPolicy(policy),
+    );
     final preview = AddonMedia({
       'id': id,
       'type': type,
@@ -1122,7 +1162,10 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
           .where((row) => row['id'] == chapter)
           .toList(growable: false);
       if (matches.length != 1 ||
-          matches.single['downloadAllowed'] == false ||
+          !policy.distribution.allowsAddonDownloadClaim(
+            sourceAllows: matches.single['downloadAllowed'] == true,
+            sourceDenies: matches.single['downloadAllowed'] == false,
+          ) ||
           !library.allows([
             title.rating,
             AddonContentPolicy.rating(matches.single['classification']),

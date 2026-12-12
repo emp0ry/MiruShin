@@ -255,11 +255,13 @@ class AniListCatalogRepository implements CatalogRepository {
       onOnline: onOnline,
       fetch: () => _withMalFallback<BoardRails>(() async {
         final head = await client.getBoardHead(perPage: _boardCacheItemLimit);
-        return _limitBoardRails(BoardRails(
-          recentMovies: head['Trending']!,
-          recentSeries: head['Popular']!,
-          topAnime: head['Top Rated']!,
-        ));
+        return _limitBoardRails(
+          BoardRails(
+            recentMovies: head['Trending']!,
+            recentSeries: head['Popular']!,
+            topAnime: head['Top Rated']!,
+          ),
+        );
       }, _malBoardRails),
     );
   }
@@ -505,8 +507,7 @@ class AniListCatalogRepository implements CatalogRepository {
       items.where(_malItemVisible).toList(growable: false);
 
   bool _malItemVisible(MediaItem item) {
-    final nsfw = item.externalIds['mal_nsfw']?.toLowerCase();
-    return client.showAdultContent || (nsfw != 'gray' && nsfw != 'black');
+    return client.policy.allowsMedia(item);
   }
 
   Future<MediaItem?> _detailsWithFallback(String id) async {

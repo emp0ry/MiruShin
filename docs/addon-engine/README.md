@@ -86,11 +86,6 @@ addresses are left out, with a notice before export. Importing a network
 addon reviews its current manifest again. Local-network permissions do
 not travel in exports.
 
-To stage a Store dependency graph, run
-`python3 tool/stage_store_addon_build.py /path/to/new/staging-directory`. Set
-up generated build files in the staged checkout as for a regular build. Pass
-`--dart-define=MIRUSHIN_EDITION=store` to a Flutter build. The staging command
-substitutes the Legacy stub, drops the Flutter JS dependency, and excludes
-the Android QuickJS sources and optional torrent companion tool.
-`MIRUSHIN_LEGACY_ADDONS=false` disables Legacy execution in Full builds.
-`MIRUSHIN_TORRENT_COMPANION=false` removes the native torrent option.
+Stage a submission profile using `python3 tool/stage_store_addon_build.py /path/to/new/staging-directory --profile apple-app-store`. The staging tool removes the Legacy runtime and Flutter JS dependency. Structured addons remain available within the capabilities of the selected profile. Standard manifests and media are parsed as data. Catalog classifications and optional artwork classifications describe the corresponding payloads. Media storage, torrent and executable script support vary across profiles. A network addon gets local access only after consent for its own origin. HTTPS is required for public addon requests. The app checks native DNS results and redirects, and Web uses browser CORS with credentials omitted. [Distribution policy and reviewer notes](../distribution-readiness.md)
+
+Build the staged checkout with `--dart-define=MIRUSHIN_DISTRIBUTION=apple-app-store` or the exact profile selected during staging. Official Web and independent builds support a manually selected video source for an eligible coarse adult record. For this path, the stream row must carry a `classification` value of `general`, `teen` or `mature`, with `mature` subject to the app's mature-content setting. Return a direct HTTPS URL on the addon origin. A manifest rating or a work rating cannot replace the stream classification. Browser playback additionally requires a CORS-compatible, self-contained MP4. [Content safety matrix](../content-safety-verification.md)

@@ -584,6 +584,8 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                   }),
                 if (network?.manifest.configurable == true)
                   _menu('Configure', () => _openAddonConfig(network!)),
+                if (network != null)
+                  _menu('Report addon', () => _reportAddon(network)),
                 if (network != null && !network.allowLocal)
                   _menu('Review local network access', () async {
                     await showAddAddonDialog(
@@ -716,6 +718,19 @@ Future<void> _openAddonConfig(NetworkAddon addon) async {
     mode: LaunchMode.externalApplication,
   )) {
     throw const AddonException('Could not open addon configuration.');
+  }
+}
+
+Future<void> _reportAddon(NetworkAddon addon) async {
+  final subject = Uri.encodeComponent('MiruShin addon report');
+  final body = Uri.encodeComponent(
+    'Addon origin: ${addon.url.origin}\n\nDescribe the concern: ',
+  );
+  if (!await launchUrl(
+    Uri.parse('mailto:support@emp0ry.com?subject=$subject&body=$body'),
+    mode: LaunchMode.externalApplication,
+  )) {
+    throw const AddonException('Could not open the email app.');
   }
 }
 

@@ -63,6 +63,7 @@ class YoutubeTrailerResolver {
         : item.posterUrl;
 
     return MediaPlaybackItem(
+      contentMedia: item,
       id: '${item.id}:trailer:$videoId',
       title: item.title,
       mediaType: item.type,

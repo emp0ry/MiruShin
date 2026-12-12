@@ -16,6 +16,7 @@ import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
@@ -34,6 +35,7 @@ import '../../catalog/application/catalog_status.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
 import '../../downloads/application/downloads_provider.dart';
 import '../../downloads/presentation/downloaded_tab.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
@@ -111,13 +113,17 @@ bool _isRenderableLibraryEntry(AniListAnimeListEntry entry) {
   List<AniListAnimeListFolder> folders,
   List<AniListAnimeListEntry> hiddenEntries,
 })
-_filterRenderableLibraryFolders(List<AniListAnimeListFolder> folders) {
+_filterRenderableLibraryFolders(
+  List<AniListAnimeListFolder> folders,
+  bool Function(MediaItem) allowsMedia,
+) {
   final Map<String, AniListAnimeListEntry> hidden =
       <String, AniListAnimeListEntry>{};
   final List<AniListAnimeListFolder> filtered = folders
       .map((AniListAnimeListFolder folder) {
         final List<AniListAnimeListEntry> entries = folder.entries
             .where((AniListAnimeListEntry entry) {
+              if (!allowsMedia(entry.mediaItem)) return false;
               if (_isRenderableLibraryEntry(entry)) return true;
               final MediaIdentity identity = MediaIdentity.fromExternalIds(
                 entry.mediaItem.externalIds,
@@ -382,6 +388,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
 
   @override
   Widget build(BuildContext context) {
+    final policy = ref.watch(metadataContentPolicyProvider);
     final CatalogMode mode = ref.watch(catalogModeProvider);
     final SettingsState settings = ref.watch(settingsProvider);
     final String workspaceId = ref.watch(
@@ -393,7 +400,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     if (mode == CatalogMode.tmdb) {
       final localLibrary = ref
           .watch(localLibraryProvider)
-          .where((LibraryItem item) => item.mediaItem.id.startsWith('tmdb:'))
+          .where(
+            (LibraryItem item) =>
+                item.mediaItem.id.startsWith('tmdb:') &&
+                policy.allowsMedia(item.mediaItem),
+          )
           .toList(growable: false);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -753,7 +764,10 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
                 optimistic: optimisticMutations,
                 useLocalFallback: true,
               );
-          final filtered = _filterRenderableLibraryFolders(effectiveFolders);
+          final filtered = _filterRenderableLibraryFolders(
+            effectiveFolders,
+            ref.watch(metadataContentPolicyProvider).allowsMedia,
+          );
           final List<AniListAnimeListEntry> unavailable = _visibleUnavailable(
             filtered.hiddenEntries,
           );
@@ -937,7 +951,10 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
         : hasPreviewContent
         ? previewDisplayFolders
         : const <AniListAnimeListFolder>[];
-    final filteredDisplay = _filterRenderableLibraryFolders(rawDisplayFolders);
+    final filteredDisplay = _filterRenderableLibraryFolders(
+      rawDisplayFolders,
+      ref.watch(metadataContentPolicyProvider).allowsMedia,
+    );
     final List<AniListAnimeListFolder> displayFolders = filteredDisplay.folders;
     final bool fullUnavailable =
         hasPreviewContent && !hasFullContent && fullLoadStatus.isFailed;
@@ -3148,13 +3165,14 @@ class _SummaryPill extends StatelessWidget {
   }
 }
 
-class _AiringSoonStrip extends StatelessWidget {
+class _AiringSoonStrip extends ConsumerWidget {
   const _AiringSoonStrip({required this.entries});
 
   final List<AniListAnimeListEntry> entries;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final policy = ref.watch(metadataContentPolicyProvider);
     final AppThemeExtension palette = AppThemeExtension.of(context);
     return SizedBox(
       height: 86,
@@ -3170,7 +3188,7 @@ class _AiringSoonStrip extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
         itemBuilder: (BuildContext context, int index) {
           final AniListAnimeListEntry entry = entries[index];
-          final media = entry.mediaItem;
+          final media = policy.forDisplay(entry.mediaItem);
           final String? label = libraryNextAiringLabel(
             nextEpisode: entry.nextEpisode,
             airingAt: entry.airingAt,
@@ -3194,14 +3212,10 @@ class _AiringSoonStrip extends StatelessWidget {
                   SizedBox(
                     width: 52,
                     height: double.infinity,
-                    child: media.posterUrl.isNotEmpty
-                        ? PosterImage(
-                            imageUrl: media.posterUrl,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, _, _) =>
-                                _CoverFallback(media.title),
-                          )
-                        : _CoverFallback(media.title),
+                    child: _LibraryCover(
+                      item: entry.mediaItem,
+                      title: media.title,
+                    ),
                   ),
                   Expanded(
                     child: Padding(
@@ -3440,7 +3454,9 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
 
   @override
   Widget build(BuildContext context) {
-    final media = widget.entry.mediaItem;
+    final media = ref
+        .watch(metadataContentPolicyProvider)
+        .forDisplay(widget.entry.mediaItem);
     final String actionLabel = _isAniListMangaItem(media) ? 'Read' : 'Watch';
     final int? total = _total;
     final double? score = _score;
@@ -3552,6 +3568,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
       ),
       child: _LibraryLine(
         media: media,
+        artworkItem: widget.entry.mediaItem,
         metadata: railItems,
         rating: avgScore != null && avgScore > 0 ? avgScore / 10 : null,
         progress: total == null ? null : frac,
@@ -4016,7 +4033,9 @@ class _GridCell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final media = entry.mediaItem;
+    final media = ref
+        .watch(metadataContentPolicyProvider)
+        .forDisplay(entry.mediaItem);
     final double? score = entry.score;
     final bool hasScore = score != null && score > 0;
     final bool favorite = _watchLibraryFavorite(
@@ -4072,13 +4091,7 @@ class _GridCell extends ConsumerWidget {
           fit: StackFit.expand,
           children: <Widget>[
             // Poster
-            media.posterUrl.isNotEmpty
-                ? PosterImage(
-                    imageUrl: media.posterUrl,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, _, _) => _CoverFallback(media.title),
-                  )
-                : _CoverFallback(media.title),
+            _LibraryCover(item: entry.mediaItem, title: media.title),
             // Bottom gradient + title + progress
             if (airingLabel != null)
               Positioned(
@@ -4240,6 +4253,7 @@ class _LibraryFavoriteHeart extends StatelessWidget {
 class _LibraryLine extends StatelessWidget {
   const _LibraryLine({
     required this.media,
+    required this.artworkItem,
     required this.metadata,
     required this.progress,
     required this.progressText,
@@ -4249,6 +4263,7 @@ class _LibraryLine extends StatelessWidget {
     this.rating,
   });
   final MediaItem media;
+  final MediaItem artworkItem;
   final Map<String, bool> metadata;
   final double? progress;
   final double? rating;
@@ -4355,14 +4370,10 @@ class _LibraryLine extends StatelessWidget {
                     child: SizedBox(
                       width: 48,
                       height: 68,
-                      child: media.posterUrl.isEmpty
-                          ? _CoverFallback(media.title)
-                          : PosterImage(
-                              imageUrl: media.posterUrl,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, _, _) =>
-                                  _CoverFallback(media.title),
-                            ),
+                      child: _LibraryCover(
+                        item: artworkItem,
+                        title: media.title,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -4491,6 +4502,30 @@ class _SwipeBg extends StatelessWidget {
 }
 
 // Cover fallback
+
+class _LibraryCover extends ConsumerWidget {
+  const _LibraryCover({required this.item, required this.title});
+
+  final MediaItem item;
+  final String title;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final visibility = ref
+        .watch(metadataContentPolicyProvider)
+        .artworkFor(item);
+    if (visibility == ArtworkVisibility.placeholder || item.posterUrl.isEmpty) {
+      return _CoverFallback(title);
+    }
+    return SensitiveArtworkBlur(
+      enabled: visibility == ArtworkVisibility.blurred,
+      child: PosterImage(
+        imageUrl: item.posterUrl,
+        errorWidget: (_, _, _) => _CoverFallback(title),
+      ),
+    );
+  }
+}
 
 class _CoverFallback extends StatelessWidget {
   const _CoverFallback(this.title);
@@ -5453,7 +5488,9 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
 
   @override
   Widget build(BuildContext context) {
-    final MediaItem media = widget.item.mediaItem;
+    final MediaItem media = ref
+        .watch(metadataContentPolicyProvider)
+        .forDisplay(widget.item.mediaItem);
     final double frac = widget.item.progress.clamp(0.0, 1.0);
 
     final Map<String, bool> rail = <String, bool>{};
@@ -5478,7 +5515,7 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
           localLibraryProvider.notifier,
         );
         if (dir == DismissDirection.startToEnd) {
-          await controller.markWatched(media);
+          await controller.markWatched(widget.item.mediaItem);
         } else {
           await controller.remove(media.id);
         }
@@ -5498,6 +5535,7 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
       ),
       child: _LibraryLine(
         media: media,
+        artworkItem: widget.item.mediaItem,
         metadata: rail,
         rating: media.rating > 0 ? media.rating : null,
         progress: frac,
@@ -5518,7 +5556,9 @@ class _LocalGridCell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final MediaItem media = item.mediaItem;
+    final MediaItem media = ref
+        .watch(metadataContentPolicyProvider)
+        .forDisplay(item.mediaItem);
     final double frac = item.progress.clamp(0.0, 1.0);
 
     Future<void> openEditor() async {
@@ -5535,7 +5575,7 @@ class _LocalGridCell extends ConsumerWidget {
         await controller.remove(media.id);
       } else {
         await controller.addToLibrary(
-          media,
+          item.mediaItem,
           status: result.status,
           progress: item.progress,
         );
@@ -5555,13 +5595,7 @@ class _LocalGridCell extends ConsumerWidget {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            media.posterUrl.isNotEmpty
-                ? PosterImage(
-                    imageUrl: media.posterUrl,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, _, _) => _CoverFallback(media.title),
-                  )
-                : _CoverFallback(media.title),
+            _LibraryCover(item: item.mediaItem, title: media.title),
             Positioned(
               left: 0,
               right: 0,

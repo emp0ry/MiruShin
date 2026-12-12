@@ -305,14 +305,8 @@ class SettingsState {
 
   bool get hasTmdbToken => effectiveTmdbReadAccessToken.isNotEmpty;
 
-  /// The user-provided Fanart.tv key, falling back to an optional build-time
-  /// key for private builds. Public MiruShin builds leave that fallback empty.
-  String get effectiveFanartTvApiKey {
-    final String customKey = fanartTvApiKey.trim();
-    return customKey.isNotEmpty ? customKey : Env.fanartTvApiKey.trim();
-  }
-
-  bool get hasFanartTvApiKey => effectiveFanartTvApiKey.isNotEmpty;
+  bool get hasFanartTvApiKey =>
+      fanartTvApiKey.trim().isNotEmpty || Env.fanartTvApiKey.trim().isNotEmpty;
 
   bool get hasTvdbApiKey => tvdbApiKey.trim().isNotEmpty;
 

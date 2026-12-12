@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/network/request_cancellation_scope.dart';
 import '../../../core/utils/settings_preferences.dart';
+import '../../mirushin_id/application/content_eligibility_provider.dart';
 import '../../notifications/airing_notification_scheduler.dart';
+import '../../settings/application/content_safety_preferences.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
 import '../../tracking/data/anilist_api_client.dart';
@@ -22,6 +25,12 @@ final aniListUserSettingsClientProvider = Provider<AniListApiClient>((ref) {
   return AniListApiClient(
     accessToken: account.$2.trim(),
     cancellationScope: requests,
+    policy: ContentSafetyPolicy(
+      storeEdition: ContentSafetyPolicy.current.storeEdition,
+      adultEligible: ref.watch(contentEligibilityProvider).adultEligible,
+      knownMinor: ref.watch(mirushinKnownMinorProvider),
+      deviceAdultConfirmed: ref.watch(deviceConfirmedAdultProvider),
+    ),
   );
 });
 
@@ -62,17 +71,14 @@ final aniListEffectiveTitleLanguageProvider = Provider<String>((Ref ref) {
 });
 
 final aniListEffectiveAdultContentProvider = Provider<bool>((Ref ref) {
-  final bool fallback = ref.watch(
-    settingsProvider.select(
-      (SettingsState settings) => settings.anilistShowAdultContent,
-    ),
+  final tracker = ref.watch(
+    settingsProvider.select((s) => (s.hasAniListSession, s.anilistViewerId)),
   );
-  return ref
-      .watch(aniListUserSettingsProvider)
-      .maybeWhen(
-        data: (AniListUserSettings value) => value.displayAdultContent,
-        orElse: () => fallback,
-      );
+  if (!tracker.$1) return false;
+  final remote = ref.watch(aniListRemoteUserSettingsProvider);
+  return !remote.isLoading &&
+      remote.asData?.value.viewerId == tracker.$2 &&
+      remote.asData?.value.displayAdultContent == true;
 });
 
 final aniListEffectiveScoreFormatProvider = Provider<String>((Ref ref) {

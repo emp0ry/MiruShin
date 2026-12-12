@@ -42,7 +42,7 @@ class WatchOrderRepository {
 
   Future<WatchOrder> _load(int malId) async {
     final key =
-        'anilist.watchOrder.v1.${anilist.titleLanguage}.${anilist.showAdultContent}.$malId';
+        'anilist.watchOrder.v2.${anilist.titleLanguage}.${anilist.showAdultContent}.${anilist.policy.adultEligible}.$malId';
     final _CachedWatchOrder? cached = await _readCache(key);
     if (cached != null && _isFresh(cached)) return cached.order;
 
@@ -92,8 +92,13 @@ class WatchOrderRepository {
     ShikimoriFranchise franchise,
   ) {
     final byMal = {for (final node in media) node.malId: node};
+    final members = {
+      for (final member in franchise.members) member.malId: member,
+    };
     final enriched = <WatchOrderMedia>[];
     for (final node in media) {
+      final item = _withShikimoriClassification(node.item, members[node.malId]);
+      if (!anilist.policy.allowsMedia(item)) continue;
       final relations = [...node.relations];
       // Shikimori can fill missing parent attachments. Only AniList contributes
       // strong sequencing constraints; neither source can add outside members.
@@ -118,7 +123,7 @@ class WatchOrderRepository {
       }
       enriched.add(
         WatchOrderMedia(
-          item: node.item,
+          item: item,
           id: node.id,
           malId: node.malId,
           format: node.format,
@@ -170,7 +175,9 @@ class WatchOrderRepository {
     for (final int malId in franchise.malIds.toSet().toList()..sort()) {
       final ShikimoriFranchiseMember? member = members[malId];
       MediaItem? item = malItems[malId] ?? _shikimoriItem(member);
-      if (item == null || _excludedAdultItem(item)) continue;
+      if (item == null) continue;
+      item = _withShikimoriClassification(item, member);
+      if (!anilist.policy.allowsMedia(item)) continue;
       if (anilist.titleLanguage.toUpperCase() == 'RUSSIAN' &&
           member?.russian.trim().isNotEmpty == true) {
         item = item.copyWith(title: member!.russian.trim());
@@ -220,7 +227,7 @@ class WatchOrderRepository {
       posterUrl: member.posterUrl,
       backdropUrl: '',
       rating: member.score,
-      genres: const <String>[],
+      genres: member.genres,
       sourceProvider: 'Shikimori',
       externalIds: <String, String>{
         'mal': '${member.malId}',
@@ -231,10 +238,18 @@ class WatchOrderRepository {
     );
   }
 
-  bool _excludedAdultItem(MediaItem item) {
-    if (anilist.showAdultContent) return false;
-    final String nsfw = item.externalIds['mal_nsfw']?.toLowerCase() ?? '';
-    return nsfw == 'gray' || nsfw == 'black';
+  MediaItem _withShikimoriClassification(
+    MediaItem item,
+    ShikimoriFranchiseMember? member,
+  ) {
+    if (member == null) return item;
+    return item.copyWith(
+      genres: {...item.genres, ...member.genres}.toList(),
+      externalIds: {
+        ...item.externalIds,
+        if (member.rating.isNotEmpty) 'shikimori_rating': member.rating,
+      },
+    );
   }
 
   String _malFormat(String? value) {

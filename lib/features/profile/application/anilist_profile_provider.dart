@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/data/shikimori_client.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/data/anilist_api_client.dart';
@@ -35,7 +36,7 @@ final aniListProfileClientProvider = Provider<AniListApiClient>((Ref ref) {
   return AniListApiClient(
     accessToken: token.isEmpty ? null : token,
     titleLanguage: ref.watch(aniListEffectiveTitleLanguageProvider),
-    showAdultContent: ref.watch(aniListEffectiveAdultContentProvider),
+    policy: ref.watch(metadataContentPolicyProvider),
     shikimori: ShikimoriClient(),
   );
 });

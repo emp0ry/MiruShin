@@ -11,18 +11,21 @@ class AddonMediaAccess {
     required this.addonOrigin,
     required this.allowLocal,
     this.headers = const {},
+    this.restrictToSourceOrigin = false,
   });
 
   final Uri url;
   final String addonOrigin;
   final bool allowLocal;
   final Map<String, String> headers;
+  final bool restrictToSourceOrigin;
 
   bool permitsLocal(Uri target) => allowLocal && target.origin == addonOrigin;
 
   void checkDestination(Uri target) {
     addonHttpUri(target.toString());
-    if ((!permitsLocal(target) && isLocalAddonHost(target.host)) ||
+    if ((restrictToSourceOrigin && target.origin != addonOrigin) ||
+        (!permitsLocal(target) && isLocalAddonHost(target.host)) ||
         (target.scheme == 'http' && target.origin != url.origin)) {
       throw const AddonException(
         'Media destination is outside its network permission.',

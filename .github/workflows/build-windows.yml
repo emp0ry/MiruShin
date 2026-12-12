@@ -14,9 +14,12 @@ jobs:
   build-windows:
     runs-on: windows-2025-vs2026
 
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Ensure unzip is available for Flutter setup
         shell: bash
@@ -31,12 +34,10 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
-      - name: Generate .env (TMDB key)
+      - name: Generate public build configuration
         uses: ./.github/actions/generate-env
         with:
-          tmdb-read-access-token: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
-          module-library-url: ${{ secrets.MODULE_LIBRARY_URL }}
-          fanart-tv-api-key: ${{ secrets.FANART_TV_API_KEY }}
+          module-library-url: https://example.invalid/modules
 
       - name: Preload Windows MDK SDK
         shell: pwsh
@@ -45,7 +46,7 @@ jobs:
       - name: Build Windows (release)
         env:
           FVP_DEPS_URL: https://github.com/wang-bin/mdk-sdk/releases/download/v0.36.0
-        run: flutter build windows --release
+        run: flutter build windows --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=desktop
 
       - name: Stage bundled Windows torrent engine
         uses: ./.github/actions/stage-torrent-engine
@@ -153,6 +154,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: MiruShin-windows
+          retention-days: 5
           path: |
             ${{ steps.zip.outputs.zip_path }}
             ${{ steps.installer.outputs.installer_path }}

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/core/cache/metadata_cache_store.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/features/media_details/data/watch_order_repository.dart';
 import 'package:mirushin/features/media_details/domain/watch_order.dart';
 import 'package:mirushin/features/metadata/data/shikimori_client.dart';
@@ -35,7 +36,13 @@ class FakeShikimori extends ShikimoriClient {
 }
 
 class FakeAniList extends AniListApiClient {
-  FakeAniList({super.titleLanguage, super.showAdultContent});
+  FakeAniList({super.titleLanguage, bool showAdultContent = false})
+    : super(
+        policy: ContentSafetyPolicy(
+          adultEligible: showAdultContent,
+          aniListAdultOptIn: showAdultContent,
+        ),
+      );
   int calls = 0;
   bool fail = false;
   List<int> requested = [];
@@ -73,6 +80,7 @@ class FakeMal extends MalApiClient {
       sourceProvider: 'MyAnimeList',
       externalIds: <String, String>{
         'mal': '$malId',
+        'mal_nsfw': 'white',
         'mal_media_type': 'TV',
         'mal_start_date': '${2000 + malId - 101}-01-01',
       },
@@ -246,12 +254,14 @@ void main() {
             shikimoriId: 1001,
             malId: 101,
             name: 'First',
+            rating: 'pg_13',
             episodes: 12,
           ),
           ShikimoriFranchiseMember(
             shikimoriId: 1002,
             malId: 102,
             name: 'Second',
+            rating: 'pg_13',
             episodes: 24,
           ),
         ],
@@ -343,7 +353,7 @@ void main() {
   );
 
   test('corrupt cache can be replaced by a new graph', () async {
-    cache.values['anilist.watchOrder.v1.ENGLISH.false.101'] = {
+    cache.values['anilist.watchOrder.v2.ENGLISH.false.false.101'] = {
       'fetchedAt': 'invalid',
     };
     expect((await repository.get(101)).entries, hasLength(3));

@@ -1,3 +1,4 @@
+import { readJsonObject } from './json-request';
 import { PROTOCOL, PROTOCOL_VERSION, SERVICE, randomToken, sha256 } from "./protocol";
 import { WatchPartyRoom } from "./room";
 import type { Env } from "./types";
@@ -59,18 +60,11 @@ export default {
       return new Response(null, { status: 101, webSocket: client });
     }
     if (request.method === "POST" && url.pathname === "/rooms") {
-      let body: unknown;
-      try {
-        body = await request.json();
-      } catch {
+      const body = await readJsonObject(request, 1024);
+      if (body === null) {
         return json({ code: "invalid_request", message: "Invalid JSON." }, 400);
       }
-      if (
-        typeof body !== "object" ||
-        body === null ||
-        (body as Record<string, unknown>).protocol !== PROTOCOL ||
-        (body as Record<string, unknown>).version !== PROTOCOL_VERSION
-      ) {
+      if (body.protocol !== PROTOCOL || body.version !== PROTOCOL_VERSION) {
         return json(
           { code: "protocol_mismatch", message: "Unsupported protocol version." },
           409,

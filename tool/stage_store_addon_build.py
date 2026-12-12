@@ -1,4 +1,4 @@
-"""Stage a fresh Store edition dependency graph. Run Flutter in the result."""
+"""Stage an explicit distribution profile without the executable addon engine."""
 
 import argparse
 from pathlib import Path
@@ -11,9 +11,15 @@ RUNTIME_FILES = {
     f"{LEGACY_DATA}/sora_js_runtime_io.dart",
     f"{LEGACY_DATA}/sora_js_runtime_web.dart",
 }
+PROFILES_WITHOUT_LEGACY = (
+    "apple-app-store", "google-play", "microsoft-store", "official-web",
+    "ios-notarized",
+)
 
 
-def stage(destination: Path) -> None:
+def stage(destination: Path, profile: str) -> None:
+    if profile not in PROFILES_WITHOUT_LEGACY:
+        raise ValueError("Choose an explicit supported staging profile.")
     if destination.exists() or destination.is_relative_to(ROOT):
         raise ValueError("Choose a new staging directory outside the source checkout.")
     paths = subprocess.check_output(
@@ -23,7 +29,7 @@ def stage(destination: Path) -> None:
     for path in sorted(set(paths) - {""}):
         source = ROOT / path
         if (path in RUNTIME_FILES or path.startswith("android/vendor/android-js-runtimes/")
-                or path.startswith("tool/addon-torrent-companion/")
+                or (profile != "microsoft-store" and path.startswith("tool/addon-torrent-companion/"))
                 or not source.is_file()):
             continue
         target = destination / path
@@ -51,13 +57,22 @@ def stage(destination: Path) -> None:
         flags.replace(marker, "const bool legacyRuntimeIncluded = false;"), encoding="utf-8"
     )
 
+    policy = destination / "lib/core/content/distribution_profile.dart"
+    source = policy.read_text(encoding="utf-8")
+    marker = "static const _stagedProfile = '';"
+    if source.count(marker) != 1:
+        raise RuntimeError("The distribution profile changed. Review Store staging.")
+    policy.write_text(source.replace(marker, f"static const _stagedProfile = '{profile}';"), encoding="utf-8")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--profile", choices=PROFILES_WITHOUT_LEGACY, required=True)
     args = parser.parse_args()
-    stage(args.destination.resolve())
-    print("Staged Store addon dependencies. Use --dart-define=MIRUSHIN_EDITION=store when building.")
+    stage(args.destination.resolve(), args.profile)
+    print(f"Staged {args.profile} without the Legacy engine. Build this checkout.")
+    print(f"Pass --dart-define=MIRUSHIN_DISTRIBUTION={args.profile} when building.")
 
 
 if __name__ == "__main__":

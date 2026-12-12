@@ -385,7 +385,7 @@ MediaItem _media(
   genres: [],
   aliases: aliases,
   sourceProvider: 'AniList',
-  externalIds: {'anilist': '$id'},
+  externalIds: {'anilist': '$id', 'anilist_is_adult': 'false'},
   statusLabel: 'RELEASING',
 );
 

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/cache/metadata_cache_store.dart';
+import '../../../core/env/env.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
@@ -25,6 +26,17 @@ class FanartIdentityResolver {
 
   Future<FanartIdentity?> resolve(MediaItem item) async {
     TmdbMediaIdentity? tmdb = TmdbMediaIdentity.fromMediaItem(item);
+    final existingTvdb = int.tryParse(item.externalIds['tvdb'] ?? '');
+    final isKnownMovie =
+        item.type == MediaType.movie ||
+        tmdb?.kind == TmdbMediaKind.movie ||
+        item.externalIds['anilist_format'] == 'MOVIE';
+    if (!isKnownMovie &&
+        (item.type == MediaType.series || item.type == MediaType.anime) &&
+        existingTvdb != null &&
+        existingTvdb > 0) {
+      return FanartIdentity(id: existingTvdb, kind: FanartMediaKind.tv);
+    }
     if (tmdb == null && item.type == MediaType.anime) {
       tmdb = await resolveAnimeTmdbIdentity?.call(item);
     }
@@ -34,7 +46,6 @@ class FanartIdentityResolver {
       return FanartIdentity(id: tmdb.id, kind: FanartMediaKind.movie);
     }
 
-    final int? existingTvdb = int.tryParse(item.externalIds['tvdb'] ?? '');
     final int? tvdbId = existingTvdb != null && existingTvdb > 0
         ? existingTvdb
         : await resolveTmdbTvdbId?.call(tmdb.id);
@@ -59,7 +70,12 @@ class FanartGalleryRepository {
       <String, Future<FanartGallery>>{};
 
   Future<FanartGallery> galleryFor(MediaItem item) {
-    return _requests.putIfAbsent(item.id, () => _load(item));
+    return _requests.putIfAbsent(
+      item.id,
+      () => _load(item).whenComplete(() {
+        _requests.remove(item.id);
+      }),
+    );
   }
 
   Future<FanartGallery> _load(MediaItem item) async {
@@ -98,13 +114,14 @@ class FanartGalleryRequest {
 
 final Provider<FanartTvClient?> fanartTvClientProvider =
     Provider<FanartTvClient?>((Ref ref) {
-      final String apiKey = ref.watch(
+      final String userKey = ref.watch(
         settingsProvider.select(
-          (SettingsState settings) => settings.effectiveFanartTvApiKey,
+          (SettingsState settings) => settings.fanartTvApiKey.trim(),
         ),
       );
-      if (apiKey.isEmpty) return null;
-      return FanartTvClient(apiKey: apiKey);
+      final String projectKey = Env.fanartTvApiKey.trim();
+      if (projectKey.isEmpty && userKey.isEmpty) return null;
+      return FanartTvClient(projectKey: projectKey, personalKey: userKey);
     });
 
 final Provider<FanartIdentityResolver> fanartIdentityResolverProvider =
@@ -127,8 +144,8 @@ final Provider<FanartGalleryRepository?> fanartGalleryRepositoryProvider =
       );
     });
 
-final fanartGalleryProvider =
-    FutureProvider.family<FanartGallery, FanartGalleryRequest>((
+final fanartGalleryProvider = FutureProvider.autoDispose
+    .family<FanartGallery, FanartGalleryRequest>((
       Ref ref,
       FanartGalleryRequest request,
     ) async {

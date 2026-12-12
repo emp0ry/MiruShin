@@ -5,6 +5,9 @@ import AVFoundation
 import AVKit
 import CoreGraphics
 import Darwin
+#if canImport(DeclaredAgeRange)
+import DeclaredAgeRange
+#endif
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -13,6 +16,7 @@ import Darwin
   private var commandsRegistered = false
   private var lastArtworkUrl = ""
   private var cachedArtwork: UIImage?
+  private var lastAgeBand: String?
 
   override func application(
     _ application: UIApplication,
@@ -55,6 +59,60 @@ import Darwin
       binaryMessenger: npReg.messenger()
     )
     nativePlayerCoordinator = NativePlayerCoordinator(channel: nativeCh, appDelegate: self)
+    let ageChannel = FlutterMethodChannel(
+      name: "mirushin/age_assurance",
+      binaryMessenger: npReg.messenger()
+    )
+    ageChannel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "status" || call.method == "request" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      Task { @MainActor in
+        result(await self?.platformAge(request: call.method == "request"))
+      }
+    }
+  }
+
+  @MainActor
+  private func platformAge(request: Bool) async -> String? {
+    #if canImport(DeclaredAgeRange)
+    guard #available(iOS 26.0, *) else { return nil }
+    let service = AgeRangeService.shared
+    let required: Bool
+    if #available(iOS 26.4, *) {
+      required = (try? await service.requiredRegulatoryFeatures.contains(.declaredAgeRangeRequired)) == true
+    } else if #available(iOS 26.2, *) {
+      required = (try? await service.isEligibleForAgeFeatures) == true
+    } else {
+      required = false
+    }
+    let unresolved = lastAgeBand == "under18" ? lastAgeBand : (required ? "verification-required" : nil)
+    guard request else { return unresolved }
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    guard let root = scenes.first(where: { $0.activationState == .foregroundActive })?
+      .windows.first(where: \.isKeyWindow)?.rootViewController else { return unresolved }
+    var presenter = root
+    while let presented = presenter.presentedViewController { presenter = presented }
+    guard let response = try? await service.requestAgeRange(ageGates: 18, in: presenter),
+          case let .sharing(range) = response else { return unresolved }
+    let band: String?
+    if let upper = range.upperBound, upper < 18 {
+      band = "under18"
+    } else if let lower = range.lowerBound, lower >= 18 {
+      if #available(iOS 26.5, *), range.ageRangeDeclaration == .confirmed {
+        band = "adult-confirmed"
+      } else {
+        band = "adult-declared"
+      }
+    } else {
+      band = unresolved
+    }
+    lastAgeBand = band
+    return band
+    #else
+    return nil
+    #endif
   }
 
   // MARK: - Media session method handler

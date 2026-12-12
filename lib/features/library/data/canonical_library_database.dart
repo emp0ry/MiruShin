@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 
 import 'canonical_library_database_open.dart';
 
@@ -297,14 +298,27 @@ class CanonicalLibraryDatabase extends _$CanonicalLibraryDatabase {
   Future<void> close() => _closeFuture ??= _close();
 
   Future<void> _close() async {
+    final elapsed = Stopwatch()..start();
     _closingReads = true;
     final subscriptions = _readSubscriptions.entries.toList();
     _readSubscriptions.clear();
-    await Future.wait<void>([
-      for (final entry in subscriptions)
-        entry.key.cancel().whenComplete(entry.value),
-    ]);
-    await super.close();
+    try {
+      await Future.wait<void>([
+        for (final entry in subscriptions)
+          entry.key.cancel().whenComplete(entry.value),
+      ]);
+    } finally {
+      final readCleanupMs = elapsed.elapsedMilliseconds;
+      await super.close();
+      final connectionCleanupMs = elapsed.elapsedMilliseconds - readCleanupMs;
+      if (readCleanupMs + connectionCleanupMs >= 100) {
+        debugPrint(
+          'MiruShin shutdown: library database closed '
+          '(${subscriptions.length} read subscriptions in ${readCleanupMs}ms, '
+          'Drift connection in ${connectionCleanupMs}ms).',
+        );
+      }
+    }
   }
 
   @override

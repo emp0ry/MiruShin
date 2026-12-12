@@ -16,9 +16,7 @@ class AddonMedia {
        externalIds = extended
            ? addonExternalIds(json['externalIds'])
            : const {},
-       rating = AddonContentPolicy.rating(
-         extended ? json['classification'] : null,
-       ),
+       rating = AddonContentPolicy.rating(json['classification']),
        videos = addonObjects(json['videos']),
        direction = extended && json['readingDirection'] == 'rtl'
            ? 'rtl'

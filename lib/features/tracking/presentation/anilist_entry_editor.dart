@@ -15,6 +15,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../profile/domain/anilist_profile_models.dart';
 import '../../settings/application/settings_state.dart';
@@ -458,12 +459,28 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                           Row(
                             children: <Widget>[
                               Expanded(
-                                child: Text(
-                                  entry.mediaItem.title,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                child: Consumer(
+                                  builder: (context, ref, _) {
+                                    final policy = ref.watch(
+                                      metadataContentPolicyProvider,
+                                    );
+                                    final title = policy
+                                        .forDisplay(entry.mediaItem)
+                                        .title;
+                                    return Text(
+                                      title == 'Age-restricted title'
+                                          ? context.t(title)
+                                          : title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    );
+                                  },
                                 ),
                               ),
                               AniListFavoriteButton(item: entry.mediaItem),

@@ -268,6 +268,7 @@ MediaItem _item(
   genres: [?genre],
   sourceProvider: 'AniList',
   externalIds: {
+    'anilist_is_adult': 'false',
     'anilist': '$id',
     if (personalScore != null)
       aniListFavouritePersonalScoreKey: '$personalScore',

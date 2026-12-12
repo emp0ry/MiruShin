@@ -6,6 +6,27 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+class SensitiveArtworkBlur extends StatelessWidget {
+  const SensitiveArtworkBlur({
+    required this.enabled,
+    required this.child,
+    super.key,
+  });
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => enabled
+      ? ClipRect(
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: child,
+          ),
+        )
+      : child;
+}
+
 /// Uses physical paint bounds to select a CDN variant and a memory decode size.
 class PosterImage extends StatelessWidget {
   const PosterImage({

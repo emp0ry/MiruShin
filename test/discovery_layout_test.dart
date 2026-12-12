@@ -373,7 +373,10 @@ class _DiscoveryCatalogRepository implements CatalogRepository {
         rating: 8,
         genres: const <String>[],
         sourceProvider: 'AniList',
-        externalIds: <String, String>{'anilist': '$index'},
+        externalIds: <String, String>{
+          'anilist': '$index',
+          'anilist_is_adult': 'false',
+        },
         statusLabel: 'FINISHED',
       ),
       growable: false,
@@ -393,7 +396,7 @@ MediaItem _result(String title) => MediaItem(
   rating: 0,
   genres: [],
   sourceProvider: 'AniList',
-  externalIds: {},
+  externalIds: {'anilist_is_adult': 'false'},
   statusLabel: '',
 );
 

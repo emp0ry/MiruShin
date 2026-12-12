@@ -60,6 +60,7 @@ MediaPlaybackItem buildOfflinePlaybackItem({
   final String episodeTitle = downloadedEpisodeDisplayTitle(episode);
 
   return MediaPlaybackItem(
+    contentMedia: media,
     id: media.id,
     title: media.title,
     mediaType: media.type,

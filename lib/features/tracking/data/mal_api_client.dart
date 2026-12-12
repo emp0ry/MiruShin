@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/network/auth_worker_proof.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/network/request_cancellation_scope.dart';
@@ -18,7 +19,7 @@ class MalApiClient {
   MalApiClient({
     required String accessToken,
     String catalogClientId = '',
-    this.includeAdultCatalog = true,
+    this.policy = ContentSafetyPolicy.current,
     Future<String?> Function()? onRefreshToken,
     Dio? dio,
     this.cancelToken,
@@ -44,7 +45,9 @@ class MalApiClient {
   final RequestCancellationScope? cancellationScope;
   String _accessToken;
   final String _catalogClientId;
-  final bool includeAdultCatalog;
+  final ContentSafetyPolicy policy;
+  bool get includeMatureCatalog =>
+      policy.allowsMature || policy.allowsMalGrayMetadata;
   final Future<String?> Function()? _onRefreshToken;
   final Future<Map<String, dynamic>> Function(String kind)? readListStatusCache;
   final Future<void> Function(String kind, Map<String, dynamic> values)?
@@ -93,7 +96,7 @@ class MalApiClient {
   /// folder/entry model so the existing library UI can render it unchanged.
   Future<List<AniListAnimeListFolder>> fetchAnimeList() async {
     return _fetchUserList(
-      '/users/@me/animelist?fields=${Uri.encodeQueryComponent('${_statusSelection(false)},$_listFields')}&limit=1000&nsfw=true',
+      '/users/@me/animelist?fields=${Uri.encodeQueryComponent('${_statusSelection(false)},$_listFields,rating')}&limit=1000&nsfw=true',
       manga: false,
     );
   }
@@ -225,7 +228,7 @@ class MalApiClient {
       pageSize: pageSize,
       queryParameters: <String, dynamic>{
         'q': normalized,
-        'nsfw': includeAdultCatalog,
+        'nsfw': includeMatureCatalog,
       },
     );
   }
@@ -241,7 +244,7 @@ class MalApiClient {
       pageSize: pageSize,
       queryParameters: <String, dynamic>{
         'ranking_type': rankingType,
-        'nsfw': includeAdultCatalog,
+        'nsfw': includeMatureCatalog,
       },
     );
   }
@@ -258,7 +261,7 @@ class MalApiClient {
       page: page,
       pageSize: pageSize,
       manga: true,
-      queryParameters: {'q': normalized, 'nsfw': includeAdultCatalog},
+      queryParameters: {'q': normalized, 'nsfw': includeMatureCatalog},
     );
   }
 
@@ -271,7 +274,10 @@ class MalApiClient {
     page: page,
     pageSize: pageSize,
     manga: true,
-    queryParameters: {'ranking_type': rankingType, 'nsfw': includeAdultCatalog},
+    queryParameters: {
+      'ranking_type': rankingType,
+      'nsfw': includeMatureCatalog,
+    },
   );
 
   Future<MediaItem?> fetchAnimeDetails(int malId) async {
@@ -279,11 +285,14 @@ class MalApiClient {
     final Response<dynamic> response = await _get(
       '/anime/$malId',
       publicCatalogRead: true,
-      queryParameters: const <String, dynamic>{'fields': _catalogFields},
+      queryParameters: const <String, dynamic>{
+        'fields': '$_catalogFields,rating',
+      },
     );
     final Object? data = response.data;
     if (data is! Map<String, dynamic>) return null;
-    return _mediaFromNode(data, malId);
+    final item = _mediaFromNode(data, malId);
+    return policy.allowsMedia(item) ? item : null;
   }
 
   Future<MediaItem?> fetchMangaDetails(int malId) async {
@@ -300,7 +309,8 @@ class MalApiClient {
     );
     final Object? data = response.data;
     if (data is! Map<String, dynamic>) return null;
-    return _mediaFromNode(data, malId, manga: true);
+    final item = _mediaFromNode(data, malId, manga: true);
+    return policy.allowsMedia(item) ? item : null;
   }
 
   Future<Map<String, dynamic>?> updateStatus({
@@ -389,22 +399,27 @@ class MalApiClient {
         ...queryParameters,
         'limit': safeSize,
         'offset': (safePage - 1) * safeSize,
-        'fields': manga ? _mangaCatalogFields : _catalogFields,
+        'fields': manga ? _mangaCatalogFields : '$_catalogFields,rating',
       },
     );
     final Object? body = response.data;
     final Object? data = body is Map<String, dynamic> ? body['data'] : null;
     if (data is! List<dynamic>) return const <MediaItem>[];
     return <MediaItem>[
-      for (final Object? wrapper in data)
-        if (wrapper is Map<String, dynamic> &&
-            wrapper['node'] is Map<String, dynamic>)
-          _mediaFromNode(
-            wrapper['node'] as Map<String, dynamic>,
-            _int((wrapper['node'] as Map<String, dynamic>)['id']),
-            manga: manga,
-          ),
-    ].where((MediaItem item) => item.externalIds['mal'] != '0').toList();
+          for (final Object? wrapper in data)
+            if (wrapper is Map<String, dynamic> &&
+                wrapper['node'] is Map<String, dynamic>)
+              _mediaFromNode(
+                wrapper['node'] as Map<String, dynamic>,
+                _int((wrapper['node'] as Map<String, dynamic>)['id']),
+                manga: manga,
+              ),
+        ]
+        .where(
+          (MediaItem item) =>
+              item.externalIds['mal'] != '0' && policy.allowsMedia(item),
+        )
+        .toList();
   }
 
   List<AniListAnimeListFolder> _foldersFromNodes(
@@ -617,6 +632,8 @@ class MalApiClient {
           'volumes': '${_int(node['num_volumes'])}',
         if (source.isNotEmpty) 'mal_source': source,
         if (nsfw.isNotEmpty) 'mal_nsfw': nsfw,
+        if (_string(node['rating']).isNotEmpty)
+          'mal_rating': _string(node['rating']),
         if (mediaType.isNotEmpty) 'mal_media_type': mediaType,
         if (startDate.isNotEmpty) 'mal_start_date': startDate,
         if (endDate.isNotEmpty) 'mal_end_date': endDate,

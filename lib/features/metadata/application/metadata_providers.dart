@@ -4,12 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/cache/metadata_cache_store.dart';
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/network/anilist_request_scheduler.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/application/catalog_status.dart';
 import '../../library/application/canonical_library_repository.dart';
+import '../../library/application/local_library_provider.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
@@ -25,6 +27,7 @@ import '../domain/metadata_provider.dart';
 import '../domain/tmdb_episode_metadata.dart';
 import 'media_catalog.dart';
 import 'metadata_cache_provider.dart';
+import 'metadata_content_policy.dart';
 
 export 'media_catalog.dart' show BoardRails;
 
@@ -37,7 +40,6 @@ final tmdbProviderProvider = Provider<TmdbMetadataProvider?>((Ref ref) {
         settings.effectiveTmdbReadAccessToken,
         settings.effectiveTmdbLanguage,
         settings.tmdbRegion,
-        settings.tmdbShowAdultContent,
       ),
     ),
   );
@@ -49,7 +51,7 @@ final tmdbProviderProvider = Provider<TmdbMetadataProvider?>((Ref ref) {
     readAccessToken: settings.effectiveTmdbReadAccessToken,
     language: settings.effectiveTmdbLanguage,
     region: settings.tmdbRegion,
-    includeAdult: settings.tmdbShowAdultContent,
+    policy: ref.watch(metadataContentPolicyProvider),
   );
 });
 
@@ -133,7 +135,7 @@ final anilistApiClientProvider = Provider<AniListApiClient>((Ref ref) {
   return AniListApiClient(
     accessToken: token.isEmpty ? null : token,
     titleLanguage: ref.watch(aniListEffectiveTitleLanguageProvider),
-    showAdultContent: ref.watch(aniListEffectiveAdultContentProvider),
+    policy: ref.watch(metadataContentPolicyProvider),
     shikimori: ref.watch(shikimoriClientProvider),
   );
 });
@@ -162,7 +164,7 @@ final malCatalogClientProvider = Provider<MalApiClient?>((ref) {
   return MalApiClient(
     accessToken: token,
     catalogClientId: token.isEmpty ? customId : '',
-    includeAdultCatalog: ref.watch(aniListEffectiveAdultContentProvider),
+    policy: ref.watch(metadataContentPolicyProvider),
     onRefreshToken: token.isEmpty
         ? null
         : ref.read(settingsProvider.notifier).refreshMalToken,
@@ -182,7 +184,6 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         settings.effectiveTmdbReadAccessToken,
         settings.effectiveTmdbLanguage,
         settings.tmdbRegion,
-        settings.tmdbShowAdultContent,
         settings.anilistAccessToken,
         settings.anilistViewerId,
       ),
@@ -192,9 +193,8 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
   final String aniListTitleLanguage = ref.watch(
     aniListEffectiveTitleLanguageProvider,
   );
-  final bool aniListAdultContent = ref.watch(
-    aniListEffectiveAdultContentProvider,
-  );
+  final policy = ref.watch(metadataContentPolicyProvider);
+  final bool aniListAdultContent = policy.allowsAniListAdult;
   CatalogOfflineCallback offlineCallback(CatalogMode mode, String sourceName) {
     return (
       Object error, {
@@ -224,7 +224,7 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         tmdb: tmdb,
         cache: cache,
         cacheScope:
-            'tmdb.${settings.effectiveTmdbLanguage}.${settings.tmdbRegion}.${settings.tmdbShowAdultContent ? 'adult' : 'safe'}',
+            'tmdb.${settings.effectiveTmdbLanguage}.${settings.tmdbRegion}.${policy.allowsTmdbAdult}.${policy.allowsMature}.${policy.allowsAdultCatalog}.v4',
         onOffline: offlineCallback(CatalogMode.tmdb, 'TMDB'),
         onOnline: onlineCallback(CatalogMode.tmdb),
       ),
@@ -243,12 +243,12 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         receiveTimeout: const Duration(seconds: 6),
         retryTimeoutReads: false,
         titleLanguage: aniListTitleLanguage,
-        showAdultContent: aniListAdultContent,
+        policy: policy,
         shikimori: ref.watch(shikimoriClientProvider),
       ),
       cache: cache,
       cacheScope:
-          'anilist.$aniListTitleLanguage.${aniListAdultContent ? 'adult' : 'safe'}',
+          'anilist.$aniListTitleLanguage.$aniListAdultContent.${policy.allowsMalGrayMetadata}.${policy.allowsMature}.${policy.allowsAdultCatalog}.v5',
       tmdb: ref.watch(tmdbProviderProvider),
       malFallback: ref.watch(malCatalogClientProvider),
       resolveMalId: (String mediaId) async {
@@ -336,9 +336,10 @@ final boardRailsProvider = FutureProvider.autoDispose<BoardRails>((
   Ref ref,
 ) async {
   final catalog = ref.watch(activeCatalogRepositoryProvider);
+  final policy = ref.watch(metadataContentPolicyProvider);
   if (catalog == null) return BoardRails.empty();
   try {
-    final rails = await catalog.boardRails();
+    final rails = (await catalog.boardRails()).where(policy.allowsMedia);
     if (ref.mounted &&
         catalog.mode == CatalogMode.anilist &&
         rails.hero?.sourceProvider == 'MyAnimeList') {
@@ -384,14 +385,25 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
   Ref ref,
   String id,
 ) async {
+  final policy = ref.watch(metadataContentPolicyProvider);
   final CatalogMode? mode = catalogModeForMediaId(id);
   if (mode == CatalogMode.tmdb) {
     final CatalogRepository? repository = ref.watch(
       catalogRepositoryProvider(CatalogMode.tmdb),
     );
-    if (repository == null) return null;
+    if (repository == null) {
+      // An independent build may have no public credential. Keep its saved
+      // entries usable by applying the current policy to the exact local item.
+      final saved = ref
+          .watch(localLibraryProvider)
+          .map((entry) => entry.mediaItem)
+          .where((item) => item.id == id)
+          .firstOrNull;
+      return saved != null && policy.allowsMedia(saved) ? saved : null;
+    }
     try {
-      return repository.details(id);
+      final item = await repository.details(id);
+      return item != null && policy.allowsMedia(item) ? item : null;
     } catch (_) {
       return null;
     }
@@ -420,7 +432,9 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
 
   MediaItem? result = localState?.mediaItem;
   final MediaIdentity? localIdentity = localState?.identity;
-  if (_hasCompleteOfflineDetails(result)) return result;
+  if (_hasCompleteOfflineDetails(result) && policy.allowsMedia(result!)) {
+    return _safeRelatedSeasons(result, policy);
+  }
   final String requestId = _bestDetailsMediaId(id, localIdentity);
   if (repository != null && _hasExactDetailRoute(requestId)) {
     try {
@@ -465,8 +479,26 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
       // Keep the canonical snapshot visible if neither provider is available.
     }
   }
-  return result;
+  return result != null && policy.allowsMedia(result)
+      ? _safeRelatedSeasons(result, policy)
+      : null;
 });
+
+MediaItem _safeRelatedSeasons(MediaItem item, ContentSafetyPolicy policy) =>
+    item.copyWith(
+      seasons: item.seasons
+          .where(
+            (season) =>
+                !season.externalIds.containsKey('anilist') ||
+                policy.allowsMedia(
+                  item.copyWith(
+                    externalIds: season.externalIds,
+                    genres: const [],
+                  ),
+                ),
+          )
+          .toList(),
+    );
 
 bool _hasExactDetailRoute(String mediaId) {
   final String normalized = mediaId.trim().toLowerCase();

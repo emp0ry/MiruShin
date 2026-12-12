@@ -24,6 +24,7 @@ import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/data/tmdb_metadata_provider.dart';
 import '../../profile/application/anilist_profile_provider.dart';
@@ -212,7 +213,6 @@ class _TmdbDiscoveryFilter {
     this.yearTo,
     this.minRating,
     this.originalLanguage,
-    this.includeAdult,
   });
 
   final List<int> genreIds;
@@ -221,7 +221,6 @@ class _TmdbDiscoveryFilter {
   final int? yearTo;
   final double? minRating;
   final String? originalLanguage;
-  final bool? includeAdult;
 
   bool get hasAnyFilter =>
       genreIds.isNotEmpty ||
@@ -229,8 +228,7 @@ class _TmdbDiscoveryFilter {
       yearFrom != null ||
       yearTo != null ||
       minRating != null ||
-      originalLanguage != null ||
-      includeAdult != null;
+      originalLanguage != null;
 
   _TmdbDiscoveryFilter copyWith({
     List<int>? genreIds,
@@ -239,7 +237,6 @@ class _TmdbDiscoveryFilter {
     Object? yearTo = _sentinel,
     Object? minRating = _sentinel,
     Object? originalLanguage = _sentinel,
-    Object? includeAdult = _sentinel,
   }) {
     return _TmdbDiscoveryFilter(
       genreIds: genreIds ?? this.genreIds,
@@ -250,9 +247,6 @@ class _TmdbDiscoveryFilter {
       originalLanguage: originalLanguage == _sentinel
           ? this.originalLanguage
           : originalLanguage as String?,
-      includeAdult: includeAdult == _sentinel
-          ? this.includeAdult
-          : includeAdult as bool?,
     );
   }
 
@@ -264,8 +258,7 @@ class _TmdbDiscoveryFilter {
       other.yearFrom == yearFrom &&
       other.yearTo == yearTo &&
       other.minRating == minRating &&
-      other.originalLanguage == originalLanguage &&
-      other.includeAdult == includeAdult;
+      other.originalLanguage == originalLanguage;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -275,7 +268,6 @@ class _TmdbDiscoveryFilter {
     yearTo,
     minRating,
     originalLanguage,
-    includeAdult,
   ]);
 
   static bool _intListEq(List<int> a, List<int> b) {
@@ -397,8 +389,19 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       settings.effectiveTmdbLanguage,
       settings.anilistAccessToken,
       settings.anilistViewerId,
+      settings.hasMalSession,
+      settings.malViewerId,
       ref.watch(aniListEffectiveTitleLanguageProvider),
-      ref.watch(aniListEffectiveAdultContentProvider),
+      ref.watch(
+        metadataContentPolicyProvider.select(
+          (policy) => (
+            policy.allowsTmdbAdult,
+            policy.allowsAniListAdult,
+            policy.allowsMalGrayMetadata,
+            policy.allowsMature,
+          ),
+        ),
+      ),
     ).toString();
   }
 
@@ -651,7 +654,6 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
           yearTo: _tmdbAdvancedFilter.yearTo,
           minRating: _tmdbAdvancedFilter.minRating,
           originalLanguage: _tmdbAdvancedFilter.originalLanguage,
-          includeAdult: _tmdbAdvancedFilter.includeAdult,
         ),
       );
     }
@@ -772,7 +774,10 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       _settingsSignature = settingsKey;
       WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
     }
-    final List<MediaItem> items = _visibleItems();
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final List<MediaItem> items = _visibleItems()
+        .where(policy.allowsMedia)
+        .toList();
     final AsyncValue<List<AniListAnimeListFolder>> badgeFoldersAsync =
         mode == CatalogMode.anilist
         ? (_selectedAniListKind == _AniListDiscoveryKind.manga
@@ -2044,14 +2049,6 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
     _draft = widget.initial;
   }
 
-  IncludeExcludeState _adultState() {
-    return switch (_draft.includeAdult) {
-      true => IncludeExcludeState.included,
-      false => IncludeExcludeState.excluded,
-      null => IncludeExcludeState.neutral,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final List<({int id, String label})> genres = _genresForType(
@@ -2102,19 +2099,6 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
                   );
                 });
               },
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            CatalogFilterSectionHeader(context.t('Age restriction')),
-            IncludeExcludeFilterChip(
-              label: context.t('Adult'),
-              state: _adultState(),
-              onInclude: () =>
-                  setState(() => _draft = _draft.copyWith(includeAdult: true)),
-              onExclude: () =>
-                  setState(() => _draft = _draft.copyWith(includeAdult: false)),
-              onClear: () =>
-                  setState(() => _draft = _draft.copyWith(includeAdult: null)),
             ),
             const SizedBox(height: AppSpacing.lg),
 

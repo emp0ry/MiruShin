@@ -31,6 +31,7 @@ void main() {
                             'nodes': [
                               {
                                 'id': 42,
+                                'isAdult': false,
                                 'type': 'MANGA',
                                 'title': {'english': 'Example', 'native': '例'},
                                 'synonyms': ['Alternate title'],
@@ -95,6 +96,8 @@ void main() {
                 data: {
                   'data': {
                     'Media': {
+                      'id': 42,
+                      'isAdult': false,
                       'recommendations': {
                         'nodes': [
                           for (final adult in [true, false])
@@ -227,6 +230,7 @@ void main() {
                                   from.millisecondsSinceEpoch ~/ 1000 + episode,
                               'media': {
                                 'id': 21,
+                                'isAdult': false,
                                 'title': {'romaji': 'Title'},
                               },
                             },

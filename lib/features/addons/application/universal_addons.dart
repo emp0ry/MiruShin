@@ -339,14 +339,21 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
 }
 
 class AddonLibrary {
-  AddonLibrary(this.protocol, this.addon, this.cancellation);
+  AddonLibrary(
+    this.protocol,
+    this.addon,
+    this.cancellation, {
+    this.policy = AddonContentPolicy.current,
+  });
 
   final AddonProtocol protocol;
   final NetworkAddon addon;
   final AddonCancellation cancellation;
 
+  final AddonContentPolicy policy;
+
   bool allows(List<AddonRating> ratings) =>
-      AddonContentPolicy.current.allows([addon.rating, ...ratings]);
+      policy.allowsTransport([addon.rating]) && policy.allows(ratings);
 
   Future<List<AddonMedia>> catalog(
     AddonCatalog catalog, {
@@ -388,10 +395,17 @@ class AddonLibrary {
     AddonMedia preview, {
     required bool extended,
     bool refresh = false,
+    bool verifiedLibraryTitle = false,
   }) async {
+    if (preview.rating != AddonRating.unknown && !allows([preview.rating])) {
+      throw const AddonException(
+        'This title is restricted by your edition’s content policy.',
+      );
+    }
     if (!extended &&
         !addon.manifest.supports('meta', preview.type, preview.id)) {
-      return preview;
+      if (verifiedLibraryTitle || allows([preview.rating])) return preview;
+      throw const AddonException('Details unavailable');
     }
     final AddonJson response = await resource(
       'meta',
@@ -409,7 +423,9 @@ class AddonLibrary {
       expectedType: preview.type,
       extended: extended,
     );
-    if (!allows([preview.rating, media.rating])) {
+    if ((!verifiedLibraryTitle && !allows([media.rating])) ||
+        !policy.allowsTransport([addon.rating]) ||
+        (media.rating != AddonRating.unknown && !allows([media.rating]))) {
       throw const AddonException(
         'This title is restricted by your edition’s content policy.',
       );
@@ -425,7 +441,7 @@ class AddonLibrary {
     Map<String, String> extras = const {},
     bool refresh = false,
   }) {
-    if (!addon.enabled || !allows(const [])) {
+    if (!addon.enabled || !policy.allowsTransport([addon.rating])) {
       throw const AddonException('Enable this addon to use it.');
     }
     return protocol.resource(

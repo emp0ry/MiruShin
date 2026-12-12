@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/utils/lazy_mapped_list.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/anime_airing.dart';
@@ -1700,7 +1701,10 @@ class CanonicalLibraryRepository {
           ? incoming.sourceProvider
           : cached.sourceProvider,
       externalIds: identity.mergeExternalIds(
-        mergeAiringMetadata(cached.externalIds, incoming.externalIds),
+        ContentSafetyPolicy.mergeClassifications(
+          cached.externalIds,
+          mergeAiringMetadata(cached.externalIds, incoming.externalIds),
+        ),
       ),
       runtimeMinutes: chooseNullableInt(
         cached.runtimeMinutes,

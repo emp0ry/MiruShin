@@ -669,7 +669,7 @@ MediaItem _malItem(int malId, {required String title, bool details = false}) {
     rating: 9.1,
     genres: const <String>['Action'],
     sourceProvider: 'MyAnimeList',
-    externalIds: <String, String>{'mal': '$malId'},
+    externalIds: <String, String>{'mal': '$malId', 'mal_nsfw': 'white'},
     episodeCount: 64,
     statusLabel: 'FINISHED_AIRING',
   );
@@ -688,7 +688,11 @@ MediaItem _detailsItem(String prefix, String id) {
     rating: 9.1,
     genres: const <String>['Drama', 'Mystery'],
     sourceProvider: 'test',
-    externalIds: const <String, String>{'anilist': '42', 'tmdb': '84'},
+    externalIds: const <String, String>{
+      'anilist': '42',
+      'tmdb': '84',
+      'anilist_is_adult': 'false',
+    },
     runtimeMinutes: 24,
     episodeCount: 12,
     seasons: <MediaSeason>[
@@ -727,7 +731,11 @@ List<MediaItem> _items(
       rating: 8.5,
       genres: const <String>['Animation'],
       sourceProvider: 'test',
-      externalIds: <String, String>{'test': index.toString()},
+      externalIds: <String, String>{
+        'test': index.toString(),
+        'tmdb_adult': 'false',
+        'anilist_is_adult': 'false',
+      },
       runtimeMinutes: 24 + index,
       episodeCount: 12,
       seasons: <MediaSeason>[

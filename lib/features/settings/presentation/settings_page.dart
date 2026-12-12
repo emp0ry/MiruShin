@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -18,6 +19,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/cache/artwork_cache_manager.dart';
 import '../../../core/cache/metadata_cache_store.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/content/distribution_profile.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/adaptive_page.dart';
@@ -42,6 +44,7 @@ import '../../library/presentation/google_drive_login_flow.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/data/tmdb_metadata_provider.dart';
+import '../../mirushin_id/presentation/mirushin_id_section.dart';
 import '../../player/application/player_settings.dart';
 import '../../player/data/discord_rpc_service.dart';
 import '../../player/domain/player_models.dart';
@@ -63,7 +66,9 @@ import '../application/desktop_update_controller.dart';
 import '../application/mirushin_backup_service.dart';
 import '../application/settings_state.dart';
 import '../application/update_checker_provider.dart';
+import 'content_safety_section.dart';
 import 'mirushin_backup_file.dart';
+import 'platform_age_section.dart';
 import 'widgets/google_drive_library_sync_row.dart';
 import 'widgets/library_export_section.dart';
 import 'widgets/library_sync_source_row.dart';
@@ -115,10 +120,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               controller: controller,
               showMetadataLanguage: !aniList,
             ),
+            const ContentSafetySection(),
             if (aniList && settings.hasAniListSession)
               const _AniListSettingsShortcutSection(),
           ],
           _SettingsGroup.connections: <Widget>[
+            const MirushinIdSection(),
+            if (DistributionProfile.current.hasNativeAgeProvider)
+              const PlatformAgeSection(),
             if (aniList) const _AccountSection(),
             if (aniList) const _TrackerConnectionsSection(),
             const _GoogleDriveSyncSection(),
@@ -1153,7 +1162,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
         SettingsRow(
           title: context.t('Fanart.tv API key'),
           subtitle: context.t(
-            'Stored in secure platform storage. Used for Media Details Gallery backgrounds.',
+            'An optional personal key gives you earlier access to new Gallery backgrounds.',
           ),
           trailing: _TextSettingField(
             initialValue: settings.fanartTvApiKey,
@@ -1167,7 +1176,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
           SettingsRow(
             title: context.t('Use custom API key'),
             subtitle: context.t(
-              'Off: use the built-in TMDB key. On: enter your own TMDB Read Access Token.',
+              'Use your own TMDB Read Access Token. Some builds require one to browse TMDB.',
             ),
             trailing: CompactSwitch(
               value: settings.tmdbUseCustomKey,
@@ -1182,7 +1191,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
               ),
               trailing: _TextSettingField(
                 initialValue: settings.tmdbReadAccessToken,
-                hintText: 'duHahLci2pJIZbQ2MoJ0...',
+                hintText: context.t('Enter TMDB API Read Access Token'),
                 obscureText: true,
                 onChanged: controller.setTmdbReadAccessToken,
               ),
@@ -1293,38 +1302,25 @@ class _ApiConnectionsSection extends ConsumerWidget {
 
   Future<void> _testTmdbConnection(BuildContext context) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    String message;
     try {
-      final List<dynamic> results = await TmdbMetadataProvider(
+      final verified = await TmdbMetadataProvider(
         readAccessToken: settings.effectiveTmdbReadAccessToken,
         language: settings.effectiveTmdbLanguage,
         region: settings.tmdbRegion,
-      ).getTrending();
-      if (!context.mounted) {
-        return;
-      }
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tf('TMDB OK · {count} trending items', <String, Object?>{
-              'count': results.length,
-            }),
-          ),
-        ),
-      );
-    } catch (error) {
-      if (!context.mounted) {
-        return;
-      }
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tf('TMDB connection failed: {error}', <String, Object?>{
-              'error': error,
-            }),
-          ),
-        ),
-      );
+      ).verifyCredentials();
+      message = verified
+          ? 'TMDB credentials verified.'
+          : 'TMDB could not verify the token.';
+    } on DioException catch (error) {
+      message = error.response?.statusCode == 401
+          ? 'TMDB rejected the token. Check the API Read Access Token in your TMDB account settings.'
+          : 'Could not connect to TMDB. Try again later.';
+    } on Exception {
+      message = 'Could not connect to TMDB. Try again later.';
     }
+    if (!context.mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(context.t(message))));
   }
 }
 

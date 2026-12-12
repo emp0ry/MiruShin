@@ -32,6 +32,7 @@ import '../../../shared/models/media_item.dart';
 import '../../addons/presentation/addon_page_reader.dart';
 import '../../library/application/episode_progress_provider.dart';
 import '../../library/application/local_library_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../player/application/playback_controller.dart';
 import '../../player/domain/player_models.dart';
@@ -113,9 +114,11 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     ref.watch(localLibraryProvider);
     ref.watch(mediaEpisodeProgressProvider(widget.mediaId));
     final DownloadController controller = ref.read(downloadsProvider.notifier);
-    final List<DownloadedEpisode> episodes = controller.episodesFor(
-      widget.mediaId,
-    );
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final List<DownloadedEpisode> episodes = controller
+        .episodesFor(widget.mediaId)
+        .where((episode) => policy.allowsRecordedSource(episode.media))
+        .toList();
 
     if (episodes.isEmpty) {
       return AdaptivePage(
@@ -146,17 +149,19 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     final MediaItem? currentMedia = ref
         .watch(mediaDetailsProvider(widget.mediaId))
         .maybeWhen(data: (MediaItem? value) => value, orElse: () => null);
-    final MediaItem media = currentMedia == null
-        ? downloadedMedia
-        : downloadedMedia.copyWith(
-            episodeCount: currentMedia.episodeCount,
-            seasons: currentMedia.seasons,
-            statusLabel: currentMedia.statusLabel,
-            externalIds: <String, String>{
-              ...downloadedMedia.externalIds,
-              ...currentMedia.externalIds,
-            },
-          );
+    final MediaItem media = policy.forDisplay(
+      currentMedia == null
+          ? downloadedMedia
+          : downloadedMedia.copyWith(
+              episodeCount: currentMedia.episodeCount,
+              seasons: currentMedia.seasons,
+              statusLabel: currentMedia.statusLabel,
+              externalIds: <String, String>{
+                ...downloadedMedia.externalIds,
+                ...currentMedia.externalIds,
+              },
+            ),
+    );
 
     // Distinct modules with downloads for this title.
     final Map<String, String> modules = <String, String>{};
@@ -891,6 +896,11 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     bool startInFullscreen = false,
     PlaybackStartPolicy startPolicy = PlaybackStartPolicy.resumeSaved,
   }) async {
+    if (!ref
+        .read(metadataContentPolicyProvider)
+        .allowsRecordedSource(ep.media)) {
+      return;
+    }
     final controller = ref.read(downloadsProvider.notifier);
     if (ep.kind == DownloadKind.manga) {
       final chapter = await controller.chapterForReading(ep);
@@ -912,14 +922,30 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       final key = 'downloads.reader.v1.${ep.id}';
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) => AddonPageReader(
-            title: ep.episodeTitle,
-            count: chapter.sizes.length,
-            rtl: chapter.rtl,
-            initialPage: preferences.getInt(key) ?? 0,
-            read: chapter.readPage,
-            onPage: (index) async {
-              await preferences.setInt(key, index);
+          builder: (_) => Consumer(
+            builder: (context, ref, _) {
+              if (!ref
+                  .watch(metadataContentPolicyProvider)
+                  .allowsRecordedSource(ep.media)) {
+                return Scaffold(
+                  appBar: AppBar(),
+                  body: Center(
+                    child: Text(
+                      context.t('Reading stopped due to content settings.'),
+                    ),
+                  ),
+                );
+              }
+              return AddonPageReader(
+                title: ep.episodeTitle,
+                count: chapter.sizes.length,
+                rtl: chapter.rtl,
+                initialPage: preferences.getInt(key) ?? 0,
+                read: chapter.readPage,
+                onPage: (index) async {
+                  await preferences.setInt(key, index);
+                },
+              );
             },
           ),
         ),

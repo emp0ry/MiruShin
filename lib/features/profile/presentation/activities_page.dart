@@ -158,9 +158,12 @@ class _ActivitiesTimelineState extends ConsumerState<_ActivitiesTimeline> {
   Widget build(BuildContext context) {
     final terms = _query.toLowerCase().trim().split(RegExp(r'\s+'));
     final searching = terms.first.isNotEmpty;
+    final client = ref.watch(aniListProfileClientProvider);
     final results = [
       for (final item in _items.values)
-        if (!searching || _matchesActivity(context, item, terms)) item,
+        if (client.allowsActivity(item) &&
+            (!searching || _matchesActivity(context, item, terms)))
+          item,
     ];
     return AdaptivePage(
       maxWidth: 1080,
@@ -456,11 +459,7 @@ class _ActivityToolbar extends StatelessWidget {
 }
 
 class _ActivityTile extends ConsumerStatefulWidget {
-  const _ActivityTile({
-    required this.item,
-    this.query,
-    this.onChanged,
-  });
+  const _ActivityTile({required this.item, this.query, this.onChanged});
 
   final AniListActivity item;
   final AniListActivitiesQuery? query;
@@ -491,9 +490,13 @@ class _ActivityTileState extends ConsumerState<_ActivityTile> {
   @override
   Widget build(BuildContext context) {
     final item = _updated ?? widget.item;
+    if (!ref.watch(aniListProfileClientProvider).allowsActivity(item)) {
+      return const SizedBox.shrink();
+    }
     final theme = Theme.of(context);
     final status = _activityStatus(context, item);
-    final media = item.media;
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final media = item.media == null ? null : policy.forDisplay(item.media!);
     final body = item.text.isEmpty ? status : item.text;
     final actions = _ActivityActions(
       item: item,

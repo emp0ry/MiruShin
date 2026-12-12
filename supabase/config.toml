@@ -1,0 +1,73 @@
+project_id = "mirushin-id"
+
+[api]
+enabled = true
+schemas = ["public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 100
+
+[db]
+major_version = 17
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["mirushin://id-auth/callback"]
+jwt_expiry = 900
+minimum_password_length = 12
+password_requirements = "lower_upper_letters_digits"
+enable_signup = true
+enable_anonymous_sign_ins = false
+enable_manual_linking = false
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+
+[auth.rate_limit]
+email_sent = 3
+sign_in_sign_ups = 12
+token_verifications = 10
+
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/mirushin_private/before_signup"
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = true
+secure_password_change = true
+max_frequency = "300s"
+otp_length = 8
+otp_expiry = 600
+
+[auth.email.template.confirmation]
+subject = "Confirm your MiruShin ID"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Reset your MiruShin ID password"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.email_change]
+subject = "Confirm your MiruShin ID email change"
+content_path = "./supabase/templates/email-change.html"
+
+[auth.email.notification.password_changed]
+enabled = true
+subject = "Your MiruShin ID password changed"
+content_path = "./supabase/templates/password-changed.html"
+
+[auth.email.notification.email_changed]
+enabled = true
+subject = "Your MiruShin ID email address changed"
+content_path = "./supabase/templates/email-changed.html"
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[auth.external.google]
+enabled = false
+
+[auth.external.apple]
+enabled = false

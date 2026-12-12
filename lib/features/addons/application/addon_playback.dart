@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../core/content/content_safety_policy.dart';
 import '../../../shared/models/media_item.dart';
 import '../../player/domain/player_models.dart';
 import '../../player/domain/video_segments.dart';
@@ -59,6 +60,7 @@ class AddonPlayback {
     this.cancellation, {
     this.torrentCompanion,
     this.initializeTorrent,
+    this.policy = ContentSafetyPolicy.current,
   });
 
   final AddonProtocol protocol;
@@ -66,9 +68,11 @@ class AddonPlayback {
   final AddonCancellation cancellation;
   final TorrentCompanion? torrentCompanion;
   final Future<TorrentCompanion?> Function()? initializeTorrent;
+  final ContentSafetyPolicy policy;
+  AddonContentPolicy get _content => AddonContentPolicy.fromPolicy(policy);
 
   AddonLibrary _library(NetworkAddon addon) =>
-      AddonLibrary(protocol, addon, cancellation);
+      AddonLibrary(protocol, addon, cancellation, policy: _content);
 
   Future<
     ({
@@ -97,11 +101,25 @@ class AddonPlayback {
     final AddonRating episodeRating = AddonContentPolicy.rating(
       media.extended ? episode.data['classification'] : null,
     );
-    if (!AddonContentPolicy.current.allows([
-      if (owner != null) owner.rating,
-      media.rating,
-      episodeRating,
-    ])) {
+    final classifiedSelection =
+        libraryItem != null &&
+        owner == null &&
+        preferredAddonKey != null &&
+        policy.allowsClassifiedUserVideo(libraryItem);
+    final bool trustedTitle =
+        libraryItem != null &&
+        (classifiedSelection || policy.allowsSources(libraryItem));
+    if (libraryItem != null && !trustedTitle) {
+      throw const AddonException(
+        'This episode is restricted by your edition’s content policy.',
+      );
+    }
+    if ((!trustedTitle && !_content.allows([media.rating])) ||
+        !_content.allowsTransport([
+          if (owner != null) owner.rating,
+          media.rating,
+          episodeRating,
+        ])) {
       throw const AddonException(
         'This episode is restricted by your edition’s content policy.',
       );
@@ -141,6 +159,11 @@ class AddonPlayback {
               _findStreams(addon, types, ids, refresh: refresh),
           ]);
     final List<MediaServer> servers = [];
+    final sourceRatings = <ContentRating>{
+      if (media.rating != ContentRating.unknown) media.rating,
+      if (episodeRating != ContentRating.unknown) episodeRating,
+      if (owner != null && owner.rating != ContentRating.unknown) owner.rating,
+    };
     final List<Uri> external = [];
     final subtitleResponses = <String, List<AddonJson>>{};
     var unsupported = 0;
@@ -159,6 +182,19 @@ class AddonPlayback {
       );
       for (final AddonJson streamData in source.streams.take(50)) {
         final AddonStream stream = AddonStream(streamData);
+        final streamRating = AddonContentPolicy.rating(
+          streamData['classification'],
+        );
+        if (classifiedSelection &&
+            (stream.kind != AddonStreamKind.http ||
+                !policy.allowsClassifiedVideoRating(streamRating))) {
+          unsupported++;
+          continue;
+        }
+        if (!_content.allowsTransport([addon.rating, streamRating])) {
+          unsupported++;
+          continue;
+        }
         if (stream.kind == AddonStreamKind.external ||
             stream.kind == AddonStreamKind.youtube) {
           try {
@@ -203,11 +239,17 @@ class AddonPlayback {
           final Uri url = viaTorrent
               ? companion.mediaUrl(torrent)
               : addon.mediaUrl(stream.direct!);
+          if (classifiedSelection &&
+              (url.scheme != 'https' || url.origin != addon.url.origin)) {
+            unsupported++;
+            continue;
+          }
           final access = AddonMediaAccess(
             url: url,
             addonOrigin: viaTorrent ? url.origin : addon.url.origin,
             allowLocal: viaTorrent || addon.allowLocal,
             headers: viaTorrent ? const {} : stream.requestHeaders,
+            restrictToSourceOrigin: classifiedSelection,
           );
           if (url.path.toLowerCase().endsWith('.mpd') ||
               !access.canPlay ||
@@ -221,7 +263,7 @@ class AddonPlayback {
           final AddonJson details = matches.length == 1
               ? matches.single
               : const {};
-          if (!AddonContentPolicy.current.allows([
+          if (!_content.allowsTransport([
             addon.rating,
             media.rating,
             AddonContentPolicy.rating(
@@ -232,6 +274,13 @@ class AddonPlayback {
             unsupported++;
             continue;
           }
+          sourceRatings.addAll([
+            if (addon.rating != ContentRating.unknown) addon.rating,
+            if (streamRating != ContentRating.unknown) streamRating,
+            if (AddonContentPolicy.rating(details['classification'])
+                case final rating when rating != ContentRating.unknown)
+              rating,
+          ]);
           final String release = addonText(details['releaseId']) ?? '';
           final int? lengthMs = details['durationMs'] is int
               ? details['durationMs']! as int
@@ -250,7 +299,8 @@ class AddonPlayback {
           ]);
           final Set<String> subtitleUrls = {};
           final List<SubtitleTrack> subtitles = [];
-          for (final AddonJson subtitle in stream.subtitles) {
+          for (final AddonJson subtitle
+              in classifiedSelection ? const <AddonJson>[] : stream.subtitles) {
             _addSubtitle(addon, subtitle, subtitleUrls, subtitles);
           }
           final Map<String, String> extras = {
@@ -264,6 +314,7 @@ class AddonPlayback {
               in addons
                   .where(
                     (candidate) =>
+                        !classifiedSelection &&
                         candidate.enabled &&
                         _library(candidate).allows(const []) &&
                         candidate.manifest.supports('subtitles', type, videoId),
@@ -300,10 +351,15 @@ class AddonPlayback {
               subtitles: subtitles,
               addonMedia: access,
               addonDownload:
-                  embedded.isEmpty &&
+                  !classifiedSelection &&
+                      policy.distribution.allowsAddonDownloadClaim(
+                        sourceAllows: details['downloadAllowed'] == true,
+                        sourceDenies:
+                            stream.hints['downloadAllowed'] == false ||
+                            details['downloadAllowed'] == false,
+                      ) &&
+                      embedded.isEmpty &&
                       !viaTorrent &&
-                      stream.hints['downloadAllowed'] != false &&
-                      details['downloadAllowed'] != false &&
                       downloadableAddonId(media.id) &&
                       downloadableAddonId(videoId) &&
                       addonVideoTypes.contains(type)
@@ -362,6 +418,9 @@ class AddonPlayback {
         ),
       );
     }
+    final display = classifiedSelection
+        ? policy.forDisplay(libraryItem)
+        : libraryItem;
     return (
       item: servers.isEmpty
           ? null
@@ -369,7 +428,10 @@ class AddonPlayback {
               id:
                   libraryItem?.id ??
                   'addon:${_key([owner!.key, media.type, media.id])}',
-              title: libraryItem?.title ?? media.title,
+              contentMedia: libraryItem,
+              classifiedUserVideo: classifiedSelection,
+              sourceRatings: Set.unmodifiable(sourceRatings),
+              title: display?.title ?? media.title,
               mediaType:
                   libraryItem?.type ??
                   (switch (media.type) {
@@ -378,9 +440,9 @@ class AddonPlayback {
                     _ => MediaType.series,
                   }),
               subtitle: episode.title,
-              originalTitle: libraryItem?.originalTitle ?? '',
-              posterUrl: libraryItem?.posterUrl ?? '',
-              backdropUrl: libraryItem?.backdropUrl ?? '',
+              originalTitle: display?.originalTitle ?? '',
+              posterUrl: display?.posterUrl ?? '',
+              backdropUrl: display?.backdropUrl ?? '',
               externalIds: libraryItem?.externalIds ?? const {},
               episodeCount: libraryItem?.episodeCount,
               mediaStatusLabel: libraryItem?.statusLabel ?? '',
@@ -406,6 +468,7 @@ class AddonPlayback {
   }
 
   Future<MediaServer?> resolveDownload(AddonDownloadTarget target) async {
+    if (!policy.distribution.allowsAddonDownloads) return null;
     final addon = addons
         .where((entry) => entry.enabled && entry.key == target.addonKey)
         .firstOrNull;
@@ -424,6 +487,7 @@ class AddonPlayback {
           [addon],
           cancellation,
           torrentCompanion: torrentCompanion,
+          policy: policy,
         ).resolve(
           addon,
           media,

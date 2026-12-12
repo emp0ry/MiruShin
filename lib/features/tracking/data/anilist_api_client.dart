@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/network/anilist_request_scheduler.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/network/request_cancellation_scope.dart';
@@ -43,7 +44,7 @@ class AniListApiClient {
     Duration timeoutRetryDelay = defaultTimeoutRetryDelay,
     this.retryTimeoutReads = true,
     this.titleLanguage = 'ENGLISH',
-    this.showAdultContent = false,
+    this.policy = ContentSafetyPolicy.current,
     this.shikimori,
   }) : _accessToken = accessToken,
        _timeoutRetryDelay = timeoutRetryDelay,
@@ -64,7 +65,8 @@ class AniListApiClient {
   final Duration _timeoutRetryDelay;
   final bool retryTimeoutReads;
   final String titleLanguage;
-  final bool showAdultContent;
+  final ContentSafetyPolicy policy;
+  bool get showAdultContent => policy.allowsAniListAdult;
   final ShikimoriClient? shikimori;
 
   bool get _wantsRussian => titleLanguage == 'RUSSIAN' && shikimori != null;
@@ -279,11 +281,15 @@ class AniListApiClient {
     int id,
   ) async {
     final data = await _post(
-      'query TitleExtras(\$id:Int!) { Media(id:\$id$_isAdultClause) { recommendations(sort:RATING_DESC,perPage:12) { nodes { mediaRecommendation { $_posterFields } } } externalLinks { site url type } streamingEpisodes { site url } } }',
+      'query TitleExtras(\$id:Int!) { Media(id:\$id$_isAdultClause) { id type isAdult genres recommendations(sort:RATING_DESC,perPage:12) { nodes { mediaRecommendation { $_posterFields } } } externalLinks { site url type } streamingEpisodes { site url } } }',
       {'id': id},
     );
-    final media = data['Media'] as Map?;
-    final nodes = (media?['recommendations'] as Map?)?['nodes'] as List? ?? [];
+    final media = data['Media'];
+    if (media is! Map<String, dynamic> ||
+        !policy.allowsMedia(_mediaFromJson(media))) {
+      return (titles: <MediaItem>[], links: <String, Uri>{});
+    }
+    final nodes = (media['recommendations'] as Map?)?['nodes'] as List? ?? [];
     final titles = [
       for (final n in nodes.whereType<Map>())
         if (n['mediaRecommendation'] case final Map<String, dynamic> m
@@ -292,10 +298,10 @@ class AniListApiClient {
     ];
     final links = <String, Uri>{};
     for (final raw in [
-      ...(media?['externalLinks'] as List? ?? []).whereType<Map>().where(
+      ...(media['externalLinks'] as List? ?? []).whereType<Map>().where(
         (e) => e['type'] == 'STREAMING',
       ),
-      ...(media?['streamingEpisodes'] as List? ?? []).whereType<Map>(),
+      ...(media['streamingEpisodes'] as List? ?? []).whereType<Map>(),
     ]) {
       final uri = Uri.tryParse(_string(raw['url']));
       final site = _string(raw['site']).trim();
@@ -306,7 +312,12 @@ class AniListApiClient {
         links.putIfAbsent(site, () => uri);
       }
     }
-    return (titles: await localizeCatalogTitles(titles), links: links);
+    return (
+      titles: await localizeCatalogTitles(
+        titles.where(policy.allowsRecommendation).toList(),
+      ),
+      links: links,
+    );
   }
 
   Future<Map<String, List<MediaItem>>> getBoardHead({
@@ -335,6 +346,7 @@ class AniListApiClient {
       lists[name] = raw
           .whereType<Map<String, dynamic>>()
           .map(_mediaFromJson)
+          .where(policy.allowsMedia)
           .toList();
     }
     if (!_wantsRussian) return lists;
@@ -454,11 +466,12 @@ class AniListApiClient {
       'genre_not_in': ?(genreNotIn?.isEmpty == false ? genreNotIn : null),
       'tag_in': ?(tagIn?.isEmpty == false ? tagIn : null),
       'tag_not_in': ?(tagNotIn?.isEmpty == false ? tagNotIn : null),
-      'isAdult': ?isAdult,
+      if (!showAdultContent || isAdult != null)
+        'isAdult': showAdultContent ? isAdult : false,
       'isLicensed': ?isLicensed,
       'onList': ?onList,
     };
-    final String adultClause = isAdult == null ? _isAdultClause : '';
+
     return _catalogMediaPage(
       type: type,
       query:
@@ -505,7 +518,6 @@ class AniListApiClient {
             isAdult: \$isAdult,
             isLicensed: \$isLicensed,
             onList: \$onList
-            $adultClause
           ) {
             $_mediaFields
           }
@@ -654,7 +666,7 @@ class AniListApiClient {
     final Map<String, dynamic> data = await _post(
       '''
       query MediaDetails(\$id: Int, \$type: MediaType) {
-        Media(id: \$id, type: \$type) {
+        Media(id: \$id, type: \$type$_isAdultClause) {
           $_mediaDetailsFields
         }
       }
@@ -664,6 +676,8 @@ class AniListApiClient {
     final Object? media = data['Media'];
     if (media is! Map<String, dynamic>) return null;
     MediaItem item = _mediaFromJson(media);
+    if (!policy.allowsMedia(item)) return null;
+    if (!policy.allowsSources(item)) return item;
     item = item.copyWith(
       externalIds: <String, String>{
         ...item.externalIds,
@@ -1031,6 +1045,7 @@ class AniListApiClient {
       '''
       query ViewerSettings {
         Viewer {
+          id
           options {
             titleLanguage
             staffNameLanguage
@@ -1109,6 +1124,7 @@ class AniListApiClient {
             splitCompletedSectionByFormat: \$splitCompletedManga
           }
         ) {
+          id
           options {
             titleLanguage
             staffNameLanguage
@@ -1136,7 +1152,11 @@ class AniListApiClient {
         }
       }
       ''',
-      settings.toGraphQlVariables(),
+      settings.toGraphQlVariables()..removeWhere(
+        (key, _) =>
+            key == 'displayAdultContent' &&
+            !policy.allowsAniListAdultPreference,
+      ),
       authenticated: true,
     );
     final Object? user = data['UpdateUser'];
@@ -1361,7 +1381,7 @@ class AniListApiClient {
     final mapped = (pageData['activities'] as List<dynamic>)
         .whereType<Map<String, dynamic>>()
         .map(_activityFromJson)
-        .where((activity) => activity.id > 0)
+        .where((activity) => activity.id > 0 && allowsActivity(activity))
         .toList(growable: false);
     return AniListPagedChunk<AniListActivity>(
       items: mapped,
@@ -1514,6 +1534,14 @@ class AniListApiClient {
                   ),
                 };
               })
+              .where(
+                (item) =>
+                    !const {
+                      AniListFavouriteKind.anime,
+                      AniListFavouriteKind.manga,
+                    }.contains(kind) ||
+                    policy.allowsMedia(item),
+              )
               .toList(growable: false);
     return MapEntry(
       kind,
@@ -1699,6 +1727,8 @@ class AniListApiClient {
               id
               idMal
               type
+              isAdult
+              genres
               title { romaji english native userPreferred }
               coverImage { extraLarge large }
               bannerImage
@@ -1727,6 +1757,13 @@ class AniListApiClient {
     final List<AniListReviewItem> mapped = items is List<dynamic>
         ? items
               .whereType<Map<String, dynamic>>()
+              .where(
+                (review) =>
+                    review['media'] is Map<String, dynamic> &&
+                    policy.allowsMedia(
+                      _mediaFromJson(review['media'] as Map<String, dynamic>),
+                    ),
+              )
               .map(_profileReviewFromJson)
               .toList(growable: false)
         : const <AniListReviewItem>[];
@@ -2153,8 +2190,8 @@ class AniListApiClient {
       ) {
         final Object? mediaJson = json['media'];
         if (mediaJson is! Map<String, dynamic>) return null;
-        if (!showAdultContent && mediaJson['isAdult'] == true) return null;
         final MediaItem media = _mediaFromJson(mediaJson);
+        if (!policy.allowsMedia(media)) return null;
         final DateTime? date = _epochToDateTime(_int(json['airingAt']));
         if (date == null) return null;
         final int episode = _int(json['episode']);
@@ -2288,7 +2325,11 @@ class AniListApiClient {
     if (media is! List<dynamic>) {
       return <MediaItem>[];
     }
-    return media.whereType<Map<String, dynamic>>().map(_mediaFromJson).toList();
+    return media
+        .whereType<Map<String, dynamic>>()
+        .map(_mediaFromJson)
+        .where(policy.allowsMedia)
+        .toList();
   }
 
   Future<List<MediaItem>> _mediaSearchPage(
@@ -2568,6 +2609,7 @@ class AniListApiClient {
         .map((Map<String, dynamic> json) => json['mediaRecommendation'])
         .whereType<Map<String, dynamic>>()
         .map(_mediaFromJson)
+        .where(policy.allowsRecommendation)
         .toList(growable: false);
   }
 
@@ -3477,6 +3519,11 @@ class AniListApiClient {
     );
   }
 
+  bool allowsActivity(AniListActivity activity) =>
+      activity.type != 'ANIME_LIST' && activity.type != 'MANGA_LIST'
+      ? activity.media == null || policy.allowsMedia(activity.media!)
+      : activity.media != null && policy.allowsMedia(activity.media!);
+
   AniListActivity _activityFromJson(Map<String, dynamic> json) {
     final String type = _string(json['type'], fallback: 'TEXT');
     final AniListUserSnippet primaryUser = switch (type) {
@@ -3554,7 +3601,10 @@ class AniListApiClient {
           if (node is! Map<String, dynamic>) return null;
           final int relatedId = _int(node['id']);
           if (relatedId <= 0) return null;
-          if (_string(node['type'], fallback: 'ANIME') == 'MANGA') return null;
+          if (_string(node['type'], fallback: 'ANIME') == 'MANGA' ||
+              !policy.allowsMedia(_mediaFromJson(node))) {
+            return null;
+          }
 
           final String relType = _string(edge['relationType']);
           final String format = _string(node['format']);
@@ -3605,6 +3655,8 @@ class AniListApiClient {
             ],
             externalIds: <String, String>{
               'anilist': relatedId.toString(),
+              if (node['isAdult'] is bool)
+                'anilist_is_adult': node['isAdult'].toString(),
               if (relatedMalId > 0) 'mal': relatedMalId.toString(),
             },
             year: year,
@@ -3632,6 +3684,7 @@ class AniListApiClient {
     countryOfOrigin
     startDate { year month day }
     mediaListEntry { score(format: POINT_100) }
+    isAdult
     isFavourite
     siteUrl
   ''';
@@ -3742,6 +3795,8 @@ class AniListApiClient {
           idMal
           type
           format
+          isAdult
+          genres
           title { romaji english native }
           description(asHtml: false)
           coverImage { extraLarge large }

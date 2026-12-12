@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/content/content_safety_policy.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/data/addon_media_session.dart';
 import '../../addons/protocol/addon_download_target.dart';
@@ -673,6 +674,9 @@ class MediaPlaybackItem {
     this.initialQualityId,
     this.initialVoiceoverId,
     this.refreshStreams,
+    this.contentMedia,
+    this.sourceRatings = const {},
+    this.classifiedUserVideo = false,
   });
 
   final String id;
@@ -694,6 +698,27 @@ class MediaPlaybackItem {
   final int? episodeCount;
   final String mediaStatusLabel;
   final bool ignoreProgress;
+  final MediaItem? contentMedia;
+  final Set<ContentRating> sourceRatings;
+  final bool classifiedUserVideo;
+
+  bool allowedBy(ContentSafetyPolicy policy) =>
+      (contentMedia == null ||
+          (externalIds.containsKey('mirushin_offline_download_id')
+              ? policy.allowsRecordedSource(contentMedia!)
+              : classifiedUserVideo
+              ? policy.allowsClassifiedUserVideo(contentMedia!) &&
+                    sourceRatings.any(policy.allowsClassifiedVideoRating)
+              : policy.allowsSources(contentMedia!))) &&
+      sourceRatings.every(policy.allowsAddonClaim);
+
+  bool get hasRevocableContent =>
+      externalIds.containsKey('mirushin_offline_download_id') ||
+      (contentMedia != null &&
+          ContentSafetyPolicy.current.requiresLivePlaybackPolicy(
+            contentMedia!,
+          )) ||
+      sourceRatings.any((rating) => rating.index >= ContentRating.mature.index);
 
   /// Quality the user explicitly picked for this playback (id/label), which wins
   /// over the saved global preferred quality. Null falls back to the preference.
@@ -727,6 +752,9 @@ class MediaPlaybackItem {
       episodeCount: episodeCount,
       mediaStatusLabel: mediaStatusLabel,
       ignoreProgress: value,
+      contentMedia: contentMedia,
+      sourceRatings: sourceRatings,
+      classifiedUserVideo: classifiedUserVideo,
       initialQualityId: initialQualityId,
       initialVoiceoverId: initialVoiceoverId,
       refreshStreams: refreshStreams,
@@ -754,6 +782,9 @@ class MediaPlaybackItem {
       episodeCount: episodeCount,
       mediaStatusLabel: mediaStatusLabel,
       ignoreProgress: ignoreProgress,
+      contentMedia: contentMedia,
+      sourceRatings: sourceRatings,
+      classifiedUserVideo: classifiedUserVideo,
       initialQualityId: initialQualityId,
       initialVoiceoverId: initialVoiceoverId,
       refreshStreams: bundle.refreshCancellable ?? refreshStreams,
@@ -821,6 +852,7 @@ class MediaPlaybackItem {
       episodeCount: _episodeCountForPlayback(item, seasonNumber),
       mediaStatusLabel: item.statusLabel,
       ignoreProgress: ignoreProgress,
+      contentMedia: item,
       // Only an explicit per-playback choice (e.g. from the stream sheet) is
       // carried; the auto-play/auto-next paths pass null so the saved global
       // preferred quality still applies.

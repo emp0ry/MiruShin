@@ -1,3 +1,4 @@
+import { readJsonObject } from './json-request';
 import { trackerLoginComplete, trackerLoginPage } from './tracker-login-page';
 import { handleWatchParty } from './watch-party';
 import {
@@ -825,7 +826,7 @@ async function anilistRoute(request: Request, url: URL, env: Env): Promise<Respo
 			request.headers.get('Content-Type')?.split(';')[0] !== 'application/json') {
 			return Response.json({ error: 'invalid_origin' }, { status: 403, headers });
 		}
-		const body = await request.json<Record<string, unknown>>().catch(() => null);
+		const body = await readJsonObject(request, 16 * 1024);
 		const state = body?.state;
 		const accessToken = body?.access_token;
 		const expiresIn = body?.expires_in;
@@ -848,7 +849,7 @@ async function anilistRoute(request: Request, url: URL, env: Env): Promise<Respo
 		return new Response(null, { status: 204, headers: { ...headers, 'Set-Cookie': aniListBrowserProofCookie(state, '', 0) } });
 	}
 	if (request.method === 'POST' && url.pathname === '/anilist/token') {
-		const body = await request.json<Record<string, unknown>>().catch(() => null);
+		const body = await readJsonObject(request, 16 * 1024);
 		if (body?.action === 'availability') return new Response(null, { status: 204, headers: authResponseHeaders });
 		const state = body?.state;
 		const verifier = body?.verifier;
@@ -908,7 +909,7 @@ export default {
 			return json({ error: 'not_found' }, 404);
 		}
 
-		const body = await request.json().catch(() => null);
+		const body = await readJsonObject(request, 64 * 1024);
 		if (!body || typeof body !== 'object') {
 			return json({ error: 'invalid_request' }, 400);
 		}

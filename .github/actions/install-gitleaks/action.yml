@@ -1,0 +1,16 @@
+name: Install Gitleaks
+description: Verify and install the pinned Linux release of Gitleaks.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        directory="$(mktemp -d)"
+        package="$directory/gitleaks.tar.gz"
+        curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+          'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz' \
+          --output "$package"
+        printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$package" | sha256sum --check
+        tar -xzf "$package" -C "$directory" gitleaks
+        printf '%s\n' "$directory" >> "$GITHUB_PATH"

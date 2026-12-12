@@ -8,11 +8,13 @@ import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/core/widgets/neutral_placeholder.dart';
 import 'package:mirushin/core/widgets/section_header.dart';
 import 'package:mirushin/features/board/presentation/board_page.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 import 'package:mirushin/features/catalog/application/catalog_repository.dart';
+import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
@@ -287,6 +289,44 @@ void main() {
     expect(find.text('Test Anime 1'), findsWidgets);
   });
 
+  testWidgets('Board removes a titled saved card when eligibility ends', (
+    tester,
+  ) async {
+    final eligibility = NotifierProvider<_TestEligibility, bool>(
+      _TestEligibility.new,
+    );
+    final restricted = _item(
+      2,
+    ).copyWith(externalIds: {'anilist': '2', 'anilist_is_adult': 'true'});
+    await _pumpBoard(
+      tester,
+      rails: BoardRails(topAnime: [_item(), restricted]),
+      folders: [
+        AniListAnimeListFolder(
+          name: 'Watching',
+          status: AniListListStatus.current,
+          entries: [
+            AniListAnimeListEntry(
+              id: 2,
+              status: AniListListStatus.current,
+              progress: 1,
+              mediaItem: restricted,
+            ),
+          ],
+        ),
+      ],
+      eligibility: eligibility,
+    );
+    expect(find.text('Test Anime 2'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(BoardPage)),
+    );
+    container.read(eligibility.notifier).signOut();
+    await tester.pumpAndSettle();
+    expect(find.text('Test Anime 1'), findsWidgets);
+    expect(find.text('Test Anime 2'), findsNothing);
+  });
+
   testWidgets('AniList Board shows the requested sections in order', (
     WidgetTester tester,
   ) async {
@@ -357,6 +397,7 @@ Future<void> _pumpBoard(
   CatalogRepository? repository,
   List<AniListAnimeListFolder> folders = const <AniListAnimeListFolder>[],
   bool settle = true,
+  NotifierProvider<_TestEligibility, bool>? eligibility,
   Size size = const Size(390, 844),
 }) async {
   assert((rails == null) != (railsFuture == null));
@@ -368,6 +409,13 @@ Future<void> _pumpBoard(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (eligibility != null)
+          metadataContentPolicyProvider.overrideWith(
+            (ref) => ContentSafetyPolicy(
+              adultEligible: ref.watch(eligibility),
+              aniListAdultOptIn: true,
+            ),
+          ),
         boardRailsProvider.overrideWith(
           (Ref ref) => railsFuture ?? Future<BoardRails>.value(rails!),
         ),
@@ -463,7 +511,16 @@ MediaItem _item([int index = 1]) {
     rating: 8,
     genres: <String>[],
     sourceProvider: 'AniList',
-    externalIds: <String, String>{'anilist': '$index'},
+    externalIds: <String, String>{
+      'anilist': '$index',
+      'anilist_is_adult': 'false',
+    },
     statusLabel: 'FINISHED',
   );
+}
+
+class _TestEligibility extends Notifier<bool> {
+  @override
+  bool build() => true;
+  void signOut() => state = false;
 }

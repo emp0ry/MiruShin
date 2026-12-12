@@ -53,8 +53,9 @@ Future<ConnectionTask<Socket>> startPinnedAddonConnection(
 
 Future<List<InternetAddress>> resolveAllowedAddonAddresses(
   Uri uri,
-  bool allowLocal,
-) async {
+  bool allowLocal, {
+  bool requireLocal = false,
+}) async {
   final InternetAddress? literal = InternetAddress.tryParse(uri.host);
   final List<InternetAddress> addresses = literal == null
       ? await InternetAddress.lookup(uri.host)
@@ -68,7 +69,9 @@ Future<List<InternetAddress>> resolveAllowedAddonAddresses(
     throw const AddonLocalPermissionRequired();
   }
   if (addresses.isEmpty ||
-      addresses.any((address) => !_allowedAddress(address, allowLocal))) {
+      addresses.any((address) => !_allowedAddress(address, allowLocal)) ||
+      (requireLocal &&
+          addresses.any((address) => _allowedAddress(address, false)))) {
     throw const AddonException(
       'The addon address needs local network authorization or is restricted.',
     );

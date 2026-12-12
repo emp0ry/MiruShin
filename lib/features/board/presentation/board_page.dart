@@ -32,6 +32,7 @@ import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
 import '../../library/application/local_library_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
@@ -53,10 +54,11 @@ class _BoardPageState extends ConsumerState<BoardPage> {
 
   @override
   Widget build(BuildContext context) {
+    final policy = ref.watch(metadataContentPolicyProvider);
     final AsyncValue<BoardRails> asyncRails = ref.watch(boardRailsProvider);
     final BoardRails rails = asyncRails.maybeWhen(
       skipLoadingOnReload: true,
-      data: (BoardRails value) => value,
+      data: (BoardRails value) => value.where(policy.allowsRecommendation),
       orElse: BoardRails.empty,
     );
     final bool loadingInitialBoard =
@@ -104,7 +106,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 .expand((AniListAnimeListFolder f) => f.entries)
                 .where(
                   (AniListAnimeListEntry e) =>
-                      e.mediaItem.statusLabel != 'NOT_YET_RELEASED',
+                      e.mediaItem.statusLabel != 'NOT_YET_RELEASED' &&
+                      policy.allowsMedia(e.mediaItem),
                 )
                 .toList(growable: true)
               ..sort(
@@ -135,7 +138,9 @@ class _BoardPageState extends ConsumerState<BoardPage> {
         ? ref
               .watch(localLibraryProvider)
               .where(
-                (LibraryItem item) => item.mediaItem.id.startsWith('tmdb:'),
+                (LibraryItem item) =>
+                    item.mediaItem.id.startsWith('tmdb:') &&
+                    policy.allowsMedia(item.mediaItem),
               )
               .take(12)
               .map((LibraryItem item) => item.mediaItem)
@@ -149,7 +154,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 ?.value
                 .folders
                 .where((f) => f.status == AniListListStatus.current)
-                .expand((f) => f.entries),
+                .expand((f) => f.entries)
+                .where((e) => policy.allowsMedia(e.mediaItem)),
           ]
         : <AniListAnimeListEntry>[];
     reading.sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
@@ -213,7 +219,10 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 ),
               )
             else
-              _HeroSection(item: localizedCatalogItem(ref, hero), mode: mode),
+              _HeroSection(
+                item: policy.forDisplay(localizedCatalogItem(ref, hero)),
+                mode: mode,
+              ),
             if (mode == CatalogMode.tmdb
                 ? rails.recentMovies.isNotEmpty
                 : continueWatching.isNotEmpty) ...<Widget>[
@@ -1089,6 +1098,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
 
   @override
   Widget build(BuildContext context) {
+    final policy = ref.watch(metadataContentPolicyProvider);
     final bool forceCompact = ref.watch(
       settingsProvider.select(
         (SettingsState settings) => settings.compactCards,
@@ -1113,7 +1123,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
         final List<MediaItem> items = _visibleItems(
           pageSize: pageSize,
           compact: compact,
-        );
+        ).where(policy.allowsMedia).toList();
         final VoidCallback? onShowMore = widget.loadMoreQuery == null
             ? null
             : () => unawaited(_loadMore(pageSize: pageSize, compact: compact));

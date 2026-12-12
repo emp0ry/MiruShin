@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/features/mirushin_id/application/content_eligibility_provider.dart';
 import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
 import 'package:mirushin/features/profile/application/anilist_user_settings_provider.dart';
 import 'package:mirushin/features/profile/domain/anilist_profile_models.dart';
@@ -49,6 +50,44 @@ class _Client extends AniListApiClient {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test(
+    'restricts remote AniList preference to the current eligible viewer',
+    () async {
+      final old = _Client()
+        ..remote = const AniListUserSettings(
+          viewerId: 7,
+          displayAdultContent: true,
+        );
+      final next = _Client()..gate = Completer();
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(_Settings.new),
+          contentEligibilityProvider.overrideWithValue((
+            adultEligible: true,
+            tmdbAdultOptIn: false,
+          )),
+          aniListUserSettingsClientProvider.overrideWith((ref) {
+            return ref.watch(settingsProvider).anilistViewerId == 7
+                ? old
+                : next;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(aniListEffectiveAdultContentProvider, (_, _) {});
+      await container.read(aniListRemoteUserSettingsProvider.future);
+      expect(container.read(aniListEffectiveAdultContentProvider), isTrue);
+
+      (container.read(settingsProvider.notifier) as _Settings).switchAccount();
+      expect(container.read(aniListEffectiveAdultContentProvider), isFalse);
+      next.gate!.complete(
+        const AniListUserSettings(viewerId: 7, displayAdultContent: true),
+      );
+      await container.read(aniListRemoteUserSettingsProvider.future);
+      expect(container.read(aniListEffectiveAdultContentProvider), isFalse);
+    },
+  );
 
   test(
     'cache notifications and unchanged settings never repeat ViewerSettings',

@@ -23,15 +23,18 @@ jobs:
   build-linux:
     runs-on: ubuntu-22.04
 
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+          cache: false
 
       - name: Install Linux build deps
         run: |
@@ -49,12 +52,10 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get
 
-      - name: Generate .env (TMDB key)
+      - name: Generate public build configuration
         uses: ./.github/actions/generate-env
         with:
-          tmdb-read-access-token: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
-          module-library-url: ${{ secrets.MODULE_LIBRARY_URL }}
-          fanart-tv-api-key: ${{ secrets.FANART_TV_API_KEY }}
+          module-library-url: https://example.invalid/modules
 
       - name: Force fresh pinned MDK SDK
         run: |
@@ -71,7 +72,7 @@ jobs:
         run: bash .github/scripts/strip-linux-media-kit.sh
 
       - name: Build Linux (release)
-        run: flutter build linux --release --no-pub
+        run: flutter build linux --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=desktop --no-pub
 
       - name: Stage bundled Linux torrent engine
         uses: ./.github/actions/stage-torrent-engine
@@ -305,6 +306,7 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: MiruShin-linux
+          retention-days: 5
           path: |
             ${{ steps.appimage.outputs.appimage_path }}
             ${{ steps.tgz.outputs.tgz_path }}

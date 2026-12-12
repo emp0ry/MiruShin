@@ -12,6 +12,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/media_item.dart';
 import '../../downloads/application/downloads_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../player/application/player_settings.dart';
 import '../../player/domain/player_models.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
@@ -104,6 +105,9 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
     _cancellation.cancel();
     final AddonCancellation cancellation = _cancellation = AddonCancellation();
     final AddonProtocol protocol = ref.read(addonProtocolProvider);
+    final policy = AddonContentPolicy.fromPolicy(
+      ref.read(metadataContentPolicyProvider),
+    );
     final (catalog: catalog, extended: extended) = catalogs[_catalog];
     final int offset = more ? _offset : 0;
     setState(() {
@@ -112,7 +116,12 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
     });
     try {
       final List<AddonMedia> results =
-          await AddonLibrary(protocol, widget.addon, cancellation).catalog(
+          await AddonLibrary(
+            protocol,
+            widget.addon,
+            cancellation,
+            policy: policy,
+          ).catalog(
             catalog,
             extended: extended,
             extras: {
@@ -274,7 +283,11 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
             if (_error case final String error) Text(error),
             if (_hasSearched && _results.isEmpty)
               Text(context.t('No results.')),
-            for (final AddonMedia item in _results)
+            for (final AddonMedia item in _results.where(
+              (item) => AddonContentPolicy.fromPolicy(
+                ref.watch(metadataContentPolicyProvider),
+              ).allows([item.rating]),
+            ))
               ListTile(
                 title: Text(item.title),
                 subtitle: item.release.isEmpty ? null : Text(item.release),
@@ -387,10 +400,18 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     ref.read(addonProtocolProvider),
     widget.addon,
     _cancellation,
+    policy: AddonContentPolicy.fromPolicy(
+      ref.read(metadataContentPolicyProvider),
+    ),
   );
   late final Future<AddonMedia> _media = _library.metadata(
     widget.preview,
     extended: widget.extended,
+    verifiedLibraryTitle:
+        widget.libraryManga != null &&
+        ref
+            .read(metadataContentPolicyProvider)
+            .allowsSources(widget.libraryManga!),
   );
   late final Future<List<AddonJson>> _chapters = _library
       .resource(
@@ -470,6 +491,10 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           addon: widget.addon,
           media: media,
           chapter: id,
+          chapterRating: AddonContentPolicy.rating(
+            usable[index]['classification'],
+          ),
+          libraryMedia: matches ? canonical : null,
           label: label,
           initialPage: page,
           previousChapter: index > 0
@@ -509,6 +534,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               type: media.type,
               id: media.id,
               title: media.title,
+              rating: media.rating.name,
             ), libraryId: matches ? canonical.id : null);
             if (mounted) {
               ref.invalidate(lastAddonReadingProvider);
@@ -554,6 +580,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           _library.protocol,
           addons,
           _cancellation,
+          policy: ref.read(metadataContentPolicyProvider),
           initializeTorrent: () =>
               torrent ??= authorizeTorrentPlayback(context, ref),
         ).resolve(widget.addon, media, selectedEpisode);
@@ -632,6 +659,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     String id,
     String label,
     int ordinal,
+    bool? sourceAllowsDownload,
   ) async {
     if (!_canUseReader(media)) return;
     try {
@@ -643,6 +671,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             chapterId: id,
             chapterTitle: label,
             ordinal: ordinal,
+            sourceAllowsDownload: sourceAllowsDownload,
             libraryManga: widget.libraryManga,
           );
       if (mounted) {
@@ -665,6 +694,16 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
   @override
   Widget build(BuildContext context) {
     ref.watch(managedTorrentEngineProvider);
+    final contentPolicy = ref.watch(metadataContentPolicyProvider);
+    final policy = AddonContentPolicy.fromPolicy(contentPolicy);
+    final library = widget.libraryManga;
+    if (!policy.allowsTransport([widget.addon.rating]) ||
+        (widget.preview.rating != AddonRating.unknown &&
+            !policy.allows([widget.preview.rating])) ||
+        (library != null && !contentPolicy.allowsSources(library))) {
+      return const SizedBox.shrink();
+    }
+
     final content = FutureBuilder<AddonMedia>(
       future: _media,
       builder: (BuildContext context, AsyncSnapshot<AddonMedia> snapshot) {
@@ -674,6 +713,12 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         final AddonMedia? media = snapshot.data;
         if (media == null) {
           return const Center(child: CircularProgressIndicator());
+        }
+        if (!policy.allows([media.rating]) &&
+            !(media.rating == AddonRating.unknown &&
+                library != null &&
+                contentPolicy.allowsSources(library))) {
+          return const SizedBox.shrink();
         }
         return ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -763,8 +808,16 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                 ListTile(
                                   title: Text(addonText(chapter['name']) ?? id),
                                   trailing:
-                                      !kIsWeb &&
-                                          chapter['downloadAllowed'] != false &&
+                                      policy.distribution
+                                              .allowsAddonDownloadClaim(
+                                                sourceAllows:
+                                                    chapter['downloadAllowed'] ==
+                                                    true,
+                                                sourceDenies:
+                                                    chapter['downloadAllowed'] ==
+                                                    false,
+                                              ) &&
+                                          !kIsWeb &&
                                           downloadableAddonId(media.id) &&
                                           downloadableAddonId(id)
                                       ? IconButton(
@@ -779,6 +832,10 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                             id,
                                             addonText(chapter['name']) ?? id,
                                             ordinal + 1,
+                                            switch (chapter['downloadAllowed']) {
+                                              final bool allowed => allowed,
+                                              _ => null,
+                                            },
                                           ),
                                         )
                                       : const Icon(Icons.menu_book_outlined),
@@ -810,7 +867,13 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     );
     if (widget.embedded) return content;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.preview.title)),
+      appBar: AppBar(
+        title: Text(
+          policy.allows([widget.preview.rating])
+              ? widget.preview.title
+              : context.t('Details'),
+        ),
+      ),
       body: SafeArea(child: content),
     );
   }
@@ -831,6 +894,8 @@ class _AddonReader extends ConsumerStatefulWidget {
     required this.addon,
     required this.media,
     required this.chapter,
+    required this.chapterRating,
+    this.libraryMedia,
     required this.label,
     required this.initialPage,
     required this.onPage,
@@ -842,6 +907,8 @@ class _AddonReader extends ConsumerStatefulWidget {
   final NetworkAddon addon;
   final AddonMedia media;
   final String chapter;
+  final AddonRating chapterRating;
+  final MediaItem? libraryMedia;
   final String label;
   final int initialPage;
   final Future<void> Function(int) onPage;
@@ -855,15 +922,20 @@ class _AddonReader extends ConsumerStatefulWidget {
 
 class _AddonReaderState extends ConsumerState<_AddonReader> {
   final AddonCancellation _cancellation = AddonCancellation();
+  Set<AddonRating> _pageClassifications = const {};
   late final AddonLibrary _library = AddonLibrary(
     ref.read(addonProtocolProvider),
     widget.addon,
     _cancellation,
+    policy: AddonContentPolicy.fromPolicy(
+      ref.read(metadataContentPolicyProvider),
+    ),
   );
   late final Future<List<Uri>> _urls = addonChapterPages(
     _library,
     widget.media,
     widget.chapter,
+    onClassifications: (ratings) => _pageClassifications = ratings,
   );
 
   @override
@@ -874,11 +946,38 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
 
   @override
   Widget build(BuildContext context) {
+    final content = ref.watch(metadataContentPolicyProvider);
+    final policy = AddonContentPolicy.fromPolicy(content);
+    final canonical = widget.libraryMedia;
+    if (_cancellation.isCancelled ||
+        !policy.allowsTransport([widget.addon.rating, widget.chapterRating]) ||
+        !policy.allows([widget.media.rating]) ||
+        !policy.allows(_pageClassifications) ||
+        (canonical != null && !content.allowsSources(canonical))) {
+      _cancellation.cancel();
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          child: Text(context.t('Reading stopped due to content settings.')),
+        ),
+      );
+    }
     final autoFinish =
         ref.watch(playerSettingsProvider).value?.autoAnilistSync == true;
     return FutureBuilder<List<Uri>>(
       future: _urls,
       builder: (context, snapshot) {
+        if (!policy.allows(_pageClassifications)) {
+          _cancellation.cancel();
+          return Scaffold(
+            appBar: AppBar(),
+            body: Center(
+              child: Text(
+                context.t('Reading stopped due to content settings.'),
+              ),
+            ),
+          );
+        }
         final urls = snapshot.data;
         if (urls == null) {
           return Scaffold(

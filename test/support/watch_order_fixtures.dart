@@ -30,6 +30,7 @@ WatchOrderMedia watchMedia(
       'anilist': '$id',
       'mal': '${id + 100}',
       'anilist_type': 'ANIME',
+      'anilist_is_adult': 'false',
     },
     statusLabel: 'FINISHED',
     episodeCount: 12,

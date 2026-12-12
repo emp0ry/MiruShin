@@ -10,6 +10,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_reader_resume.dart';
@@ -37,13 +38,16 @@ final addonCatalogResultsProvider = StreamProvider.autoDispose
       final List<NetworkAddon> addons =
           ref.watch(universalAddonsProvider).value ?? const [];
       final protocol = ref.watch(addonProtocolProvider);
+      final policy = AddonContentPolicy.fromPolicy(
+        ref.watch(metadataContentPolicyProvider),
+      );
       final AddonCancellation cancellation = AddonCancellation();
       ref.onDispose(cancellation.cancel);
       final candidates =
           [
                 for (final NetworkAddon addon in addons)
                   if (addon.enabled &&
-                      AddonContentPolicy.current.allows([addon.rating])) ...[
+                      policy.allowsTransport([addon.rating])) ...[
                     if (!key.comicsOnly)
                       for (final AddonCatalog catalog
                           in addon.manifest.catalogs)
@@ -85,6 +89,7 @@ final addonCatalogResultsProvider = StreamProvider.autoDispose
                         protocol,
                         candidate.addon,
                         cancellation,
+                        policy: policy,
                       ).catalog(
                         candidate.catalog,
                         extended: candidate.extended,
@@ -136,13 +141,25 @@ class AddonCatalogShelf extends ConsumerWidget {
     if (search.length == 1 || search.length > 256) {
       return const SizedBox.shrink();
     }
+    final policy = AddonContentPolicy.fromPolicy(
+      ref.watch(metadataContentPolicyProvider),
+    );
     final List<AddonCatalogResult> entries =
-        ref
-            .watch(
-              addonCatalogResultsProvider((query: search, comicsOnly: false)),
+        (ref
+                    .watch(
+                      addonCatalogResultsProvider((
+                        query: search,
+                        comicsOnly: false,
+                      )),
+                    )
+                    .value ??
+                const <AddonCatalogResult>[])
+            .where(
+              (entry) =>
+                  policy.allows([entry.media.rating]) &&
+                  policy.allowsTransport([entry.addon.rating]),
             )
-            .value ??
-        const [];
+            .toList();
     if (entries.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -166,7 +183,15 @@ class AddonContinueReading extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final reading = ref.watch(lastAddonReadingProvider).value;
-    if (reading == null) return const SizedBox.shrink();
+    if (reading == null || reading.rating == null) {
+      return const SizedBox.shrink();
+    }
+    final policy = AddonContentPolicy.fromPolicy(
+      ref.watch(metadataContentPolicyProvider),
+    );
+    if (!policy.allows([AddonContentPolicy.rating(reading.rating)])) {
+      return const SizedBox.shrink();
+    }
     final addons =
         ref.watch(universalAddonsProvider).value ?? const <NetworkAddon>[];
     final addon = addons
@@ -174,7 +199,7 @@ class AddonContinueReading extends ConsumerWidget {
           (entry) =>
               entry.key == reading.addon &&
               entry.canRead(reading.type) &&
-              AddonContentPolicy.current.allows([entry.rating]),
+              policy.allowsTransport([entry.rating]),
         )
         .firstOrNull;
     if (addon == null) return const SizedBox.shrink();
@@ -197,6 +222,7 @@ class AddonContinueReading extends ConsumerWidget {
                   'id': reading.id,
                   'type': reading.type,
                   'name': reading.title,
+                  'classification': reading.rating,
                 }, expectedType: reading.type),
               ),
             ),
@@ -222,7 +248,12 @@ Future<void> openLibraryAddonReader(
         builder: (_) => AddonTitlePage(
           addon: addon,
           preview: AddonMedia(
-            {'id': resume.id, 'type': resume.type, 'name': resume.title},
+            {
+              'id': resume.id,
+              'type': resume.type,
+              'name': resume.title,
+              'classification': resume.rating,
+            },
             expectedType: resume.type,
             extended: true,
           ),

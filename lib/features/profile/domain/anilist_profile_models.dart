@@ -3,6 +3,7 @@ import '../../notifications/airing_notification_scope.dart';
 
 class AniListUserSettings {
   const AniListUserSettings({
+    this.viewerId,
     this.titleLanguage = 'ROMAJI',
     this.staffNameLanguage = 'ROMAJI_WESTERN',
     this.activityMergeTime = 720,
@@ -22,6 +23,7 @@ class AniListUserSettings {
     this.disabledListActivity = const <String, bool>{},
   });
 
+  final int? viewerId;
   final String titleLanguage;
   final String staffNameLanguage;
   final int activityMergeTime;
@@ -60,6 +62,7 @@ class AniListUserSettings {
         : const <String, dynamic>{};
 
     return AniListUserSettings(
+      viewerId: json['id'] is int ? json['id'] as int : null,
       titleLanguage: _string(optionsMap['titleLanguage'], fallback: 'ROMAJI'),
       staffNameLanguage: _string(
         optionsMap['staffNameLanguage'],
@@ -133,6 +136,7 @@ class AniListUserSettings {
     Map<String, bool>? disabledListActivity,
   }) {
     return AniListUserSettings(
+      viewerId: viewerId,
       titleLanguage: titleLanguage ?? this.titleLanguage,
       staffNameLanguage: staffNameLanguage ?? this.staffNameLanguage,
       activityMergeTime: activityMergeTime ?? this.activityMergeTime,

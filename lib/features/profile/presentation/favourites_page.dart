@@ -8,13 +8,20 @@ class ProfileFavouritesPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final policy = ref.watch(metadataContentPolicyProvider);
     final viewerId = ref.watch(aniListViewerIdProvider);
     if (viewerId == null) {
       return const _SignedOutProfilePage(title: 'Favourites');
     }
     final target = userId ?? viewerId;
     return _FavouritesView(
-      key: ValueKey((target, viewerId, initialCategory)),
+      key: ValueKey((
+        target,
+        viewerId,
+        initialCategory,
+        policy.adultEligible,
+        policy.allowsAniListAdult,
+      )),
       userId: target,
       own: target == viewerId,
       initialCategory: AniListFavouriteKind.values
@@ -173,15 +180,18 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
     Map<String, MediaItem> additions,
   ) {
     final items = _collections[kind]!.items;
+    final policy = ref.read(metadataContentPolicyProvider);
     if (!kind.isMedia) return items.values.toList(growable: false);
     final remoteIds = additions.isEmpty
         ? const <int?>{}
         : items.values.map(aniListMediaIdOf).toSet();
     return [
       for (final item in items.values)
-        if (_localFavourite(item, local) != false) item,
+        if (policy.allowsMedia(item) && _localFavourite(item, local) != false)
+          item,
       for (final item in additions.values)
-        if (isAniListMangaItem(item) == (kind == AniListFavouriteKind.manga) &&
+        if (policy.allowsMedia(item) &&
+            isAniListMangaItem(item) == (kind == AniListFavouriteKind.manga) &&
             !remoteIds.contains(aniListMediaIdOf(item)) &&
             _localFavourite(item, local) != false)
           item,

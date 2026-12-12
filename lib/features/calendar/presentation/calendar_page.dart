@@ -20,6 +20,7 @@ import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/local_library_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../application/calendar_items_provider.dart';
 
@@ -97,11 +98,18 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
       if (tracked != null)
         ...tracked.expand((f) => f.entries).expand((e) => keys(e.mediaItem)),
     };
+    final policy = ref.watch(metadataContentPolicyProvider);
     final items = _visibleItems([
       for (final item in _lastItems)
-        item.withLibraryMembership(
-          item.isFromLibrary || keys(item.mediaItem).any(saved.contains),
-        ),
+        if (policy.allowsMedia(item.mediaItem))
+          item
+              .withPresentation(
+                policy.forDisplay(item.mediaItem),
+                neutral: policy.isMetadataOnly(item.mediaItem),
+              )
+              .withLibraryMembership(
+                item.isFromLibrary || keys(item.mediaItem).any(saved.contains),
+              ),
     ]);
     final agenda = _view == 'List'
         ? items

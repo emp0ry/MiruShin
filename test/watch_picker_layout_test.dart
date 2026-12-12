@@ -38,7 +38,7 @@ const _item = MediaItem(
   genres: [],
   sourceProvider: 'AniList',
   statusLabel: 'RELEASING',
-  externalIds: {'anilist': '123'},
+  externalIds: {'anilist': '123', 'anilist_is_adult': 'false'},
   episodeCount: 12,
 );
 

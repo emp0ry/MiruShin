@@ -1,3 +1,4 @@
+import '../../../core/content/distribution_profile.dart';
 import 'addon_urls.dart';
 
 class TorrentSource {
@@ -55,9 +56,12 @@ class TorrentSource {
   }
 }
 
-const bool torrentBuildIncluded =
-    bool.fromEnvironment('MIRUSHIN_TORRENT_COMPANION', defaultValue: true) &&
-    String.fromEnvironment('MIRUSHIN_EDITION') != 'store';
+final bool torrentBuildIncluded =
+    const bool.fromEnvironment(
+      'MIRUSHIN_TORRENT_COMPANION',
+      defaultValue: true,
+    ) &&
+    DistributionProfile.current.allowsTorrents;
 
 class TorrentCompanion {
   TorrentCompanion(String configured) : base = addonHttpUri(configured.trim()) {

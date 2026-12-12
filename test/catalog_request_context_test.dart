@@ -210,6 +210,7 @@ class _CatalogAdapter implements HttpClientAdapter {
               {
                 'id': 1,
                 'idMal': 101,
+                'isAdult': false,
                 'type': mediaType,
                 'title': {'english': 'Base', 'romaji': 'Base'},
                 'coverImage': {},

@@ -3,7 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=22"},
-  "scripts": {"start": "node companion.mjs"},
-  "dependencies": {"webtorrent": "3.0.21"}
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node companion.mjs"
+  },
+  "dependencies": {
+    "ip": "file:vendor/tracker-ip",
+    "webtorrent": "3.0.21"
+  },
+  "overrides": {
+    "ip": "$ip"
+  }
 }

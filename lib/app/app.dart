@@ -24,6 +24,7 @@ import '../features/downloads/application/downloads_provider.dart';
 import '../features/library/application/canonical_library_repository.dart';
 import '../features/library/application/google_drive_sync_controller.dart';
 import '../features/metadata/application/metadata_cache_provider.dart';
+import '../features/mirushin_id/application/mirushin_id_controller.dart';
 import '../features/player/application/playback_controller.dart';
 import '../features/settings/application/settings_state.dart';
 import '../features/tracking/application/tracker_library_provider.dart';
@@ -188,16 +189,20 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
           _trackerCoordinatorRegistry.prepareForExit,
         );
       }();
-      await Future.wait<void>([
-        playerAndTracker,
-        drive,
-        reconciliation,
-        legacyResources,
-        downloads,
-        torrent,
-      ]);
-      // Wait for Drift to finish closing every connection before native exit.
-      await step('library databases', _libraryDatabaseRegistry.closeAll);
+      try {
+        await Future.wait<void>([
+          playerAndTracker,
+          drive,
+          reconciliation,
+          legacyResources,
+          downloads,
+          torrent,
+        ]);
+      } finally {
+        // A background cleanup failure must not leave Drift alive when the
+        // native exit handshake resumes.
+        await step('library databases', _libraryDatabaseRegistry.closeAll);
+      }
       debugPrint(
         'MiruShin shutdown: ready in ${elapsed.elapsedMilliseconds}ms.',
       );
@@ -210,6 +215,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     final metadataCache = ref.watch(metadataCacheStoreProvider);
     ref.watch(soraAddonsProvider);
     ref.watch(googleDriveSyncLifecycleProvider);
+    ref.watch(mirushinIdProvider);
     ref.watch(trackerReconciliationLifecycleProvider);
     ref.watch(streamSelectionMigrationProvider);
     PaintingBinding.instance.imageCache.maximumSizeBytes =

@@ -2,15 +2,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/content/distribution_profile.dart';
 import '../../../core/utils/serial_async_executor.dart';
 
 const bool legacyRuntimeIncluded = true;
 
-const bool legacyAddonBuildAvailable =
+final bool legacyAddonBuildAvailable =
     legacyRuntimeIncluded &&
     !kIsWeb &&
-    bool.fromEnvironment('MIRUSHIN_LEGACY_ADDONS', defaultValue: true) &&
-    String.fromEnvironment('MIRUSHIN_EDITION') != 'store';
+    const bool.fromEnvironment('MIRUSHIN_LEGACY_ADDONS', defaultValue: true) &&
+    DistributionProfile.current.allowsExecutableAddons;
 
 final legacyAddonAccessProvider =
     AsyncNotifierProvider<LegacyAddonAccess, LegacyAddonConsent>(

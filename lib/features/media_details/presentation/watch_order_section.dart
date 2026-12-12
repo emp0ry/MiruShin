@@ -86,7 +86,7 @@ class _WatchOrderSectionState extends ConsumerState<WatchOrderSection> {
         final TrackerLocalAnimeLibrary? local = ref
             .watch(trackerLocalAnimeLibraryProvider)
             .maybeWhen(
-              skipLoadingOnReload: true,
+              skipLoadingOnReload: false,
               data: (TrackerLocalAnimeLibrary value) => value,
               orElse: () => null,
             );
@@ -97,7 +97,7 @@ class _WatchOrderSectionState extends ConsumerState<WatchOrderSection> {
             in <List<AniListAnimeListFolder>>[
               effectiveTrackerAnimeLibrary(
                 providerFolders: previewAsync.maybeWhen(
-                  skipLoadingOnReload: true,
+                  skipLoadingOnReload: false,
                   data: (List<AniListAnimeListFolder> value) => value,
                   orElse: () => const <AniListAnimeListFolder>[],
                 ),
@@ -111,7 +111,7 @@ class _WatchOrderSectionState extends ConsumerState<WatchOrderSection> {
               ),
               effectiveTrackerAnimeLibrary(
                 providerFolders: fullAsync.maybeWhen(
-                  skipLoadingOnReload: true,
+                  skipLoadingOnReload: false,
                   data: (List<AniListAnimeListFolder> value) => value,
                   orElse: () => const <AniListAnimeListFolder>[],
                 ),

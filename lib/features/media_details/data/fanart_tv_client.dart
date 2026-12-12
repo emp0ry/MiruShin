@@ -1,27 +1,35 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../domain/fanart_gallery.dart';
 
 class FanartTvClient {
-  FanartTvClient({required String apiKey, Dio? dio})
-    : _apiKey = apiKey.trim(),
-      _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              baseUrl: 'https://webservice.fanart.tv/v3.2',
-              connectTimeout: const Duration(seconds: 10),
-              receiveTimeout: const Duration(seconds: 15),
-              headers: const <String, String>{'Accept': 'application/json'},
-            ),
-          );
+  FanartTvClient({
+    required String projectKey,
+    String personalKey = '',
+    Dio? dio,
+  }) : _projectKey = projectKey.trim(),
+       _personalKey = personalKey.trim(),
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               baseUrl: 'https://webservice.fanart.tv/v3.2',
+               connectTimeout: const Duration(seconds: 10),
+               receiveTimeout: const Duration(seconds: 15),
+               headers: const <String, String>{'Accept': 'application/json'},
+             ),
+           );
 
-  final String _apiKey;
+  final String _projectKey;
+  final String _personalKey;
   final Dio _dio;
   DateTime? _retryAfter;
 
   Future<FanartGallery> fetchGallery(FanartIdentity identity) async {
-    if (_apiKey.isEmpty) return FanartGallery.empty;
+    if (_projectKey.isEmpty && _personalKey.isEmpty) {
+      return FanartGallery.empty;
+    }
     final DateTime? retryAfter = _retryAfter;
     if (retryAfter != null && retryAfter.isAfter(DateTime.now())) {
       throw FanartTvRateLimitedException(retryAfter);
@@ -43,16 +51,17 @@ class FanartTvClient {
     };
 
     try {
-      final Response<dynamic> response = await _dio.get<dynamic>(
+      final Response<dynamic> response = await _getWithOptionalPersonalKey(
         path,
-        options: Options(headers: <String, String>{'api-key': _apiKey}),
       );
       return FanartGallery.fromBackgrounds(
         _parseBackgrounds(response.data, responseKeys),
       );
     } on DioException catch (error) {
       final int? status = error.response?.statusCode;
-      if (status == 404 || status == 401) return FanartGallery.empty;
+      if (status == 404 || status == 401 || status == 403) {
+        return FanartGallery.empty;
+      }
       if (status == 429) {
         final DateTime retryAt = _retryAt(error.response);
         _retryAfter = retryAt;
@@ -60,6 +69,50 @@ class FanartTvClient {
       }
       rethrow;
     }
+  }
+
+  Future<Response<dynamic>> _getWithOptionalPersonalKey(String path) async {
+    try {
+      return await _get(path, personalKey: _personalKey);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (_personalKey.isEmpty || (status != 401 && status != 403)) rethrow;
+      // A stale optional personal key must not disable the project key.
+      // Older builds accepted a project key in the same input.
+      return _get(
+        path,
+        projectKey: _projectKey.isEmpty ? _personalKey : _projectKey,
+        personalKey: '',
+      );
+    }
+  }
+
+  Future<Response<dynamic>> _get(
+    String path, {
+    String? projectKey,
+    required String personalKey,
+  }) {
+    final project = projectKey ?? _projectKey;
+    // Fanart.tv rejects the custom-header browser preflight. Its documented
+    // query parameters work as a simple, direct HTTPS request.
+    return _dio.get<dynamic>(
+      path,
+      queryParameters: kIsWeb
+          ? {
+              if (project.isNotEmpty) 'api_key': project,
+              if (personalKey.isNotEmpty) 'client_key': personalKey,
+            }
+          : null,
+      options: Options(
+        followRedirects: false,
+        headers: kIsWeb
+            ? null
+            : {
+                if (project.isNotEmpty) 'api-key': project,
+                if (personalKey.isNotEmpty) 'client-key': personalKey,
+              },
+      ),
+    );
   }
 
   static List<FanartBackground> _parseBackgrounds(

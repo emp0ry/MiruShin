@@ -18,6 +18,8 @@ class ShikimoriFranchiseMember {
     this.posterUrl = '',
     this.episodes,
     this.score = 0,
+    this.rating = '',
+    this.genres = const [],
   });
 
   final int shikimoriId;
@@ -27,6 +29,8 @@ class ShikimoriFranchiseMember {
   final String posterUrl;
   final int? episodes;
   final double score;
+  final String rating;
+  final List<String> genres;
 }
 
 class ShikimoriFranchise {

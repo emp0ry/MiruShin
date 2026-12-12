@@ -1,17 +1,34 @@
 name: Generate .env
 description: >
-  Recreate the gitignored .env from repository secrets and generate the
+  Recreate the gitignored .env from public build configuration and generate the
   envied sources (lib/core/env/env.g.dart) before building.
 
 inputs:
-  tmdb-read-access-token:
-    description: TMDB v4 Read Access Token bundled as the default API key.
-    required: true
+  tmdb-public-read-access-token:
+    description: Optional TMDB read token approved for distribution to clients.
+    required: false
+    default: ''
   module-library-url:
     description: Public addon catalog endpoint (obfuscated by envied).
     required: true
-  fanart-tv-api-key:
-    description: Fanart.tv project API key (obfuscated by envied).
+  fanart-tv-public-api-key:
+    description: Optional Fanart.tv project key approved for distribution to clients.
+    required: false
+    default: ''
+  mirushin-id-url:
+    description: Public Supabase project origin for MiruShin ID.
+    required: false
+    default: ''
+  mirushin-id-publishable-key:
+    description: Supabase publishable key for MiruShin ID.
+    required: false
+    default: ''
+  mirushin-id-captcha-url:
+    description: Public HTTPS page hosting the MiruShin ID challenge.
+    required: false
+    default: ''
+  mirushin-id-google:
+    description: Enable native Google sign-in for a configured MiruShin ID project.
     required: false
     default: ''
 runs:
@@ -20,26 +37,27 @@ runs:
     - name: Write .env
       shell: bash
       env:
-        TMDB_READ_ACCESS_TOKEN: ${{ inputs.tmdb-read-access-token }}
+        TMDB_PUBLIC_READ_ACCESS_TOKEN: ${{ inputs.tmdb-public-read-access-token }}
         MODULE_LIBRARY_URL: ${{ inputs.module-library-url }}
-        FANART_TV_API_KEY: ${{ inputs.fanart-tv-api-key }}
+        FANART_TV_PUBLIC_API_KEY: ${{ inputs.fanart-tv-public-api-key }}
       run: |
-        if [ -z "$TMDB_READ_ACCESS_TOKEN" ]; then
-          echo "::error::TMDB_READ_ACCESS_TOKEN secret is empty. Add it under Settings → Secrets and variables → Actions."
-          exit 1
-        fi
         if [ -z "$MODULE_LIBRARY_URL" ]; then
           echo "::error::module-library-url input is empty."
           exit 1
         fi
-        printf 'TMDB_READ_ACCESS_TOKEN=%s\n' "$TMDB_READ_ACCESS_TOKEN" > .env
+        printf 'TMDB_PUBLIC_READ_ACCESS_TOKEN=%s\n' "$TMDB_PUBLIC_READ_ACCESS_TOKEN" > .env
         printf 'MODULE_LIBRARY_URL=%s\n' "$MODULE_LIBRARY_URL" >> .env
-        printf 'FANART_TV_API_KEY=%s\n' "$FANART_TV_API_KEY" >> .env
-        if [ -z "$FANART_TV_API_KEY" ]; then
-          echo "::warning::FANART_TV_API_KEY is empty; Fanart.tv Gallery will stay hidden."
-        fi
-        echo "Wrote .env ($(wc -c < .env) bytes)."
+        printf 'FANART_TV_PUBLIC_API_KEY=%s\n' "$FANART_TV_PUBLIC_API_KEY" >> .env
 
     - name: Generate envied sources
       shell: bash
       run: dart run build_runner build --delete-conflicting-outputs
+
+    - name: Write MiruShin ID build defines
+      shell: bash
+      env:
+        MIRUSHIN_ID_URL: ${{ inputs.mirushin-id-url }}
+        MIRUSHIN_ID_PUBLISHABLE_KEY: ${{ inputs.mirushin-id-publishable-key }}
+        MIRUSHIN_ID_CAPTCHA_URL: ${{ inputs.mirushin-id-captcha-url }}
+        MIRUSHIN_ID_GOOGLE: ${{ inputs.mirushin-id-google }}
+      run: dart run tool/write_mirushin_id_defines.dart

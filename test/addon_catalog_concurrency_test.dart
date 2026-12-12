@@ -8,8 +8,11 @@ import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/addons/data/addon_transport.dart';
 import 'package:mirushin/features/addons/presentation/addon_catalog_shelf.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
   test(
     'catalog results arrive independently and retain addon priority',
     () async {
@@ -19,7 +22,12 @@ void main() {
           utf8.encode(
             jsonEncode({
               'metas': [
-                {'type': 'movie', 'id': id, 'name': title},
+                {
+                  'type': 'movie',
+                  'id': id,
+                  'name': title,
+                  'classification': 'general',
+                },
               ],
             }),
           ),

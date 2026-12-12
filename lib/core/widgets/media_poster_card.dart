@@ -9,7 +9,9 @@ import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_theme_extension.dart';
 import '../../features/catalog/application/catalog_mode.dart';
+import '../../features/metadata/application/metadata_content_policy.dart';
 import '../../shared/models/media_item.dart';
+import '../content/content_safety_policy.dart';
 import '../responsive/responsive_grid.dart';
 import 'app_text.dart';
 import 'poster_image.dart';
@@ -94,7 +96,12 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
   @override
   Widget build(BuildContext context) {
     final CatalogMode mode = ref.watch(catalogModeProvider);
-    final MediaItem item = widget.item;
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final MediaItem item = policy.forDisplay(widget.item, supportsBlur: true);
+    final title = policy.isMetadataOnly(widget.item)
+        ? context.t(item.title)
+        : item.title;
+    final blurred = policy.artworkFor(widget.item) == ArtworkVisibility.blurred;
     final Color accent = Theme.of(context).colorScheme.primary;
     final Duration motionDuration = AppAnimations.duration(
       context,
@@ -119,12 +126,15 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
           if (item.posterUrl.isEmpty)
             _PosterFallback(icon: widget.placeholderIcon)
           else
-            PosterImage(
-              imageUrl: item.posterUrl,
-              fit: BoxFit.cover,
-              placeholder: (_, _) => const SkeletonBox(radius: _posterCorner),
-              errorWidget: (_, _, _) =>
-                  _PosterFallback(icon: widget.placeholderIcon),
+            SensitiveArtworkBlur(
+              enabled: blurred,
+              child: PosterImage(
+                imageUrl: item.posterUrl,
+                fit: BoxFit.cover,
+                placeholder: (_, _) => const SkeletonBox(radius: _posterCorner),
+                errorWidget: (_, _, _) =>
+                    _PosterFallback(icon: widget.placeholderIcon),
+              ),
             ),
           if (hasYear || rated)
             Positioned(
@@ -237,11 +247,11 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
                   MediaQuery.textScalerOf(context),
                 ),
                 child: AppText(
-                  item.title,
+                  title,
                   semanticsLabel:
                       !widget.showMediaFacts || mode == CatalogMode.anilist
                       ? null
-                      : '${item.title}, ${context.t(item.type.labelKey)}',
+                      : '$title, ${context.t(item.type.labelKey)}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppFonts.forMediaTitle(

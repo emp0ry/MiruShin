@@ -6,9 +6,27 @@ This Privacy Policy applies to **MiruShin**, published by **emp0ry**, and to the
 
 ## Summary
 
-MiruShin does not operate its own user account system or hosted streaming service. The app primarily stores settings and tokens on your device, then connects to third-party services you choose to use, such as TMDB, AniList, MyAnimeList, Shikimori, and user-installed addons.
+MiruShin offers local guest use. The experimental MiruShin ID integration adds an optional hosted account for settings synchronization. Public enrollment is closed. MiruShin provides a media player and discovery interface. The app primarily stores settings and tokens on your device, then connects to third-party services you choose to use, such as TMDB, AniList, MyAnimeList, Shikimori, and user-installed addons.
 
 Default MyAnimeList and Shikimori login uses a small Cloudflare Worker at `auth.emp0ry.com` to keep shared OAuth app credentials out of the public app binary. Watch with Friends also uses that Worker for short-lived room pairing. Optional Google Drive Sync stores app-private cross-device data in the signed-in user's Google Drive `appDataFolder`.
+
+## Experimental MiruShin ID
+
+The optional account uses Supabase Auth and PostgreSQL. The official preview project is in Frankfurt, Germany. Supabase manages email addresses, account and session identifiers, authentication records, verification and access tokens. If you set a username or declare an age group, the service stores that value with the relevant account. The age record includes a method, policy version and time of declaration. It needs no date of birth or identity document.
+
+If you enable cloud settings, the application sends changes to the theme, accent, startup page and layout options. Supabase retains current values and one revision while the account is active. The MiruShin ID service receives no library, watch or reading history, download files, addon credentials or tracker tokens. Google Drive remains a separate optional service, described below.
+
+You can export supported cloud account data as JSON or permanently delete the live cloud account and its associated settings and age record from MiruShin ID settings. Sign in again before export or deletion. Local files and external accounts are managed independently. Supabase may retain operational logs or backups under its service settings. The operator must confirm the applicable retention schedule before opening public signup. Account protection uses aggregate admission totals and per-account write counters. [Account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html) · [Contact MiruShin support](mailto:support@emp0ry.com)
+
+Cloudflare Turnstile processes browser and connection information during account security checks to help prevent automated abuse. MiruShin sends the short-lived result to Supabase Auth for verification. Resend processes the recipient address, message content and delivery status for account confirmation, password recovery and account security notices. Open and click tracking are disabled. Google sign-in for MiruShin ID is disabled in the hosted preview. The optional Google Drive integration has its own permissions and sign-in.
+
+The Universal Addon Engine contacts Stremio-compatible and MiruShin Extended servers you choose. These services can receive your network address and the media or catalog IDs you request. Configured manifest URLs may contain account credentials for the addon. Native Full builds also support opt-in Legacy Sora modules, which may make their own network requests. If you enable BitTorrent, peers and tracker operators may see your connection's IP address.
+
+## Device age ranges
+
+Experimental App Store and Google Play profiles can receive an age band and its source from Apple or Google. MiruShin uses that device-local result for age-appropriate presentation and keeps it separate from the optional MiruShin ID declaration. The app sends no platform age response, parental permission, installation identifier or proof document to MiruShin Cloud, Drive, trackers or addons. The device's platform handles any age-sharing prompt.
+
+The mature-content and artwork blur choices are stored on the device. Adult metadata opt-in lasts for the current eligible session. MiruShin uses provider labels and local presentation rules for artwork. MiruShin Cloud does not receive image files for classification.
 
 ## Data Stored on Your Device
 
