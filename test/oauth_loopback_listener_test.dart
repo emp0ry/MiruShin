@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,40 @@ import 'package:mirushin/features/tracking/data/oauth_token_bundle.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 
 void main() {
+  test(
+    'AniList shows a branded page and posts the fragment out of the URL',
+    () async {
+      final port = await _unusedPort();
+      final listener = await startAniListOAuthListener(port: port);
+      addTearDown(listener.cancel);
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final base = Uri.parse('http://127.0.0.1:$port/');
+      final initial = await (await client.getUrl(base)).close();
+      final waiting = await initial.transform(utf8.decoder).join();
+      expect(waiting, contains("form.method = 'post'"));
+      expect(waiting, contains('history.replaceState'));
+      final request = await client.postUrl(base.resolve('/token'));
+      request.headers.contentType = ContentType(
+        'application',
+        'x-www-form-urlencoded',
+      );
+      request.write('access_token=local-test-value&expires_in=120');
+      final response = await request.close();
+      expect(response.headers.value('cache-control'), 'no-store');
+      expect(
+        response.headers.value('content-security-policy'),
+        contains("default-src 'none'"),
+      );
+      final html = await response.transform(utf8.decoder).join();
+      expect(html, contains('>新</span>MiruShin'));
+      expect(html, contains('>AniList</p>'));
+      expect(html, contains('Access approved'));
+      expect(html, isNot(contains('local-test-value')));
+      expect((await listener.wait())?.accessToken, 'local-test-value');
+    },
+  );
+
   test(
     'wrong path, stale state and duplicate fields do not consume an attempt',
     () async {

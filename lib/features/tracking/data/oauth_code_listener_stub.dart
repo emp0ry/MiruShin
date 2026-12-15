@@ -1,3 +1,4 @@
+import 'oauth_provider_label.dart';
 import 'oauth_token_bundle.dart';
 
 /// Web stub: localhost listeners are unavailable in the browser, so callers
@@ -10,6 +11,7 @@ class OAuthCodeListener {
 
 Future<OAuthCodeListener> startOAuthCodeListener({
   required int port,
+  OAuthProviderLabel provider = OAuthProviderLabel.mirushin,
   String? expectedState,
   String? expectedPath,
 }) {

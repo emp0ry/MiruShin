@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -182,175 +183,211 @@ class _BoardPageState extends ConsumerState<BoardPage> {
           : loadingPage;
     }
     final Widget page = AdaptivePage(
-      child: SingleChildScrollView(
-        key: const ValueKey<String>('board-page-scroll-view'),
-        clipBehavior: Clip.none,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const _BoardHeading(),
-            const SizedBox(height: AppSpacing.md),
-            const CatalogOfflineBanner(),
-            if (loadingInitialBoard && hero == null)
-              const _BoardHeroSkeleton()
-            else if (hero == null)
-              NeutralPlaceholder(
-                title: context.t(
-                  needsTmdb
-                      ? 'TMDB access is not configured'
-                      : 'Could not load catalog',
-                ),
-                message: context.t(
-                  needsTmdb
-                      ? 'Add a personal TMDB read token in API connections or switch to AniList. Your saved titles are still available.'
-                      : 'Try again to load the latest titles.',
-                ),
-                height: 340,
-                icon: Icons.movie_filter_rounded,
-                action: Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: <Widget>[
-                    if (needsTmdb)
-                      FilledButton.tonal(
-                        onPressed: () => ref
-                            .read(catalogModeProvider.notifier)
-                            .setMode(CatalogMode.anilist),
-                        child: Text(context.t('Switch to AniList')),
-                      )
-                    else
-                      FilledButton.tonal(
-                        onPressed: () => ref.invalidate(boardRailsProvider),
-                        child: Text(context.t('Retry')),
-                      ),
-                    if (mode == CatalogMode.tmdb)
-                      TextButton(
-                        onPressed: () => context.go(
-                          '${AppRoutes.settings}?section=connections',
-                        ),
-                        child: Text(context.t('Settings')),
-                      ),
-                  ],
-                ),
-              )
-            else
-              _HeroSection(
-                item: policy.forDisplay(localizedCatalogItem(ref, hero)),
-                mode: mode,
+      child: _BoardScroll(
+        children: <Widget>[
+          const _BoardHeading(),
+          const SizedBox(height: AppSpacing.md),
+          const CatalogOfflineBanner(),
+          if (loadingInitialBoard && hero == null)
+            const _BoardHeroSkeleton()
+          else if (hero == null)
+            NeutralPlaceholder(
+              title: context.t(
+                needsTmdb
+                    ? 'TMDB access is not configured'
+                    : 'Could not load catalog',
               ),
-            if (mode == CatalogMode.tmdb
-                ? rails.recentMovies.isNotEmpty
-                : continueWatching.isNotEmpty) ...<Widget>[
+              message: context.t(
+                needsTmdb
+                    ? 'Add a personal TMDB read token in API connections or switch to AniList. Your saved titles are still available.'
+                    : 'Try again to load the latest titles.',
+              ),
+              height: 340,
+              icon: Icons.movie_filter_rounded,
+              action: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: <Widget>[
+                  if (needsTmdb)
+                    FilledButton.tonal(
+                      onPressed: () => ref
+                          .read(catalogModeProvider.notifier)
+                          .setMode(CatalogMode.anilist),
+                      child: Text(context.t('Switch to AniList')),
+                    )
+                  else
+                    FilledButton.tonal(
+                      onPressed: () => ref.invalidate(boardRailsProvider),
+                      child: Text(context.t('Retry')),
+                    ),
+                  if (mode == CatalogMode.tmdb)
+                    TextButton(
+                      onPressed: () => context.go(
+                        '${AppRoutes.settings}?section=connections',
+                      ),
+                      child: Text(context.t('Settings')),
+                    ),
+                ],
+              ),
+            )
+          else
+            _HeroSection(
+              item: policy.forDisplay(localizedCatalogItem(ref, hero)),
+              mode: mode,
+            ),
+          if (mode == CatalogMode.tmdb
+              ? rails.recentMovies.isNotEmpty
+              : continueWatching.isNotEmpty) ...<Widget>[
+            const SizedBox(height: AppSpacing.xxl),
+            _MediaSection(
+              title: context.t(
+                mode == CatalogMode.tmdb
+                    ? 'Recently Aired Movies'
+                    : 'Continue Watching',
+              ),
+              items: mode == CatalogMode.tmdb
+                  ? rails.recentMovies
+                  : continueWatching,
+              progressMap: mode == CatalogMode.tmdb
+                  ? const <String, double>{}
+                  : continueWatchingProgress,
+              statusBadgeMap: {
+                if (mode == CatalogMode.anilist)
+                  for (final e in watchingEntries)
+                    if (e.progress > 0)
+                      e.mediaItem.id: context.tf('Episode {n}', {
+                        'n': e.progress,
+                      }),
+              },
+              anilistEntryMap: anilistEntryMap,
+              enableAniListEditing: mode == CatalogMode.anilist,
+              loadMoreQuery: mode == CatalogMode.tmdb
+                  ? const _BoardLoadMoreQuery(
+                      type: MediaType.movie,
+                      filter: 'New Releases',
+                    )
+                  : null,
+            ),
+          ],
+          if (mode == CatalogMode.anilist) ...<Widget>[
+            if (reading.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.xl),
+              _MediaSection(
+                title: context.t('Continue Reading'),
+                items: [for (final e in reading.take(12)) e.mediaItem],
+                statusBadgeMap: {
+                  for (final e in reading.take(12))
+                    if (e.progress > 0)
+                      e.mediaItem.id: context.tf('Chapter {n}', {
+                        'n': e.progress,
+                      }),
+                },
+              ),
+            ],
+            for (final String filter in _anilistBoardFilters)
+              if (_anilistBoardItems(rails, filter).isNotEmpty) ...<Widget>[
+                const SizedBox(height: AppSpacing.xxl),
+                _MediaSection(
+                  title: context.t(filter),
+                  items: _anilistBoardItems(rails, filter),
+                  loadMoreQuery: _BoardLoadMoreQuery(
+                    filter: filter,
+                    anilistKind: 'anime',
+                  ),
+                  statusBadgeMap: statusBadges,
+                  anilistEntryMap: anilistEntryMap,
+                  enableAniListEditing: true,
+                ),
+              ],
+            if (hero != null)
+              for (final filter in _anilistBoardFilters.skip(3))
+                if (!rails.additionalSections.containsKey(filter))
+                  _DeferredShelf(
+                    key: ValueKey(filter),
+                    filter: filter,
+                    badges: statusBadges,
+                    entries: anilistEntryMap,
+                  ),
+          ] else ...<Widget>[
+            if (rails.recentSeries.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.xxl),
               _MediaSection(
-                title: context.t(
-                  mode == CatalogMode.tmdb
-                      ? 'Recently Aired Movies'
-                      : 'Continue Watching',
+                title: context.t('Recently Aired Series'),
+                items: rails.recentSeries,
+                loadMoreQuery: const _BoardLoadMoreQuery(
+                  type: MediaType.series,
+                  filter: 'Popular',
                 ),
-                items: mode == CatalogMode.tmdb
-                    ? rails.recentMovies
-                    : continueWatching,
-                progressMap: mode == CatalogMode.tmdb
-                    ? const <String, double>{}
-                    : continueWatchingProgress,
-                statusBadgeMap: {
-                  if (mode == CatalogMode.anilist)
-                    for (final e in watchingEntries)
-                      if (e.progress > 0)
-                        e.mediaItem.id: context.tf('Episode {n}', {
-                          'n': e.progress,
-                        }),
-                },
-                anilistEntryMap: anilistEntryMap,
-                enableAniListEditing: mode == CatalogMode.anilist,
-                loadMoreQuery: mode == CatalogMode.tmdb
-                    ? const _BoardLoadMoreQuery(
-                        type: MediaType.movie,
-                        filter: 'New Releases',
-                      )
-                    : null,
               ),
             ],
-            if (mode == CatalogMode.anilist) ...<Widget>[
-              if (reading.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.xl),
-                _MediaSection(
-                  title: context.t('Continue Reading'),
-                  items: [for (final e in reading.take(12)) e.mediaItem],
-                  statusBadgeMap: {
-                    for (final e in reading.take(12))
-                      if (e.progress > 0)
-                        e.mediaItem.id: context.tf('Chapter {n}', {
-                          'n': e.progress,
-                        }),
-                  },
+            if (rails.topAnime.isNotEmpty) ...<Widget>[
+              const SizedBox(height: AppSpacing.xxl),
+              _MediaSection(
+                title: context.t('Top Anime'),
+                items: rails.topAnime,
+                loadMoreQuery: const _BoardLoadMoreQuery(
+                  type: MediaType.anime,
+                  filter: 'Popular',
                 ),
-              ],
-              for (final String filter in _anilistBoardFilters)
-                if (_anilistBoardItems(rails, filter).isNotEmpty) ...<Widget>[
-                  const SizedBox(height: AppSpacing.xxl),
-                  _MediaSection(
-                    title: context.t(filter),
-                    items: _anilistBoardItems(rails, filter),
-                    loadMoreQuery: _BoardLoadMoreQuery(
-                      filter: filter,
-                      anilistKind: 'anime',
-                    ),
-                    statusBadgeMap: statusBadges,
-                    anilistEntryMap: anilistEntryMap,
-                    enableAniListEditing: true,
-                  ),
-                ],
-              if (hero != null)
-                for (final filter in _anilistBoardFilters.skip(3))
-                  if (!rails.additionalSections.containsKey(filter))
-                    _DeferredShelf(
-                      key: ValueKey(filter),
-                      filter: filter,
-                      badges: statusBadges,
-                      entries: anilistEntryMap,
-                    ),
-            ] else ...<Widget>[
-              if (rails.recentSeries.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpacing.xxl),
-                _MediaSection(
-                  title: context.t('Recently Aired Series'),
-                  items: rails.recentSeries,
-                  loadMoreQuery: const _BoardLoadMoreQuery(
-                    type: MediaType.series,
-                    filter: 'Popular',
-                  ),
-                ),
-              ],
-              if (rails.topAnime.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpacing.xxl),
-                _MediaSection(
-                  title: context.t('Top Anime'),
-                  items: rails.topAnime,
-                  loadMoreQuery: const _BoardLoadMoreQuery(
-                    type: MediaType.anime,
-                    filter: 'Popular',
-                  ),
-                ),
-              ],
-              if (recentlyAdded.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpacing.xxl),
-                _MediaSection(
-                  title: context.t('Recently Added to Library'),
-                  items: recentlyAdded,
-                ),
-              ],
+              ),
             ],
-            const AddonContinueReading(),
-            const AddonCatalogShelf(),
-            const SizedBox(height: AppSpacing.xxl),
+            if (recentlyAdded.isNotEmpty) ...<Widget>[
+              const SizedBox(height: AppSpacing.xxl),
+              _MediaSection(
+                title: context.t('Recently Added to Library'),
+                items: recentlyAdded,
+              ),
+            ],
           ],
-        ),
+          const AddonContinueReading(),
+          const AddonCatalogShelf(),
+          const SizedBox(height: AppSpacing.xxl),
+        ],
       ),
     );
     return TvPlatform.isAndroidTv ? TvDirectionalFocus(child: page) : page;
+  }
+}
+
+class _BoardScroll extends StatelessWidget {
+  const _BoardScroll({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    const key = ValueKey<String>('board-page-scroll-view');
+    if (kIsWeb) {
+      // Build each shelf only when it approaches the viewport. Keep visited
+      // sections alive so returning does not reset pagination or refetch rows.
+      return ListView.custom(
+        key: key,
+        padding: EdgeInsets.zero,
+        clipBehavior: Clip.none,
+        cacheExtent: 180,
+        childrenDelegate: SliverChildListDelegate(
+          [
+            for (final child in children)
+              KeepAlive(
+                key: child.key,
+                keepAlive: true,
+                child: RepaintBoundary(child: child),
+              ),
+          ],
+          addAutomaticKeepAlives: false,
+          addRepaintBoundaries: false,
+          addSemanticIndexes: false,
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      key: key,
+      clipBehavior: Clip.none,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    );
   }
 }
 

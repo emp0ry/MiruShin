@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1190,7 +1189,7 @@ class _DetailsHero extends ConsumerWidget {
                   gradient: palette.posterFallbackGradient,
                 ),
               )
-            : CachedNetworkImage(
+            : PosterImage(
                 imageUrl: item.backdropUrl,
                 fit: BoxFit.cover,
                 placeholder: (BuildContext context, String url) =>

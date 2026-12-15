@@ -52,6 +52,18 @@ content_path = "./supabase/templates/recovery.html"
 subject = "Confirm your MiruShin ID email change"
 content_path = "./supabase/templates/email-change.html"
 
+[auth.email.template.magic_link]
+subject = "Sign in to MiruShin ID"
+content_path = "./supabase/templates/magic-link.html"
+
+[auth.email.template.invite]
+subject = "Join MiruShin ID"
+content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.reauthentication]
+subject = "Verify your MiruShin ID"
+content_path = "./supabase/templates/reauthentication.html"
+
 [auth.email.notification.password_changed]
 enabled = true
 subject = "Your MiruShin ID password changed"

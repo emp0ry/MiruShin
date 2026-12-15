@@ -18,6 +18,16 @@ void main() {
   });
 
   group('maximumQualityArtworkUrl', () {
+    test('keeps the maximum available medium-only AniList artwork', () {
+      const cover =
+          'https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/b123-example.png';
+      expect(maximumQualityArtworkUrl(cover), cover);
+      expect(
+        maximumQualityArtworkUrl(cover.replaceFirst('medium', 'small')),
+        cover,
+      );
+    });
+
     test('requests the original TMDB poster', () {
       expect(
         maximumQualityArtworkUrl('https://image.tmdb.org/t/p/w500/poster.jpg'),
@@ -32,6 +42,11 @@ void main() {
         ),
         'https://image.tmdb.org/t/p/original/backdrop.jpg?language=en',
       );
+    });
+
+    test('leaves signed artwork paths intact', () {
+      const url = 'https://image.tmdb.org/t/p/w500/poster.jpg?signature=opaque';
+      expect(maximumQualityArtworkUrl(url), url);
     });
 
     test('keeps an original TMDB URL unchanged', () {

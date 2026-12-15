@@ -55,12 +55,7 @@ class PosterImage extends StatelessWidget {
     BoxFit fit = BoxFit.cover,
   }) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    return _posterUrlForPixels(
-      imageUrl,
-      _physicalExtent(width, dpr),
-      _physicalExtent(height, dpr),
-      fit,
-    );
+    return posterForDisplay(imageUrl, width, height, dpr, fit, web: kIsWeb);
   }
 
   @override
@@ -69,18 +64,27 @@ class PosterImage extends StatelessWidget {
       final dpr = MediaQuery.devicePixelRatioOf(context);
       final width = _physicalExtent(constraints.maxWidth, dpr);
       final height = _physicalExtent(constraints.maxHeight, dpr);
-      final source = _posterUrlForPixels(imageUrl, width, height, fit);
+      final source = sourceForLayout(
+        context,
+        imageUrl,
+        width: constraints.maxWidth,
+        height: constraints.maxHeight,
+        fit: fit,
+      );
       Widget load(String url, Widget Function(Object error) onError) => Image(
         key: ValueKey(url),
         image:
             softwarePoster(url, width, height, fit) ??
-            _PosterDecode((
-              source: CachedNetworkImageProvider(url),
-              width: width,
-              height: height,
-              fit: fit,
-            )),
+            (kIsWeb
+                ? CachedNetworkImageProvider(url)
+                : _PosterDecode((
+                    source: CachedNetworkImageProvider(url),
+                    width: width,
+                    height: height,
+                    fit: fit,
+                  ))),
         fit: fit,
+        filterQuality: kIsWeb ? FilterQuality.low : FilterQuality.medium,
         excludeFromSemantics: true,
         frameBuilder: (context, child, frame, synchronouslyLoaded) =>
             frame == null && !synchronouslyLoaded
@@ -104,6 +108,34 @@ class PosterImage extends StatelessWidget {
 int? _physicalExtent(double extent, double dpr) =>
     extent.isFinite && extent > 0 ? (extent * dpr).ceil() : null;
 
+/// A Retina grid cell must not force an original cover for every title.
+/// A preview stays on the provider's CDN. Signed and unknown URLs are opaque.
+String posterForDisplay(
+  String url,
+  double logicalWidth,
+  double logicalHeight,
+  double dpr,
+  BoxFit fit, {
+  required bool web,
+}) {
+  if (web && logicalWidth > 0 && logicalWidth <= 230) {
+    final edge = math.max(
+      logicalWidth,
+      fit == BoxFit.cover && logicalHeight.isFinite ? logicalHeight * .74 : 0.0,
+    );
+    if (edge <= 245) {
+      final pixels = math.min(edge * dpr, 230.0).ceil();
+      return posterCdnVariant(url, pixels);
+    }
+  }
+  return _posterUrlForPixels(
+    url,
+    _physicalExtent(logicalWidth, dpr),
+    _physicalExtent(logicalHeight, dpr),
+    fit,
+  );
+}
+
 String _posterUrlForPixels(String url, int? width, int? height, BoxFit fit) =>
     width == null
     ? url
@@ -116,7 +148,14 @@ String _posterUrlForPixels(String url, int? width, int? height, BoxFit fit) =>
 
 String posterCdnVariant(String url, int width) {
   final uri = Uri.tryParse(url);
-  if (uri == null || uri.scheme != 'https' || uri.hasQuery) return url;
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.hasQuery ||
+      uri.hasFragment ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasPort) {
+    return url;
+  }
   final segments = uri.pathSegments.toList();
   if (uri.host == 's4.anilist.co' &&
       segments.length == 7 &&
@@ -126,9 +165,13 @@ String posterCdnVariant(String url, int width) {
       (segments[3] == 'anime' || segments[3] == 'manga') &&
       segments[4] == 'cover' &&
       const {'small', 'medium', 'large'}.contains(segments[5])) {
+    // Some AniList covers use /medium/b<ID>-… even for extraLarge.
+    // An invented /large/ URL for these assets returns 404.
+    final mediumOnly =
+        segments[5] != 'large' && RegExp(r'^b\d+-').hasMatch(segments.last);
     segments[5] = width <= 100
         ? 'small'
-        : width <= 230
+        : width <= 230 || mediumOnly
         ? 'medium'
         : 'large';
   } else if (uri.host == 'image.tmdb.org' &&

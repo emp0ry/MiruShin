@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation/app_page_transition.dart';
 import '../../../core/content/content_safety_policy.dart';
+import '../../../core/widgets/poster_image.dart';
+import '../../../core/widgets/software_poster_stub.dart'
+    if (dart.library.js_interop) '../../../core/widgets/software_poster_web.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import 'artwork_export.dart';
@@ -27,7 +31,16 @@ typedef PosterDownloadCallback = Future<void> Function(BuildContext context);
 
 String maximumQualityArtworkUrl(String imageUrl) {
   final Uri? uri = Uri.tryParse(imageUrl.trim());
-  if (uri == null) return imageUrl;
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      (uri.hasQuery &&
+          !(uri.host == 'image.tmdb.org' &&
+              uri.queryParameters.keys.every((name) => name == 'language'))) ||
+      uri.hasFragment ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasPort) {
+    return imageUrl;
+  }
 
   final String host = uri.host.toLowerCase();
   final List<String> pathSegments = uri.pathSegments;
@@ -40,6 +53,9 @@ String maximumQualityArtworkUrl(String imageUrl) {
       pathSegments[4] == 'cover') {
     final String size = pathSegments[5].toLowerCase();
     if (size == 'large') return imageUrl;
+    if (RegExp(r'^b\d+-').hasMatch(pathSegments.last)) {
+      return posterCdnVariant(imageUrl, 230);
+    }
     if (size != 'medium' && size != 'small') return imageUrl;
 
     return uri
@@ -121,7 +137,11 @@ Future<void> _showNetworkImageFullscreenViewer(
   MediaItem? media,
 }) {
   final source = imageUrl.trim();
-  final preview = previewImageUrl?.trim();
+  final preview =
+      previewImageUrl?.trim() ??
+      (kIsWeb
+          ? posterCdnVariant(source, filenameSuffix == 'poster' ? 220 : 500)
+          : null);
   return showImmersiveArtwork(
     context,
     (_) => ArtworkViewerGate(
@@ -130,6 +150,7 @@ Future<void> _showNetworkImageFullscreenViewer(
       unavailableLabel: unavailableLabelKey,
       child: _NetworkArtworkViewer(
         title: title,
+        preview: preview,
         sources: {
           if (source.isNotEmpty) maximumQualityArtworkUrl(source),
           if (preview != null && preview.isNotEmpty) preview,
@@ -175,6 +196,7 @@ class ArtworkViewerGate extends ConsumerWidget {
 
 class _NetworkArtworkViewer extends StatefulWidget {
   const _NetworkArtworkViewer({
+    required this.preview,
     required this.title,
     required this.sources,
     required this.unavailableLabelKey,
@@ -182,6 +204,7 @@ class _NetworkArtworkViewer extends StatefulWidget {
   });
 
   final String title;
+  final String? preview;
   final Set<String> sources;
   final String unavailableLabelKey;
   final String filenameSuffix;
@@ -191,7 +214,31 @@ class _NetworkArtworkViewer extends StatefulWidget {
 }
 
 class _NetworkArtworkViewerState extends State<_NetworkArtworkViewer> {
-  Future<CachedNetworkImageProvider?>? _pending;
+  Future<({String url, ImageProvider image})?>? _pending;
+
+  Widget _preview() {
+    const loading = Center(child: CircularProgressIndicator.adaptive());
+    final url = widget.preview;
+    if (!kIsWeb ||
+        url == null ||
+        url.isEmpty ||
+        widget.sources.isEmpty ||
+        widget.sources.first == url) {
+      return loading;
+    }
+    return Image(
+      key: const ValueKey('artwork-preview'),
+      image:
+          softwarePoster(url, 380, 570, BoxFit.contain) ??
+          CachedNetworkImageProvider(url),
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.low,
+      excludeFromSemantics: true,
+      frameBuilder: (_, child, frame, sync) =>
+          frame != null || sync ? child : loading,
+      errorBuilder: (_, _, _) => loading,
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -199,20 +246,22 @@ class _NetworkArtworkViewerState extends State<_NetworkArtworkViewer> {
     _pending ??= _load();
   }
 
-  Future<CachedNetworkImageProvider?> _load() async {
+  Future<({String url, ImageProvider image})?> _load() async {
     for (final url in widget.sources) {
       if (!mounted) return null;
-      final provider = CachedNetworkImageProvider(url);
+      final provider =
+          softwarePoster(url, null, null, BoxFit.contain) ??
+          CachedNetworkImageProvider(url);
       var failed = false;
       await precacheImage(provider, context, onError: (_, _) => failed = true);
-      if (!failed) return provider;
+      if (!failed) return (url: url, image: provider);
     }
     return null;
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<CachedNetworkImageProvider?>(
+    return FutureBuilder<({String url, ImageProvider image})?>(
       future: _pending,
       builder: (context, snapshot) {
         final provider = snapshot.data;
@@ -228,12 +277,12 @@ class _NetworkArtworkViewerState extends State<_NetworkArtworkViewer> {
                 ),
           poster: provider != null
               ? Image(
-                  image: provider,
+                  image: provider.image,
                   fit: BoxFit.contain,
                   excludeFromSemantics: true,
                 )
               : snapshot.connectionState != ConnectionState.done
-              ? const Center(child: CircularProgressIndicator.adaptive())
+              ? _preview()
               : Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

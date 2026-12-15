@@ -10,6 +10,13 @@
       location.pathname !== '/app/id-callback.html' ||
       fields.getAll('attempt').length !== 1 ||
       !uuid.test(attempt)) return;
+  function showResult() {
+    if (!window.document) return;
+    window.document.getElementById('status').textContent = valid ? 'Access approved' : 'Sign-in could not finish';
+    window.document.getElementById('message').textContent = valid
+      ? 'You can close this tab and return to MiruShin.'
+      : 'Return to MiruShin and connect again.';
+  }
   const key = 'mirushin-id-google:' + attempt;
   const message = key + ':' + (valid ? code : 'cancel');
   try {
@@ -20,11 +27,15 @@
       channel.postMessage(message);
       channel.close();
       if (window.opener) window.opener.postMessage(message, origin);
+      showResult();
       window.close();
       return;
     }
   } catch (_) {
     // Storage can be unavailable. Only the original opener can accept this.
   }
-  if (window.opener) window.opener.postMessage(message, origin);
+  if (window.opener) {
+    window.opener.postMessage(message, origin);
+    showResult();
+  }
 })();

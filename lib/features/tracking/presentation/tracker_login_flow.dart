@@ -315,6 +315,9 @@ Future<OAuthCodeResult?> _obtainAuthCode({
     // Desktop with a real redirect: start the localhost listener, then open the
     // system browser.
     final OAuthCodeListener listener = await startOAuthCodeListener(
+      provider: desktopPort == AppConstants.malDesktopCallbackPort
+          ? OAuthProviderLabel.myAnimeList
+          : OAuthProviderLabel.shikimori,
       port: desktopPort!,
       expectedState: expectedState,
       expectedPath: desktopPort == AppConstants.malDesktopCallbackPort

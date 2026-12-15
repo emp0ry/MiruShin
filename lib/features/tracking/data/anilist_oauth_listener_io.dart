@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../../../shared/models/anilist_models.dart';
+import 'oauth_callback_page.dart';
+import 'oauth_provider_label.dart';
 
 class AniListOAuthListener {
   AniListOAuthListener(this._servers, this._completer);
@@ -60,8 +62,11 @@ Future<AniListOAuthListener> startAniListOAuthListener({
 
   Future<void> handleRequest(HttpRequest request) async {
     if (request.uri.path == '/') {
-      request.response.headers.contentType = ContentType.html;
-      request.response.write(_fragmentCapturePage);
+      writeCallbackPage(
+        request.response,
+        OAuthProviderLabel.aniList,
+        CallbackPage.waiting,
+      );
       await request.response.close();
       return;
     }
@@ -84,9 +89,14 @@ Future<AniListOAuthListener> startAniListOAuthListener({
         error = body['error'] ?? error;
       }
 
-      request.response.headers.contentType = ContentType.html;
-      request.response.write(
-        token != null && token.trim().isNotEmpty ? _successPage : _failurePage,
+      writeCallbackPage(
+        request.response,
+        OAuthProviderLabel.aniList,
+        token != null && token.trim().isNotEmpty
+            ? CallbackPage.success
+            : error == 'access_denied'
+            ? CallbackPage.denied
+            : CallbackPage.error,
       );
       await request.response.close();
 
@@ -189,109 +199,3 @@ Future<List<HttpServer>> _bindOAuthServers(int port) async {
 
   return servers;
 }
-
-const String _fragmentCapturePage = '''
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AniList Login</title>
-    <style>
-      :root { color-scheme: light dark; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        font-family: system-ui, -apple-system, Segoe UI, sans-serif;
-        background: Canvas;
-        color: CanvasText;
-      }
-      .card {
-        max-width: 560px;
-        margin: 24px;
-        border: 1px solid rgba(127, 127, 127, 0.35);
-        border-radius: 16px;
-        padding: 20px;
-        background: rgba(127, 127, 127, 0.08);
-      }
-    </style>
-  </head>
-  <body>
-    <div class="card">
-      <h1>AniList Login</h1>
-      <p id="status">Completing login...</p>
-    </div>
-    <script>
-      (function () {
-        var status = document.getElementById('status');
-        var hash = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
-        var token = hash.get('access_token');
-        var expiresIn = hash.get('expires_in') || '';
-        var error = hash.get('error') || '';
-        if (!token) {
-          if (error) {
-            window.location.replace('/token?error=' + encodeURIComponent(error));
-            return;
-          }
-          status.textContent = 'No access token was found. You can close this tab.';
-          return;
-        }
-        window.location.replace('/token?access_token=' + encodeURIComponent(token) +
-          (expiresIn ? '&expires_in=' + encodeURIComponent(expiresIn) : ''));
-      })();
-    </script>
-  </body>
-</html>
-''';
-
-const String _successPage = '''
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AniList Login</title>
-    <style>
-      :root { color-scheme: light dark; }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        font-family: system-ui, -apple-system, Segoe UI, sans-serif;
-        background: Canvas;
-        color: CanvasText;
-      }
-      .card {
-        max-width: 560px;
-        margin: 24px;
-        border: 1px solid rgba(127, 127, 127, 0.35);
-        border-radius: 16px;
-        padding: 20px;
-        background: rgba(127, 127, 127, 0.08);
-      }
-    </style>
-  </head>
-  <body>
-    <div class="card">
-      <h1>Success</h1>
-      <p>You can close this tab and return to MiruShin.</p>
-    </div>
-    <script>
-      try { history.replaceState({}, document.title, '/'); } catch (e) {}
-    </script>
-  </body>
-</html>
-''';
-
-const String _failurePage = '''
-<!DOCTYPE html>
-<html>
-  <head><meta charset="utf-8" /><title>AniList Login</title></head>
-  <body>
-    <p>Authorization was not completed. You can close this tab and return to MiruShin.</p>
-  </body>
-</html>
-''';

@@ -400,6 +400,7 @@ Future<OAuthCodeResult?> _obtainCode(
 }) async {
   if (kIsWeb) return _manualCode(context, uri);
   final OAuthCodeListener listener = await startOAuthCodeListener(
+    provider: OAuthProviderLabel.googleDrive,
     port: AppConstants.googleOAuthDesktopCallbackPort,
     expectedPath: Uri.parse(redirectUri).path,
     expectedState: expectedState,

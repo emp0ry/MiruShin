@@ -33,3 +33,31 @@ for (const [vendor, userAgent, expected] of [
     }
   });
 }
+
+for (const [name, touch, green, cpu] of [
+  ['accelerated desktop WebKit', 0, 255, false],
+  ['broken desktop WebGL readback', 0, 0, true],
+  ['iPad desktop UA', 5, 255, true],
+]) {
+  test(name, () => {
+    let probes = 0, released = 0;
+    const context = {
+      URL,
+      navigator: {vendor: 'Apple', userAgent: 'Macintosh AppleWebKit Safari', platform: 'MacIntel', maxTouchPoints: touch},
+      document: {baseURI: 'https://example.org/app/', createElement: () => ({
+        getContext(type) {
+          probes++;
+          assert.equal(type, 'webgl2');
+          return {isContextLost: () => false, clearColor() {}, clear() {}, NO_ERROR: 0,
+            readPixels(...args) { args.at(-1)[1] = green; }, getError: () => 0,
+            getExtension: () => ({loseContext() { released++; }})};
+        },
+      })},
+      location: {pathname: '/app/'},
+      _flutter: {loader: {load({config}) { assert.equal(config.canvasKitForceCpuOnly, cpu); }}},
+    };
+    vm.runInNewContext(script, context);
+    assert.equal(probes, touch ? 0 : 1);
+    assert.equal(released, probes);
+  });
+}

@@ -12,6 +12,24 @@ import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
 
 void main() {
   setUpAll(() => AppLocalizations.load(const Locale('en')));
+  test('Web Retina tiles use CDN previews, leaving opaque URLs untouched', () {
+    const cover =
+        'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/title.jpg';
+    String tile(String url, {bool web = true}) =>
+        posterForDisplay(url, 160, 240, 3, BoxFit.cover, web: web);
+    expect(tile(cover), cover.replaceFirst('large', 'medium'));
+    expect(tile(cover, web: false), cover);
+    expect(tile('$cover?signature=opaque'), '$cover?signature=opaque');
+    expect(
+      tile('https://image.tmdb.org/t/p/original/cover.jpg'),
+      'https://image.tmdb.org/t/p/w342/cover.jpg',
+    );
+    expect(
+      posterForDisplay(cover, 440, 660, 2, BoxFit.cover, web: true),
+      cover,
+    );
+  });
+
   test(
     'portrait cover decoding retains enough vertical pixels at Retina DPR',
     () {

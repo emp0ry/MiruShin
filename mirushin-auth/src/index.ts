@@ -136,17 +136,6 @@ async function hasValidAppProof(request: Request, url: URL, env: Env): Promise<b
 	return safeEqualHex(signature.toLowerCase(), expected);
 }
 
-function html(body: string, status = 200): Response {
-	return new Response(body, {
-		status,
-		headers: { ...corsHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
-	});
-}
-
-function escapeHtml(value: string): string {
-	return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-}
-
 // Desktop listener the app runs during the Shikimori login flow. The redirect
 // URI registered with Shikimori stays this Worker's /callback, and this page
 // forwards the code to localhost so the app captures it automatically (matching
@@ -182,7 +171,7 @@ async function callbackPage(request: Request, url: URL, env: Env): Promise<Respo
 	if (state.startsWith(GOOGLE_TV_STATE_PREFIX)) {
 		const key = googleTvSessionKey(state);
 		const rawSession = await env.WATCH_PARTY.get(key);
-		if (!rawSession) return html('<h1>Login expired</h1><p>Return to MiruShin and start again.</p>', 400);
+		if (!rawSession) return trackerLoginPage('Google Drive', 'expired', { code: 400 });
 		const session = JSON.parse(rawSession) as GoogleTvSession;
 		if (error || !code) {
 			await env.WATCH_PARTY.put(
@@ -195,23 +184,15 @@ async function callbackPage(request: Request, url: URL, env: Env): Promise<Respo
 					? trackerLoginComplete('Google Drive', true)
 					: trackerLoginPage('Google Drive', 'error', { code: 400 });
 			}
-			return html(`<h1>Login failed</h1><p>${escapeHtml(errorDescription || error || 'No authorization code received.')}</p>`, 400);
+			return trackerLoginPage('Google Drive', error === 'access_denied' ? 'denied' : 'error', { code: 400 });
 		}
 		await env.WATCH_PARTY.put(key, JSON.stringify({ ...session, code }), { expirationTtl: 5 * 60 });
 		if (session.browser) return trackerLoginComplete('Google Drive', false);
-		return html(`
-<!doctype html>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MiruShin connected</title>
-<body style="font-family: system-ui; padding: 24px; line-height: 1.5;">
-  <h1>Google Drive connected</h1>
-  <p>You can close this page and return to MiruShin.</p>
-</body>
-`);
+		return trackerLoginPage('Google Drive', 'connected');
 	}
 
 	if (!code) {
-		return html(`<h1>Login failed</h1><p>${escapeHtml(error || 'No authorization code received.')}</p>`, 400);
+		return trackerLoginPage('Shikimori', error === 'access_denied' ? 'denied' : 'error', { code: 400 });
 	}
 
 	const local = new URL(SHIKIMORI_DESKTOP_CALLBACK);
@@ -219,17 +200,10 @@ async function callbackPage(request: Request, url: URL, env: Env): Promise<Respo
 	if (state) local.searchParams.set('state', state);
 	const target = JSON.stringify(local.toString());
 
-	return html(`
-<!doctype html>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Authorization code</title>
-<script>setTimeout(function () { try { window.location.replace(${target}); } catch (e) {} }, 50);</script>
-<body style="font-family: system-ui; padding: 24px; line-height: 1.5;">
-  <h1>Authorization code</h1>
-  <p>Returning to MiruShin… if the app did not pick it up, copy this code in by hand:</p>
-  <input value="${escapeHtml(code)}" readonly style="width: 100%; font-size: 16px; padding: 12px;">
-</body>
-`);
+	return trackerLoginPage('Shikimori', 'returning', {
+		manualCode: code,
+		script: `setTimeout(() => window.location.replace(${target}), 50);`,
+	});
 }
 
 function platformFrom(value: unknown): 'desktop' | 'mobile' {

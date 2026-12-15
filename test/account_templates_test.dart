@@ -16,6 +16,10 @@ void main() {
   ]) {
     test('MiruShin mail preserves $name verification semantics', () {
       final source = File('supabase/templates/$name.html').readAsStringSync();
+      expect(
+        File('supabase/config.toml').readAsStringSync(),
+        contains('content_path = "./supabase/templates/$name.html"'),
+      );
       final document = parse(source);
       final code = const {
         'confirmation',
@@ -32,6 +36,8 @@ void main() {
         '{{ .ConfirmationURL }}'.allMatches(source),
         hasLength(link ? 1 : 0),
       );
+      expect(document.body!.text, contains('新'));
+      expect(document.querySelector('table[role="presentation"]'), isNotNull);
       expect(document.querySelectorAll('script,form,iframe'), isEmpty);
       expect(
         document.querySelectorAll('a[href="mailto:support@emp0ry.com"]'),

@@ -122,7 +122,17 @@ describe('mirushin-auth worker', () => {
 		const response = await fetchWorker('/callback');
 
 		expect(response.status).toBe(400);
-		expect(await response.text()).toContain('No authorization code received.');
+		expect(await response.text()).toContain('Sign-in could not finish');
+	});
+
+	it('keeps the branded Shikimori manual fallback with a safe desktop redirect', async () => {
+		const response = await fetchWorker('/callback?code=example%22%3C%2Fscript%3E&state=expected');
+		const html = await response.text();
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(html).toContain('>新</span>MiruShin');
+		expect(html).toContain('>Shikimori</p>');
+		expect(html).toContain('readonly value="example&quot;&lt;/script&gt;"');
+		expect(html).toContain('localhost:28374/?code=example%22%3C%2Fscript%3E&state=expected');
 	});
 
 	it('rejects protected routes without an app proof', async () => {
