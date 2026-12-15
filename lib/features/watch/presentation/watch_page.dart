@@ -38,6 +38,7 @@ import '../../addons/domain/sora_parsers.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../addons/presentation/network_source_row.dart';
+import '../../addons/presentation/sora_message.dart';
 import '../../addons/presentation/source_selection_widgets.dart';
 import '../../addons/presentation/stream_ready_sheet.dart';
 import '../../addons/protocol/addon_protocol.dart';
@@ -2794,7 +2795,7 @@ class _AddonSearchRow extends ConsumerWidget {
         onCustomSearch: onCustomSearch,
       ),
       data: (SoraSourceSearchBundle bundle) {
-        if (bundle.errors.isNotEmpty) {
+        if (bundle.results.isEmpty && bundle.errors.isNotEmpty) {
           return _AddonEmptyRow(
             addonName: addon.manifest.sourceName,
             iconUrl: addon.manifest.iconUrl,
@@ -2842,7 +2843,9 @@ class _AddonEmptyRow extends StatelessWidget {
     name: addonName,
     iconUrl: iconUrl,
     onSearch: onCustomSearch,
-    status: error ?? context.t('No results'),
+    status: error == null
+        ? context.t('No results')
+        : soraMessage(context, error!),
   );
 }
 

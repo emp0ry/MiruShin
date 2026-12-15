@@ -27,3 +27,12 @@ test('module exceptions and unsupported methods stop execution',async()=>{
 test('infinite scripts are interrupted',async()=>{
   await assert.rejects(invoke('function search(){while(true){}}'));
 });
+test('unsupported POST caught inside an addon is distinct from a genuine empty result',async()=>{
+  await assert.rejects(invoke(`async function search(){
+    try {await fetchv2('/search',{},'POST','q=A');}catch {return JSON.stringify([])}
+  }`),/method/);
+  assert.deepEqual(await invoke('function search(){return []}'),[]);
+  assert.deepEqual(await invoke(`async function search(){
+    try {await fetchv2('/search',{method:'POST'});}catch {return [1]}
+  }`),[1]);
+});

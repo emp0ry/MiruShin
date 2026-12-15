@@ -5,6 +5,8 @@
   const enc = new TextEncoder();
   const hex = buffer => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2,'0')).join('');
   const active = new Map();
+  const pending = [];
+  const maxActive = 6, maxWaiting = 64;
   const documents = new Set();
   const failure = code => { throw new Error(code); };
   function endpoint(input) {
@@ -54,8 +56,12 @@
     return hex(await crypto.subtle.sign('HMAC',imported,enc.encode(message)));
   }
   function checkedUrl(input,hosts) {
-    const u = new URL(input);
-    if (u.protocol!=='https:' || u.port || u.username || u.password || u.hash || !hosts.includes(u.hostname)) failure('host');
+    let u;
+    try {u = new URL(input);} catch {failure('url');}
+    if (u.protocol!=='https:' || u.port || u.username || u.password || u.hash ||
+        u.hostname.length>253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(u.hostname) ||
+        /(^|\.)(?:localhost|local|internal|home|arpa|test|invalid|onion|example|workers\.dev|emp0ry\.com|mirushin\.com|cloudflare\.com|supabase\.co|nip\.io|sslip\.io)$/.test(u.hostname)) failure('url');
+    if (!hosts.includes(u.hostname)) throw Object.assign(new Error('host'),{host:u.hostname});
     return u.href;
   }
   async function request(conf, url, signal) {
@@ -81,7 +87,10 @@
       }
     } finally { await reader.cancel().catch(()=>{}); }
     const data=JSON.parse(text+decoder.decode());
-    if(!response.ok) failure(data?.error || 'network');
+    if(!response.ok) {
+      if(data?.error==='host' && url!==null) checkedUrl(url,[]);
+      failure(data?.error || 'network');
+    }
     if(url===null) {
       if (data.version!==1 || !Array.isArray(data.hosts) || !data.hosts.length ||
           data.proof!==await sign(conf.key,'paired\n'+signature)) failure('pairing');
@@ -98,14 +107,34 @@
     finally {clearTimeout(timer);documents.delete(abort);}
   }
   function cancel(id,searchOnly=false) {
-    for (const [worker,job] of active) {
+    for (let i=pending.length-1;i>=0;i--) {
+      const {cmd,reject}=pending[i];
+      if ((!id || cmd.id===id) && (!searchOnly || cmd.action==='search')) {
+        pending.splice(i,1);
+        reject(new Error('cancel'));
+      }
+    }
+    for (const job of active.values()) {
       if ((!id || job.id===id) && (!searchOnly || job.search)) job.stop('cancel');
     }
     if(!id&&!searchOnly) for(const doc of documents) doc.abort();
   }
-  async function run(cmd) {
+  // Keep a bounded FIFO. Queued searches have no VM, timer or copy of the key.
+  function pump() {
+    while (pending.length && active.size<maxActive) {
+      const {cmd,resolve,reject}=pending.shift();
+      execute(cmd).then(resolve,reject);
+    }
+  }
+  function run(cmd) {
+    if (pending.length>=maxWaiting) failure('busy');
+    return new Promise((resolve,reject)=>{
+      pending.push({cmd,resolve,reject});
+      pump();
+    });
+  }
+  async function execute(cmd) {
     const conf=current();
-    if(active.size>=6) failure('busy');
     const worker=new Worker(new URL('sora/sandbox.js',document.baseURI),{type:'module'});
     const abort=new AbortController();
     try {
@@ -117,10 +146,11 @@
         let calls=0, busy=false;
         worker.onmessage=async ({data})=>{
           if (data.type==='done') return resolve(data.value);
+          if (data.type==='error') return stop(data.code==='method'?'method':'module');
           if (data.type!=='get' || busy || ++calls>12 || typeof data.url!=='string') return stop('module');
           busy=true;
           try {worker.postMessage(await request(conf,data.url,abort.signal));}
-          catch (e) {stop(e.message);}
+          catch (e) {reject(e);}
           finally {busy=false;}
         };
         worker.postMessage(cmd);
@@ -130,10 +160,11 @@
       worker.terminate();
       active.delete(worker);
       abort.abort();
+      pump();
     }
   }
   const errors = new Set(['files','fileSize','endpoint','host','pairing','clock','setup','offline','cancel','limit',
-    'network','upstream','module','busy','timeout','sandbox','redirect','type']);
+    'network','upstream','module','method','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
     cancel,
     status() {
@@ -168,7 +199,8 @@
         }
         return JSON.stringify({value});
       } catch(e) {
-        return JSON.stringify({error:errors.has(e?.message)?e.message:'network'});
+        const error=errors.has(e?.message)?e.message:'network';
+        return JSON.stringify({error,host:error==='host'?e.host:undefined});
       }
     },
   });

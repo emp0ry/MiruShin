@@ -254,7 +254,11 @@ class AniListCatalogRepository implements CatalogRepository {
       onOffline: onOffline,
       onOnline: onOnline,
       fetch: () => _withMalFallback<BoardRails>(() async {
-        final head = await client.getBoardHead(perPage: _boardCacheItemLimit);
+        // Include scheduler waits and optional localization in the probe budget.
+        // Give MAL its own context so a timed-out AniList request can't cancel it.
+        final head = await CatalogRequestContext(
+          timeout: const Duration(seconds: 8),
+        ).run(() => client.getBoardHead(perPage: _boardCacheItemLimit));
         return _limitBoardRails(
           BoardRails(
             recentMovies: head['Trending']!,
@@ -453,15 +457,26 @@ class AniListCatalogRepository implements CatalogRepository {
     }
   }
 
+  Future<bool> _mayProbePrimary() async {
+    final check = shouldTryPrimary;
+    if (check == null) return true;
+    try {
+      // Provider health is a hint. A slow SQLite startup must never prevent
+      // the first network request to either catalog.
+      return await check().timeout(const Duration(milliseconds: 400));
+    } on Object {
+      CatalogRequestContext.current?.check();
+      return true;
+    }
+  }
+
   Future<T> _withMalFallback<T>(
     Future<T> Function() primary,
     Future<T> Function(MalApiClient mal) fallback, {
     bool enabled = true,
   }) async {
     final MalApiClient? availableFallback = enabled ? malFallback : null;
-    if (availableFallback != null &&
-        shouldTryPrimary != null &&
-        !await shouldTryPrimary!()) {
+    if (availableFallback != null && !await _mayProbePrimary()) {
       final StateError skipped = StateError(
         'AniList is temporarily unavailable.',
       );
@@ -490,15 +505,29 @@ class AniListCatalogRepository implements CatalogRepository {
         _malRankingType(filter),
     ];
     final unique = rankings.toSet().toList();
+    Object? failure;
     final pages = await Future.wait(
-      unique.map(
-        (ranking) => mal.fetchAnimeRanking(
-          rankingType: ranking,
-          pageSize: _boardCacheItemLimit,
-        ),
-      ),
-      eagerError: true,
+      unique.map((ranking) async {
+        try {
+          return await CatalogRequestContext(
+            timeout: const Duration(seconds: 8),
+          ).run(
+            () => mal.fetchAnimeRanking(
+              rankingType: ranking,
+              pageSize: _boardCacheItemLimit,
+            ),
+          );
+        } on Object catch (error) {
+          failure ??= error;
+          return const <MediaItem>[];
+        }
+      }),
     );
+    // One missing ranking must not discard other usable shelves. If none of
+    // the primary rails loaded, retain the last good snapshot.
+    if (pages.take(3).every((page) => page.isEmpty) && failure != null) {
+      throw failure!;
+    }
     final Map<String, List<MediaItem>> byRanking = {
       for (int index = 0; index < unique.length; index++)
         unique[index]: _visibleMalItems(pages[index]),
@@ -507,9 +536,15 @@ class AniListCatalogRepository implements CatalogRepository {
       for (final items in byRanking.values)
         for (final item in items) item.id: item,
     };
-    final localized = await client.localizeCatalogTitles(
-      itemsById.values.toList(),
-    );
+    final originals = itemsById.values.toList();
+    List<MediaItem> localized;
+    try {
+      localized = await CatalogRequestContext(
+        timeout: const Duration(seconds: 2),
+      ).run(() => client.localizeCatalogTitles(originals));
+    } on Object {
+      localized = originals;
+    }
     final Map<String, MediaItem> byId = {
       for (final item in localized) item.id: item,
     };
@@ -566,7 +601,7 @@ class AniListCatalogRepository implements CatalogRepository {
       return mal == null ? null : readMal(mal, directMalId);
     }
     if (mal == null) return _primaryRead(() => client.getCatalogDetails(id));
-    if (shouldTryPrimary != null && !await shouldTryPrimary!()) {
+    if (!await _mayProbePrimary()) {
       final mappedMalId = await resolveMalId?.call(id);
       if (mappedMalId == null) {
         throw StateError('AniList is temporarily unavailable.');

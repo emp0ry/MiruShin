@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -9,10 +10,23 @@ import 'package:mirushin/features/library/application/local_library_provider.dar
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
+import 'package:mirushin/features/tracking/application/tracker_sync_coordinator.dart';
+import 'package:mirushin/features/tracking/data/tracking_sync_store.dart';
+import 'package:mirushin/features/tracking/domain/tracking_sync_models.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/shared/models/library_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _WaitingStore extends SharedPreferencesTrackingSyncStore {
+  int reads = 0;
+  final ready = Completer<List<UserMediaState>>();
+  @override
+  Future<List<UserMediaState>> loadStates() {
+    reads++;
+    return ready.future;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -141,6 +155,29 @@ void main() {
     expect(bobIds, contains('anilist:anime:200'));
     expect(bobIds, isNot(contains('tmdb:anime:10')));
     expect(bobIds, isNot(contains('anilist:anime:100')));
+  });
+
+  test('Anime and Manga share a pending initial library snapshot', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final store = _WaitingStore();
+    final container = ProviderContainer(
+      overrides: [
+        trackingSyncStoreProvider.overrideWithValue(store),
+        canonicalLibraryDatabaseFactoryProvider.overrideWithValue(
+          (name, _) => CanonicalLibraryDatabase(NativeDatabase.memory(), name),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(settingsProvider.notifier).ready;
+    final anime = container.read(trackerLocalAnimeLibraryProvider.future);
+    final manga = container.read(trackerLocalMangaLibraryProvider.future);
+    await container.pump();
+    expect(store.reads, 1);
+    store.ready.complete([]);
+    expect((await anime).folders, isEmpty);
+    expect((await manga).folders, isEmpty);
+    expect(store.reads, 1);
   });
 
   test('signed-out mode owns a usable Local Library workspace', () async {

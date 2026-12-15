@@ -33,20 +33,43 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
   final result = jsonDecode(raw) as Map<String, dynamic>;
   final error = result['error'];
   if (error == null) return result['value'];
-  throw SoraAddonException(switch (error) {
+  final host = result['host'];
+  final message = switch (error) {
     'files' => 'Select one UTF-8 .json file and one .js file.',
     'fileSize' => 'Sora module exceeds the Web size limit.',
     'pairing' || 'setup' => 'Check the pairing key and the Worker secret.',
     'endpoint' => 'Enter your HTTPS workers.dev address without a path.',
+    'host' when host is String && host.isNotEmpty =>
+      'Add the source hostname to ALLOWED_HOSTS and reconnect. ($host)',
     'host' => 'Add the source hostname to ALLOWED_HOSTS and reconnect.',
+    'url' => 'Sora Web requires a public HTTPS address.',
+    'method' =>
+      'This addon needs a request method other than GET. Sora Web supports GET only.',
     'clock' => 'Check the clock on your device.',
     'offline' => 'Connect your Worker in Addons → Sora Web first.',
     'cancel' => 'Sora request cancelled.',
-    'limit' || 'busy' || 'timeout' => 'Sora request exceeded its limit.',
+    'limit' => 'The Sora request or response is too large.',
+    'busy' => 'The Sora queue is full. Try again shortly.',
+    'timeout' => 'Sora timed out after 30 seconds. Try again.',
     'sandbox' || 'module' => 'This module could not run in Sora Web.',
     'redirect' => 'Use the final HTTPS link without redirects.',
     'type' => 'The source returned an unsupported document type.',
     'upstream' => 'The Worker could not read the source.',
     _ => 'Could not reach your Worker. Check the address and deployment.',
-  });
+  };
+  throw SoraAddonException(
+    message,
+    retryWithAnotherTitle: !const {
+      'host',
+      'url',
+      'method',
+      'offline',
+      'setup',
+      'pairing',
+      'clock',
+      'busy',
+      'cancel',
+      'sandbox',
+    }.contains(error),
+  );
 }

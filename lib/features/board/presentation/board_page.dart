@@ -64,6 +64,12 @@ class _BoardPageState extends ConsumerState<BoardPage> {
     final bool loadingInitialBoard =
         asyncRails.isLoading && !asyncRails.hasValue;
     final CatalogMode mode = ref.watch(catalogModeProvider);
+    final suggestMal =
+        kIsWeb &&
+        mode == CatalogMode.anilist &&
+        !loadingInitialBoard &&
+        rails.hero == null &&
+        !ref.watch(settingsProvider.select((s) => s.hasMalSession));
     final needsTmdb =
         mode == CatalogMode.tmdb &&
         !ref.watch(settingsProvider.select((s) => s.hasTmdbToken));
@@ -200,6 +206,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               message: context.t(
                 needsTmdb
                     ? 'Add a personal TMDB read token in API connections or switch to AniList. Your saved titles are still available.'
+                    : suggestMal
+                    ? 'Try again or connect MyAnimeList to use it when AniList is unavailable.'
                     : 'Try again to load the latest titles.',
               ),
               height: 340,

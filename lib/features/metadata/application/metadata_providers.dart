@@ -401,7 +401,7 @@ final boardRailsProvider = FutureProvider.autoDispose<BoardRails>((
     final rails = (await catalog.boardRails()).where(policy.allowsMedia);
     if (ref.mounted &&
         catalog.mode == CatalogMode.anilist &&
-        rails.hero?.sourceProvider == 'MyAnimeList') {
+        (rails.hero?.sourceProvider == 'MyAnimeList' || rails.hero == null)) {
       final retryAt = AniListRequestScheduler.shared.catalogRetryAt;
       final remaining = retryAt?.difference(DateTime.now()) ?? Duration.zero;
       final retry = Timer(

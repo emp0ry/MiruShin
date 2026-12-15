@@ -373,6 +373,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
             <String, SoraSearchResult>{};
         final List<SoraSourceError> errors = <SoraSourceError>[];
         final Set<String> matchedAddonIds = <String>{};
+        final blocked = <String>{};
         final List<String> languageCodes = request.languageCodes.isEmpty
             ? SoraSearchLanguage.defaultPriority
             : request.languageCodes;
@@ -384,7 +385,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
             : titleSession.watch();
         await for (final batch in batches) {
           if (shouldStop()) break;
-          if (matchedAddonIds.length == addons.length) break;
+          if (matchedAddonIds.length + blocked.length == addons.length) break;
           variants = batch;
           outer:
           for (
@@ -411,7 +412,8 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
             );
             for (final SoraInstalledAddon addon in addons) {
               if (shouldStop()) break outer;
-              if (matchedAddonIds.contains(addon.id)) {
+              if (matchedAddonIds.contains(addon.id) ||
+                  blocked.contains(addon.id)) {
                 continue;
               }
               for (final String query
@@ -468,6 +470,10 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
                     'elapsed=${queryStopwatch.elapsedMilliseconds}ms '
                     'error=${_friendlyError(error)}',
                   );
+                  if (error is SoraAddonException &&
+                      !error.retryWithAnotherTitle) {
+                    blocked.add(addon.id);
+                  }
                   errors.add(
                     SoraSourceError(
                       addonId: addon.id,
@@ -480,7 +486,7 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
               }
             }
           }
-          if (matchedAddonIds.length == addons.length) break;
+          if (matchedAddonIds.length + blocked.length == addons.length) break;
         }
 
         final List<SoraSearchResult> results = deduped.values.toList();

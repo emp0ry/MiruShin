@@ -19,7 +19,7 @@ self.onmessage = async ({data}) => {
       self.postMessage({type:'get',url});
     });
     self.postMessage({type:'done',value:await run(module,data,get)});
-  } catch {
-    self.postMessage({type:'error'});
+  } catch (error) {
+    self.postMessage({type:'error',code:error.message==='method'?'method':'module'});
   }
 };

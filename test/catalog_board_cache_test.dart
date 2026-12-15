@@ -268,6 +268,69 @@ void main() {
   });
 
   group('AniList MAL fallback', () {
+    testWidgets('a blocked health read cannot stall a cold Board', (
+      tester,
+    ) async {
+      final check = Completer<bool>();
+      final client = _FailingAniListClient();
+      final pending = AniListCatalogRepository(
+        client: client,
+        malFallback: _FallbackMalClient(),
+        shouldTryPrimary: () => check.future,
+        cache: _RecordingCacheStore(),
+        cacheScope: 'test.health.stall',
+      ).boardRails();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 410));
+      expect(client.callCount, 1);
+      expect((await pending).hero?.sourceProvider, 'MyAnimeList');
+      check.complete(false);
+    });
+
+    testWidgets('a queued AniList read times out independently of MAL', (
+      tester,
+    ) async {
+      final client = _BlockingAniListClient();
+      final failures = <Object>[];
+      final cache = _RecordingCacheStore();
+      final repository = AniListCatalogRepository(
+        client: client,
+        malFallback: _FallbackMalClient(),
+        onPrimaryFailure: failures.add,
+        cache: cache,
+        cacheScope: 'test.queued.probe',
+      );
+      final pending = repository.boardRails();
+      await tester.pump();
+      expect(client.callCount, 1);
+      await tester.pump(const Duration(seconds: 8));
+      expect(failures, hasLength(1));
+      expect((await pending).hero?.sourceProvider, 'MyAnimeList');
+      client.complete('late');
+      await tester.pump();
+      expect(
+        (await repository.boardRails()).hero?.sourceProvider,
+        'MyAnimeList',
+      );
+    });
+
+    test(
+      'a failed optional MAL ranking leaves the primary rails available',
+      () async {
+        final client = _FailingAniListClient();
+        final rails = await AniListCatalogRepository(
+          client: client,
+          malFallback: _PartialMalClient(),
+          shouldTryPrimary: () async => false,
+          cache: _RecordingCacheStore(),
+          cacheScope: 'test.cooldown',
+        ).boardRails();
+        expect(client.callCount, 0);
+        expect(rails.topAnime, hasLength(24));
+        expect(rails.hero?.sourceProvider, 'MyAnimeList');
+      },
+    );
+
     test(
       'known outage skips the AniList probe and opens MAL immediately',
       () async {
@@ -292,6 +355,26 @@ void main() {
         expect(aniList.callCount, 0);
       },
     );
+
+    test('MAL snapshot yields back to AniList after cooldown', () async {
+      final cache = _RecordingCacheStore();
+      final mal = _FallbackMalClient();
+      var available = false;
+      final repo = AniListCatalogRepository(
+        client: _ImmediateAniListClient('recovered'),
+        malFallback: mal,
+        shouldTryPrimary: () async => available,
+        cache: cache,
+        cacheScope: 'test.return',
+      );
+      expect((await repo.boardRails()).hero?.sourceProvider, 'MyAnimeList');
+      available = true;
+      cache._values['test.return.board.public']!['fetchedAtUtc'] = DateTime.utc(
+        2000,
+      ).toIso8601String();
+      expect((await repo.boardRails()).topAnime.first.title, 'recovered-top 0');
+      expect(mal.requestedRankings, hasLength(5));
+    });
 
     test('cold Board falls back to MAL rankings after AniList fails', () async {
       final _FallbackMalClient mal = _FallbackMalClient();
@@ -596,6 +679,22 @@ class _FailingAniListClient extends AniListApiClient {
 
   @override
   Future<MediaItem?> getCatalogDetails(String id) => _failure<MediaItem?>();
+}
+
+class _PartialMalClient extends _FallbackMalClient {
+  @override
+  Future<List<MediaItem>> fetchAnimeRanking({
+    required String rankingType,
+    int page = 1,
+    int pageSize = 20,
+  }) {
+    if (rankingType == 'upcoming') throw StateError('Unavailable');
+    return super.fetchAnimeRanking(
+      rankingType: rankingType,
+      page: page,
+      pageSize: pageSize,
+    );
+  }
 }
 
 class _FallbackMalClient extends MalApiClient {

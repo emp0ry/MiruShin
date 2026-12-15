@@ -47,3 +47,9 @@ Public UTF-8 documents over HTTPS GET are supported, up to 2 MiB per response an
 ## Developer checks
 
 From this directory with Node.js 22 or later, run `npm ci`, `npm test` and `npx wrangler deploy --dry-run`. The Worker has no external runtime dependencies. For local development, copy `.dev.vars.example` to `.dev.vars`, use a disposable random key and run `npm run dev`. The production Web client accepts only HTTPS workers.dev deployments. [Cloudflare deployment guide](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
+
+## Troubleshooting search
+
+Up to six modules run at once. Further requests wait in a queue. The 30-second timeout starts when the module starts running. If the queue fills up, wait for the current search to finish before retrying.
+
+If an error names a domain, check that you trust it before adding its exact hostname to `ALLOWED_HOSTS`. Deploy the change in Cloudflare and press **Test connection**. Adding a domain does not enable POST. If a module requires POST for search, use a compatible version that supports GET.

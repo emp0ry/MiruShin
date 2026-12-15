@@ -11,17 +11,17 @@ const key=randomBytes(32).toString('hex');
 const env={PAIRING_KEY:key,ALLOWED_HOSTS:'raw.githubusercontent.com'};
 const target='https://raw.githubusercontent.com/emp0ry/MiruShin/main/sora-web-worker/example/demo.json';
 
-function browser(network) {
+function browser(network,Worker) {
   const store=new Map();
   function load() {
     const window={addEventListener(){}};
     runInNewContext(client,{
-      window,localStorage:{
+      window,Worker,document:{baseURI:"https://mirushin.emp0ry.com/app/"},localStorage:{
         getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k),
       },URL,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
     });
     const call=async (op,cmd={})=>JSON.parse(await window.miruSora.call(op,JSON.stringify(cmd)));
-    return {call,status:()=>window.miruSora.status()};
+    return {call,cancel:window.miruSora.cancel,status:()=>window.miruSora.status()};
   }
   return load;
 }
@@ -64,4 +64,88 @@ test('unsigned success response never establishes a connection',async()=>{
   const {call,status}=browser(async()=>Response.json({version:1,hosts:['raw.githubusercontent.com']}))();
   assert.equal((await call('connect',{origin,key})).error,'pairing');
   assert.equal(status(),'{}');
+});
+
+async function pool() {
+  const started=[],running=new Set();
+  class Sandbox {
+    postMessage(cmd) {
+      started.push(cmd.id);
+      running.add(this);
+      assert.ok(running.size<=6);
+      assert.ok(!JSON.stringify(cmd).includes(key));
+      this.cmd=cmd;
+    }
+    finish(){this.onmessage({data:{type:'done',value:this.cmd.id}});}
+    terminate(){running.delete(this);}
+  }
+  const page=browser(async(url,init)=>worker.fetch(new Request(url,{
+    ...init,headers:{...init.headers,Origin:'https://mirushin.emp0ry.com'},
+  }),env),Sandbox)();
+  assert.ok((await page.call('connect',{origin,key})).value);
+  const run=(id,action='search')=>page.call('run',{id:String(id),action});
+  return {...page,started,running,run};
+}
+
+test('eight searches drain in order without busy errors or leaked workers',async()=>{
+  const {run,running,started}=await pool();
+  const batch=Array.from({length:8},(_,i)=>run(i));
+  assert.equal(started.length,6);
+  for(const w of [...running])w.finish();
+  await Promise.all(batch.slice(0,6));
+  assert.deepEqual(started,['0','1','2','3','4','5','6','7']);
+  for(const w of [...running])w.finish();
+  assert.deepEqual((await Promise.all(batch)).map(x=>x.value),started);
+  assert.equal(running.size,0);
+});
+
+test('cancelling queued searches preserves other actions, disconnect drops everything',async()=>{
+  const {run,running,started,cancel,call}=await pool();
+  const batch=Array.from({length:8},(_,i)=>run(i));
+  const stream=run('player','streams');
+  cancel('',true);
+  for(const item of await Promise.all(batch))assert.equal(item.error,'cancel');
+  assert.deepEqual(started,['0','1','2','3','4','5','player']);
+  const more=Array.from({length:8},(_,i)=>run(i));
+  await call('disconnect');
+  for(const item of await Promise.all([stream,...more]))assert.equal(item.error,'cancel');
+  assert.equal(running.size,0);
+  assert.equal(started.length,12);
+});
+
+test('display only a public hostname and never URL parameters from the sandbox',async()=>{
+  const {run,running,call}=await pool();
+  const search=run('one');
+  const url='https://API.example.org/a?private=hidden';
+  await [...running][0].onmessage({data:{type:'get',url}});
+  assert.deepEqual(await search,{error:'host',host:'api.example.org'});
+  for(const url of ['https://user:pass@api.example.org/','https://localhost/','http://api.example.org/','https://192.168.1.2/']){
+    assert.deepEqual(await call('get',{url}),{error:'url'});
+  }
+  const next=run('two');
+  await [...running][0].onmessage({data:{type:'error',code:'method'}});
+  assert.deepEqual(await next,{error:'method'});
+});
+
+test('a second batch waits while all six slots are occupied',async()=>{
+  const {run,running,started,cancel}=await pool();
+  const first=Array.from({length:6},(_,i)=>run('old-'+i));
+  const second=Array.from({length:8},(_,i)=>run('new-'+i));
+  assert.equal(started.length,6);
+  for(let i=0;i<6;i++)cancel('old-'+i,true);
+  for(const result of await Promise.all(first))assert.equal(result.error,'cancel');
+  assert.equal(running.size,6);
+  for(const worker of [...running])worker.finish();
+  await Promise.all(second.slice(0,6));
+  for(const worker of [...running])worker.finish();
+  assert.deepEqual((await Promise.all(second)).map(x=>x.value),Array.from({length:8},(_,i)=>'new-'+i));
+});
+
+test('a full queue is bounded and cancelled jobs never start',async()=>{
+  const {run,started,cancel}=await pool();
+  const batch=Array.from({length:70},(_,i)=>run(i));
+  assert.equal((await run('overflow')).error,'busy');
+  cancel();
+  for(const result of await Promise.all(batch))assert.equal(result.error,'cancel');
+  assert.equal(started.length,6);
 });

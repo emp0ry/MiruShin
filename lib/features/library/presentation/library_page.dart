@@ -747,11 +747,7 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
                   : 'Could not read the local library. Try again.',
             ),
             onRetry: () async {
-              if (widget.mediaType == 'MANGA') {
-                ref.invalidate(trackerLocalMangaLibraryProvider);
-              } else {
-                ref.invalidate(trackerLocalAnimeLibraryProvider);
-              }
+              retryLocalLibrary(ref);
             },
           ),
           mediaType: widget.mediaType,

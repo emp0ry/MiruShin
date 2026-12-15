@@ -29,6 +29,7 @@ import '../application/universal_addons.dart';
 import '../domain/addon_source_models.dart';
 import '../domain/sora_models.dart';
 import 'addons_page.dart';
+import 'sora_message.dart';
 
 class SourcesPage extends ConsumerWidget {
   const SourcesPage({super.key});
@@ -440,7 +441,7 @@ class _AddSourceDialogState extends ConsumerState<_AddSourceDialog> {
             if (_error != null) ...<Widget>[
               const SizedBox(height: AppSpacing.md),
               Text(
-                _error!,
+                soraMessage(context, _error!),
                 style: Theme.of(
                   context,
                 ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),
@@ -867,7 +868,7 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
               error: (Object error, _) => NeutralPlaceholder(
                 title: context.t('Could not load catalog'),
                 message: error is SoraAddonException
-                    ? error.message
+                    ? soraMessage(context, error.message)
                     : error.toString(),
                 height: 320,
                 icon: Icons.cloud_off_rounded,

@@ -36,14 +36,29 @@ final trackerLocalMangaLibraryProvider =
       (Ref ref) => _loadCanonicalLibrary(ref, 'manga'),
     );
 
+// A one-shot read (including ProviderContainer.read) must also complete when
+// Riverpod pauses a stream without listeners. Share only the in-flight read
+// within this workspace and release its result after delivery.
+final _libraryReaderProvider = Provider((ref) {
+  final store = ref.watch(trackingSyncStoreProvider);
+  Future<List<UserMediaState>>? pending;
+  return () => pending ??= store.loadStates().whenComplete(() {
+    pending = null;
+  });
+});
+
 final _canonicalTrackingStatesProvider = StreamProvider<List<UserMediaState>>((
   ref,
 ) async* {
   final repository = ref.watch(canonicalLibraryRepositoryProvider);
-  final store = ref.watch(trackingSyncStoreProvider);
-  yield await store.loadStates();
+  final read = ref.watch(_libraryReaderProvider);
+  yield await read();
   yield* repository.watchTrackingStates();
 });
+
+// Retry the shared initial read and subscription. Keep the workspace and
+// database open so in-flight local commits are never interrupted.
+void retryLocalLibrary(WidgetRef ref) => ref.invalidate(_libraryReaderProvider);
 
 Future<TrackerLocalAnimeLibrary> _loadCanonicalLibrary(
   Ref ref,
@@ -61,13 +76,19 @@ Future<TrackerLocalAnimeLibrary> _loadCanonicalLibrary(
   );
   // Account ids invalidate provider snapshots and select that AniList
   // workspace's physically isolated canonical library.
-  final store = ref.watch(trackingSyncStoreProvider);
-  final cached = ref.watch(_canonicalTrackingStatesProvider).asData?.value;
-  final states =
-      cached ??
-      await (kIsWeb
-          ? store.loadStates().timeout(const Duration(seconds: 12))
-          : store.loadStates());
+  // Both tabs and the Board share a single initial read. Keep watching the
+  // stream after a timeout so a late open repairs the UI without a reload.
+  final read = ref.watch(_libraryReaderProvider);
+  final snapshot = ref.watch(_canonicalTrackingStatesProvider);
+  final List<UserMediaState> states;
+  if (snapshot.asData case final data?) {
+    states = data.value;
+  } else {
+    final pending = read();
+    states = await (kIsWeb
+        ? pending.timeout(const Duration(seconds: 12))
+        : pending);
+  }
   final List<UserMediaState> visibleStates = states
       .where((UserMediaState state) => state.identity.mediaKind == mediaKind)
       .toList(growable: false);

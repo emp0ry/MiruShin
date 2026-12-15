@@ -44,6 +44,7 @@ import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
 import 'legacy_warning.dart';
+import 'sora_message.dart';
 import 'sora_web_setup.dart';
 
 class AddonsPage extends ConsumerStatefulWidget {
@@ -1643,7 +1644,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
               if (_error != null) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 Text(
-                  context.t(_error!),
+                  soraMessage(context, _error!),
                   style: Theme.of(
                     context,
                   ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),

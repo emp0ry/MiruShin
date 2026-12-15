@@ -18,6 +18,8 @@ function bootstrap(base, search) {
   globalThis.fetchv2 = async (target, options, method, body) => {
     if (typeof target === 'object') {options=target;target=target.url;}
     if (String(method || options?.method || 'GET').toUpperCase() !== 'GET' || body || options?.body) {
+      // Some modules catch this rejection and return [] as if search succeeded.
+      state.unsupportedMethod=true;
       throw Error('Only public GET requests are available');
     }
     const url=String(target);
@@ -76,6 +78,8 @@ export async function run(module, command, get) {
       if (jobs.error) {jobs.error.dispose();throw Error('module');}
       if (rt.hasPendingJob()) throw Error('limit');
       const data=evaluate('__take()',true);
+      if (data?.unsupportedMethod && (data.failed || data.value==null || data.value==='' ||
+          data.value==='[]' || (Array.isArray(data.value) && !data.value.length))) throw Error('method');
       if (!data || data.failed) throw Error('module');
       if (data.done) return data.value;
       if (i===12 || typeof data.url!=='string'||data.url.length>4096||!Number.isSafeInteger(data.id))throw Error('request');
