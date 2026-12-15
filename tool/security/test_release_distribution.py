@@ -31,6 +31,22 @@ class ReleaseDistributionTest(unittest.TestCase):
                 verified.add(target)
         self.assertTrue({'apk', 'ios', 'macos', 'windows', 'linux', 'web'} <= verified)
 
+    def test_public_signup_inputs_reach_the_build_action(self):
+        root = Path(__file__).resolve().parents[2] / '.github'
+        action = (root / 'actions/generate-env/action.yml').read_text(encoding='utf-8')
+        for flag in ('registration', 'google'):
+            key = 'MIRUSHIN_ID_' + flag.upper()
+            arg = 'mirushin-id-' + flag
+            self.assertIn(key + ': ${{ inputs.' + arg + ' }}', action)
+            for path in (root / 'workflows').glob('build-*.yml'):
+                source = path.read_text(encoding='utf-8')
+                if 'uses: ./.github/actions/generate-env' not in source:
+                    continue
+                value = 'vars.' + key
+                if 'inputs.private_qa' in source:
+                    value = f"vars[inputs.private_qa && 'QA_{key}' || '{key}']"
+                self.assertIn(arg + ': ${{ ' + value + ' }}', source, path.name)
+
     def test_local_ipa_packager_selects_independent_ios(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / 'package-ios-ipa.sh').read_text(encoding='utf-8')

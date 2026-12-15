@@ -1,6 +1,6 @@
 # Legal Notice
 
-This private preview uses external catalog data, user-configured addons and local playback and reading engines. Each provider and distributor has its own terms. The client remains responsible for applicable obligations. Where available, the optional adult metadata setting exposes neutral catalog records. Artwork, descriptions and source actions follow separate content and distribution rules. [Content policy](CONTENT_POLICY.md)
+MiruShin uses external catalog data, user-configured addons and local playback and reading engines. Each provider and distributor has its own terms. The client remains responsible for applicable obligations. Where available, the optional adult metadata setting exposes neutral catalog records. Artwork, descriptions and source actions follow separate content and distribution rules. [Content policy](CONTENT_POLICY.md)
 
 Effective date: September 24, 2026
 
@@ -17,7 +17,7 @@ provide, host, proxy, or redistribute media content.
 
 ## Optional cloud account
 
-Local use remains available in Guest mode. MiruShin ID is an experimental account service for selected application settings and optional resume data. Public registration is closed. [Preview terms](TERMS_OF_SERVICE.md) · [Privacy Policy](PRIVACY_POLICY.md) · [Content Policy](CONTENT_POLICY.md) · [Account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html)
+Local use remains available in Guest mode. MiruShin ID is an experimental account service for selected application settings and optional resume data. Registration by email or Google is subject to availability and signup limits. [Preview terms](TERMS_OF_SERVICE.md) · [Privacy Policy](PRIVACY_POLICY.md) · [Content Policy](CONTENT_POLICY.md) · [Account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html)
 
 ## User Responsibility
 
@@ -52,7 +52,7 @@ Use of those services is subject to their own terms, policies, and availability.
 
 ## Optional Cloud Sync and Account Credentials
 
-Google Drive Sync is optional. The private `appDataFolder` can hold progress, source choices, library checkpoints, provider metadata and workspace data. In the 3.2 preview, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
+Google Drive Sync is optional. The private `appDataFolder` can hold progress, source choices, library checkpoints, provider metadata and workspace data. In version 3.2, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
 
 Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. A restore may reinstate a saved session. Disconnecting leaves these backups in place.
 

@@ -21,6 +21,17 @@ void main() {
     });
   });
 
+  test('production can enable verified email signup and Google together', () {
+    final values = mirushinIdBuildDefines({
+      ...publicInputs,
+      'MIRUSHIN_ID_REGISTRATION': 'true',
+      'MIRUSHIN_ID_GOOGLE': 'true',
+    });
+    expect(values['MIRUSHIN_ID_ENVIRONMENT'], 'production');
+    expect(values['MIRUSHIN_ID_REGISTRATION'], 'true');
+    expect(values['MIRUSHIN_ID_GOOGLE'], 'true');
+  });
+
   test('rejects a partial tuple and a non-publishable key', () {
     expect(
       () => mirushinIdBuildDefines({
@@ -43,6 +54,7 @@ void main() {
       'MIRUSHIN_ID_CAPTCHA_URL': 'https://mirushin.local/challenge.html',
       'MIRUSHIN_ID_ENVIRONMENT': 'development',
       'MIRUSHIN_ID_GOOGLE': '1',
+      'MIRUSHIN_ID_REGISTRATION': 'yes',
     }.entries) {
       expect(
         () => mirushinIdBuildDefines({...publicInputs, entry.key: entry.value}),

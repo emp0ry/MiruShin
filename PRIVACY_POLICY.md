@@ -6,7 +6,7 @@ This Privacy Policy applies to **MiruShin**, published by **emp0ry**, and to the
 
 ## Summary
 
-MiruShin offers local guest use. The experimental MiruShin ID integration adds an optional hosted account for settings synchronization. Public enrollment is closed. MiruShin provides a media player and discovery interface. The app primarily stores settings and tokens on your device, then connects to third-party services you choose to use, such as TMDB, AniList, MyAnimeList, Shikimori, and user-installed addons.
+MiruShin offers local guest use. The experimental MiruShin ID integration adds an optional hosted account for settings synchronization. You can register by verified email or Google, subject to signup limits. MiruShin provides a media player and discovery interface. The app primarily stores settings and tokens on your device, then connects to third-party services you choose to use, such as TMDB, AniList, MyAnimeList, Shikimori, and user-installed addons.
 
 Default MyAnimeList and Shikimori login uses a small Cloudflare Worker at `auth.emp0ry.com` to keep shared OAuth app credentials out of the public app binary. Watch with Friends also uses that Worker for short-lived room pairing. Optional Google Drive Sync stores app-private cross-device data in the signed-in user's Google Drive `appDataFolder`.
 
@@ -53,7 +53,7 @@ Depending on the selected options, Drive can store the following data.
 - Render and filter metadata cached from connected catalog providers, such as titles, descriptions, artwork URLs, genres, studios, relations, episode/chapter totals, scores, popularity, favourites, and airing information
 - Episode playback positions, completion state, watch cycles, and stream/source/server/voiceover/quality preferences
 
-In the 3.2 preview, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
+In version 3.2, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
 
 Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. A restore may reinstate a saved session. Disconnecting leaves these backups in place.
 
