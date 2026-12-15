@@ -36,6 +36,7 @@ Future<AddonPayload> fetch(
     final List<InternetAddress> addresses = await resolveAllowedAddonAddresses(
       target,
       allowLocal,
+      requireLocal: target.scheme == 'http',
     );
     cancellation.check();
     if (stopped || proxyHost != null) {

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -11,8 +12,11 @@ import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../downloads/application/downloads_provider.dart';
 import '../../library/application/episode_progress_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/domain/tmdb_media_identity.dart';
+import '../../mirushin_id/application/mirushin_id_controller.dart';
+import '../../mirushin_id/application/portable_journal.dart';
 import '../../player/domain/player_models.dart';
 import '../../settings/application/settings_state.dart';
 import '../../watch/presentation/watch_episode_tile.dart';
@@ -29,25 +33,102 @@ import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
+import 'network_source_row.dart';
+import 'stream_ready_sheet.dart';
 import 'torrent_playback_consent.dart';
 
 List<NetworkAddon> compatibleLibraryVideoAddons(
   MediaItem item,
-  List<NetworkAddon> addons,
-) {
+  List<NetworkAddon> addons, {
+  required AddonContentPolicy policy,
+}) {
   if (isReadingMedia(item) || !addonMediaPlaybackAvailable) return const [];
   final identity = LibraryAddonIdentity(item, const {});
   return [
     for (final addon in addons)
-      if (identity.streamTypes.any(addon.canStream) &&
-          AddonContentPolicy.current.allows([addon.rating]))
+      if (addon.enabled &&
+          identity.streamTypes.any(addon.canStream) &&
+          policy.allowsTransport([addon.rating]))
         addon,
   ];
 }
 
+Future<void> showClassifiedLibraryVideoSources(
+  BuildContext context,
+  MediaItem item,
+) {
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(builder: (_) => _ClassifiedVideoSources(item: item)),
+  );
+}
+
+class _ClassifiedVideoSources extends ConsumerStatefulWidget {
+  const _ClassifiedVideoSources({required this.item});
+
+  final MediaItem item;
+
+  @override
+  ConsumerState<_ClassifiedVideoSources> createState() =>
+      _ClassifiedVideoSourcesState();
+}
+
+class _ClassifiedVideoSourcesState
+    extends ConsumerState<_ClassifiedVideoSources> {
+  String? _addonKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final installed = ref.watch(universalAddonsProvider);
+    final enabled = policy.allowsClassifiedUserVideo(item);
+    final addons = enabled
+        ? compatibleLibraryVideoAddons(
+            item,
+            installed.value ?? const [],
+            policy: AddonContentPolicy.fromPolicy(policy),
+          )
+        : <NetworkAddon>[];
+    final selected = addons.any((addon) => addon.key == _addonKey)
+        ? _addonKey
+        : null;
+    return Scaffold(
+      appBar: AppBar(title: Text(context.t(policy.forDisplay(item).title))),
+      body: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: selected != null
+            ? LibraryAddonEpisodePicker(
+                key: ValueKey(selected),
+                item: item,
+                source: LibraryVideoSource(selected),
+                initialSeason: 1,
+              )
+            : ListView(
+                children: [
+                  if (!enabled || addons.isEmpty)
+                    Text(
+                      context.t(
+                        enabled
+                            ? 'No compatible video addons installed.'
+                            : 'This episode is restricted by your edition’s content policy.',
+                      ),
+                    ),
+                  for (final addon in addons)
+                    ListTile(
+                      title: Text(addon.manifest.name),
+                      onTap: () => setState(() => _addonKey = addon.key),
+                    ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
 /// A null addon key selects streams from compatible sources in priority order.
 class LibraryVideoSource {
-  const LibraryVideoSource(this.addonKey);
+  const LibraryVideoSource(this.addonKey, {this.match});
+  final NetworkTitle? match;
   final String? addonKey;
 }
 
@@ -109,7 +190,15 @@ class _LibraryAddonEpisodePickerState
     String Function(int season, int episode) episodeTitle, {
     bool download = false,
   }) async {
-    if (_cancellation != null) return;
+    final policy = ref.read(metadataContentPolicyProvider);
+    final classified =
+        !policy.allowsSources(widget.item) &&
+        policy.allowsClassifiedUserVideo(widget.item) &&
+        widget.source.addonKey != null;
+    if (_cancellation != null ||
+        (!classified && !policy.allowsSources(widget.item))) {
+      return;
+    }
     final AddonCancellation cancellation = AddonCancellation();
     setState(() {
       _cancellation?.cancel();
@@ -153,11 +242,19 @@ class _LibraryAddonEpisodePickerState
         final ordered = orderAddonEntries({
           for (final addon in addons) 'network:${addon.key}': addon,
         }, ref.read(addonDisplayPriorityProvider).value ?? const []);
+        final hint = widget.source.addonKey == null && !download
+            ? ref
+                  .read(mirushinIdProvider)
+                  ?.preferredSource(
+                    resumeKey(widget.item.type, widget.item.externalIds),
+                  )
+            : null;
         final result =
             await AddonPlayback(
               protocol,
-              ordered,
+              preferInstalledSource(ordered, hint),
               cancellation,
+              policy: ref.read(metadataContentPolicyProvider),
               initializeTorrent: download
                   ? null
                   : () => torrent ??= authorizeTorrentPlayback(context, ref),
@@ -173,6 +270,39 @@ class _LibraryAddonEpisodePickerState
             );
         if (!mounted || cancellation.isCancelled) return;
         final MediaPlaybackItem? item = result.item;
+        if (item == null && !download && result.external.isNotEmpty) {
+          await showDialog<void>(
+            context: context,
+            builder: (dialog) => SimpleDialog(
+              title: Text(dialog.t('Open external stream')),
+              children: [
+                for (final url in result.external.toSet())
+                  SimpleDialogOption(
+                    onPressed: () async {
+                      final active = ref.read(metadataContentPolicyProvider);
+                      if ((!active.allowsSources(widget.item) &&
+                              !(widget.source.addonKey != null &&
+                                  active.allowsClassifiedUserVideo(
+                                    widget.item,
+                                  ))) ||
+                          cancellation.isCancelled) {
+                        return;
+                      }
+                      if (await launchUrl(
+                            url,
+                            mode: LaunchMode.externalApplication,
+                          ) &&
+                          dialog.mounted) {
+                        Navigator.pop(dialog);
+                      }
+                    },
+                    child: Text(url.host),
+                  ),
+              ],
+            ),
+          );
+          return;
+        }
         if (item == null) {
           setState(
             () => _error = result.unsupported > 0
@@ -195,10 +325,17 @@ class _LibraryAddonEpisodePickerState
           await _download(item);
           return;
         }
+        final chosen = await chooseAddonStream(context, item);
+        if (chosen == null ||
+            !mounted ||
+            cancellation.isCancelled ||
+            !chosen.allowedBy(ref.read(metadataContentPolicyProvider))) {
+          return;
+        }
         final Object? next = await context.push(
           AppRoutes.watchPlay,
           extra: DirectPlayerRouteArgs(
-            item: item,
+            item: chosen,
             startInFullscreen: fullscreen,
           ),
         );
@@ -298,6 +435,8 @@ class _LibraryAddonEpisodePickerState
   @override
   Widget build(BuildContext context) {
     ref.watch(managedTorrentEngineProvider);
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final classified = policy.requiresSelectedSource(widget.item);
     final identity = ref.watch(libraryAddonIdentityProvider(widget.item));
     final resolved = identity.value;
     final fallback = LibraryAddonIdentity(
@@ -312,10 +451,25 @@ class _LibraryAddonEpisodePickerState
     final addons = compatibleLibraryVideoAddons(
       widget.item,
       installed.value ?? const [],
+      policy: AddonContentPolicy.fromPolicy(policy),
     );
     final selected = addons
         .where((addon) => addon.key == widget.source.addonKey)
         .firstOrNull;
+    if (widget.source.match case final match?) {
+      if (selected == null || !match.availableFrom(selected) || classified) {
+        return Text(context.t('No compatible video addons installed.'));
+      }
+      return SizedBox(
+        height: MediaQuery.sizeOf(context).height * .62,
+        child: AddonTitlePage(
+          addon: selected,
+          preview: match.media,
+          extended: match.extended,
+          embedded: true,
+        ),
+      );
+    }
     final busy = _cancellation != null;
 
     final initial = libraryAddonEpisodeNumbers(widget.item);
@@ -324,7 +478,8 @@ class _LibraryAddonEpisodePickerState
     );
     final language = watchEpisodeMetadataLanguage(settings);
     final episodeMetadata =
-        widget.item.type == MediaType.anime &&
+        !classified &&
+            widget.item.type == MediaType.anime &&
             !verified.movie &&
             anilistId != null
         ? ref.watch(
@@ -356,7 +511,8 @@ class _LibraryAddonEpisodePickerState
     );
     final tmdbIdentity = TmdbMediaIdentity.fromMediaItem(widget.item);
     final tmdbDetails =
-        widget.item.type == MediaType.series &&
+        !classified &&
+            widget.item.type == MediaType.series &&
             tmdbIdentity != null &&
             season > 0
         ? ref
@@ -419,7 +575,15 @@ class _LibraryAddonEpisodePickerState
             (left, right) =>
                 right.value.updatedAt.compareTo(left.value.updatedAt),
           );
-    final continueEpisode = next ?? partial.firstOrNull?.key.$2.toInt();
+    final cloudPoint = ref
+        .read(mirushinIdProvider)
+        ?.resumePoint(resumeKey(widget.item.type, widget.item.externalIds));
+    final continueEpisode =
+        cloudPoint != null &&
+            cloudPoint.season == season &&
+            episodes.contains(cloudPoint.part)
+        ? cloudPoint.part.toInt()
+        : next ?? partial.firstOrNull?.key.$2.toInt();
 
     final ids = verified.videoIds(season, episodes.firstOrNull ?? 1);
     final selectedAddons = selected == null
@@ -487,7 +651,10 @@ class _LibraryAddonEpisodePickerState
                   tooltip: context.t('Open addon catalog or enter a video ID'),
                   onSelected: (addon) => Navigator.of(context).push<void>(
                     MaterialPageRoute(
-                      builder: (_) => AddonCatalogPage(addon: addon),
+                      builder: (_) => AddonCatalogPage(
+                        addon: addon,
+                        searchFor: widget.item,
+                      ),
                     ),
                   ),
                   itemBuilder: (_) => [
@@ -517,7 +684,16 @@ class _LibraryAddonEpisodePickerState
             installed.isLoading ||
             (episodes.isEmpty && episodeMetadata?.isLoading == true))
           const LinearProgressIndicator(),
-        if (busy) const LinearProgressIndicator(),
+        if (busy) ...[
+          const LinearProgressIndicator(),
+          TextButton(
+            onPressed: () {
+              _cancellation?.cancel();
+              setState(() => _cancellation = null);
+            },
+            child: Text(context.t('Cancel')),
+          ),
+        ],
         if (_error case final String message)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),

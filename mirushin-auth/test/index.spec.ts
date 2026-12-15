@@ -1,5 +1,6 @@
-import { createExecutionContext, env, fetchMock, waitOnExecutionContext } from 'cloudflare:test';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:workers';
+import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../src/index';
 
 const IncomingRequest = Request<unknown, IncomingRequestCfProperties>;
@@ -24,6 +25,20 @@ const baseEnv = {
 	ANILIST_CLIENT_SECRET: 'anilist-test-secret',
 	APP_PROOF_SECRET: 'test-app-proof-secret',
 };
+
+interface ExpectedUpstream {
+	url: string;
+	method: string;
+	check?: (request: Request) => Promise<void> | void;
+	response: Response;
+}
+
+const expectedUpstream: ExpectedUpstream[] = [];
+const unexpectedUpstream: string[] = [];
+
+function expectUpstream(url: string, method: string, response: Response, check?: ExpectedUpstream['check']) {
+	expectedUpstream.push({ url, method, response, check });
+}
 
 function hex(buffer: ArrayBuffer): string {
 	return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -83,13 +98,24 @@ async function fetchWorker(
 
 describe('mirushin-auth worker', () => {
 	beforeEach(() => {
-		fetchMock.activate();
-		fetchMock.disableNetConnect();
+		vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init);
+			const expected = expectedUpstream[0];
+			if (!expected || request.url !== expected.url || request.method !== expected.method) {
+				unexpectedUpstream.push(`${request.method} ${request.url}`);
+				throw new Error('Unexpected outbound request in Worker test');
+			}
+			await expected.check?.(request);
+			expectedUpstream.shift();
+			return expected.response;
+		});
 	});
 
 	afterEach(() => {
-		fetchMock.assertNoPendingInterceptors();
-		fetchMock.deactivate();
+		vi.unstubAllGlobals();
+		const pending = expectedUpstream.splice(0).map(({ method, url }) => `${method} ${url}`);
+		const unexpected = unexpectedUpstream.splice(0);
+		expect({ pending, unexpected }).toEqual({ pending: [], unexpected: [] });
 	});
 
 	it('renders a callback error instead of throwing when no code is present', async () => {
@@ -155,8 +181,8 @@ describe('mirushin-auth worker', () => {
 		expect(location).not.toContain('example-code');
 		expect(await (await fetchWorker(location, {}, { proof: false })).text()).toContain('Access approved');
 		expect((await redeem('b'.repeat(43))).status).toBe(403);
-		fetchMock.get('https://shikimori.io').intercept({ path: '/oauth/token', method: 'POST' })
-			.reply(200, { access_token: 'example-access', refresh_token: 'example-refresh', expires_in: 3600 });
+		expectUpstream('https://shikimori.io/oauth/token', 'POST',
+			Response.json({ access_token: 'example-access', refresh_token: 'example-refresh', expires_in: 3600 }));
 		const token = await redeem(verifier);
 		expect(token.status).toBe(200);
 		expect(token.headers.get('cache-control')).toBe('no-store');
@@ -189,17 +215,15 @@ describe('mirushin-auth worker', () => {
 	});
 
 	it('identifies a Shikimori upstream failure without forwarding its body', async () => {
-		fetchMock.get('https://shikimori.io').intercept({
-			path: '/oauth/token',
-			method: 'POST',
-			body: new URLSearchParams({
+		expectUpstream('https://shikimori.io/oauth/token', 'POST',
+			new Response('Private upstream diagnostics', { status: 500, headers: { 'X-Request-Id': 'shiki-request' } }),
+			async (request) => expect(await request.text()).toBe(new URLSearchParams({
 				grant_type: 'authorization_code',
 				client_id: 'shiki-client',
 				client_secret: 'shiki-secret',
 				code: 'test-code',
 				redirect_uri: 'https://auth.emp0ry.com/callback',
-			}).toString(),
-		}).reply(500, 'Private upstream diagnostics', { headers: { 'X-Request-Id': 'shiki-request' } });
+			}).toString()));
 		const response = await fetchWorker('/token', {
 			method: 'POST',
 			body: JSON.stringify({ grant_type: 'authorization_code', code: 'test-code' }),
@@ -316,16 +340,14 @@ describe('mirushin-auth worker', () => {
 			method: 'POST', body: JSON.stringify({ action: 'browser_login', state, verifier: proof }),
 		});
 		expect((await post(malVerifier!)).status).toBe(403);
-		fetchMock.get('https://myanimelist.net').intercept({
-			path: '/v1/oauth2/token', method: 'POST',
-			body: (body) => {
-				const form = new URLSearchParams(body);
+		expectUpstream('https://myanimelist.net/v1/oauth2/token', 'POST',
+			Response.json({ access_token: 'test-access', expires_in: 3600 }),
+			async (request) => {
+				const form = new URLSearchParams(await request.text());
 				expect(form.get('client_secret')).toBe('mal-web-secret');
 				expect(form.get('code_verifier')).toBe(malVerifier);
 				expect(form.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
-				return true;
-			},
-		}).reply(200, { access_token: 'test-access', expires_in: 3600 }, { headers: { 'content-type': 'application/json' } });
+			});
 		expect(await (await post(verifier)).json()).toMatchObject({ access_token: 'test-access' });
 		expect((await post(verifier)).status).toBe(410);
 	});
@@ -335,9 +357,9 @@ describe('mirushin-auth worker', () => {
 			method: 'POST', headers: { Authorization: 'Bearer fixture-bearer', Origin: 'http://127.0.0.1:18987' },
 			body: JSON.stringify({ action: 'api', method, path }),
 		});
-		fetchMock.get('https://api.myanimelist.net').intercept({
-			path: '/v2/users/@me?fields=id', method: 'GET', headers: { Authorization: 'Bearer fixture-bearer' },
-		}).reply(200, { id: 123 }, { headers: { 'content-type': 'application/json' } });
+		expectUpstream('https://api.myanimelist.net/v2/users/@me?fields=id', 'GET',
+			Response.json({ id: 123 }),
+			(request) => expect(request.headers.get('Authorization')).toBe('Bearer fixture-bearer'));
 		const profile = await api('GET', '/users/@me?fields=id');
 		expect(profile.headers.get('access-control-allow-origin')).toBe('*');
 		expect(profile.headers.get('cache-control')).toBe('no-store');
@@ -349,18 +371,10 @@ describe('mirushin-auth worker', () => {
 
 	it('exchanges a desktop Google code with server-side credentials and fixed redirect', async () => {
 		let upstreamForm: URLSearchParams | undefined;
-		fetchMock
-			.get('https://oauth2.googleapis.com')
-			.intercept({
-				path: '/token',
-				method: 'POST',
-				body: (body) => {
-					upstreamForm = new URLSearchParams(body);
-					return true;
-				},
-			})
-			.reply(200, JSON.stringify({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }), {
-				headers: { 'content-type': 'application/json' },
+		expectUpstream('https://oauth2.googleapis.com/token', 'POST',
+			Response.json({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }),
+			async (request) => {
+				upstreamForm = new URLSearchParams(await request.text());
 			});
 
 		const response = await fetchWorker('/token', {
@@ -442,18 +456,10 @@ describe('mirushin-auth worker', () => {
 		expect(await callback.text()).toContain('Google Drive connected');
 
 		let tokenForm: URLSearchParams | undefined;
-		fetchMock
-			.get('https://oauth2.googleapis.com')
-			.intercept({
-				path: '/token',
-				method: 'POST',
-				body: (body) => {
-					tokenForm = new URLSearchParams(body);
-					return true;
-				},
-			})
-			.reply(200, JSON.stringify({ access_token: 'tv-access', refresh_token: 'tv-refresh', expires_in: 3600 }), {
-				headers: { 'content-type': 'application/json' },
+		expectUpstream('https://oauth2.googleapis.com/token', 'POST',
+			Response.json({ access_token: 'tv-access', refresh_token: 'tv-refresh', expires_in: 3600 }),
+			async (request) => {
+				tokenForm = new URLSearchParams(await request.text());
 			});
 
 		const completed = await fetchWorker('/token', {

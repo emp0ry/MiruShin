@@ -1,5 +1,7 @@
 # Legal Notice
 
+This private preview uses external catalog data, user-configured addons and local playback and reading engines. Each provider and distributor has its own terms. The client remains responsible for applicable obligations. Where available, the optional adult metadata setting exposes neutral catalog records. Artwork, descriptions and source actions follow separate content and distribution rules. [Content policy](CONTENT_POLICY.md)
+
 Effective date: September 24, 2026
 
 This Legal Notice applies to **MiruShin**, published by **emp0ry**, and to the repository at **https://github.com/emp0ry/MiruShin**.
@@ -12,6 +14,10 @@ Any watch functionality depends on content, services, and modules chosen or prov
 
 Watch with Friends synchronizes playback between user devices. It does not
 provide, host, proxy, or redistribute media content.
+
+## Optional cloud account
+
+Local use remains available in Guest mode. MiruShin ID is an experimental account service for selected application settings and optional resume data. Public registration is closed. [Preview terms](TERMS_OF_SERVICE.md) · [Privacy Policy](PRIVACY_POLICY.md) · [Content Policy](CONTENT_POLICY.md) · [Account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html)
 
 ## User Responsibility
 
@@ -32,7 +38,7 @@ To the maximum extent permitted by law, users bear full responsibility for their
 
 ## Modules
 
-MiruShin does not include built-in addons.
+The Universal Addon Engine connects to independent Stremio-compatible manifests and MiruShin Extended services that users install. Native Full builds also support opt-in Legacy Sora modules. Independent addon operators set their own service terms.
 
 Third-party modules are created, distributed, and maintained by their own authors. Those modules are the responsibility of their creators, not of MiruShin or `emp0ry`.
 
@@ -46,7 +52,9 @@ Use of those services is subject to their own terms, policies, and availability.
 
 ## Optional Cloud Sync and Account Credentials
 
-Google Drive Sync is optional. When enabled, MiruShin may store complete Local Library checkpoints, cached presentation metadata and artwork URLs, playback data, addons, tracker account profiles and sessions, user-provided API credentials, persistent relay preferences, and Library/app settings in the private `appDataFolder` of the Google account selected by the user. Each AniList account uses an isolated library workspace, its own MAL/Shikimori connections, and its own Library preferences.
+Google Drive Sync is optional. The private `appDataFolder` can hold progress, source choices, library checkpoints, provider metadata and workspace data. In the 3.2 preview, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
+
+Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. A restore may reinstate a saved session. Disconnecting leaves these backups in place.
 
 You are responsible for choosing and securing the Google account and devices used for synchronization. Restored third-party sessions remain subject to the provider's terms and can expire, be revoked, or stop working. MiruShin does not guarantee uninterrupted synchronization or continued validity of third-party credentials. Google Drive OAuth credentials, MiruShin-operated OAuth client secrets, and temporary Watch with Friends room credentials are not included in the synced records.
 
@@ -60,6 +68,10 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 - Publisher / developer name: `emp0ry`
 - Repository: `https://github.com/emp0ry/MiruShin`
 
+## Copyright and content reports
+
+Email a rights or content concern to MiruShin support. Include the affected build or official page, a public source or addon origin with credentials removed, a description of the issue, and your contact information. Copyright reports should identify the work and your authority to act for the owner. We review concerns about MiruShin-controlled surfaces and can restrict supported features or remove material we control. Independent hosts manage content on their own services. Applicable rights and remedies remain available. [Report a concern](mailto:support@emp0ry.com?subject=MiruShin%20content%20report)
+
 ## Contact and Updates
 
-If legal wording or repository details need to change, the current version of this notice is the version published in this repository.
+The current version of this notice is the version published in this repository. Contact [support@emp0ry.com](mailto:support@emp0ry.com) with questions.

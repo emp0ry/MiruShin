@@ -2,6 +2,7 @@ name: Build Web
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -17,42 +18,48 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+          flutter-version: "3.41.6"
+          cache: false
 
       - name: Flutter pub get
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
-      - name: Generate .env (TMDB key)
+      - name: Generate public build configuration
         uses: ./.github/actions/generate-env
         with:
-          tmdb-read-access-token: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+          tmdb-public-read-access-token: ${{ vars.MIRUSHIN_TMDB_CLIENTS == 'all' && secrets.TMDB_READ_ACCESS_TOKEN || vars.TMDB_PUBLIC_READ_ACCESS_TOKEN }}
           module-library-url: ${{ secrets.MODULE_LIBRARY_URL }}
-          fanart-tv-api-key: ${{ secrets.FANART_TV_API_KEY }}
+          fanart-tv-public-api-key: ${{ vars.FANART_TV_PUBLIC_API_KEY }}
+          mirushin-id-url: ${{ vars.MIRUSHIN_ID_URL }}
+          mirushin-id-publishable-key: ${{ vars.MIRUSHIN_ID_PUBLISHABLE_KEY }}
+          mirushin-id-captcha-url: ${{ vars.MIRUSHIN_ID_CAPTCHA_URL }}
+          mirushin-id-google: ${{ vars.MIRUSHIN_ID_GOOGLE }}
 
-      - name: Build Web (release)
-        run: flutter build web --release --no-pub
-
-      - name: Read version from pubspec.yaml
-        id: ver
-        shell: bash
-        run: |
-          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Package Web artifact
+      - name: Build standalone static app
         shell: bash
         run: |
           set -euo pipefail
+          target="$RUNNER_TEMP/mirushin-web"
+          python3 tool/stage_store_addon_build.py "$target" --profile official-web
+          cp .env "$target/"
+          cd "$target"
+          flutter pub get
+          cp "$GITHUB_WORKSPACE/.dart_tool/mirushin-id-defines.json" .dart_tool/
+          cp "$GITHUB_WORKSPACE/lib/core/env/env.g.dart" lib/core/env/
+          flutter build web --release --no-pub --base-href=/app/ --csp --no-web-resources-cdn --pwa-strategy=none --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=official-web
+          python3 tool/security/verify_web_release.py build/web
           cd build/web
-          zip -r "../../${APP_NAME}-web-v${{ steps.ver.outputs.version }}.zip" .
-
-      - name: Upload Web artifact
-        uses: actions/upload-artifact@v6
+          test -f id-callback.html && test -f sqlite3.wasm
+          zip -q -r "$GITHUB_WORKSPACE/MiruShin-web.zip" . -x '.*' '*.dart' 'flutter_service_worker.js'
+      - uses: actions/upload-artifact@v6
         with:
           name: MiruShin-web
-          path: MiruShin-web-v*.zip
+          path: MiruShin-web.zip
+          if-no-files-found: error

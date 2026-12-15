@@ -39,7 +39,11 @@ class OAuthCodeListener {
 // Ensures only one desktop listener is alive at a time.
 OAuthCodeListener? _activeListener;
 
-Future<OAuthCodeListener> startOAuthCodeListener({required int port}) async {
+Future<OAuthCodeListener> startOAuthCodeListener({
+  required int port,
+  String? expectedState,
+  String? expectedPath,
+}) async {
   final OAuthCodeListener? previous = _activeListener;
   _activeListener = null;
   await previous?.cancel();
@@ -58,6 +62,28 @@ Future<OAuthCodeListener> startOAuthCodeListener({required int port}) async {
   }
 
   Future<void> handleRequest(HttpRequest request) async {
+    final parameters = request.uri.queryParametersAll;
+    final uri = request.requestedUri;
+    request.response.headers.set('Cache-Control', 'no-store');
+    request.response.headers.set('Referrer-Policy', 'no-referrer');
+    // An unrelated browser navigation, old attempt or another application's
+    // redirect must not claim (or cancel) the current listener.
+    if (request.method != 'GET' ||
+        !const {'localhost', '127.0.0.1', '::1'}.contains(uri.host) ||
+        uri.port != port ||
+        (expectedPath != null && request.uri.path != expectedPath) ||
+        (expectedState != null &&
+            request.uri.queryParameters['state'] != expectedState) ||
+        [
+          'code',
+          'state',
+          'error',
+        ].any((name) => (parameters[name]?.length ?? 0) > 1) ||
+        parameters.containsKey('code') == parameters.containsKey('error')) {
+      request.response.statusCode = HttpStatus.badRequest;
+      await request.response.close();
+      return;
+    }
     final String? code = request.uri.queryParameters['code'];
     final String? state = request.uri.queryParameters['state'];
     final String? error = request.uri.queryParameters['error'];
@@ -96,10 +122,24 @@ Future<List<HttpServer>> _bindServers(int port) async {
   // commonly resolves `localhost` to 127.0.0.1 while a dual-stack IPv6 Dart
   // socket on macOS does not reliably accept that IPv4 connection.
   try {
-    servers.add(
-      await HttpServer.bind(InternetAddress.loopbackIPv4, port, shared: true),
-    );
+    servers.add(await HttpServer.bind(InternetAddress.loopbackIPv4, port));
   } catch (error) {
+    // Never split ownership of localhost between two installed applications.
+    // Tolerate only an unavailable address family (for IPv4-only machines).
+    if (error is! SocketException ||
+        !const {
+          47,
+          49,
+          97,
+          99,
+          10047,
+          10049,
+        }.contains(error.osError?.errorCode)) {
+      for (final bound in servers) {
+        await bound.close(force: true);
+      }
+      rethrow;
+    }
     lastError = error;
     if (kDebugMode) {
       debugPrint('[Tracker OAuth] Failed to bind 127.0.0.1:$port: $error');
@@ -108,14 +148,25 @@ Future<List<HttpServer>> _bindServers(int port) async {
 
   try {
     servers.add(
-      await HttpServer.bind(
-        InternetAddress.loopbackIPv6,
-        port,
-        v6Only: true,
-        shared: true,
-      ),
+      await HttpServer.bind(InternetAddress.loopbackIPv6, port, v6Only: true),
     );
   } catch (error) {
+    // Never split ownership of localhost between two installed applications.
+    // Tolerate only an unavailable address family (for IPv4-only machines).
+    if (error is! SocketException ||
+        !const {
+          47,
+          49,
+          97,
+          99,
+          10047,
+          10049,
+        }.contains(error.osError?.errorCode)) {
+      for (final bound in servers) {
+        await bound.close(force: true);
+      }
+      rethrow;
+    }
     lastError = error;
     if (kDebugMode) {
       debugPrint('[Tracker OAuth] Failed to bind [::1]:$port: $error');

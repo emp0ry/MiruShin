@@ -18,6 +18,15 @@ class BoardRails {
 
   factory BoardRails.empty() => const BoardRails();
 
+  BoardRails where(bool Function(MediaItem) test) => BoardRails(
+    recentMovies: recentMovies.where(test).toList(),
+    recentSeries: recentSeries.where(test).toList(),
+    topAnime: topAnime.where(test).toList(),
+    additionalSections: additionalSections.map(
+      (key, items) => MapEntry(key, items.where(test).toList()),
+    ),
+  );
+
   MediaItem? get hero =>
       recentMovies.firstOrNull ??
       recentSeries.firstOrNull ??

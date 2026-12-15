@@ -1,8 +1,12 @@
 import 'package:dio/dio.dart';
 
+import '../../../core/content/catalog_text.dart';
+import '../../../core/network/anilist_request_scheduler.dart';
 import '../../../core/network/catalog_request_context.dart';
+import '../../../shared/models/media_item.dart';
 
 import '../domain/shikimori_franchise.dart';
+import 'russian_catalog_cache.dart';
 
 typedef ShikimoriRussianDetails = ({
   String title,
@@ -21,20 +25,38 @@ class ShikimoriSearchHit {
   final int malId;
   final String russian;
   final String name;
+
+  /// The caller has already verified the MAL ID and the media kind.
+  MediaItem applyTo(MediaItem item, {required bool displayRussian}) {
+    final localized = item.copyWith(
+      aliases: {
+        ...item.aliases,
+        if (name.isNotEmpty && name != item.title) name,
+        if (russian.isNotEmpty && russian != item.title) russian,
+      }.toList(),
+    );
+    return displayRussian ? localized.withTranslatedTitle(russian) : localized;
+  }
 }
 
 class ShikimoriClient {
-  ShikimoriClient({Dio? dio})
-    : _dio =
+  ShikimoriClient({Dio? dio, RussianCatalogCache? russianCache})
+    : _russian =
+          russianCache ??
+          (dio == null ? RussianCatalogCache.shared : RussianCatalogCache()),
+      _dio =
           dio ??
           Dio(
             BaseOptions(
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 14),
             ),
-          );
+          ) {
+    if (dio == null) AniListRequestScheduler.shikimori.install(_dio);
+  }
 
   final Dio _dio;
+  final RussianCatalogCache _russian;
   final Map<String, _CacheEntry> _cache = <String, _CacheEntry>{};
 
   static const String _restUrl = 'https://shikimori.io/api/animes';
@@ -42,6 +64,78 @@ class ShikimoriClient {
   static const String _graphqlUrl = 'https://shikimori.io/api/graphql';
   static const Duration _cacheTtl = Duration(hours: 12);
   static const int _maxCacheSize = 300;
+
+  /// Fetch one rated, uncensored anime with an explicit MAL identity link.
+  /// The primary cover comes from the same catalog entry as the rating.
+  Future<MediaItem?> fetchRatedAnimeCover(int malId) async {
+    if (malId <= 0) return null;
+    final response = await catalogPost<dynamic>(
+      _dio,
+      _graphqlUrl,
+      data: {
+        'query': r'''query RatedAnimeCover($id: String!) {
+          animes(ids: $id, limit: 1, censored: true) {
+            id malId rating isCensored genres { name } poster { mainUrl }
+          }
+        }''',
+        'variables': {'id': '$malId'},
+      },
+      options: Options(
+        headers: const {
+          'Accept': 'application/json',
+          'User-Agent': 'MiruShin/1.0',
+        },
+      ),
+    );
+    final body = response.data;
+    if (body is! Map ||
+        body['errors'] is List && (body['errors'] as List).isNotEmpty) {
+      return null;
+    }
+    final data = body['data'];
+    final animes = data is Map ? data['animes'] : null;
+    final record = animes is List && animes.length == 1 ? animes.single : null;
+    if (record is! Map ||
+        _parseInt(record['malId']) != malId ||
+        record['isCensored'] != false) {
+      return null;
+    }
+    final id = _parseInt(record['id']);
+    final rating = _parseString(record['rating']);
+    final poster = record['poster'];
+    final url = poster is Map ? _parseString(poster['mainUrl']) : '';
+    final genres = record['genres'];
+    if (id == null ||
+        id <= 0 ||
+        rating.isEmpty ||
+        url.isEmpty ||
+        genres is! List) {
+      return null;
+    }
+    return MediaItem(
+      id: 'shikimori:$id',
+      title: '',
+      originalTitle: '',
+      overview: '',
+      type: MediaType.anime,
+      year: 0,
+      posterUrl: url,
+      backdropUrl: '',
+      rating: 0,
+      genres: [
+        for (final genre in genres)
+          if (genre is Map) _parseString(genre['name']),
+      ],
+      sourceProvider: 'Shikimori',
+      externalIds: {
+        'shikimori': '$id',
+        'mal': '$malId',
+        'shikimori_rating': rating,
+        'shikimori_is_censored': 'false',
+      },
+      statusLabel: '',
+    );
+  }
 
   /// The REST route accepts the usual MAL-compatible ID, but graph node IDs
   /// belong to Shikimori. Resolve `malId` explicitly before querying AniList.
@@ -89,7 +183,7 @@ class ShikimoriClient {
         _graphqlUrl,
         data: <String, dynamic>{
           'query':
-              r'query FranchiseIds($ids: String!) { animes(ids: $ids, limit: 50) { id malId name russian episodes score poster { originalUrl mainUrl } } }',
+              r'query FranchiseIds($ids: String!) { animes(ids: $ids, limit: 50) { id malId name russian episodes score rating genres { name } poster { originalUrl mainUrl } } }',
           'variables': <String, dynamic>{'ids': batch.join(',')},
         },
         options: options,
@@ -138,6 +232,12 @@ class ShikimoriClient {
           posterUrl: posterUrl,
           episodes: _parseInt(raw?['episodes']),
           score: _parseDouble(raw?['score']),
+          rating: _parseString(raw?['rating']),
+          genres: (raw?['genres'] is List ? raw!['genres'] as List : const [])
+              .whereType<Map>()
+              .map((genre) => _parseString(genre['name']))
+              .where((name) => name.isNotEmpty)
+              .toList(),
         ),
       );
     }
@@ -170,56 +270,11 @@ class ShikimoriClient {
     );
   }
 
-  String _titleCacheKey(int id, {required bool isManga}) =>
-      isManga ? 'mal:manga:$id' : 'mal:$id';
+  String? cachedRussianTitle(int malId, {bool isManga = false}) =>
+      _russian.peek(malId, isManga);
 
-  String? cachedRussianTitle(int malId, {bool isManga = false}) {
-    final cached = _cache[_titleCacheKey(malId, isManga: isManga)];
-    return cached != null && cached.expiry.isAfter(DateTime.now())
-        ? cached.value
-        : null;
-  }
-
-  // Direct GraphQL lookup by MAL ID avoids redirects.
-  Future<String?> findRussianTitleByMalId(int malId) async {
-    final String key = 'mal:$malId';
-    final _CacheEntry? cached = _cache[key];
-    if (cached != null && cached.expiry.isAfter(DateTime.now())) {
-      return cached.value;
-    }
-
-    try {
-      final Response<dynamic> response = await catalogPost<dynamic>(
-        _dio,
-        _graphqlUrl,
-        data: <String, dynamic>{
-          'query': '{ animes(ids: "$malId") { russian } }',
-        },
-        options: Options(
-          headers: const <String, String>{
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'User-Agent': 'MiruShin/1.0',
-          },
-        ),
-      );
-
-      final Object? body = response.data;
-      if (body is! Map) return null;
-      final Object? animes = (body['data'] as Map?)?['animes'];
-      if (animes is! List<dynamic> || animes.isEmpty) return null;
-      final Object? first = animes.first;
-      if (first is! Map) return null;
-      final Object? russian = first['russian'];
-      final String? result = russian is String && russian.trim().isNotEmpty
-          ? russian.trim()
-          : null;
-      _putCache(key, result);
-      return result;
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<String?> findRussianTitleByMalId(int malId) async =>
+      (await batchRussianTitles([malId]))[malId];
 
   Future<String?> findRussianTitle(String query) async {
     final String key = query.trim().toLowerCase();
@@ -268,6 +323,94 @@ class ShikimoriClient {
     }
   }
 
+  // A short positive page cache lets a MAL failover reuse the just-resolved
+  // links after an AniList outage. Keep no raw queries on disk.
+  final _pages =
+      <
+        (String, bool, int, int),
+        ({DateTime expires, List<ShikimoriSearchHit> hits})
+      >{};
+
+  // The REST index normally omits malId. Request explicit links in the same
+  // ranked search instead of assuming that a node ID is a MAL ID.
+  Future<List<ShikimoriSearchHit>> _linkedSearch(
+    String query,
+    int page,
+    int limit,
+    bool manga,
+  ) async {
+    final key = (query, manga, page, limit);
+    final cached = _pages[key];
+    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+      return cached.hits;
+    }
+    final field = manga ? 'mangas' : 'animes';
+    final response = await catalogPost<dynamic>(
+      _dio,
+      _graphqlUrl,
+      data: {
+        'query':
+            'query LocalizedSearch(\$search: String!, \$page: Int!, \$limit: Int!) { '
+            '$field(search: \$search, limit: \$limit, page: \$page) { id malId name russian } }',
+        'variables': {'search': query, 'page': page, 'limit': limit},
+      },
+      options: Options(
+        headers: const {
+          'Accept': 'application/json',
+          'User-Agent': 'MiruShin/3.2',
+        },
+      ),
+    );
+    final body = response.data;
+    if (body is! Map || body['errors'] != null || body['data'] is! Map) {
+      return const [];
+    }
+    final rows = body['data'][field];
+    if (rows is! List || rows.length > limit) return const [];
+    final byMal = <int, ShikimoriSearchHit>{};
+    final byNode = <int, int>{};
+    final ambiguous = <int>{};
+    for (final row in rows.whereType<Map>()) {
+      final mal = _parseInt(row['malId']);
+      final node = _parseInt(row['id']);
+      if (mal == null ||
+          mal <= 0 ||
+          mal > 2147483647 ||
+          node == null ||
+          node <= 0) {
+        continue;
+      }
+      final previous = byNode.putIfAbsent(node, () => mal);
+      if (previous != mal || byMal[mal] != null && byMal[mal]!.id != node) {
+        ambiguous.addAll([previous, mal]);
+        continue;
+      }
+      byMal.putIfAbsent(
+        mal,
+        () => ShikimoriSearchHit(
+          id: node,
+          malId: mal,
+          name: sanitizeCatalogText(_parseString(row['name'])),
+          russian: sanitizeCatalogText(_parseString(row['russian'])),
+        ),
+      );
+    }
+    byMal.removeWhere((id, _) => ambiguous.contains(id));
+    final hits = List<ShikimoriSearchHit>.unmodifiable(byMal.values);
+    if (hits.isNotEmpty) {
+      await _russian.rememberTitles({
+        for (final hit in hits)
+          if (hit.russian.isNotEmpty) hit.malId: hit.russian,
+      }, manga);
+      if (_pages.length >= 16) _pages.remove(_pages.keys.first);
+      _pages[key] = (
+        hits: hits,
+        expires: DateTime.now().add(const Duration(minutes: 2)),
+      );
+    }
+    return hits;
+  }
+
   // Search anime/manga by Russian (or any) query; returns up to [limit] hits.
   Future<List<ShikimoriSearchHit>> searchByQuery(
     String query, {
@@ -276,8 +419,13 @@ class ShikimoriClient {
     bool isManga = false,
   }) async {
     final String trimmed = query.trim();
-    if (trimmed.isEmpty) return const <ShikimoriSearchHit>[];
+    if (trimmed.isEmpty || trimmed.length > 500) {
+      return const <ShikimoriSearchHit>[];
+    }
     try {
+      if (RegExp(r'[а-яёА-ЯЁ]').hasMatch(trimmed)) {
+        return await _linkedSearch(trimmed, page, limit.clamp(1, 50), isManga);
+      }
       final Response<dynamic> response = await catalogGet<dynamic>(
         _dio,
         isManga ? _mangasUrl : _restUrl,
@@ -310,7 +458,7 @@ class ShikimoriClient {
         hits.add(
           ShikimoriSearchHit(
             id: shikimoriId ?? malId ?? 0,
-            malId: malId ?? shikimoriId ?? 0,
+            malId: malId ?? 0,
             russian: russian,
             name: name,
           ),
@@ -322,7 +470,7 @@ class ShikimoriClient {
     }
   }
 
-  // Batch-fetch Russian titles for a list of MAL IDs via REST.
+  // Batch-fetch Russian titles for a list of MAL IDs using explicit GraphQL identity links.
   Future<Map<int, String>> batchRussianTitles(List<int> ids) =>
       _batchRussianTitles(ids, isManga: false);
 
@@ -332,90 +480,57 @@ class ShikimoriClient {
   Future<Map<int, String>> _batchRussianTitles(
     List<int> ids, {
     required bool isManga,
-  }) async {
-    if (ids.isEmpty) return const <int, String>{};
+  }) => _russian.titles(ids, isManga, _fetchRussianTitleBatch);
 
-    final List<int> uniqueIds = ids
-        .where((int id) => id > 0)
-        .toSet()
-        .toList(growable: false);
-    if (uniqueIds.isEmpty) return const <int, String>{};
-
-    final DateTime now = DateTime.now();
-    final Map<int, String> result = <int, String>{};
-    final List<int> pendingIds = <int>[];
-    for (final int id in uniqueIds) {
-      final String cacheKey = _titleCacheKey(id, isManga: isManga);
-      final _CacheEntry? cached = _cache[cacheKey];
-      if (cached != null && cached.expiry.isAfter(now)) {
-        final String? value = cached.value;
-        if (value != null && value.isNotEmpty) {
-          result[id] = value;
+  // A Shikimori node id is not proof of a MyAnimeList identity.
+  Future<Map<int, Map>> _linkedRows(List<int> ids, bool manga) async {
+    final field = manga ? 'mangas' : 'animes';
+    final response = await catalogPost<dynamic>(
+      _dio,
+      _graphqlUrl,
+      data: {
+        'query':
+            'query Localized(\$ids: String!) { $field(ids: \$ids, limit: 50) { id malId russian } }',
+        'variables': {'ids': ids.join(',')},
+      },
+      options: Options(
+        headers: const {
+          'Accept': 'application/json',
+          'User-Agent': 'MiruShin/3.2',
+        },
+      ),
+    );
+    final data = response.data;
+    if (data is! Map ||
+        data['errors'] != null ||
+        data['data'] is! Map ||
+        data['data'][field] is! List) {
+      throw const FormatException('Invalid catalog mapping response');
+    }
+    final linked = <int, Map>{};
+    for (final row in data['data'][field] as List) {
+      if (row is! Map) continue;
+      final mal = _parseInt(row['malId']);
+      final node = _parseInt(row['id']);
+      if (mal != null && node != null && node > 0 && ids.contains(mal)) {
+        if (linked.containsKey(mal)) {
+          throw const FormatException('Ambiguous provider identity');
         }
-        continue;
+        linked[mal] = row;
       }
-      if (cached != null) _cache.remove(cacheKey);
-      pendingIds.add(id);
     }
-
-    for (int i = 0; i < pendingIds.length; i += 50) {
-      final int end = i + 50 < pendingIds.length ? i + 50 : pendingIds.length;
-      result.addAll(
-        await _fetchRussianTitleBatch(
-          pendingIds.sublist(i, end),
-          isManga: isManga,
-        ),
-      );
-    }
-
-    return result;
+    return linked;
   }
 
   Future<Map<int, String>> _fetchRussianTitleBatch(
-    List<int> ids, {
-    required bool isManga,
-  }) async {
-    if (ids.isEmpty) return const <int, String>{};
-    final String joined = ids.join(',');
-    try {
-      final Response<dynamic> response = await catalogGet<dynamic>(
-        _dio,
-        isManga ? _mangasUrl : _restUrl,
-        queryParameters: <String, String>{
-          'ids': joined,
-          'limit': ids.length.clamp(1, 50).toString(),
-          'censored': 'false',
-        },
-        options: Options(
-          headers: const <String, String>{
-            'Accept': 'application/json',
-            'User-Agent': 'MiruShin/1.0',
-          },
-        ),
-      );
-      final Object? data = response.data;
-      if (data is! List<dynamic>) return const <int, String>{};
-      final Map<int, String> result = <int, String>{};
-      for (final Object? item in data) {
-        if (item is! Map) continue;
-        // id_mal is the MAL ID; Shikimori's own `id` may differ.
-        final int? malId = _malIdFromJson(item) ?? _parseInt(item['id']);
-        if (malId == null || malId <= 0) continue;
-        final String? russian = item['russian']?.toString().trim();
-        if (russian != null && russian.isNotEmpty) {
-          result[malId] = russian;
-          _putCache(_titleCacheKey(malId, isManga: isManga), russian);
-        }
-      }
-      for (final int id in ids) {
-        if (!result.containsKey(id)) {
-          _putCache(_titleCacheKey(id, isManga: isManga), null);
-        }
-      }
-      return result;
-    } catch (_) {
-      return const <int, String>{};
-    }
+    List<int> ids,
+    bool manga,
+  ) async {
+    final rows = await _linkedRows(ids, manga);
+    return {
+      for (final entry in rows.entries)
+        entry.key: _parseString(entry.value['russian']),
+    };
   }
 
   // Fetch full details from Shikimori REST for Russian text and trailer data.
@@ -439,11 +554,14 @@ class ShikimoriClient {
       if (data is! Map) return null;
       if (expectedMalId != null && expectedMalId > 0) {
         final int? actualMalId = _malIdFromJson(data);
-        // Shikimori's REST detail endpoint omits `id_mal`, so only reject when
-        // it is actually present AND disagrees. Rejecting on a missing id_mal
-        // (the common case) discarded every valid response, which is why the
-        // Russian description never came through while titles did.
+        if (_parseInt(data['id']) != id) return null;
         if (actualMalId != null && actualMalId != expectedMalId) return null;
+        if (actualMalId == null) {
+          final link = (await _linkedRows([
+            expectedMalId,
+          ], isManga))[expectedMalId];
+          if (link == null || _parseInt(link['id']) != id) return null;
+        }
       }
       final String russian = data['russian']?.toString().trim() ?? '';
       final String description = _stripMarkup(
@@ -467,58 +585,38 @@ class ShikimoriClient {
 
   Future<ShikimoriRussianDetails?> getRussianDetailsForMedia({
     int? malId,
-    Iterable<String> queries = const <String>[],
+    Iterable<String> queries = const [],
     bool isManga = false,
   }) async {
-    if (malId != null && malId > 0) {
-      final ShikimoriRussianDetails? direct = await getRussianDetails(
+    if (malId == null || malId <= 0) return null;
+    return _russian.details(malId, isManga, () async {
+      final direct = await getRussianDetails(
         malId,
         expectedMalId: malId,
         isManga: isManga,
       );
       if (_hasDetails(direct)) return direct;
-    }
-
-    final Set<String> seenQueries = <String>{};
-    for (final String rawQuery in queries) {
-      final String query = rawQuery.trim();
-      if (query.isEmpty || !seenQueries.add(query.toLowerCase())) continue;
-      final List<ShikimoriSearchHit> hits = await searchByQuery(
-        query,
-        limit: 5,
-        isManga: isManga,
-      );
-      if (hits.isEmpty) continue;
-      final bool hasMalId = malId != null && malId > 0;
-      ShikimoriSearchHit? match;
-      for (final hit in hits) {
-        if (hasMalId
-            ? hit.malId == malId
-            : _titleKey(hit.name) == _titleKey(query) ||
-                  _titleKey(hit.russian) == _titleKey(query)) {
-          match = hit;
-          break;
-        }
+      final seen = <String>{};
+      for (final query
+          in queries
+              .map((q) => q.trim())
+              .where((q) => q.isNotEmpty && seen.add(q.toLowerCase()))
+              .take(2)) {
+        final hits = await searchByQuery(query, limit: 5, isManga: isManga);
+        final matches = hits
+            .where((hit) => hit.malId == malId && hit.id > 0 && hit.id != malId)
+            .toList();
+        if (matches.length != 1) continue;
+        final details = await getRussianDetails(
+          matches.single.id,
+          expectedMalId: malId,
+          isManga: isManga,
+        );
+        if (_hasDetails(details)) return details;
       }
-      if (match == null) continue;
-      final int detailId = match.id > 0 ? match.id : match.malId;
-      final ShikimoriRussianDetails? details = await getRussianDetails(
-        detailId,
-        expectedMalId: hasMalId ? malId : null,
-        isManga: isManga,
-      );
-      if (_hasDetails(details)) return details;
-      if (match.russian.isNotEmpty) {
-        return (title: match.russian, description: '', youtubeTrailerUrl: '');
-      }
-    }
-    return null;
+      return null;
+    });
   }
-
-  static String _titleKey(String title) => title.toLowerCase().replaceAll(
-    RegExp(r'[^a-z0-9а-яё\p{L}]', unicode: true),
-    '',
-  );
 
   static bool _hasDetails(ShikimoriRussianDetails? details) {
     return details != null &&
@@ -645,7 +743,7 @@ class ShikimoriClient {
   }
 
   static int? _malIdFromJson(Map<dynamic, dynamic> data) {
-    return _parseInt(data['id_mal'] ?? data['myanimelist_id']);
+    return _parseInt(data['id_mal'] ?? data['myanimelist_id'] ?? data['malId']);
   }
 
   static String _normalizeYoutubeUrl(String url) {

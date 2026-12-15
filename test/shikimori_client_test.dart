@@ -11,6 +11,20 @@ import 'package:mirushin/shared/models/anime_airing.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 
 void main() {
+  test('skips unlinked and mismatched Shikimori IDs', () async {
+    final fake = _FakeShikimoriAdapter()
+      ..graphqlMediaByRequestedId[2] = {
+        'id': 2,
+        'malId': 17,
+        'russian': 'Wrong',
+      }
+      ..graphqlMediaByRequestedId[3] = {'id': 3, 'russian': 'Unknown'};
+    final result = await ShikimoriClient(
+      dio: Dio()..httpClientAdapter = fake,
+    ).batchRussianTitles([1, 2, 3]);
+    expect(result, {1: 'Русское название 1'});
+  });
+
   test('batchRussianTitles fetches large libraries in chunks', () async {
     final _FakeShikimoriAdapter adapter = _FakeShikimoriAdapter();
     final Dio dio = Dio()..httpClientAdapter = adapter;
@@ -408,6 +422,30 @@ class _FakeShikimoriAdapter implements HttpClientAdapter {
       final Map<String, Object>? node = graphqlMediaByRequestedId[requestedId];
       final String query = payload is Map ? '${payload['query'] ?? ''}' : '';
       final String field = query.contains('mangas(') ? 'mangas' : 'animes';
+      if (query.contains('query Localized(')) {
+        final ids = (variables['ids'] as String)
+            .split(',')
+            .map(int.parse)
+            .toList();
+        requestedIdChunks.add(ids);
+        return _json(
+          jsonEncode({
+            'data': {
+              field: [
+                for (final id in ids)
+                  graphqlMediaByRequestedId[id] ??
+                      {
+                        'id': id,
+                        'malId': id,
+                        'russian': field == 'mangas'
+                            ? 'Манга $id'
+                            : 'Русское название $id',
+                      },
+              ],
+            },
+          }),
+        );
+      }
       return _json(
         jsonEncode(<String, Object>{
           'data': <String, Object>{

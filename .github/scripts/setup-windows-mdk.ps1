@@ -9,38 +9,14 @@ if (-not (Test-Path $fvpWindowsDir)) {
 
 $archivePath = Join-Path $fvpWindowsDir $archiveName
 $sdkDir = Join-Path $fvpWindowsDir "mdk-sdk"
-$urls = @(
-  "https://github.com/wang-bin/mdk-sdk/releases/download/v0.36.0/$archiveName",
-  "https://sourceforge.net/projects/mdk-sdk/files/nightly/$archiveName/download"
-)
-
-if (Test-Path $archivePath) { Remove-Item $archivePath -Force }
-if (Test-Path $sdkDir) { Remove-Item $sdkDir -Recurse -Force }
-
-$downloaded = $false
-foreach ($url in $urls) {
-  Write-Host "Downloading $archiveName from $url"
-  try {
-    & curl.exe -L --fail --retry 3 --retry-delay 2 -o $archivePath $url
-    if ($LASTEXITCODE -ne 0) {
-      throw "curl exited with code $LASTEXITCODE"
-    }
-
-    $size = (Get-Item $archivePath).Length
-    if ($size -lt 1MB) {
-      throw "downloaded file is too small ($size bytes)"
-    }
-
-    $downloaded = $true
-    break
-  } catch {
-    Write-Warning "MDK SDK download failed from ${url}: $_"
-    if (Test-Path $archivePath) { Remove-Item $archivePath -Force }
-  }
+$url = "https://github.com/wang-bin/mdk-sdk/releases/download/v0.36.0/$archiveName"
+$sha = "e93565ba8e614bfb733d4efe90d505ea4c69b54b217b51afe231e7816d98c124"
+if (Test-Path $sdkDir) {
+  throw "Use a fresh PUB_CACHE for this build."
 }
-
-if (-not $downloaded) {
-  throw "Unable to download a valid $archiveName archive."
+& curl.exe -L --fail --retry 3 --retry-delay 2 -o $archivePath $url
+if ($LASTEXITCODE -ne 0 -or (Get-FileHash $archivePath -Algorithm SHA256).Hash -ne $sha) {
+  throw "MDK SDK download or checksum failed."
 }
 
 # Extract the SDK ourselves so fvp's deps.cmake finds mdk-sdk/ already in place

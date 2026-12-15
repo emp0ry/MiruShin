@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/network/request_cancellation_scope.dart';
@@ -12,6 +13,8 @@ import '../../settings/domain/account_sync_models.dart';
 import '../../settings/domain/preference_sync_models.dart';
 import '../domain/cloud_replica_models.dart';
 import '../domain/playback_sync_models.dart';
+import 'drive_media_download.dart';
+import 'drive_projection.dart';
 
 // Serialize the large checkpoint away from Flutter's UI isolate on native
 // platforms. `compute` runs inline on Web, where the single-pass checksum
@@ -44,18 +47,18 @@ DriveReplicaSegment _decodeLibrarySegment(
   if (downloadChecksum != null &&
       downloadChecksum.isNotEmpty &&
       md5.convert(utf8.encode(body)).toString() != downloadChecksum) {
-    throw StateError('Google Drive segment checksum mismatch: $fileName');
+    throw StateError('Google Drive segment checksum mismatch.');
   }
   final decoded = jsonDecode(body);
   if (decoded is! Map<String, dynamic>) {
-    throw FormatException('Invalid Google Drive segment: $fileName');
+    throw FormatException('Invalid Google Drive segment.');
   }
   final segment = DriveReplicaSegment.fromJson(decoded);
   if (fileName != segment.fileName) {
-    throw StateError('Google Drive segment identity mismatch: $fileName');
+    throw StateError('Google Drive segment identity mismatch.');
   }
   if (expectedChecksum != null && expectedChecksum != segment.checksum) {
-    throw StateError('Google Drive segment checksum mismatch: $fileName');
+    throw StateError('Google Drive segment checksum mismatch.');
   }
   return segment;
 }
@@ -162,12 +165,18 @@ class GoogleDriveCloudReplica
       }
       if (compactPlaybackOnly) {
         final size = file.sizeBytes;
-        if (result.length >= 3 || size == null || size > remainingBytes) {
+        if (result.length >= 3 ||
+            size == null ||
+            size < 0 ||
+            size > remainingBytes) {
           continue;
         }
         remainingBytes -= size;
       }
-      final body = await _download(file.id);
+      final body = await _download(
+        file.id,
+        limit: compactPlaybackOnly ? file.sizeBytes! : _restoreLimit,
+      );
       if (file.checksum != null &&
           md5.convert(utf8.encode(body)).toString() != file.checksum) {
         throw StateError('Google Drive playback checksum mismatch.');
@@ -414,6 +423,8 @@ class GoogleDriveCloudReplica
 
   @override
   Future<void> pushAccountSegment(AccountReplicaSegment segment) async {
+    segment = DriveProjection.accounts(segment);
+    if (segment.selection == null) return;
     if (await _findByName(segment.fileName) != null) return;
     await _createJsonFile(segment.fileName, segment.encode());
   }
@@ -440,12 +451,12 @@ class GoogleDriveCloudReplica
         if (file.name != segment.fileName) {
           throw StateError('Google Drive account segment identity mismatch.');
         }
-        result.add(segment);
+        // Validate the original identity and checksum first. Legacy files
+        // can carry API keys, tracker sessions and executable addon state.
+        result.add(DriveProjection.accounts(segment));
       } on Object catch (error) {
         if (!_isMalformedReplica(error)) rethrow;
-        debugPrint(
-          'Skipping invalid Drive account segment ${file.name}: $error',
-        );
+        debugPrint('Skipping invalid Drive account segment.');
       }
     }
     result.sort((AccountReplicaSegment a, AccountReplicaSegment b) {
@@ -459,6 +470,8 @@ class GoogleDriveCloudReplica
 
   @override
   Future<void> pushPreferenceSegment(PreferenceReplicaSegment segment) async {
+    segment = DriveProjection.preferences(segment);
+    if (segment.values.isEmpty && segment.tombstones.isEmpty) return;
     if (await _findByName(segment.fileName) != null) return;
     await _createJsonFile(segment.fileName, segment.encode());
   }
@@ -486,12 +499,12 @@ class GoogleDriveCloudReplica
             'Google Drive preference segment identity mismatch.',
           );
         }
-        result.add(segment);
+        // Validate the original identity and checksum first. Legacy files
+        // can carry API keys, tracker sessions and executable addon state.
+        result.add(DriveProjection.preferences(segment));
       } on Object catch (error) {
         if (!_isMalformedReplica(error)) rethrow;
-        debugPrint(
-          'Skipping invalid Drive preference segment ${file.name}: $error',
-        );
+        debugPrint('Skipping invalid Drive preference segment.');
       }
     }
     result.sort((PreferenceReplicaSegment a, PreferenceReplicaSegment b) {
@@ -505,6 +518,13 @@ class GoogleDriveCloudReplica
 
   @override
   Future<void> pushAddonSegment(AddonReplicaSegment segment) async {
+    segment = DriveProjection.addons(segment);
+    if (segment.addons.isEmpty &&
+        segment.sources.isEmpty &&
+        segment.addonTombstones.isEmpty &&
+        segment.sourceTombstones.isEmpty) {
+      return;
+    }
     if (await _findByName(segment.fileName) != null) return;
     await _createJsonFile(segment.fileName, segment.encode());
   }
@@ -531,10 +551,12 @@ class GoogleDriveCloudReplica
         if (file.name != segment.fileName) {
           throw StateError('Google Drive addon segment identity mismatch.');
         }
-        result.add(segment);
+        // Validate the original identity and checksum first. Legacy files
+        // can carry API keys, tracker sessions and executable addon state.
+        result.add(DriveProjection.addons(segment));
       } on Object catch (error) {
         if (!_isMalformedReplica(error)) rethrow;
-        debugPrint('Skipping invalid Drive addon segment ${file.name}: $error');
+        debugPrint('Skipping invalid Drive addon segment.');
       }
     }
     result.sort((AddonReplicaSegment a, AddonReplicaSegment b) {
@@ -842,6 +864,17 @@ class GoogleDriveCloudReplica
     });
   }
 
+  /// A preview never downloads a body, creates a manifest or advances a cursor.
+  Future<({int files, int bytes})> inspectBackup() async {
+    final files = (await _listFiles(
+      nameContains: 'mirushin.',
+    )).where((f) => f.name.startsWith('mirushin.'));
+    return (
+      files: files.length,
+      bytes: files.fold<int>(0, (sum, f) => sum + (f.sizeBytes ?? 0)),
+    );
+  }
+
   Future<List<CloudReplicaFile>> _listFiles({String? nameContains}) async {
     final List<CloudReplicaFile> result = <CloudReplicaFile>[];
     String? pageToken;
@@ -917,18 +950,78 @@ class GoogleDriveCloudReplica
     );
   }
 
+  static const _restoreLimit = 64 * 1024 * 1024;
+
   Future<String> _download(
     String fileId, {
     void Function(int received, int total)? onProgress,
-  }) async {
-    final Response<String> response = await _send<String>(
-      '${AppConstants.googleDriveApiBaseUrl}/files/$fileId',
-      queryParameters: const <String, String>{'alt': 'media'},
-      options: _options(),
-      onReceiveProgress: onProgress,
-      cancelToken: _cancelToken,
-    );
-    return response.data ?? '';
+    int limit = _restoreLimit,
+  }) async => (await _readMedia(fileId, limit, onProgress)).body;
+
+  // The cancellation scope must own the stream through the final byte, not
+  // just until headers arrive. Count decoded transport bytes before UTF-8
+  // conversion, even if Content-Length is missing or incorrect.
+  Future<({String body, String? etag})> _readMedia(
+    String fileId,
+    int limit,
+    ProgressCallback? onProgress,
+  ) {
+    Future<({String body, String? etag})> read(CancelToken token) async {
+      if (kIsWeb) {
+        return streamDriveMedia(
+          client: http.Client(),
+          fileId: fileId,
+          accessToken: _accessToken,
+          token: token,
+          limit: limit,
+          onProgress: onProgress,
+        );
+      }
+      final response = await _dio.get<dynamic>(
+        '${AppConstants.googleDriveApiBaseUrl}/files/$fileId',
+        queryParameters: const <String, String>{'alt': 'media'},
+        options: _options().copyWith(responseType: ResponseType.stream),
+        onReceiveProgress: onProgress,
+        cancelToken: token,
+      );
+      final etag = response.headers.value('etag');
+      final data = response.data;
+      const tooLarge = FormatException('Drive file exceeds the restore limit.');
+      if (data is String) {
+        // A cache interceptor may already have materialized the document.
+        if (data.length > limit || utf8.encode(data).length > limit) {
+          throw tooLarge;
+        }
+        return (body: data, etag: etag);
+      }
+      if (data is! ResponseBody) {
+        throw const FormatException('Invalid Google Drive response.');
+      }
+      final length = int.tryParse(
+        response.headers.value(Headers.contentLengthHeader) ?? '',
+      );
+      if (length != null && length > limit) {
+        await data.stream.listen(null).cancel();
+        throw tooLarge;
+      }
+      var received = 0;
+      final chunks = data.stream
+          .timeout(const Duration(seconds: 45))
+          .map<List<int>>((bytes) {
+            if (token.isCancelled) throw token.cancelError!;
+            received += bytes.length;
+            if (received > limit) throw tooLarge;
+            return bytes;
+          });
+      final text = await utf8.decoder.bind(chunks).join();
+      if (token.isCancelled) throw token.cancelError!;
+      return (body: text, etag: etag);
+    }
+
+    final parent = _cancelToken;
+    return parent == null
+        ? read(CancelToken())
+        : RequestCancellationScope.linkedTo(parent).run(read);
   }
 
   Future<CloudReplicaFile> _createJsonFile(
@@ -1019,22 +1112,18 @@ class GoogleDriveCloudReplica
     if (file == null) {
       return const _ManifestRead(value: DriveReplicaManifest(), exists: false);
     }
-    final Response<String> response = await _send<String>(
-      '${AppConstants.googleDriveApiBaseUrl}/files/${file.id}',
-      queryParameters: const <String, String>{'alt': 'media'},
-      options: _options(),
-      cancelToken: _cancelToken,
-    );
-    final Object? decoded = jsonDecode(response.data ?? '{}');
+    final response = await _readMedia(file.id, _restoreLimit, null);
+    final Object? decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid Google Drive manifest.');
+    }
     return _ManifestRead(
-      value: decoded is Map<String, dynamic>
-          ? DriveReplicaManifest.fromJson(decoded)
-          : const DriveReplicaManifest(),
+      value: DriveReplicaManifest.fromJson(decoded),
       file: CloudReplicaFile(
         id: file.id,
         name: file.name,
         checksum: file.checksum,
-        etag: response.headers.value('etag'),
+        etag: response.etag,
       ),
       exists: true,
     );

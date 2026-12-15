@@ -11,6 +11,8 @@ import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../catalog/application/catalog_mode.dart';
+import '../../metadata/application/metadata_providers.dart'
+    show localizedCatalogTitle;
 import '../application/download_episode_display.dart';
 import '../application/download_settings.dart';
 import '../application/downloads_provider.dart';
@@ -98,14 +100,14 @@ class DownloadedTab extends ConsumerWidget {
   }
 }
 
-class _DownloadedTitleCell extends StatelessWidget {
+class _DownloadedTitleCell extends ConsumerWidget {
   const _DownloadedTitleCell({required this.title, required this.rootPath});
 
   final DownloadedTitle title;
   final String? rootPath;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final DownloadedEpisode artworkEpisode = title.episodes.firstWhere(
@@ -195,7 +197,7 @@ class _DownloadedTitleCell extends StatelessWidget {
               right: AppSpacing.sm,
               bottom: AppSpacing.sm,
               child: Text(
-                title.media.title,
+                localizedCatalogTitle(ref, title.media),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(

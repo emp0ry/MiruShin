@@ -73,7 +73,10 @@ class _DriveFixture {
               Response(
                 requestOptions: options,
                 data: {
-                  'user': {'displayName': 'Fixture'},
+                  'user': {
+                    'displayName': 'Fixture',
+                    'permissionId': 'fixture-account',
+                  },
                 },
               ),
             );

@@ -203,6 +203,8 @@ app.*.map.json
 # =====================
 .env
 .env.*
+!.env.example
+**/.temp/
 # envied output embeds the obfuscation key + token; regenerate in CI, never commit.
 lib/core/env/env.g.dart
 *.pem

@@ -15,6 +15,8 @@ import '../../addons/data/addon_transport.dart';
 import '../../addons/data/anime_titles_service.dart';
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/local_library_provider.dart';
+import '../../mirushin_id/application/mirushin_id_controller.dart';
+import '../../mirushin_id/application/portable_journal.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/application/tracker_library_provider.dart';
@@ -28,6 +30,7 @@ import '../data/subtitle_loader.dart';
 import '../domain/offline_stall_recovery.dart';
 import '../domain/playback_attempt_plan.dart';
 import '../domain/playback_end_decision.dart';
+import '../domain/playback_failure.dart';
 import '../domain/player_models.dart';
 import '../domain/player_volume_policy.dart';
 import '../domain/seek_settle.dart';
@@ -37,10 +40,11 @@ import '../engine/player_engine_factory.dart';
 import '../engine/seek_thumbnail.dart';
 import '../engine/seek_thumbnail_extractor.dart';
 import '../engine/seek_thumbnail_source.dart';
-import '../engine/stream_url_policy.dart';
 import 'playback_activity.dart';
 import 'player_settings.dart';
 import 'resume_stability.dart';
+
+export '../domain/playback_failure.dart';
 
 /// Hook the watch-party host uses to broadcast its global playback changes to
 /// guests. Implemented by the watch-party controller and registered via
@@ -92,6 +96,8 @@ double displayedPlaybackSpeed(PlaybackState playback, PlayerSettings settings) {
   return playback.loading ? 1.0 : settings.playbackSpeed;
 }
 
+enum PlaybackPhase { preparing, connectingTorrent, startingDecoder, recovering }
+
 class PlaybackState {
   const PlaybackState({
     this.item,
@@ -102,6 +108,8 @@ class PlaybackState {
     this.subtitle,
     this.subtitleCues = const <SubtitleCue>[],
     this.loading = false,
+    this.phase = PlaybackPhase.preparing,
+    this.torrentProgress,
     this.controlsVisible = true,
     this.locked = false,
     this.error,
@@ -127,6 +135,8 @@ class PlaybackState {
   final SubtitleTrack? subtitle;
   final List<SubtitleCue> subtitleCues;
   final bool loading;
+  final PlaybackPhase phase;
+  final TorrentProgress? torrentProgress;
   final bool controlsVisible;
   final bool locked;
   final PlayerError? error;
@@ -155,6 +165,8 @@ class PlaybackState {
     bool clearSubtitle = false,
     List<SubtitleCue>? subtitleCues,
     bool? loading,
+    PlaybackPhase? phase,
+    TorrentProgress? torrentProgress,
     bool? controlsVisible,
     bool? locked,
     PlayerError? error,
@@ -185,6 +197,10 @@ class PlaybackState {
       subtitle: clearSubtitle ? null : subtitle ?? this.subtitle,
       subtitleCues: subtitleCues ?? this.subtitleCues,
       loading: loading ?? this.loading,
+      phase: phase ?? this.phase,
+      torrentProgress: phase == null
+          ? torrentProgress ?? this.torrentProgress
+          : null,
       controlsVisible: controlsVisible ?? this.controlsVisible,
       locked: locked ?? this.locked,
       error: clearError ? null : error ?? this.error,
@@ -326,6 +342,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   Future<void>? _streamRecovery;
   bool _automaticStreamRefreshUsed = false;
   Duration _retryPosition = Duration.zero;
+  final _failedTransportRoutes = <PlaybackRoute>{};
   int? _manualSeekSettledAfterEngineEvent;
   DateTime? _manualSeekEofQuarantineUntil;
   int? _manualSeekRejectedBackendEofEpoch;
@@ -925,7 +942,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     MediaPlaybackItem item, {
     PlaybackRouteHint? preferredPlaybackRoute,
   }) async {
-    _streamRecoveryEpoch++;
+    final loadEpoch = ++_streamRecoveryEpoch;
     _streamRecovery = null;
     _automaticStreamRefreshUsed = false;
     _offlineKickUsed = false;
@@ -937,6 +954,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       '[DEBUG] load: S${item.seasonNumber}E${item.episodeNumber} ignoreProgress=${item.ignoreProgress}',
     );
     await waitForFinalProgressSave();
+    if (!ref.mounted || loadEpoch != _streamRecoveryEpoch) return;
     // Invalidate listeners and EOF recovery immediately when a new item starts
     // loading. Resolution/progress lookup can await before _open creates the
     // replacement engine, so waiting until _open would leave a stale recovery
@@ -1004,6 +1022,7 @@ class PlaybackController extends Notifier<PlaybackState> {
             item.startPolicy == PlaybackStartPolicy.forceBeginning
         ? null
         : await _loadProgressForItem(item);
+    if (!ref.mounted || loadEpoch != _streamRecoveryEpoch) return;
     final Duration startPos = _safeResumePosition(item, prog);
     await _open(
       item: item,
@@ -1018,7 +1037,9 @@ class PlaybackController extends Notifier<PlaybackState> {
     // A host load is a global source/episode change. Guest loads caused by
     // synchronization are marked non-user-initiated and ignored by the party
     // controller, so they cannot loop back as stream-change requests.
-    _broadcastSourceChanged(userInitiated: false);
+    if (ref.mounted && identical(state.item, item)) {
+      _broadcastSourceChanged(userInitiated: false);
+    }
   }
 
   /// Waits for the outgoing playback checkpoint even if route cleanup timed out.
@@ -1110,6 +1131,16 @@ class PlaybackController extends Notifier<PlaybackState> {
       case PlaybackStartPolicy.resumeSaved:
         break;
     }
+    if (!item.ignoreProgress && ref.mounted) {
+      final point = ref
+          .read(mirushinIdProvider)
+          ?.resumePoint(resumeKey(item.mediaType, item.externalIds));
+      if (point != null &&
+          point.season == item.seasonNumber &&
+          point.part == item.episodeNumber) {
+        return Duration(seconds: point.offset);
+      }
+    }
     final int savedSeconds = progress?.positionSeconds ?? 0;
     // A finished episode is reset to 0:00 on save, so it restarts fresh. But an
     // episode marked watched early at 85% keeps its real position. Reopen in the
@@ -1195,6 +1226,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     bool respectDesiredPlaying = false,
     bool continueStartupBudget = false,
   }) async {
+    if (attemptIndex == 0) _failedTransportRoutes.clear();
     if (attemptIndex == 0 && !continueStartupBudget) {
       _startupDeadline = DateTime.now().add(_playbackStartupBudget);
     }
@@ -1237,6 +1269,9 @@ class PlaybackController extends Notifier<PlaybackState> {
       clearSubtitle: subtitle == null,
       subtitleCues: subtitle == null ? const <SubtitleCue>[] : null,
       loading: true,
+      phase: continueStartupBudget || attemptIndex > 0
+          ? PlaybackPhase.recovering
+          : PlaybackPhase.preparing,
       controlsVisible: true,
       autoNextVisible: false,
       confirmedEnded: false,
@@ -1294,7 +1329,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (generation != _playbackGeneration) return;
     final AddonMediaAccess? addonMedia = server.addonMedia;
     final bool youtubeEmbed = _isYoutubeTrailerServer(server);
-    final List<PlaybackAttempt> attempts = youtubeEmbed
+    final List<PlaybackAttempt> routes = youtubeEmbed
         ? const <PlaybackAttempt>[]
         : attemptPlan ??
               prioritizePlaybackAttempt(
@@ -1305,6 +1340,9 @@ class PlaybackController extends Notifier<PlaybackState> {
                 ),
                 preferredPlaybackRoute,
               );
+    final attempts = addonMedia == null
+        ? routes
+        : guardedPlaybackAttempts(routes);
     if (!youtubeEmbed &&
         (attempts.isEmpty ||
             attemptIndex < 0 ||
@@ -1348,7 +1386,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (attempt != null) {
       debugPrint(
         'Playback attempt ${attemptIndex + 1}/${attempts.length}: '
-        '${attempt.label} for ${server.name}.',
+        '${attempt.label} for ${addonMedia?.isTorrent == true ? 'BitTorrent' : server.name}.',
       );
     }
     final String trailerBackLabel = youtubeEmbed
@@ -1369,11 +1407,34 @@ class PlaybackController extends Notifier<PlaybackState> {
     try {
       String engineUrl = url;
       if (addonMedia != null) {
+        if (addonMedia.isTorrent) {
+          state = state.copyWith(phase: PlaybackPhase.connectingTorrent);
+        }
+        // The first managed range has its own useful-progress watchdog and
+        // two-minute ceiling. Do not charge that wait to the decoder as well.
+        // Backend retries and refreshes still share the original budget.
+        final firstProbe =
+            addonMedia.isTorrent &&
+                addonMedia.managedTorrent &&
+                attemptIndex == 0 &&
+                !continueStartupBudget
+            ? (Stopwatch()..start())
+            : null;
         final request = AddonCancellation();
         _addonMediaRequests[engine] = request;
         final AddonMediaSession session;
         try {
-          session = await addonMedia.open(cancellation: request);
+          session = await addonMedia.open(
+            cancellation: request,
+            onProgress: (progress) {
+              if (ref.mounted &&
+                  generation == _playbackGeneration &&
+                  !request.isCancelled &&
+                  state.phase == PlaybackPhase.connectingTorrent) {
+                state = state.copyWith(torrentProgress: progress);
+              }
+            },
+          );
         } finally {
           _addonMediaRequests.remove(engine);
         }
@@ -1381,6 +1442,11 @@ class PlaybackController extends Notifier<PlaybackState> {
           await session.close();
           await _disposeEngineOnce(engine);
           return;
+        }
+        if (firstProbe != null) {
+          final elapsed = firstProbe.elapsed;
+          _startupDeadline = _startupDeadline?.add(elapsed);
+          _resumeGuardUntil = _resumeGuardUntil?.add(elapsed);
         }
         _addonMediaSessions[engine] = session;
         engineUrl = session.uri.toString();
@@ -1397,6 +1463,7 @@ class PlaybackController extends Notifier<PlaybackState> {
           return;
         }
       }
+      state = state.copyWith(phase: PlaybackPhase.startingDecoder);
       await engine
           .open(
             PlayerSource(
@@ -1531,19 +1598,47 @@ class PlaybackController extends Notifier<PlaybackState> {
       }
       if (generation != _playbackGeneration) return;
       if (youtubeEmbed) {
-        debugPrint('YouTube trailer WebView open failed: $error');
         state = state.copyWith(
           clearEngine: true,
           loading: false,
-          error: PlayerError(
+          error: const PlayerError(
             title: 'Trailer failed',
-            message: error.toString(),
+            message: 'The trailer failed to load.',
             canRetry: true,
           ),
         );
         return;
       }
       _retryPosition = fallbackPosition;
+      if (error is TorrentFailure) {
+        _engineForDispose = null;
+        state = state.copyWith(
+          clearEngine: true,
+          loading: false,
+          error: PlayerError(
+            title: 'Playback unavailable',
+            message: error.message,
+            diagnostics: [
+              'BitTorrent / ${error.name}',
+              switch (error) {
+                TorrentFailure.noPeers => 'discovery',
+                TorrentFailure.metadata => 'metadata',
+                TorrentFailure.stalled => 'media range',
+                TorrentFailure.file => 'file or media signature',
+                TorrentFailure.busy => 'active streams',
+                TorrentFailure.trackers => 'tracker lookup',
+                TorrentFailure.invalidMetadata => 'invalid metadata',
+                TorrentFailure.metadataLimit => 'piece or file count limit',
+                TorrentFailure.unavailable => 'local engine or connection',
+              },
+              if (state.torrentProgress case final sample?)
+                'last sample: ${sample.peers} peers, ${sample.bytesPerSecond} B/s, ${sample.seconds}s'
+                    '${sample.piecePercent == null ? "" : " · ${sample.piecePercent}%"}',
+            ].join(' · '),
+          ),
+        );
+        return;
+      }
       final List<String> failures = _appendPlaybackFailure(
         attemptFailures,
         attempts[attemptIndex],
@@ -1564,8 +1659,9 @@ class PlaybackController extends Notifier<PlaybackState> {
         clearEngine: true,
         loading: false,
         error: PlayerError(
-          title: 'Stream failed',
-          message: _playbackFailureMessage(failures),
+          title: 'Playback unavailable',
+          message: PlaybackFailure.classify(error).message,
+          diagnostics: failures.join('\n'),
         ),
       );
       _engineForDispose = null;
@@ -2045,20 +2141,36 @@ class PlaybackController extends Notifier<PlaybackState> {
     _startupDeadline ??= DateTime.now().add(_playbackStartupBudget);
     final budget = _remainingStartupTime(const Duration(seconds: 12));
     if (budget == Duration.zero) return false;
-    final expired = RegExp(
-      r'\b(401|403|410)\b|expired',
-      caseSensitive: false,
-    ).hasMatch(error.toString());
-    if (!expired && next()) return true;
+    final failure = PlaybackFailure.classify(error);
+    if (failure.stop) return false;
+    final unavailable = failure.transport;
+    if (unavailable) {
+      _failedTransportRoutes.add(attempts[failedAttemptIndex].route);
+    }
+    // Remember previous refusals across decoder boundaries. A proxy → direct
+    // → proxy sequence would otherwise repeat the first failed request.
+    bool alternateRoute() =>
+        state.server?.addonMedia == null &&
+        failedAttemptIndex + 1 < attempts.length &&
+        !_failedTransportRoutes.contains(
+          attempts[failedAttemptIndex + 1].route,
+        ) &&
+        next();
+    if (!unavailable && next()) return true;
     if (!_automaticStreamRefreshUsed &&
         state.item?.refreshStreams != null &&
-        isRecoverableStreamFailure(error)) {
+        failure.refresh) {
       _automaticStreamRefreshUsed = true;
       _retryPosition = position;
-      unawaited(_retry(refreshBudget: budget, onRefreshFailure: next));
+      unawaited(
+        _retry(
+          refreshBudget: budget,
+          onRefreshFailure: unavailable ? alternateRoute : next,
+        ),
+      );
       return true;
     }
-    return expired && next();
+    return unavailable && alternateRoute();
   }
 
   bool _tryNextPlaybackAttempt({
@@ -2105,20 +2217,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     PlaybackAttempt attempt,
     Object error,
   ) {
-    String description = redactMediaUrlsInText(
-      error.toString(),
-    ).replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (description.length > 320) {
-      description = '${description.substring(0, 317)}...';
-    }
-    final String failure = '${attempt.label}: $description';
-    debugPrint('Playback attempt failed: $failure');
-    return <String>[...failures, failure];
-  }
-
-  String _playbackFailureMessage(List<String> failures) {
-    if (failures.isEmpty) return 'All compatible playback attempts failed.';
-    return 'All compatible playback attempts failed.\n${failures.join('\n')}';
+    final reason = error is DecoderStartupFailure
+        ? 'initialization / ${error.name}'
+        : PlaybackFailure.classify(error).name;
+    final route = state.server?.addonMedia == null
+        ? attempt.label
+        : '${attempt.backend.name} / guarded media';
+    return <String>[...failures, '$route / $reason'];
   }
 
   void _watchEngineErrors(
@@ -2139,9 +2244,9 @@ class PlaybackController extends Notifier<PlaybackState> {
       engine.removeListener(listener);
       if (attempts.isEmpty) {
         state = state.copyWith(
-          error: PlayerError(
+          error: const PlayerError(
             title: 'Trailer failed',
-            message: description ?? 'The trailer failed to load.',
+            message: 'The trailer failed to load.',
             canRetry: true,
           ),
         );
@@ -2172,8 +2277,9 @@ class PlaybackController extends Notifier<PlaybackState> {
         clearEngine: true,
         loading: false,
         error: PlayerError(
-          title: 'Playback error',
-          message: _playbackFailureMessage(failures),
+          title: 'Playback unavailable',
+          message: PlaybackFailure.classify(error).message,
+          diagnostics: failures.join('\n'),
           canRetry: true,
         ),
       );
@@ -3719,7 +3825,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   bool _autoplayForSourceChange(PlayerEngine? current) {
-    return state.desiredPlaying || (current?.state.value.isPlaying ?? true);
+    return state.desiredPlaying || (current?.state.value.isPlaying ?? false);
   }
 
   void _persistCurrentStreamSelection() {
@@ -3753,14 +3859,21 @@ class PlaybackController extends Notifier<PlaybackState> {
     final MediaPlaybackItem? item = state.item;
     final PlayerEngine? current = state.engine;
     if (item == null) return;
+    _automaticStreamRefreshUsed = false;
     await _open(
       item: item,
       server: server,
       quality: _initialQuality(server),
-      position: _currentPositionFor(current),
+      position: current == null ? _retryPosition : _currentPositionFor(current),
       autoplay: _autoplayForSourceChange(current),
       clearVoiceover: true,
     );
+    if (!ref.mounted ||
+        !identical(state.item, item) ||
+        !identical(state.server, server) ||
+        state.error != null) {
+      return;
+    }
     _persistCurrentStreamSelection();
     _broadcastSourceChanged(userInitiated: true);
   }
@@ -3774,12 +3887,18 @@ class PlaybackController extends Notifier<PlaybackState> {
       item: item,
       server: server,
       quality: quality,
-      position: _currentPositionFor(current),
+      position: current == null ? _retryPosition : _currentPositionFor(current),
       autoplay: _autoplayForSourceChange(current),
       voiceover: state.voiceover,
       subtitle: state.subtitle,
       preserveAspectRatio: current?.state.value.aspectRatio,
     );
+    if (!ref.mounted ||
+        !identical(state.item, item) ||
+        !identical(state.server, server) ||
+        state.error != null) {
+      return;
+    }
     _persistCurrentStreamSelection();
   }
 
@@ -3798,7 +3917,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       item: item,
       server: server,
       quality: quality,
-      position: _currentPositionFor(current),
+      position: current == null ? _retryPosition : _currentPositionFor(current),
       autoplay: _autoplayForSourceChange(current),
       voiceover: state.voiceover,
       subtitle: state.subtitle,
@@ -3824,6 +3943,7 @@ class PlaybackController extends Notifier<PlaybackState> {
 
     final MediaServer voiceServer = MediaServer(
       id: currentServer.id,
+      portableSourceHint: currentServer.portableSourceHint,
       name: currentServer.name,
       sourceName: currentServer.sourceName,
       url: voiceUrl,
@@ -3845,11 +3965,17 @@ class PlaybackController extends Notifier<PlaybackState> {
       item: item,
       server: voiceServer,
       quality: _initialQuality(voiceServer),
-      position: _currentPositionFor(current),
+      position: current == null ? _retryPosition : _currentPositionFor(current),
       autoplay: _autoplayForSourceChange(current),
       voiceover: voiceover,
       subtitle: state.subtitle,
     );
+    if (!ref.mounted ||
+        !identical(state.item, item) ||
+        !identical(state.server, voiceServer) ||
+        state.error != null) {
+      return;
+    }
     _broadcastSourceChanged(userInitiated: true);
   }
 
@@ -3918,6 +4044,9 @@ class PlaybackController extends Notifier<PlaybackState> {
     final position = engine == null
         ? _retryPosition
         : _fallbackPositionFor(engine, requestedPosition: _retryPosition);
+    // Keep the last observed position even if refreshing the source fails
+    // after releasing the engine. The alternate source can still resume.
+    _retryPosition = position;
     final autoplay = state.desiredPlaying;
     final subtitle = state.subtitle;
     final voiceover = state.voiceover;
@@ -3931,6 +4060,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         Future<void>.sync(() async {
           state = state.copyWith(
             loading: true,
+            phase: PlaybackPhase.recovering,
             clearError: true,
             clearEngine: true,
           );
@@ -4010,7 +4140,9 @@ class PlaybackController extends Notifier<PlaybackState> {
               clearEngine: true,
               error: PlayerError(
                 title: 'Stream failed',
-                message: redactMediaUrlsInText(error.toString()),
+                message: PlaybackFailure.classify(error).message,
+                diagnostics:
+                    'refresh / ${PlaybackFailure.classify(error).name}',
                 canRetry: true,
               ),
             );
@@ -4653,6 +4785,12 @@ class PlaybackController extends Notifier<PlaybackState> {
       if (item.ignoreProgress || !ref.mounted) return;
 
       final PlayerEngineState engineState = engine.state.value;
+      final savedSource =
+          identical(state.item, item) && identical(state.engine, engine)
+          ? state.server?.portableSourceHint
+          : null;
+      final accountAtSave = ref.read(mirushinIdProvider);
+      final ownerAtSave = accountAtSave?.user?.id;
       _trackMaxObservedPosition(engine);
       final bool hasPendingSeekTarget =
           (_queuedSeekEngine == engine && _queuedSeekTarget != null) ||
@@ -4739,6 +4877,22 @@ class PlaybackController extends Notifier<PlaybackState> {
             mediaItem: _trackingMediaItem(item),
             persistCanonical: !atomicCheckpointCommitted,
           );
+      if (ref.mounted &&
+          ownerAtSave != null &&
+          accountAtSave?.user?.id == ownerAtSave &&
+          identical(ref.read(mirushinIdProvider), accountAtSave)) {
+        await accountAtSave?.recordPoint(
+          resumeKey(item.mediaType, item.externalIds),
+          engineCompleted
+              ? null
+              : (
+                  season: item.seasonNumber,
+                  part: item.episodeNumber,
+                  offset: savePosition,
+                ),
+          sourceHint: savedSource,
+        );
+      }
 
       if (!ref.mounted || !syncEnabled) return;
       await ref
@@ -4844,22 +4998,4 @@ MediaItem _trackingMediaItem(MediaPlaybackItem item) {
     episodeCount: item.episodeCount,
     statusLabel: item.mediaStatusLabel,
   );
-}
-
-/// Transport/link failures can benefit from a fresh URL; decoder errors cannot.
-bool isRecoverableStreamFailure(Object error) {
-  if (error is TimeoutException) return true;
-  final message = error.toString().toLowerCase();
-  return RegExp(r'\b(401|403|410)\b').hasMatch(message) ||
-      [
-        'expired',
-        'timed out',
-        'timeout',
-        'connection',
-        'socket',
-        'network',
-        'http error',
-        'failed to open',
-        'server returned',
-      ].any(message.contains);
 }

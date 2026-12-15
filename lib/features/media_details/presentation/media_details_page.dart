@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +15,8 @@ import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/content/catalog_text.dart';
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/widgets/adaptive_page.dart';
@@ -34,6 +38,7 @@ import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_reader_resume.dart';
 import '../../addons/application/universal_addons.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
+import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../addons/protocol/addon_protocol.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
@@ -42,6 +47,7 @@ import '../../downloads/domain/download_models.dart';
 import '../../library/application/local_library_provider.dart';
 import '../../library/presentation/anilist_progress_sync_notice.dart';
 import '../../library/presentation/local_library_editor.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../player/data/youtube_trailer_resolver.dart';
 import '../../player/domain/player_models.dart';
@@ -93,10 +99,38 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
       data: (MediaItem? item) => item,
       orElse: () => null,
     );
-    final MediaItem? baseItem = details ?? widget.initialItem;
-    final MediaItem? item = _withStickyTrailer(
-      baseItem == null ? null : localizedCatalogItem(ref, baseItem),
-    );
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final candidate =
+        details ?? (asyncDetails.isLoading ? widget.initialItem : null);
+    final baseItem = candidate != null && policy.allowsMedia(candidate)
+        ? candidate
+        : null;
+    MediaItem? presentation = baseItem;
+    final target = baseItem == null
+        ? null
+        : policy.alternateCatalogCover(baseItem);
+    if (baseItem != null && target != null) {
+      final alternate = ref
+          .watch(
+            alternateCatalogCoverProvider((
+              provider: target.provider,
+              id: target.id,
+              type: baseItem.type,
+            )),
+          )
+          .value;
+      if (alternate != null) {
+        presentation = policy.withAlternateCatalogCover(baseItem, alternate);
+      }
+    }
+    final designated =
+        baseItem != null && policy.isProviderDesignated(baseItem);
+    final MediaItem? item = presentation == null
+        ? null
+        : policy.forDisplay(
+            designated ? presentation : localizedCatalogItem(ref, presentation),
+            supportsBlur: true,
+          );
     final Widget pageState;
     if (item == null && asyncDetails.isLoading) {
       pageState = const SkeletonBox(
@@ -131,13 +165,25 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
         ),
       );
     } else {
+      // Only the original title may supply a trailer. Reclassification can
+      // happen while this same page remains mounted.
+      final hero = designated || item.posterUrl.isEmpty
+          ? item
+          : _withStickyTrailer(item)!;
       pageState = Column(
         key: ValueKey<String>('details-${item.id}'),
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          _DetailsHero(item: item),
+        children: [
+          _DetailsHero(
+            item: hero,
+            original: presentation!,
+            showLinks: !designated,
+          ),
           const SizedBox(height: AppSpacing.lg),
-          _DetailsBody(item: item),
+          _DetailsBody(
+            item: designated ? item : policy.forDisplay(hero),
+            designatedOriginal: designated ? baseItem : null,
+          ),
         ],
       );
     }
@@ -173,48 +219,170 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
   }
 }
 
-class _DetailsBody extends ConsumerWidget {
-  const _DetailsBody({required this.item});
+class _BibliographicDetails extends ConsumerWidget {
+  const _BibliographicDetails({required this.item});
 
   final MediaItem item;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogMode mode =
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final relations = <(String, String)>[];
+    if (item.sourceProvider == 'AniList' ||
+        item.sourceProvider == 'AniList Manga') {
+      for (final relation in item.seasons) {
+        final id = int.tryParse(relation.externalIds['anilist'] ?? '');
+        if (id == null || id <= 0) continue;
+        final key = 'anilist:$id';
+        final related = MediaItem.fromJson({
+          'id': key,
+          'type': 'anime',
+          'title': sanitizeCatalogText(relation.name),
+          'sourceProvider': 'AniList',
+          'externalIds': relation.externalIds,
+        });
+        if (related.title.isNotEmpty && policy.allowsMedia(related)) {
+          relations.add((key, related.title));
+        }
+      }
+    }
+    List<String> staff = const [];
+    final encoded = item.externalIds['anilist_staff'];
+    if (encoded != null && encoded.length <= 16000) {
+      try {
+        final decoded = jsonDecode(encoded);
+        if (decoded is List) {
+          staff = [
+            for (final entry in decoded.whereType<Map>().take(12))
+              if (entry['name'] case final String name when name.isNotEmpty)
+                [
+                  sanitizeCatalogText(name),
+                  if (entry['role'] case final String role when role.isNotEmpty)
+                    sanitizeCatalogText(role),
+                ].join(' · '),
+          ];
+        }
+      } on FormatException {
+        // Older cached metadata may not contain a staff list.
+      }
+    }
+    if (staff.isEmpty && relations.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xxl),
+      child: GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (staff.isNotEmpty) ...[
+              SectionHeader(title: context.t('Staff')),
+              for (final line in staff)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Text(
+                    line,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+            ],
+            if (relations.isNotEmpty) ...[
+              if (staff.isNotEmpty) const SizedBox(height: AppSpacing.md),
+              SectionHeader(title: context.t('Related works')),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  for (final (id, title) in relations)
+                    TextButton(
+                      onPressed: () =>
+                          context.push(AppRoutes.mediaDetailsPath(id)),
+                      child: Text(title),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailsBody extends ConsumerWidget {
+  const _DetailsBody({required this.item, this.designatedOriginal});
+
+  final MediaItem item;
+
+  // Keep the original for library actions and checked relations only.
+  // Display fields come from the same filtered projection as the hero.
+  final MediaItem? designatedOriginal;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode =
         catalogModeForMediaId(item.id) ?? ref.watch(catalogModeProvider);
-    final bool hasAniListInfo =
-        mode == CatalogMode.anilist &&
-        (item.externalIds['anilist_source'] != null ||
-            item.externalIds['anilist_studios'] != null ||
-            item.externalIds['anilist_tags'] != null ||
-            item.externalIds['anilist_format'] != null ||
-            item.externalIds['anilist_relation_type'] != null ||
-            item.externalIds['anilist_popularity'] != null ||
-            item.episodeCount != null ||
-            item.genres.isNotEmpty);
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final original = designatedOriginal;
+    final limited =
+        original != null && !policy.distribution.showsExtendedAdultDetails;
+    final allowSources = policy.allowsSources(original ?? item);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        _ActionPanel(item: item),
-        if (mode == CatalogMode.anilist && !isAniListManga(item))
+      children: [
+        _ActionPanel(
+          item: item,
+          original: original,
+          allowSources: allowSources,
+        ),
+        if (original != null &&
+            !allowSources &&
+            policy.allowsSelectedAddonSources(original))
+          if (isReadingMedia(original))
+            TextButton.icon(
+              key: const ValueKey('details-selected-reader-sources'),
+              onPressed: () => openLibraryAddonReader(context, original),
+              icon: const Icon(Icons.menu_book_outlined),
+              label: Text(context.t('Reading Sources')),
+            )
+          else if (policy.allowsClassifiedUserVideo(original))
+            TextButton.icon(
+              key: const ValueKey('details-classified-video-sources'),
+              onPressed: () =>
+                  showClassifiedLibraryVideoSources(context, original),
+              icon: const Icon(Icons.play_circle_outline),
+              label: Text(context.t('Choose Video Source')),
+            ),
+        if (original == null &&
+            mode == CatalogMode.anilist &&
+            !isAniListManga(item))
           AniListProgressSyncNotice(mediaId: item.id),
-        const SizedBox(height: AppSpacing.xl),
-        _OverviewPanel(item: item),
-        if (hasAniListInfo) ...<Widget>[
-          const SizedBox(height: AppSpacing.xxl),
-          _AniListInfoPanel(item: item),
+        if (item.overview.isNotEmpty || original == null) ...[
+          const SizedBox(height: AppSpacing.xl),
+          _OverviewPanel(
+            item: item,
+            showCatalogChips: original == null && mode != CatalogMode.anilist,
+          ),
         ],
-        FanartGallerySection(item: item),
-        if (item.type == MediaType.anime) ...<Widget>[
-          const SizedBox(height: AppSpacing.xxl),
-          _AnimeThemesPanel(item: item),
-        ],
-        if (int.tryParse(item.externalIds['anilist'] ?? '') case final int id)
-          _RelatedCatalog(key: ValueKey(id), id: id),
-        WatchOrderSection(item: item),
-        if (mode == CatalogMode.tmdb && item.seasons.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpacing.xxl),
-          _SeasonsPanel(item: item),
+        if (mode == CatalogMode.anilist || original != null)
+          _DetailsInfoPanel(
+            item: item,
+            limited: limited,
+            includeTitles: original != null && !limited,
+          ),
+        if (original != null && !limited) _BibliographicDetails(item: original),
+        if (original == null) ...[
+          if (policy.artworkFor(item) == ArtworkVisibility.normal)
+            FanartGallerySection(item: item),
+          if (item.type == MediaType.anime) ...[
+            const SizedBox(height: AppSpacing.xxl),
+            _AnimeThemesPanel(item: item),
+          ],
+          if (int.tryParse(item.externalIds['anilist'] ?? '') case final int id)
+            _RelatedCatalog(key: ValueKey(id), id: id),
+          WatchOrderSection(item: item),
+          if (mode == CatalogMode.tmdb && item.seasons.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xxl),
+            _SeasonsPanel(item: item),
+          ],
         ],
       ],
     );
@@ -432,6 +600,7 @@ class _RelatedCatalogState extends ConsumerState<_RelatedCatalog> {
     }
     final result = ref.watch(_relatedProvider(id));
     return result.when(
+      skipLoadingOnRefresh: false,
       loading: () => const LinearProgressIndicator(),
       error: (_, _) => TextButton.icon(
         onPressed: () => ref.invalidate(_relatedProvider(id)),
@@ -499,22 +668,20 @@ class _RelatedCatalogState extends ConsumerState<_RelatedCatalog> {
   }
 }
 
-class _OverviewPanel extends ConsumerWidget {
-  const _OverviewPanel({required this.item});
+class _OverviewPanel extends StatelessWidget {
+  const _OverviewPanel({required this.item, required this.showCatalogChips});
 
   final MediaItem item;
+  final bool showCatalogChips;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final CatalogMode mode =
-        catalogModeForMediaId(item.id) ?? ref.watch(catalogModeProvider);
+  Widget build(BuildContext context) {
     final List<Widget> chips = <Widget>[
-      if (mode != CatalogMode.anilist && item.sourceProvider.isNotEmpty)
+      if (showCatalogChips && item.sourceProvider.isNotEmpty)
         MetadataChip(label: item.sourceProvider),
-      if (mode != CatalogMode.anilist && item.externalIds['tmdb'] != null)
+      if (showCatalogChips && item.externalIds['tmdb'] != null)
         MetadataChip(label: 'TMDB ${item.externalIds['tmdb']}'),
-      if (mode != CatalogMode.anilist)
-        MetadataChip(label: context.t(item.type.labelKey)),
+      if (showCatalogChips) MetadataChip(label: context.t(item.type.labelKey)),
     ];
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 780),
@@ -531,8 +698,7 @@ class _OverviewPanel extends ConsumerWidget {
               children: chips,
             ),
           ],
-          if (mode != CatalogMode.anilist &&
-              item.genres.isNotEmpty) ...<Widget>[
+          if (showCatalogChips && item.genres.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.lg),
             Text(
               context.t('Genres'),
@@ -554,21 +720,28 @@ class _OverviewPanel extends ConsumerWidget {
   }
 }
 
-// AniList info panel
+// Shared catalog details
 
-class _AniListInfoPanel extends StatefulWidget {
-  const _AniListInfoPanel({required this.item});
+class _DetailsInfoPanel extends StatefulWidget {
+  const _DetailsInfoPanel({
+    required this.item,
+    required this.limited,
+    required this.includeTitles,
+  });
 
   final MediaItem item;
+  final bool limited;
+  final bool includeTitles;
 
   @override
-  State<_AniListInfoPanel> createState() => _AniListInfoPanelState();
+  State<_DetailsInfoPanel> createState() => _DetailsInfoPanelState();
 }
 
-class _AniListInfoPanelState extends State<_AniListInfoPanel> {
+class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
   bool _spoilersRevealed = false;
 
-  Map<String, String> get _ext => widget.item.externalIds;
+  Map<String, String> get _ext =>
+      widget.limited ? const {} : widget.item.externalIds;
 
   static String _fmtSource(String s) => switch (s.toUpperCase()) {
     'ORIGINAL' => 'Original',
@@ -596,8 +769,6 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
     _ => s,
   };
 
-  static String _fmtStatus(String s) => mediaStatusOrFallback(s);
-
   static String _fmtNum(String raw) {
     final int? n = int.tryParse(raw);
     if (n == null) return raw;
@@ -621,57 +792,75 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
     final String? popularity =
         _ext['anilist_popularity'] ?? _ext['mal_num_list_users'];
 
+    final status = widget.limited
+        ? ''
+        : humanReadableMediaStatus(widget.item.statusLabel);
+    final volumes = int.tryParse(_ext['volumes'] ?? '');
+    final language = widget.item.originalLanguage.trim().toUpperCase();
+    final titles = [
+      if (widget.includeTitles &&
+          widget.item.originalTitle.isNotEmpty &&
+          widget.item.originalTitle != widget.item.title)
+        ('Original Title', widget.item.originalTitle),
+      if (widget.includeTitles && widget.item.aliases.isNotEmpty)
+        ('Alternative titles', widget.item.aliases.join(' · ')),
+    ];
+
     // Info rows
-    final List<({IconData icon, String label, String value})> infoRows =
-        <({IconData icon, String label, String value})>[
-          if (episodeLabel.isNotEmpty)
-            (
-              icon: Icons.format_list_numbered_rounded,
-              label: isAniListManga(widget.item) ? 'Chapters' : 'Episodes',
-              value: episodeLabel,
-            ),
-          if (_ext['anilist_country'] != null)
-            (
-              icon: Icons.flag_outlined,
-              label: 'Origin',
-              value: mediaCountryLabel(_ext['anilist_country']!),
-            ),
-          if (source != null)
-            (
-              icon: Icons.auto_stories_outlined,
-              label: 'Source',
-              value: _fmtSource(source),
-            ),
-          if (_ext['anilist_season'] != null)
-            (
-              icon: Icons.wb_sunny_outlined,
-              label: 'Season',
-              value: [
-                context.t(_fmtSeason(_ext['anilist_season']!)),
-                if (_ext['anilist_season_year'] != null)
-                  _ext['anilist_season_year']!,
-              ].join(' '),
-            ),
-          if (widget.item.statusLabel.isNotEmpty &&
-              widget.item.statusLabel != 'AniList')
-            (
-              icon: Icons.live_tv_outlined,
-              label: 'Status',
-              value: _fmtStatus(widget.item.statusLabel),
-            ),
-          if (startDate != null)
-            (
-              icon: Icons.calendar_month_outlined,
-              label: 'Released',
-              value: startDate,
-            ),
-          if (endDate != null)
-            (
-              icon: Icons.event_available_outlined,
-              label: 'Ended',
-              value: endDate,
-            ),
-        ];
+    final infoRows = <({IconData icon, String label, String value})>[
+      if (episodeLabel.isNotEmpty)
+        (
+          icon: Icons.format_list_numbered_rounded,
+          label: isAniListManga(widget.item) ? 'Chapters' : 'Episodes',
+          value: episodeLabel,
+        ),
+      if (isAniListManga(widget.item) && volumes != null && volumes > 0)
+        (
+          icon: Icons.menu_book_outlined,
+          label: 'Volume count',
+          value: '$volumes',
+        ),
+      if ((widget.item.runtimeMinutes ?? 0) > 0)
+        (
+          icon: Icons.schedule_rounded,
+          label: 'Duration',
+          value: widget.item.durationLabel,
+        ),
+      if (_ext['anilist_country'] != null)
+        (
+          icon: Icons.flag_outlined,
+          label: 'Origin',
+          value: mediaCountryLabel(_ext['anilist_country']!),
+        ),
+      if (source != null)
+        (
+          icon: Icons.auto_stories_outlined,
+          label: 'Source',
+          value: _fmtSource(source),
+        ),
+      if (_ext['anilist_season'] != null)
+        (
+          icon: Icons.wb_sunny_outlined,
+          label: 'Season',
+          value: [
+            context.t(_fmtSeason(_ext['anilist_season']!)),
+            if (_ext['anilist_season_year'] != null)
+              _ext['anilist_season_year']!,
+          ].join(' '),
+        ),
+      if (widget.includeTitles && RegExp(r'^[A-Z]{2,3}$').hasMatch(language))
+        (icon: Icons.language_rounded, label: 'Language', value: language),
+      if (status.isNotEmpty)
+        (icon: Icons.live_tv_outlined, label: 'Status', value: status),
+      if (startDate != null)
+        (
+          icon: Icons.calendar_month_outlined,
+          label: 'Released',
+          value: startDate,
+        ),
+      if (endDate != null)
+        (icon: Icons.event_available_outlined, label: 'Ended', value: endDate),
+    ];
 
     // Studios / producers
     final List<({String name, bool isStudio})> studios =
@@ -726,7 +915,16 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
         .where((t) => t.spoiler)
         .toList(growable: false);
 
-    return GlassCard(
+    if (popularity == null &&
+        _ext['anilist_favourites'] == null &&
+        infoRows.isEmpty &&
+        widget.item.genres.isEmpty &&
+        tags.isEmpty &&
+        studios.isEmpty &&
+        titles.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final card = GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -893,8 +1091,18 @@ class _AniListInfoPanelState extends State<_AniListInfoPanel> {
                   .toList(),
             ),
           ],
+          for (final (label, value) in titles) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(context.t(label), style: tt.titleSmall),
+            const SizedBox(height: AppSpacing.xs),
+            Text(value, style: tt.bodyMedium),
+          ],
         ],
       ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xxl),
+      child: card,
     );
   }
 }
@@ -931,12 +1139,24 @@ class _AniListStat extends StatelessWidget {
 // Details hero
 
 class _DetailsHero extends ConsumerWidget {
-  const _DetailsHero({required this.item});
+  const _DetailsHero({
+    required this.item,
+    required this.original,
+    required this.showLinks,
+  });
 
   final MediaItem item;
+  final MediaItem original;
+  final bool showLinks;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final hasPoster = item.posterUrl.isNotEmpty;
+    final blurPoster = policy.artworkFor(original) == ArtworkVisibility.blurred;
+    final blurBackdrop =
+        policy.artworkFor(original, backdrop: true) ==
+        ArtworkVisibility.blurred;
     final bool forceCompact = ref.watch(
       settingsProvider.select((SettingsState settings) => settings.compactMode),
     );
@@ -957,7 +1177,7 @@ class _DetailsHero extends ConsumerWidget {
             (constraints.maxWidth - (AppSpacing.lg * 2))
                 .clamp(0.0, 820.0)
                 .toDouble();
-        final double compactTextWidth = item.posterUrl.isEmpty
+        final double compactTextWidth = !hasPoster
             ? compactCopyWidth
             : compactCopyWidth - compactPosterWidth - AppSpacing.md;
         final double compactTextScale =
@@ -985,7 +1205,7 @@ class _DetailsHero extends ConsumerWidget {
         final Widget backdropWithOverlay = Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            backdrop,
+            SensitiveArtworkBlur(enabled: blurBackdrop, child: backdrop),
             DecoratedBox(
               decoration: BoxDecoration(gradient: palette.heroOverlayGradient),
             ),
@@ -1011,7 +1231,7 @@ class _DetailsHero extends ConsumerWidget {
                   fit: StackFit.passthrough,
                   children: <Widget>[
                     Positioned.fill(
-                      child: item.backdropUrl.isEmpty
+                      child: item.backdropUrl.isEmpty || blurBackdrop
                           ? backdropWithOverlay
                           : Semantics(
                               button: true,
@@ -1028,6 +1248,7 @@ class _DetailsHero extends ConsumerWidget {
                                       context,
                                       imageUrl: item.backdropUrl,
                                       title: item.title,
+                                      media: original,
                                     ),
                                 child: backdropWithOverlay,
                               ),
@@ -1060,7 +1281,7 @@ class _DetailsHero extends ConsumerWidget {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: <Widget>[
-                                    MediaLinksButton(item: item),
+                                    if (showLinks) MediaLinksButton(item: item),
                                     AniListFavoriteButton(
                                       item: item,
                                       onImage: true,
@@ -1083,10 +1304,12 @@ class _DetailsHero extends ConsumerWidget {
                                   item: item,
                                   compact: true,
                                   compactTextScale: compactTextScale,
-                                  leading: item.posterUrl.isEmpty
+                                  leading: !hasPoster
                                       ? null
                                       : _PosterPreview(
                                           item: item,
+                                          original: original,
+                                          blurred: blurPoster,
                                           width: compactPosterWidth,
                                           height: compactPosterWidth * 1.5,
                                           radius: AppRadius.lg,
@@ -1095,7 +1318,11 @@ class _DetailsHero extends ConsumerWidget {
                               : Row(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: <Widget>[
-                                    _PosterPreview(item: item),
+                                    _PosterPreview(
+                                      item: item,
+                                      original: original,
+                                      blurred: blurPoster,
+                                    ),
                                     const SizedBox(width: AppSpacing.xxl),
                                     Expanded(child: _HeroCopy(item: item)),
                                   ],
@@ -1121,12 +1348,16 @@ void _goBackFromDetails(BuildContext context) {
 class _PosterPreview extends StatelessWidget {
   const _PosterPreview({
     required this.item,
+    required this.original,
+    required this.blurred,
     this.width = 160,
     this.height = 240,
     this.radius = AppRadius.xl,
   });
 
   final MediaItem item;
+  final MediaItem original;
+  final bool blurred;
   final double width;
   final double height;
   final double radius;
@@ -1135,10 +1366,11 @@ class _PosterPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
     final BorderRadius borderRadius = AppRadius.all(radius);
+    final Widget fallback = DecoratedBox(
+      decoration: BoxDecoration(gradient: palette.posterFallbackGradient),
+    );
     final Widget poster = item.posterUrl.isEmpty
-        ? DecoratedBox(
-            decoration: BoxDecoration(gradient: palette.posterFallbackGradient),
-          )
+        ? fallback
         : PosterImage(
             imageUrl: item.posterUrl,
             fit: BoxFit.cover,
@@ -1154,8 +1386,11 @@ class _PosterPreview extends StatelessWidget {
     return SizedBox(
       width: width,
       height: height,
-      child: item.posterUrl.isEmpty
-          ? ClipRRect(borderRadius: borderRadius, child: poster)
+      child: item.posterUrl.isEmpty || blurred
+          ? ClipRRect(
+              borderRadius: borderRadius,
+              child: SensitiveArtworkBlur(enabled: blurred, child: poster),
+            )
           : Semantics(
               button: true,
               label: context.t('View poster fullscreen'),
@@ -1175,6 +1410,7 @@ class _PosterPreview extends StatelessWidget {
                       height: height,
                     ),
                     title: item.title,
+                    media: original,
                   ),
                   child: poster,
                 ),
@@ -1376,9 +1612,15 @@ class _HeroCopy extends ConsumerWidget {
 // }
 
 class _ActionPanel extends ConsumerWidget {
-  const _ActionPanel({required this.item});
+  const _ActionPanel({
+    required this.item,
+    this.original,
+    this.allowSources = true,
+  });
 
   final MediaItem item;
+  final MediaItem? original;
+  final bool allowSources;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1406,7 +1648,8 @@ class _ActionPanel extends ConsumerWidget {
       mediaId: item.id,
     );
     final bool isAniListAnime = _isAniListAnime(item);
-    final bool canRead = isReadingMedia(item);
+    final bool readingMedia = isReadingMedia(item);
+    final bool canRead = allowSources && readingMedia;
     final hasDownloadedChapters =
         canRead &&
         ref
@@ -1417,10 +1660,12 @@ class _ActionPanel extends ConsumerWidget {
                   chapter.kind == DownloadKind.manga,
             );
     final bool canWatch =
+        allowSources &&
         !canRead &&
         (mode == CatalogMode.tmdb ||
             (mode == CatalogMode.anilist && isAniListAnime));
     final bool canPlayTrailer =
+        allowSources &&
         item.trailer?.isYouTube == true &&
         (item.trailer?.youtubeId.isNotEmpty ?? false);
     final bool canEditTracking =
@@ -1438,6 +1683,9 @@ class _ActionPanel extends ConsumerWidget {
     final resume = canRead
         ? ref.watch(libraryAddonReadingProvider(item.id)).value
         : null;
+    final addonPolicy = AddonContentPolicy.fromPolicy(
+      ref.watch(metadataContentPolicyProvider),
+    );
     final reader = resume == null
         ? null
         : ref
@@ -1447,7 +1695,7 @@ class _ActionPanel extends ConsumerWidget {
                 (addon) =>
                     addon.key == resume.addon &&
                     addon.canRead(resume.type) &&
-                    AddonContentPolicy.current.allows([addon.rating]),
+                    addonPolicy.allowsTransport([addon.rating]),
               )
               .firstOrNull;
 
@@ -1495,7 +1743,7 @@ class _ActionPanel extends ConsumerWidget {
               : null,
           icon: Icons.tune_rounded,
           label: context.t(
-            canRead && anilistEntry == null ? 'Add to Library' : 'Edit',
+            readingMedia && anilistEntry == null ? 'Add to Library' : 'Edit',
           ),
           style: _DetailsActionStyle.utility,
         ),
@@ -1516,7 +1764,7 @@ class _ActionPanel extends ConsumerWidget {
               }
             } else {
               await controller.addToLibrary(
-                item,
+                original ?? item,
                 status: result.status,
                 progress: libraryItem?.progress ?? 0,
               );
@@ -1829,7 +2077,9 @@ class _AnimeThemesPanelState extends ConsumerState<_AnimeThemesPanel> {
 
                   return Column(
                     children: <Widget>[
-                      for (final AnimeThemeInfo theme in anime.themes)
+                      for (final AnimeThemeInfo theme in anime.themes.where(
+                        (theme) => !theme.nsfw,
+                      ))
                         _AnimeThemeDetailTile(
                           theme: theme,
                           fallbackImageUrl: anime.imageUrl,

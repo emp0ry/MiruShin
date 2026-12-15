@@ -20,6 +20,17 @@ namespace flutter_inappwebview_plugin
     : plugin(plugin),
     ChannelDelegate(plugin->registrar->messenger(), InAppWebViewManager::METHOD_CHANNEL_NAME)
   {
+    windowClass_.lpszClassName = CustomPlatformView::CLASS_NAME;
+    windowClass_.lpfnWndProc = &DefWindowProc;
+    windowClass_.style |= CS_NOCLOSE;
+
+    RegisterClass(&windowClass_);
+  }
+
+  void InAppWebViewManager::initializeGraphics()
+  {
+    // Only a composited Flutter platform view needs DirectComposition.
+    // Ordinary windows and headless WebViews should not create its dispatcher.
     if (!rohelper_) {
       rohelper_ = std::make_unique<rx::RoHelper>(RO_INIT_SINGLETHREADED);
 
@@ -46,11 +57,6 @@ namespace flutter_inappwebview_plugin
       }
     }
 
-    windowClass_.lpszClassName = CustomPlatformView::CLASS_NAME;
-    windowClass_.lpfnWndProc = &DefWindowProc;
-    windowClass_.style |= CS_NOCLOSE;
-
-    RegisterClass(&windowClass_);
   }
 
   void InAppWebViewManager::HandleMethodCall(const flutter::MethodCall<flutter::EncodableValue>& method_call,
@@ -60,6 +66,7 @@ namespace flutter_inappwebview_plugin
     auto& methodName = method_call.method_name();
 
     if (string_equals(methodName, "createInAppWebView")) {
+      initializeGraphics();
       if (isSupported()) {
         createInAppWebView(arguments, std::move(result));
       }

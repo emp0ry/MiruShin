@@ -316,6 +316,10 @@ Future<OAuthCodeResult?> _obtainAuthCode({
     // system browser.
     final OAuthCodeListener listener = await startOAuthCodeListener(
       port: desktopPort!,
+      expectedState: expectedState,
+      expectedPath: desktopPort == AppConstants.malDesktopCallbackPort
+          ? '/token'
+          : null,
     );
     try {
       final bool launched = await launchUrl(

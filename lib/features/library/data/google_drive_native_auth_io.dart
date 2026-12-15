@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/tv_platform.dart';
 
 class GoogleDriveNativeAuthService {
@@ -17,7 +18,8 @@ class GoogleDriveNativeAuthService {
   static Future<void>? _initialization;
 
   static bool get isSupported =>
-      Platform.isIOS || (Platform.isAndroid && !TvPlatform.isAndroidTv);
+      !PrivateQa.isolated &&
+      (Platform.isIOS || (Platform.isAndroid && !TvPlatform.isAndroidTv));
 
   Future<String> signIn() async {
     _requireSupported();

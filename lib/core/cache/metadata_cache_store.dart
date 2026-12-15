@@ -137,6 +137,7 @@ class MetadataCacheStore {
   }
 
   Future<void> enforceCachePolicy() async {
+    if (maxAge == null && maxCacheBytes == null) return;
     final List<_MetadataCacheEntry> entries = await _cacheEntries()
       ..sort(
         (_MetadataCacheEntry left, _MetadataCacheEntry right) =>

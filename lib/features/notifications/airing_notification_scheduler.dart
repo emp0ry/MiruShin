@@ -9,6 +9,7 @@ import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../app/app_routes.dart';
+import '../../core/content/content_safety_policy.dart';
 import '../../core/utils/serial_async_executor.dart';
 import '../../shared/models/anilist_models.dart';
 import 'airing_notification_scope.dart';
@@ -57,6 +58,13 @@ class AiringNotificationScheduler {
         final entries =
             folders
                 .expand((folder) => folder.entries)
+                // A notification may outlive the account, session and age
+                // signal. Never put opt-in metadata on the lock screen.
+                .where(
+                  (entry) => const ContentSafetyPolicy(
+                    showMature: false,
+                  ).allowsRecommendation(entry.mediaItem),
+                )
                 .where((entry) => _shouldSchedule(entry, now, scope: scope))
                 .toList()
               ..sort((a, b) => a.airingAt!.compareTo(b.airingAt!));

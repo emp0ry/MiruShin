@@ -6,6 +6,7 @@ import '../../shared/models/media_item.dart';
 /// the next face in the cascade. Prioritizing their outlines resolves shared
 /// Han code points before the Japanese primary face.
 abstract final class AppFonts {
+  static const primary = 'Rubik';
   static const rounded = 'M PLUS Rounded 1c';
   static const mono = 'JetBrains Mono';
   static const emoji = 'Twemoji';
@@ -53,7 +54,24 @@ abstract final class AppFonts {
         ..._scripts,
       ];
     }
-    return const [rounded, emoji, 'Noto Sans JP', 'Noto Sans SC', ..._scripts];
+    if (language == 'ja') {
+      return const [
+        rounded,
+        emoji,
+        'Noto Sans JP',
+        primary,
+        'Noto Sans SC',
+        ..._scripts,
+      ];
+    }
+    return const [
+      primary,
+      emoji,
+      rounded,
+      'Noto Sans JP',
+      'Noto Sans SC',
+      ..._scripts,
+    ];
   }
 
   /// A title may have a known language even when the interface uses another.

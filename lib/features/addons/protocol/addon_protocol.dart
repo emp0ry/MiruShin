@@ -1,3 +1,5 @@
+import '../../../core/content/content_safety_policy.dart';
+import '../../../core/content/distribution_profile.dart';
 import '../data/addon_transport.dart';
 import 'addon_urls.dart';
 
@@ -11,22 +13,23 @@ List<String> _strings(Object? value) => value is List
     ? value.whereType<String>().where(safeAddonRouteValue).take(200).toList()
     : const [];
 
-enum AddonRating { general, teen, mature, explicit, unknown, prohibited }
+typedef AddonRating = ContentRating;
 
 class AddonContentPolicy {
-  const AddonContentPolicy({this.storeEdition = false});
-
-  final bool storeEdition;
-
-  static const current = AddonContentPolicy(
-    storeEdition: String.fromEnvironment('MIRUSHIN_EDITION') == 'store',
+  const AddonContentPolicy.fromPolicy(this._policy);
+  static const current = AddonContentPolicy.fromPolicy(
+    ContentSafetyPolicy.current,
   );
+  final ContentSafetyPolicy _policy;
+  DistributionProfile get distribution => _policy.distribution;
+  bool allows(Iterable<AddonRating> levels) =>
+      levels.every(_policy.allowsAddonClaim);
 
-  bool allows(Iterable<AddonRating> levels) => levels.every(
-    (AddonRating level) => storeEdition
-        ? level == AddonRating.general || level == AddonRating.teen
-        : level != AddonRating.prohibited,
-  );
+  // Manifest and stream labels describe optional transport capabilities.
+  // A catalog card or playback still requires eligible title metadata.
+  bool allowsTransport(Iterable<AddonRating> labels) =>
+      allows(labels.where((level) => level != AddonRating.unknown)) &&
+      (!_policy.storeEdition || !labels.contains(AddonRating.unknown));
 
   static AddonRating rating(Object? value) => AddonRating.values.firstWhere(
     (AddonRating rating) => rating.name == value,
@@ -130,6 +133,8 @@ class StremioManifest {
   final List<Object?> _resources;
   final AddonJson _hints;
 
+  bool get adult => _hints['adult'] == true;
+  bool get p2p => _hints['p2p'] == true;
   bool get configurationRequired => _hints['configurationRequired'] == true;
   bool get configurable =>
       configurationRequired || _hints['configurable'] == true;

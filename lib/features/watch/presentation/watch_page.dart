@@ -18,7 +18,6 @@ import '../../../app/router.dart' show PlayerRouteArgs;
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
@@ -26,7 +25,6 @@ import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
-import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_display_priority.dart';
@@ -39,7 +37,10 @@ import '../../addons/domain/sora_models.dart';
 import '../../addons/domain/sora_parsers.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
+import '../../addons/presentation/network_source_row.dart';
 import '../../addons/presentation/source_selection_widgets.dart';
+import '../../addons/presentation/stream_ready_sheet.dart';
+import '../../addons/protocol/addon_protocol.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../downloads/application/download_episode_availability.dart';
@@ -47,6 +48,7 @@ import '../../downloads/application/downloads_provider.dart';
 import '../../downloads/domain/download_models.dart';
 import '../../library/application/episode_progress_provider.dart';
 import '../../library/application/local_library_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/domain/anime_episode_metadata.dart';
 import '../../metadata/domain/tmdb_episode_metadata.dart';
@@ -850,7 +852,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     const Duration startPosition = Duration.zero;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _lastItem == null || _session == null) {
+      if (!mounted ||
+          _lastItem == null ||
+          _session == null ||
+          !ref.read(metadataContentPolicyProvider).allowsSources(_lastItem!)) {
         if (transitionId != null) {
           _failOnlineAdvance(transitionId, 'route-context-unavailable');
         }
@@ -1737,7 +1742,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
             color: Colors.transparent,
             shadowColor: Colors.transparent,
             surfaceTintColor: Colors.transparent,
-            child: _StreamReadySheet(
+            child: StreamReadySheet(
               bundle: bundle,
               onPlay: (NormalizedStreamBundle selected) {
                 Navigator.of(sheetContext).pop();
@@ -1789,9 +1794,19 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
     // When the stored ID is stale/wrong and returns 404, fall back to a title
     // search so we can resolve the correct TVDB ID and load season data.
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final initial = widget.initialItem;
+    // TMDB list responses lack regional certifications. The detail request
+    // can reject a title that looked general in search or in a cached rail.
+    final allowedInitial =
+        initial != null &&
+            !widget.id.startsWith('tmdb:') &&
+            policy.allowsSources(initial)
+        ? initial
+        : null;
     final bool primaryFailed = asyncDetails.hasValue && primaryDetails == null;
     final String fallbackTitle = primaryFailed
-        ? (widget.initialItem?.title ?? '')
+        ? (allowedInitial?.title ?? '')
         : '';
     final AsyncValue<MediaItem?> asyncFallback = ref.watch(
       _titleFallbackDetailsProvider(
@@ -1807,7 +1822,20 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     );
 
     final MediaItem? details = primaryDetails ?? fallbackDetails;
-    final MediaItem? item = details ?? widget.initialItem;
+    final candidate = details ?? allowedInitial;
+    final MediaItem? item = candidate != null && policy.allowsSources(candidate)
+        ? policy.forDisplay(candidate)
+        : null;
+    if ((candidate ?? initial ?? _lastItem) != null && item == null) {
+      return NeutralPlaceholder(
+        title: context.t('Details unavailable'),
+        message: context.t(
+          'Try loading this title again or return to Discovery.',
+        ),
+        height: 360,
+        icon: Icons.info_outline_rounded,
+      );
+    }
     if (item != null && isReadingMedia(item)) {
       return LibraryAddonReadingSourcesPage(item: item);
     }
@@ -1941,7 +1969,11 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                       KeyedSubtree(
                         key: _episodeKey,
                         child: LibraryAddonEpisodePicker(
-                          key: ValueKey((item.id, _networkSource!.addonKey)),
+                          key: ValueKey((
+                            item.id,
+                            _networkSource!.addonKey,
+                            _networkSource!.match?.media.id,
+                          )),
                           item: item,
                           source: _networkSource!,
                           initialSeason: session.seasonNumber,
@@ -2449,6 +2481,9 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
     final network = compatibleLibraryVideoAddons(
       widget.networkItem,
       networkState.value ?? const [],
+      policy: AddonContentPolicy.fromPolicy(
+        ref.watch(metadataContentPolicyProvider),
+      ),
     );
     _debugSourceSearchItem(languageCodes);
 
@@ -2484,14 +2519,14 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
         : relatedAnimeAddonEntries(widget.networkItem);
     final sourceRows = orderAddonEntries<Widget>({
       for (final addon in network)
-        'network:${addon.key}': SourceSelectionTile(
+        'network:${addon.key}': NetworkSourceRow(
+          key: ValueKey((addon.key, addon.url, widget.networkItem.id)),
+          addon: addon,
+          item: widget.networkItem,
           selected: widget.networkSource?.addonKey == addon.key,
-          onTap: () =>
-              widget.onNetworkSourcePicked(LibraryVideoSource(addon.key)),
-          child: ListTile(
-            leading: const Icon(Icons.extension_outlined),
-            title: Text(addon.manifest.name),
-            trailing: const Icon(Icons.chevron_right_rounded),
+          selectedId: widget.networkSource?.match?.media.id,
+          onPick: (match) => widget.onNetworkSourcePicked(
+            LibraryVideoSource(addon.key, match: match),
           ),
         ),
       for (final addon in enabledAddons)
@@ -2735,7 +2770,7 @@ class _AddonSearchRow extends ConsumerWidget {
     return async.when(
       loading: () => Row(
         children: <Widget>[
-          _AddonLogo(url: addon.manifest.iconUrl),
+          AddonLogo(url: addon.manifest.iconUrl),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
@@ -2803,108 +2838,12 @@ class _AddonEmptyRow extends StatelessWidget {
   final ValueChanged<String> onCustomSearch;
 
   @override
-  Widget build(BuildContext context) => _AddonSearchHeader(
+  Widget build(BuildContext context) => AddonSearchHeader(
     name: addonName,
     iconUrl: iconUrl,
     onSearch: onCustomSearch,
     status: error ?? context.t('No results'),
   );
-}
-
-class _AddonSearchHeader extends StatefulWidget {
-  const _AddonSearchHeader({
-    required this.name,
-    required this.iconUrl,
-    required this.onSearch,
-    this.status,
-  });
-  final String name;
-  final String iconUrl;
-  final ValueChanged<String> onSearch;
-  final String? status;
-
-  @override
-  State<_AddonSearchHeader> createState() => _AddonSearchHeaderState();
-}
-
-class _AddonSearchHeaderState extends State<_AddonSearchHeader> {
-  final _controller = TextEditingController();
-  bool _editing = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final query = _controller.text.trim();
-    if (query.isEmpty) return;
-    setState(() => _editing = false);
-    widget.onSearch(query);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        _AddonLogo(url: widget.iconUrl),
-        const SizedBox(width: AppSpacing.sm),
-        if (_editing) ...[
-          Expanded(
-            child: TvTextFieldFocus(
-              releaseHorizontal: true,
-              child: TextField(
-                autofocus: true,
-                controller: _controller,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: context.t('Custom search…'),
-                  isDense: true,
-                ),
-                onSubmitted: (_) => _submit(),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: context.t('Search'),
-            icon: const Icon(Icons.search_rounded, size: 20),
-            onPressed: _submit,
-          ),
-          IconButton(
-            tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
-            icon: const Icon(Icons.close_rounded, size: 20),
-            onPressed: () {
-              _controller.clear();
-              setState(() => _editing = false);
-            },
-          ),
-        ] else ...[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(widget.name, style: theme.textTheme.titleSmall),
-                if (widget.status case final String status)
-                  Text(
-                    status,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          TextButton.icon(
-            onPressed: () => setState(() => _editing = true),
-            icon: const Icon(Icons.manage_search_rounded, size: 18),
-            label: Text(context.t('Custom Search')),
-          ),
-        ],
-      ],
-    );
-  }
 }
 
 class _AddonGroup extends StatelessWidget {
@@ -2939,15 +2878,18 @@ class _AddonGroup extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        _AddonSearchHeader(
+        AddonSearchHeader(
           name: addonName,
           iconUrl: iconUrl,
           onSearch: onCustomSearch,
         ),
         const SizedBox(height: AppSpacing.sm),
         ...visible.map(
-          (SoraSearchResult result) => _SourceResultTile(
-            result: result,
+          (SoraSearchResult result) => SourceResultTile(
+            title: result.title,
+            image: result.image,
+            score: result.score,
+            languageCode: result.languageCode,
             selected: selectedHref == result.href,
             onTap: () => onResultTapped(result),
           ),
@@ -2969,201 +2911,6 @@ class _AddonGroup extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _AddonLogo extends StatelessWidget {
-  const _AddonLogo({required this.url});
-
-  static const double _size = 28;
-
-  final String url;
-
-  @override
-  Widget build(BuildContext context) {
-    final Widget fallback = Container(
-      width: _size,
-      height: _size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
-      ),
-      child: Icon(Icons.extension_rounded, size: _size * 0.48),
-    );
-    if (url.trim().isEmpty) {
-      return fallback;
-    }
-    return ClipOval(
-      child: CachedNetworkImage(
-        imageUrl: url,
-        width: _size,
-        height: _size,
-        fit: BoxFit.cover,
-        placeholder: (BuildContext context, String url) => fallback,
-        errorWidget: (BuildContext context, String url, Object error) =>
-            fallback,
-      ),
-    );
-  }
-}
-
-class _SourceResultTile extends StatelessWidget {
-  const _SourceResultTile({
-    required this.result,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final SoraSearchResult result;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: SourceSelectionTile(
-        selected: selected,
-        onTap: onTap,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final bool narrow =
-                constraints.maxWidth <
-                360 * MediaQuery.textScalerOf(context).scale(14) / 14;
-            final badge = _ScoreBadge(
-              score: result.score,
-              languageCode: result.languageCode,
-            );
-            final scheme = Theme.of(context).colorScheme;
-            return Row(
-              children: [
-                ClipRRect(
-                  borderRadius: AppRadius.all(AppRadius.md),
-                  child: SizedBox(
-                    width: narrow ? 60 : 72,
-                    height: narrow ? 42 : 48,
-                    child: result.image.isEmpty
-                        ? _ThumbnailFallback(title: result.title)
-                        : CachedNetworkImage(
-                            imageUrl: result.image,
-                            fit: BoxFit.cover,
-                            errorWidget: (context, url, err) =>
-                                _ThumbnailFallback(title: result.title),
-                          ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        result.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      if (narrow) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        badge,
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                if (!narrow) ...[badge, const SizedBox(width: AppSpacing.sm)],
-                Icon(
-                  selected
-                      ? Icons.check_circle_rounded
-                      : Icons.chevron_right_rounded,
-                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
-                  size: 20,
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _ScoreBadge extends StatelessWidget {
-  const _ScoreBadge({required this.score, required this.languageCode});
-
-  final double score;
-  final String languageCode;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final strong = score >= 0.8;
-    final color = strong ? scheme.primary : scheme.onSurfaceVariant;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: 2,
-      ),
-      decoration: BoxDecoration(
-        color: strong
-            ? color.withValues(alpha: 0.12)
-            : scheme.surfaceContainerHighest,
-        borderRadius: AppRadius.all(AppRadius.sm),
-      ),
-      child: Text(
-        '${_languageFlag(languageCode)} ${(score * 100).round()}%'.trim(),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: color,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
-String _languageFlag(String languageCode) {
-  final String countryCode = switch (languageCode.toLowerCase()) {
-    'ja' => 'JP',
-    'ru' => 'RU',
-    'en' => 'US',
-    _ => '',
-  };
-  if (countryCode.isEmpty) return '';
-  const int base = 0x1F1E6;
-  return String.fromCharCodes(
-    countryCode.codeUnits.map((int unit) => base + unit - 65),
-  );
-}
-
-class _ThumbnailFallback extends StatelessWidget {
-  const _ThumbnailFallback({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            scheme.primary.withValues(alpha: 0.18),
-            scheme.secondary.withValues(alpha: 0.12),
-          ],
-        ),
-      ),
-      child: Center(
-        child: Text(
-          title.isNotEmpty ? title[0].toUpperCase() : '?',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            color: scheme.primary,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
     );
   }
 }
@@ -3953,7 +3700,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               color: Colors.transparent,
               shadowColor: Colors.transparent,
               surfaceTintColor: Colors.transparent,
-              child: _StreamReadySheet(
+              child: StreamReadySheet(
                 bundle: bundle,
                 actionLabel: context.t('Download'),
                 actionIcon: Icons.download_rounded,
@@ -4280,230 +4027,6 @@ class _StreamResolvingStatus extends StatelessWidget {
     );
   }
 }
-
-// Choose stream sheet
-
-class _StreamReadySheet extends StatefulWidget {
-  const _StreamReadySheet({
-    required this.bundle,
-    required this.onPlay,
-    this.actionLabel,
-    this.actionIcon = Icons.play_arrow_rounded,
-  });
-
-  final NormalizedStreamBundle bundle;
-  final ValueChanged<NormalizedStreamBundle> onPlay;
-  final String? actionLabel;
-  final IconData actionIcon;
-
-  @override
-  State<_StreamReadySheet> createState() => _StreamReadySheetState();
-}
-
-class _StreamReadySheetState extends State<_StreamReadySheet> {
-  late int _selectedIndex;
-  late int _selectedVoiceOverIndex;
-  late int _selectedQualityIndex;
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedIndex = widget.bundle.availableServers.indexWhere(
-      (NormalizedServer s) => s.id == widget.bundle.selectedServer.id,
-    );
-    if (_selectedIndex < 0) _selectedIndex = 0;
-    _selectedVoiceOverIndex = widget.bundle.availableVoiceOvers.indexWhere(
-      (NormalizedVoiceOver v) => v.id == widget.bundle.selectedVoiceOver?.id,
-    );
-    if (_selectedVoiceOverIndex < 0) _selectedVoiceOverIndex = 0;
-    _selectedQualityIndex = _initialQualityIndex;
-  }
-
-  int get _initialQualityIndex {
-    final List<NormalizedServer> servers = widget.bundle.availableServers;
-    if (servers.isEmpty || _selectedIndex >= servers.length) return 0;
-    final List<NormalizedQuality> qualities = servers[_selectedIndex].qualities;
-    final String? selectedLabel = widget.bundle.selectedQuality?.label;
-    final int index = qualities.indexWhere(
-      (NormalizedQuality q) => q.label == selectedLabel,
-    );
-    return index < 0 ? 0 : index;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    final List<NormalizedServer> servers = widget.bundle.availableServers;
-    final List<NormalizedVoiceOver> voiceovers =
-        widget.bundle.availableVoiceOvers;
-    final NormalizedServer? selectedServer = servers.isEmpty
-        ? null
-        : servers[_selectedIndex];
-    final List<NormalizedQuality> qualities =
-        selectedServer?.qualities ?? const <NormalizedQuality>[];
-
-    return Container(
-      margin: const EdgeInsets.all(AppSpacing.lg),
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      decoration: BoxDecoration(
-        color: palette.surfaceColor,
-        borderRadius: AppRadius.all(AppRadius.xxl),
-        border: Border.all(color: palette.borderColor),
-      ),
-      child: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  const Icon(Icons.play_circle_outline_rounded),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Text(
-                      context.t('Choose Stream'),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-              if (servers.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpacing.lg),
-                if (servers.length > 1) ...<Widget>[
-                  const SizedBox(height: AppSpacing.sm),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: <Widget>[
-                      for (int i = 0; i < servers.length; i++)
-                        ChoiceChip(
-                          label: Text(servers[i].title),
-                          selected: _selectedIndex == i,
-                          onSelected: (_) => setState(() {
-                            _selectedIndex = i;
-                            _selectedQualityIndex = 0;
-                          }),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-                if (qualities.length > 1) ...<Widget>[
-                  Text(
-                    context.t('Quality'),
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: <Widget>[
-                      for (int i = 0; i < qualities.length; i++)
-                        ChoiceChip(
-                          label: Text(qualities[i].label),
-                          selected: _selectedQualityIndex == i,
-                          onSelected: (_) =>
-                              setState(() => _selectedQualityIndex = i),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-                if (voiceovers.length > 1) ...<Widget>[
-                  Text(
-                    context.t('Soundtrack'),
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: <Widget>[
-                      for (int i = 0; i < voiceovers.length; i++)
-                        ChoiceChip(
-                          label: Text(voiceovers[i].label),
-                          selected: _selectedVoiceOverIndex == i,
-                          onSelected: (_) =>
-                              setState(() => _selectedVoiceOverIndex = i),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-                // Container(
-                //   padding: const EdgeInsets.all(AppSpacing.md),
-                //   decoration: BoxDecoration(
-                //     color: palette.surfaceSoftColor,
-                //     borderRadius: AppRadius.all(AppRadius.lg),
-                //     border: Border.all(color: palette.borderColor),
-                //   ),
-                //   child: Column(
-                //     crossAxisAlignment: CrossAxisAlignment.start,
-                //     children: <Widget>[
-                //       if (widget.bundle.selectedVoiceOver != null &&
-                //           voiceovers.length <= 1)
-                //         Text(
-                //           '${context.t('Soundtrack')}: ${widget.bundle.selectedVoiceOver!.label}',
-                //           style: Theme.of(context).textTheme.bodySmall,
-                //         ),
-                //       Text(
-                //         servers[_selectedIndex].streamUrl,
-                //         maxLines: 2,
-                //         overflow: TextOverflow.ellipsis,
-                //         style: Theme.of(context).textTheme.bodySmall,
-                //       ),
-                //     ],
-                //   ),
-                // ),
-                const SizedBox(height: AppSpacing.xl),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      NormalizedStreamBundle selected = widget.bundle
-                          .withServer(servers[_selectedIndex]);
-                      if (qualities.isNotEmpty) {
-                        final int qualityIndex =
-                            _selectedQualityIndex < qualities.length
-                            ? _selectedQualityIndex
-                            : 0;
-                        selected = selected.withQuality(
-                          qualities[qualityIndex],
-                        );
-                      }
-                      if (voiceovers.length > 1) {
-                        selected = selected.withVoiceOver(
-                          voiceovers[_selectedVoiceOverIndex],
-                        );
-                      }
-                      widget.onPlay(selected);
-                    },
-                    icon: Icon(widget.actionIcon),
-                    label: Text(widget.actionLabel ?? context.t('Play')),
-                  ),
-                ),
-              ] else ...<Widget>[
-                const SizedBox(height: AppSpacing.lg),
-                Text(
-                  context.t('No streams available for this source.'),
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// Error banner
 
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.message, this.onRetry});

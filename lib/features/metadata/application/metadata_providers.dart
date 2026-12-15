@@ -4,12 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/cache/metadata_cache_store.dart';
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/network/anilist_request_scheduler.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/application/catalog_status.dart';
 import '../../library/application/canonical_library_repository.dart';
+import '../../library/application/local_library_provider.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
@@ -25,6 +27,7 @@ import '../domain/metadata_provider.dart';
 import '../domain/tmdb_episode_metadata.dart';
 import 'media_catalog.dart';
 import 'metadata_cache_provider.dart';
+import 'metadata_content_policy.dart';
 
 export 'media_catalog.dart' show BoardRails;
 
@@ -37,7 +40,6 @@ final tmdbProviderProvider = Provider<TmdbMetadataProvider?>((Ref ref) {
         settings.effectiveTmdbReadAccessToken,
         settings.effectiveTmdbLanguage,
         settings.tmdbRegion,
-        settings.tmdbShowAdultContent,
       ),
     ),
   );
@@ -49,14 +51,15 @@ final tmdbProviderProvider = Provider<TmdbMetadataProvider?>((Ref ref) {
     readAccessToken: settings.effectiveTmdbReadAccessToken,
     language: settings.effectiveTmdbLanguage,
     region: settings.tmdbRegion,
-    includeAdult: settings.tmdbShowAdultContent,
+    policy: ref.watch(metadataContentPolicyProvider),
   );
 });
 
 // Shikimori
 
 bool isAniListManga(MediaItem item) {
-  return item.externalIds['anilist_type'] == 'MANGA' ||
+  return item.type == MediaType.manga ||
+      item.externalIds['anilist_type'] == 'MANGA' ||
       item.id.toLowerCase().startsWith('anilist:manga:');
 }
 
@@ -83,13 +86,70 @@ final _shikimoriRussianDetailsProvider = FutureProvider.autoDispose
           );
     });
 
-MediaItem localizedCatalogItem(WidgetRef ref, MediaItem item) {
-  final bool wantsRussian =
-      (catalogModeForMediaId(item.id) ?? ref.watch(catalogModeProvider)) ==
-          CatalogMode.anilist &&
-      ref.watch(aniListEffectiveTitleLanguageProvider) == 'RUSSIAN';
-  if (!wantsRussian) return item;
+final _cardRussianTitle = FutureProvider.autoDispose
+    .family<String?, ({int mal, bool manga})>((ref, key) async {
+      final client = ref.watch(shikimoriClientProvider);
+      final result = key.manga
+          ? await client.batchRussianMangaTitles([key.mal])
+          : await client.batchRussianTitles([key.mal]);
+      return result[key.mal];
+    });
+
+/// Resolve only the presentation string. Edits and navigation keep the
+/// canonical item, and a translated value must pass the current display policy.
+String localizedCatalogTitle(
+  WidgetRef ref,
+  MediaItem item, {
+  String? fallback,
+}) {
+  if (item.type != MediaType.anime && item.type != MediaType.manga ||
+      !item.id.startsWith('anilist:') && !item.id.startsWith('mal:')) {
+    return fallback ?? item.title;
+  }
+  final policy = ref.watch(metadataContentPolicyProvider);
+  if (!policy.allowsMedia(item) || policy.isProviderDesignated(item)) {
+    return policy.forDisplay(item).title;
+  }
+  final display = localizedCatalogItem(ref, item, titleOnly: true);
+  final title = policy.forDisplay(display).title;
+  if (fallback == null || fallback == item.title) return title;
+  return item.title.isEmpty
+      ? fallback
+      : fallback.replaceFirst(item.title, title);
+}
+
+MediaItem localizedCatalogItem(
+  WidgetRef ref,
+  MediaItem item, {
+  bool titleOnly = false,
+}) {
+  if (item.type != MediaType.anime && item.type != MediaType.manga) return item;
+  if (!item.id.startsWith('anilist:') && !item.id.startsWith('mal:')) {
+    return item;
+  }
   final int malId = int.tryParse(item.externalIds['mal'] ?? '') ?? 0;
+  final language = ref.watch(aniListEffectiveTitleLanguageProvider);
+  if (language != 'RUSSIAN') {
+    // A persisted item can still carry a previous display translation.
+    final field = switch (language) {
+      'ENGLISH' => 'anilist_title_english',
+      'NATIVE' => 'anilist_title_native',
+      'ROMAJI' => 'anilist_title_romaji',
+      _ => null,
+    };
+    final original = field == null ? null : item.externalIds[field];
+    return original == null ? item : item.withTranslatedTitle(original);
+  }
+  if (malId <= 0) return item;
+  if (titleOnly) {
+    final manga = isAniListManga(item);
+    final title =
+        ref.watch(_cardRussianTitle((mal: malId, manga: manga))).value ??
+        ref
+            .read(shikimoriClientProvider)
+            .cachedRussianTitle(malId, isManga: manga);
+    return title == null ? item : item.withTranslatedTitle(title);
+  }
   // Prefer stable source aliases so accepting the translated item does not
   // trigger another request for its newly translated display title.
   final List<String> queries = <String>{
@@ -110,10 +170,11 @@ MediaItem localizedCatalogItem(WidgetRef ref, MediaItem item) {
       )
       .value;
   if (russian == null) return item;
-  return item.copyWith(
-    title: russian.title.isEmpty ? null : russian.title,
-    overview: russian.description.isEmpty ? null : russian.description,
-  );
+  return item
+      .withTranslatedTitle(russian.title)
+      .copyWith(
+        overview: russian.description.isEmpty ? null : russian.description,
+      );
 }
 
 final shikimoriClientProvider = Provider<ShikimoriClient>(
@@ -133,15 +194,14 @@ final anilistApiClientProvider = Provider<AniListApiClient>((Ref ref) {
   return AniListApiClient(
     accessToken: token.isEmpty ? null : token,
     titleLanguage: ref.watch(aniListEffectiveTitleLanguageProvider),
-    showAdultContent: ref.watch(aniListEffectiveAdultContentProvider),
+    policy: ref.watch(metadataContentPolicyProvider),
     shikimori: ref.watch(shikimoriClientProvider),
   );
 });
 
-final _animeEpisodeMetadataClientProvider =
-    Provider<AnimeEpisodeMetadataClient>(
-      (Ref ref) => AnimeEpisodeMetadataClient(),
-    );
+final animeEpisodeMetadataClientProvider = Provider<AnimeEpisodeMetadataClient>(
+  (Ref ref) => AnimeEpisodeMetadataClient(),
+);
 
 /// Public MAL reads can use an existing OAuth session or an app client ID.
 final malCatalogClientProvider = Provider<MalApiClient?>((ref) {
@@ -162,7 +222,7 @@ final malCatalogClientProvider = Provider<MalApiClient?>((ref) {
   return MalApiClient(
     accessToken: token,
     catalogClientId: token.isEmpty ? customId : '',
-    includeAdultCatalog: ref.watch(aniListEffectiveAdultContentProvider),
+    policy: ref.watch(metadataContentPolicyProvider),
     onRefreshToken: token.isEmpty
         ? null
         : ref.read(settingsProvider.notifier).refreshMalToken,
@@ -182,9 +242,9 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         settings.effectiveTmdbReadAccessToken,
         settings.effectiveTmdbLanguage,
         settings.tmdbRegion,
-        settings.tmdbShowAdultContent,
         settings.anilistAccessToken,
         settings.anilistViewerId,
+        settings.malViewerId,
       ),
     ),
   );
@@ -192,9 +252,8 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
   final String aniListTitleLanguage = ref.watch(
     aniListEffectiveTitleLanguageProvider,
   );
-  final bool aniListAdultContent = ref.watch(
-    aniListEffectiveAdultContentProvider,
-  );
+  final policy = ref.watch(metadataContentPolicyProvider);
+  final bool aniListAdultContent = policy.allowsAniListAdult;
   CatalogOfflineCallback offlineCallback(CatalogMode mode, String sourceName) {
     return (
       Object error, {
@@ -224,7 +283,7 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         tmdb: tmdb,
         cache: cache,
         cacheScope:
-            'tmdb.${settings.effectiveTmdbLanguage}.${settings.tmdbRegion}.${settings.tmdbShowAdultContent ? 'adult' : 'safe'}',
+            'tmdb.${settings.effectiveTmdbLanguage}.${settings.tmdbRegion}.${policy.allowsTmdbAdult}.${policy.allowsMature}.${policy.allowsAdultCatalog}.v5',
         onOffline: offlineCallback(CatalogMode.tmdb, 'TMDB'),
         onOnline: onlineCallback(CatalogMode.tmdb),
       ),
@@ -243,12 +302,12 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         receiveTimeout: const Duration(seconds: 6),
         retryTimeoutReads: false,
         titleLanguage: aniListTitleLanguage,
-        showAdultContent: aniListAdultContent,
+        policy: policy,
         shikimori: ref.watch(shikimoriClientProvider),
       ),
       cache: cache,
       cacheScope:
-          'anilist.$aniListTitleLanguage.${aniListAdultContent ? 'adult' : 'safe'}',
+          'anilist.$aniListTitleLanguage.$aniListAdultContent.${policy.allowsMalGrayMetadata}.${policy.allowsMature}.${policy.allowsAdultCatalog}.${settings.anilistViewerId ?? "guest"}.${settings.malViewerId ?? "public"}.v7',
       tmdb: ref.watch(tmdbProviderProvider),
       malFallback: ref.watch(malCatalogClientProvider),
       resolveMalId: (String mediaId) async {
@@ -336,9 +395,10 @@ final boardRailsProvider = FutureProvider.autoDispose<BoardRails>((
   Ref ref,
 ) async {
   final catalog = ref.watch(activeCatalogRepositoryProvider);
+  final policy = ref.watch(metadataContentPolicyProvider);
   if (catalog == null) return BoardRails.empty();
   try {
-    final rails = await catalog.boardRails();
+    final rails = (await catalog.boardRails()).where(policy.allowsMedia);
     if (ref.mounted &&
         catalog.mode == CatalogMode.anilist &&
         rails.hero?.sourceProvider == 'MyAnimeList') {
@@ -384,14 +444,25 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
   Ref ref,
   String id,
 ) async {
+  final policy = ref.watch(metadataContentPolicyProvider);
   final CatalogMode? mode = catalogModeForMediaId(id);
   if (mode == CatalogMode.tmdb) {
     final CatalogRepository? repository = ref.watch(
       catalogRepositoryProvider(CatalogMode.tmdb),
     );
-    if (repository == null) return null;
+    if (repository == null) {
+      // An independent build may have no public credential. Keep its saved
+      // entries usable by applying the current policy to the exact local item.
+      final saved = ref
+          .watch(localLibraryProvider)
+          .map((entry) => entry.mediaItem)
+          .where((item) => item.id == id)
+          .firstOrNull;
+      return saved != null && policy.allowsMedia(saved) ? saved : null;
+    }
     try {
-      return repository.details(id);
+      final item = await repository.details(id);
+      return item != null && policy.allowsMedia(item) ? item : null;
     } catch (_) {
       return null;
     }
@@ -420,7 +491,9 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
 
   MediaItem? result = localState?.mediaItem;
   final MediaIdentity? localIdentity = localState?.identity;
-  if (_hasCompleteOfflineDetails(result)) return result;
+  if (_hasCompleteOfflineDetails(result) && policy.allowsMedia(result!)) {
+    return _safeRelatedSeasons(result, policy);
+  }
   final String requestId = _bestDetailsMediaId(id, localIdentity);
   if (repository != null && _hasExactDetailRoute(requestId)) {
     try {
@@ -465,8 +538,60 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
       // Keep the canonical snapshot visible if neither provider is available.
     }
   }
-  return result;
+  if (result == null) return null;
+  return policy.allowsMedia(result)
+      ? _safeRelatedSeasons(result, policy)
+      : null;
 });
+
+/// Independent cover lookup runs only after details load and never changes the
+/// saved record, library operation history, or its source permissions.
+final alternateCatalogCoverProvider = FutureProvider.autoDispose
+    .family<MediaItem?, ({String provider, int id, MediaType type})>((
+      ref,
+      key,
+    ) async {
+      final manga = key.type == MediaType.manga;
+      final mal = key.provider == 'mal'
+          ? ref.watch(malCatalogClientProvider)
+          : null;
+      final Future<MediaItem?>? request = switch (key.provider) {
+        'mal' when manga => mal?.fetchMangaDetails(key.id),
+        'mal' when mal != null => mal.fetchAnimeDetails(key.id),
+        'mal' =>
+          ref.watch(shikimoriClientProvider).fetchRatedAnimeCover(key.id),
+        'anilist' =>
+          ref
+              .watch(anilistApiClientProvider)
+              .getMediaDetails(key.id, type: manga ? 'MANGA' : 'ANIME'),
+        'anilist_by_mal' when manga =>
+          ref.watch(anilistApiClientProvider).resolveMangaByMalId(key.id),
+        'anilist_by_mal' =>
+          ref.watch(anilistApiClientProvider).resolveAnimeByMalId(key.id),
+        _ => null,
+      };
+      try {
+        return await request?.timeout(const Duration(seconds: 5));
+      } on Exception {
+        return null;
+      }
+    });
+
+MediaItem _safeRelatedSeasons(MediaItem item, ContentSafetyPolicy policy) =>
+    item.copyWith(
+      seasons: item.seasons
+          .where(
+            (season) =>
+                !season.externalIds.containsKey('anilist') ||
+                policy.allowsMedia(
+                  item.copyWith(
+                    externalIds: season.externalIds,
+                    genres: const [],
+                  ),
+                ),
+          )
+          .toList(),
+    );
 
 bool _hasExactDetailRoute(String mediaId) {
   final String normalized = mediaId.trim().toLowerCase();
@@ -515,7 +640,7 @@ final animeEpisodeMetadataProvider =
       if (!request.loadNetwork) return AnimeEpisodeMetadataBundle.empty;
 
       final AnimeEpisodeMetadataBundle bundle = await ref
-          .watch(_animeEpisodeMetadataClientProvider)
+          .watch(animeEpisodeMetadataClientProvider)
           .fetch(
             anilistId: request.anilistId,
             languageCode: request.languageCode,

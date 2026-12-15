@@ -1,0 +1,8 @@
+{
+  "name": "ip",
+  "version": "2.0.2",
+  "private": true,
+  "description": "Local narrow IPv4 formatter for bittorrent-tracker",
+  "type": "module",
+  "exports": "./index.mjs"
+}

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/cache/metadata_cache_store.dart';
+import '../../../core/env/env.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
@@ -13,20 +14,36 @@ import '../domain/fanart_gallery.dart';
 typedef ResolveAnimeTmdbIdentity =
     Future<TmdbMediaIdentity?> Function(MediaItem item);
 typedef ResolveTmdbTvdbId = Future<int?> Function(int tmdbId);
+typedef ResolveAniListMappings = Future<Map<String, Object?>?> Function(int id);
 
 class FanartIdentityResolver {
   const FanartIdentityResolver({
     this.resolveAnimeTmdbIdentity,
     this.resolveTmdbTvdbId,
+    this.resolveAniListMappings,
   });
 
   final ResolveAnimeTmdbIdentity? resolveAnimeTmdbIdentity;
   final ResolveTmdbTvdbId? resolveTmdbTvdbId;
+  final ResolveAniListMappings? resolveAniListMappings;
 
   Future<FanartIdentity?> resolve(MediaItem item) async {
     TmdbMediaIdentity? tmdb = TmdbMediaIdentity.fromMediaItem(item);
-    if (tmdb == null && item.type == MediaType.anime) {
-      tmdb = await resolveAnimeTmdbIdentity?.call(item);
+    final existingTvdb = int.tryParse(item.externalIds['tvdb'] ?? '');
+    final isKnownMovie =
+        item.type == MediaType.movie ||
+        tmdb?.kind == TmdbMediaKind.movie ||
+        item.externalIds['anilist_format'] == 'MOVIE';
+    if (!isKnownMovie &&
+        (item.type == MediaType.series || item.type == MediaType.anime) &&
+        existingTvdb != null &&
+        existingTvdb > 0) {
+      return FanartIdentity(id: existingTvdb, kind: FanartMediaKind.tv);
+    }
+    if (tmdb?.kind != TmdbMediaKind.movie && item.type == MediaType.anime) {
+      final identity = await _resolveAniList(item, isKnownMovie: isKnownMovie);
+      if (identity != null) return identity;
+      tmdb ??= await resolveAnimeTmdbIdentity?.call(item);
     }
     if (tmdb == null) return null;
 
@@ -34,12 +51,49 @@ class FanartIdentityResolver {
       return FanartIdentity(id: tmdb.id, kind: FanartMediaKind.movie);
     }
 
-    final int? existingTvdb = int.tryParse(item.externalIds['tvdb'] ?? '');
     final int? tvdbId = existingTvdb != null && existingTvdb > 0
         ? existingTvdb
         : await resolveTmdbTvdbId?.call(tmdb.id);
     if (tvdbId == null || tvdbId <= 0) return null;
     return FanartIdentity(id: tvdbId, kind: FanartMediaKind.tv);
+  }
+
+  Future<FanartIdentity?> _resolveAniList(
+    MediaItem item, {
+    required bool isKnownMovie,
+  }) async {
+    final rawId = RegExp(r'^anilist:([0-9]+)$').firstMatch(item.id)?.group(1);
+    final anilistId = int.tryParse(rawId ?? '');
+    if (anilistId == null ||
+        anilistId <= 0 ||
+        (item.externalIds['anilist'] != null &&
+            item.externalIds['anilist'] != '$anilistId')) {
+      return null;
+    }
+
+    final Map<String, Object?>? mappings;
+    try {
+      mappings = await resolveAniListMappings?.call(anilistId);
+    } on Exception {
+      // The optional catalog lookup can fail independently of TMDB.
+      return null;
+    }
+    if (mappings?['anilistId'] != anilistId) return null;
+    final format = item.externalIds['anilist_format'];
+    final mappedType = mappings?['type'];
+    if (mappedType == 'MOVIE' && (isKnownMovie || format == null)) {
+      final id = mappings?['tmdbId'];
+      if (id is int && id > 0) {
+        return FanartIdentity(id: id, kind: FanartMediaKind.movie);
+      }
+    } else if (!isKnownMovie &&
+        (mappedType == 'TV' || mappedType == 'TV_SHORT')) {
+      final id = mappings?['tvdbId'];
+      if (id is int && id > 0) {
+        return FanartIdentity(id: id, kind: FanartMediaKind.tv);
+      }
+    }
+    return null;
   }
 }
 
@@ -59,7 +113,12 @@ class FanartGalleryRepository {
       <String, Future<FanartGallery>>{};
 
   Future<FanartGallery> galleryFor(MediaItem item) {
-    return _requests.putIfAbsent(item.id, () => _load(item));
+    return _requests.putIfAbsent(
+      item.id,
+      () => _load(item).whenComplete(() {
+        _requests.remove(item.id);
+      }),
+    );
   }
 
   Future<FanartGallery> _load(MediaItem item) async {
@@ -98,19 +157,23 @@ class FanartGalleryRequest {
 
 final Provider<FanartTvClient?> fanartTvClientProvider =
     Provider<FanartTvClient?>((Ref ref) {
-      final String apiKey = ref.watch(
+      final String userKey = ref.watch(
         settingsProvider.select(
-          (SettingsState settings) => settings.effectiveFanartTvApiKey,
+          (SettingsState settings) => settings.fanartTvApiKey.trim(),
         ),
       );
-      if (apiKey.isEmpty) return null;
-      return FanartTvClient(apiKey: apiKey);
+      final String projectKey = Env.fanartTvApiKey.trim();
+      if (projectKey.isEmpty && userKey.isEmpty) return null;
+      return FanartTvClient(projectKey: projectKey, personalKey: userKey);
     });
 
 final Provider<FanartIdentityResolver> fanartIdentityResolverProvider =
     Provider<FanartIdentityResolver>((Ref ref) {
       final TmdbMetadataProvider? tmdb = ref.watch(tmdbProviderProvider);
+      final episodes = ref.watch(animeEpisodeMetadataClientProvider);
       return FanartIdentityResolver(
+        resolveAniListMappings: (id) =>
+            episodes.fetchAniZipMappings('anilist', id),
         resolveAnimeTmdbIdentity: tmdb?.resolveAnimeTmdbIdentity,
         resolveTmdbTvdbId: tmdb?.tvdbIdForTmdbTv,
       );
@@ -127,8 +190,8 @@ final Provider<FanartGalleryRepository?> fanartGalleryRepositoryProvider =
       );
     });
 
-final fanartGalleryProvider =
-    FutureProvider.family<FanartGallery, FanartGalleryRequest>((
+final fanartGalleryProvider = FutureProvider.autoDispose
+    .family<FanartGallery, FanartGalleryRequest>((
       Ref ref,
       FanartGalleryRequest request,
     ) async {

@@ -6,7 +6,7 @@ import 'package:mirushin/core/widgets/app_text.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 
 void main() {
-  test('navigation uses the original v3.0.3 Material icon pairs', () {
+  test('navigation uses the 3.1.1 icons in both selection states', () {
     final items = appNavigationItemsForMode(CatalogMode.anilist);
     expect(items.map((item) => (item.icon, item.selectedIcon)), [
       (Icons.dashboard_outlined, Icons.dashboard_rounded),
@@ -17,6 +17,23 @@ void main() {
       (Icons.person_outline_rounded, Icons.person_rounded),
       (Icons.settings_outlined, Icons.settings_rounded),
     ]);
+  });
+
+  test('Latin and Cyrillic use Rubik with Japanese and symbol fallbacks', () {
+    for (final locale in [null, const Locale('en'), const Locale('ru')]) {
+      final faces = AppFonts.forLocale(locale);
+      expect(faces.first, 'Rubik');
+      expect(
+        faces,
+        containsAllInOrder(['Twemoji', 'M PLUS Rounded 1c', 'Noto Sans JP']),
+      );
+      expect(faces, contains('Noto Sans Armenian'));
+    }
+    for (final item in appNavigationItemsForMode(CatalogMode.anilist)) {
+      expect(item.icon.fontFamily, 'MaterialIcons');
+      expect(item.selectedIcon.fontFamily, 'MaterialIcons');
+      expect(item.icon, isNot(item.selectedIcon));
+    }
   });
 
   test('Han fallback cascades select the regional drawing first', () {

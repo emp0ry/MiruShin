@@ -49,6 +49,42 @@ Dio _client(AniListRequestScheduler scheduler, _Adapter adapter) {
 
 void main() {
   test(
+    'optional enrichment sheds queued requests on 429 and recovers independently',
+    () async {
+      var now = DateTime.utc(2026, 1);
+      final budget = AniListRequestScheduler(
+        host: 'shikimori.io',
+        deferOptionalReads: true,
+        now: () => now,
+        minimumSpacing: Duration.zero,
+        maxConcurrentRequests: 1,
+      );
+      final adapter = _Adapter()
+        ..respond = (n) => n == 1
+            ? response(
+                429,
+                headers: {
+                  'retry-after': ['15'],
+                },
+              )
+            : response(200);
+      final dio = _client(budget, adapter);
+      final second = _client(budget, adapter);
+      final path = 'https://shikimori.io/api/graphql';
+      await Future.wait([
+        expectLater(dio.get(path), throwsA(isA<DioException>())),
+        expectLater(second.get(path), throwsA(isA<DioException>())),
+      ]).timeout(const Duration(seconds: 2));
+      expect(adapter.paths, [path]);
+      await dio.get('/query');
+      await expectLater(dio.get(path), throwsA(isA<DioException>()));
+      expect(adapter.paths.length, 2);
+      now = now.add(const Duration(seconds: 16));
+      await second.get(path);
+      expect(adapter.paths.length, 3);
+    },
+  );
+  test(
     'slow responses do not hold the launch lane; at most three run',
     () async {
       final gates = List.generate(4, (_) => Completer<ResponseBody>());

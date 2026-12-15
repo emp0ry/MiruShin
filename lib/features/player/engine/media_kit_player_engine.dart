@@ -7,6 +7,7 @@ import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart' as mkv;
 
 import '../../../core/diagnostics/player_diagnostics.dart';
+import '../domain/playback_failure.dart';
 import '../domain/player_models.dart';
 import 'local_hls_metadata.dart';
 import 'local_hls_proxy.dart';
@@ -229,6 +230,10 @@ class MediaKitPlayerEngine extends PlayerEngine {
         enableHardwareAcceleration: !softwareVideoOutput,
       ),
     );
+    // VideoController waits on a post-frame callback before attaching its
+    // native texture. It does not request a frame. In a quiet window the first
+    // volume command can otherwise wait indefinitely for that attachment.
+    WidgetsBinding.instance.scheduleFrame();
     _player = player;
     _videoController = videoController;
 
@@ -266,7 +271,24 @@ class MediaKitPlayerEngine extends PlayerEngine {
       _firstRepeatedProxyErrorAt = null;
       _repeatedProxyErrorCount = 0;
 
-      await player.setVolume((_volume * 100).clamp(0.0, 100.0).toDouble());
+      final start = PlayerDiagnostics.instance.begin();
+      try {
+        await videoController.platform.future.timeout(
+          const Duration(seconds: 8),
+        );
+      } on Object {
+        throw DecoderStartupFailure.videoAttachment;
+      }
+      if (!_isActivePlayer(player, openGeneration)) return;
+      PlayerDiagnostics.instance.finish('mpv.videoAttached', start);
+      try {
+        await player
+            .setVolume((_volume * 100).clamp(0.0, 100.0).toDouble())
+            .timeout(const Duration(seconds: 5));
+      } on Object {
+        throw DecoderStartupFailure.initialVolume;
+      }
+      PlayerDiagnostics.instance.finish('mpv.volumeReady', start);
       if (!_isActivePlayer(player, openGeneration)) return;
       // Always start the native backend at 1.0x. Some HLS/TS streams
       // stall during startup if the demuxer/decoder is forced to begin at

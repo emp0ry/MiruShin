@@ -2,6 +2,11 @@ name: Build Linux (tar.gz + AppImage)
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      private_qa:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,17 +26,24 @@ env:
 
 jobs:
   build-linux:
+    if: ${{ !inputs.private_qa || github.event.repository.private }}
+    env:
+      MIRUSHIN_ID_ENVIRONMENT: ${{ inputs.private_qa && 'staging' || 'production' }}
     runs-on: ubuntu-22.04
 
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+          flutter-version: "3.41.6"
+          cache: false
 
       - name: Install Linux build deps
         run: |
@@ -46,32 +58,40 @@ jobs:
           # because libmdk DT_NEEDs libpulse.so.0 and linuxdeploy bundles it
           # from the host. libpulse-dev supplies flutter_webrtc's build headers.
 
-      - name: Flutter pub get
-        run: flutter pub get
+      - name: Select isolated package cache
+        shell: bash
+        run: echo "PUB_CACHE=$RUNNER_TEMP/qa-pub-cache" >> "$GITHUB_ENV"
 
-      - name: Generate .env (TMDB key)
+      - name: Flutter pub get
+        run: flutter pub get --enforce-lockfile
+
+      - name: Generate public build configuration
         uses: ./.github/actions/generate-env
         with:
-          tmdb-read-access-token: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
-          module-library-url: ${{ secrets.MODULE_LIBRARY_URL }}
-          fanart-tv-api-key: ${{ secrets.FANART_TV_API_KEY }}
+          module-library-url: ${{ inputs.private_qa && 'https://example.invalid/modules' || secrets.MODULE_LIBRARY_URL }}
+          tmdb-public-read-access-token: ${{ !inputs.private_qa && (vars.MIRUSHIN_TMDB_CLIENTS == 'native' || vars.MIRUSHIN_TMDB_CLIENTS == 'all') && secrets.TMDB_READ_ACCESS_TOKEN || vars.TMDB_PUBLIC_READ_ACCESS_TOKEN }}
+          fanart-tv-public-api-key: ${{ vars.FANART_TV_PUBLIC_API_KEY }}
+          mirushin-id-url: ${{ vars[inputs.private_qa && 'QA_MIRUSHIN_ID_URL' || 'MIRUSHIN_ID_URL'] }}
+          mirushin-id-publishable-key: ${{ vars[inputs.private_qa && 'QA_MIRUSHIN_ID_PUBLISHABLE_KEY' || 'MIRUSHIN_ID_PUBLISHABLE_KEY'] }}
+          mirushin-id-captcha-url: ${{ vars[inputs.private_qa && 'QA_MIRUSHIN_ID_CAPTCHA_URL' || 'MIRUSHIN_ID_CAPTCHA_URL'] }}
+          mirushin-id-google: ${{ vars[inputs.private_qa && 'QA_MIRUSHIN_ID_GOOGLE' || 'MIRUSHIN_ID_GOOGLE'] }}
 
-      - name: Force fresh pinned MDK SDK
+      - name: Verify and stage the Linux x64 MDK SDK
         run: |
-          # fvp's cmake/deps.cmake skips re-downloading libmdk if an mdk-sdk is
-          # already extracted in its package dir. Because ~/.pub-cache can be
-          # cached between runs, a previously-downloaded (broken nightly) libmdk
-          # could otherwise persist and silently ignore FVP_DEPS_URL. Delete any
-          # cached/extracted mdk-sdk so the pinned stable SDK is always fetched.
-          find "$HOME/.pub-cache" -type d -path "*fvp*/linux/mdk-sdk" -prune -exec rm -rf {} + 2>/dev/null || true
-          find "$HOME/.pub-cache" -type f -path "*fvp*/linux/mdk-sdk-*.tar.xz*" -delete 2>/dev/null || true
-          echo "Cleared cached mdk-sdk; build will fetch FVP_DEPS_URL=$FVP_DEPS_URL"
+          set -euo pipefail
+          plugin=linux/flutter/ephemeral/.plugin_symlinks/fvp/linux
+          test -d "$plugin" && test ! -e "$plugin/mdk-sdk" || exit 1
+          archive="$RUNNER_TEMP/mdk-sdk-linux-x64.tar.xz"
+          curl -fL --retry 3 "$FVP_DEPS_URL/mdk-sdk-linux-x64.tar.xz" -o "$archive"
+          echo "6c5d95d0fc46d908558dbfa8675c5fae0f022a7705413fcb0a28070a2f3d3954  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$plugin"
+          test -f "$plugin/mdk-sdk/lib/cmake/FindMDK.cmake"
 
       - name: Strip unsupported Linux plugins
         run: bash .github/scripts/strip-linux-media-kit.sh
 
       - name: Build Linux (release)
-        run: flutter build linux --release --no-pub
+        run: flutter build linux --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=desktop --no-pub
 
       - name: Stage bundled Linux torrent engine
         uses: ./.github/actions/stage-torrent-engine
@@ -292,6 +312,7 @@ jobs:
           Maintainer: emp0ry <dev@emp0ry.com>
           Installed-Size: ${INSTALLED_KB}
           Depends: libgtk-3-0, libglib2.0-0, libsecret-1-0, libpulse0, libgl1, libegl1
+          Recommends: gnome-keyring
           Description: ${APP_NAME} anime player
            Cross-platform anime streaming/player app.
           EOF
@@ -301,11 +322,25 @@ jobs:
           echo "deb_path=$DEB" >> "$GITHUB_OUTPUT"
           dpkg-deb -c "$DEB" | grep -E 'libffmpeg|libmdk\.so' || true
 
+      - name: Check native dependencies and hash packages
+        run: |
+          set -euo pipefail
+          bundle=build/linux/x64/release/bundle
+          ldd "$bundle/$PUBSPEC_APP_NAME" > "$RUNNER_TEMP/linked.txt"
+          if grep -F 'not found' "$RUNNER_TEMP/linked.txt"; then exit 1; fi
+          nm -D --defined-only "$bundle/lib/libmirushin_seek_thumbnail.so" > "$RUNNER_TEMP/exports.txt"
+          test "$(grep -c ' mirushin_seek_thumbnail_' "$RUNNER_TEMP/exports.txt")" -ge 9
+          sha256sum "${{ steps.appimage.outputs.appimage_path }}" "${{ steps.tgz.outputs.tgz_path }}" "${{ steps.deb.outputs.deb_path }}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v6
         with:
           name: MiruShin-linux
+          if-no-files-found: error
+          retention-days: ${{ inputs.private_qa && 3 || 0 }}
           path: |
+            SHA256SUMS
             ${{ steps.appimage.outputs.appimage_path }}
             ${{ steps.tgz.outputs.tgz_path }}
             ${{ steps.deb.outputs.deb_path }}

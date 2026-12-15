@@ -26,6 +26,7 @@ import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
 import '../../tracking/domain/tracker_models.dart';
 import '../../watch_party/application/watch_party_connection_settings.dart';
+import '../data/drive_projection.dart';
 import '../data/google_drive_account_client.dart';
 import '../data/google_drive_cloud_replica.dart';
 import '../data/google_drive_native_auth.dart';
@@ -381,6 +382,11 @@ String _driveAccountFingerprint(SettingsState settings) {
 
 String _drivePreferenceFingerprint(SettingsState settings) =>
     jsonEncode(<String, Object?>{
+      'theme': settings.themeMode.name,
+      'accent': settings.accentColor.toARGB32(),
+      'startup': settings.startupPage.name,
+      'compact': settings.compactMode,
+      'cards': settings.compactCards,
       'tmdbUseCustomKey': settings.tmdbUseCustomKey,
       'tmdbReadAccessToken': settings.tmdbReadAccessToken,
       'fanartTvApiKey': settings.fanartTvApiKey,
@@ -550,15 +556,17 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
           (await _storage.readGoogleDriveRefreshToken()) ?? '';
       accessToken = storedToken;
       connected = storedToken != null || refreshToken.trim().isNotEmpty;
-      if (!connected) {
+      if (!connected &&
+          (await SharedPreferences.getInstance()).getBool('drive.signedOut') !=
+              true) {
         try {
           final String? nativeToken = await const GoogleDriveNativeAuthService()
               .restoreAccessToken()
               .timeout(const Duration(seconds: 4));
-          accessToken = nativeToken ?? accessToken;
-          connected = connected || (nativeToken?.isNotEmpty ?? false);
           if (nativeToken != null && nativeToken.isNotEmpty) {
             await _storeNativeAccessToken(nativeToken);
+            connected = true;
+            accessToken = nativeToken;
           }
         } on Object {
           // Resigned and containerized iOS builds may not be able to restore the
@@ -593,18 +601,80 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
     );
   }
 
-  Future<void> connect(GoogleDriveTokenBundle tokens) async {
+  bool get canCancelSync => _activeCancelToken?.isCancelled == false;
+
+  void cancelSync() {
+    // Stop queued passes for this operation. The persistent change journal
+    // and the next explicit sync are independent of these in-flight flags.
+    _syncAgainRequested = false;
+    _fullSyncAgainRequested = false;
+    _localCheckpointRetry?.cancel();
+    _fullSyncRetry?.cancel();
+    _activeCancelToken?.cancel('Sync cancelled.');
+    final current = state.value;
+    if (current != null) {
+      _setState(
+        current.copyWith(syncing: false, checking: false, clearProgress: true),
+      );
+    }
+  }
+
+  int _session = 0;
+  String? _verified;
+  Future<GoogleDriveAccountProfile> _verifyOwner(
+    String token, {
+    CancelToken? cancelToken,
+  }) async {
+    final epoch = _session;
+    final account = await GoogleDriveAccountClient(
+      dio: ref.read(googleDriveDioFactoryProvider)(),
+    ).fetchProfile(token, cancelToken: cancelToken);
+    final prefs = await SharedPreferences.getInstance();
+    if (_disposed ||
+        _shuttingDown ||
+        _session != epoch ||
+        cancelToken?.isCancelled == true) {
+      throw StateError('Drive session ended.');
+    }
+    final previous = await _storedAccountProfile();
+    if (previous != null && previous.id.isNotEmpty) {
+      await bindDriveOwner(prefs, previous.id);
+    }
+    await bindDriveOwner(prefs, account.id);
+    if (_session != epoch || cancelToken?.isCancelled == true) {
+      throw StateError('Drive session ended.');
+    }
+    _verified = token;
+    return account;
+  }
+
+  Future<void> connect(
+    GoogleDriveTokenBundle tokens, {
+    bool refresh = false,
+    CancelToken? cancelToken,
+  }) async {
+    final account = await _verifyOwner(
+      tokens.accessToken,
+      cancelToken: cancelToken,
+    );
+    if (!refresh) {
+      cancelSync();
+      _session++;
+      _lastCompactSyncAttempt = null;
+    }
+    await (await SharedPreferences.getInstance()).remove('drive.signedOut');
     _accountsRestored = false;
     _pulledLibraryWorkspaces.clear();
     _trackerOutboxResumedWorkspaces.clear();
-    await (await SharedPreferences.getInstance()).remove(
-      _googleDriveLastSyncAtKey,
-    );
+    if (!refresh) {
+      await (await SharedPreferences.getInstance()).remove(
+        _googleDriveLastSyncAtKey,
+      );
+    }
     await _storage.writeGoogleDriveAccessToken(tokens.accessToken);
     await _storage.writeGoogleDriveRefreshToken(tokens.refreshToken);
     await _storage.writeGoogleDriveExpiresAt(tokens.expiresAt);
-    final GoogleDriveAccountProfile? account =
-        await _fetchAndStoreAccountProfile(tokens.accessToken);
+    await _storage.writeGoogleDriveAccountProfile(jsonEncode(account.toJson()));
     if (_disposed || _shuttingDown) return;
     _setState(
       (state.value ??
@@ -617,6 +687,24 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
   }
 
   Future<void> disconnect() async {
+    _session++;
+    _verified = null;
+    _lastCompactSyncAttempt = null;
+    await (await SharedPreferences.getInstance()).setBool(
+      'drive.signedOut',
+      true,
+    );
+    final previous = await _storedAccountProfile();
+    if (previous != null && previous.id.isNotEmpty) {
+      try {
+        await bindDriveOwner(
+          await SharedPreferences.getInstance(),
+          previous.id,
+        );
+      } on StateError {
+        /* retain the original binding */
+      }
+    }
     _activeCancelToken?.cancel('Google Drive disconnected.');
     _playbackResumeDebounce?.cancel();
     _deferredForPlayback = false;
@@ -720,8 +808,11 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
         // A manual request always performs a fresh full pass after the active
         // background checkpoint. The button therefore never appears to do
         // nothing merely because the eight-second debounce fired first.
+        final pending = _activeCancelToken;
         return active.then((_) async {
-          if (_disposed || _shuttingDown) return;
+          if (_disposed || _shuttingDown || pending?.isCancelled == true) {
+            return;
+          }
           await syncNow(background: false);
         });
       }
@@ -1887,7 +1978,12 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
 
   Future<String?> _validAccessToken({CancelToken? cancelToken}) async {
     final String? storedAccessToken = await _storedAccessToken();
-    if (storedAccessToken != null) return storedAccessToken;
+    if (storedAccessToken != null) {
+      if (_verified != storedAccessToken) {
+        await _verifyOwner(storedAccessToken, cancelToken: cancelToken);
+      }
+      return storedAccessToken;
+    }
 
     final String refreshToken =
         (await _storage.readGoogleDriveRefreshToken()) ?? '';
@@ -1900,7 +1996,7 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
                 GoogleDriveNativeAuthService.isSupported,
             cancelToken: cancelToken,
           );
-      await connect(refreshed);
+      await connect(refreshed, refresh: true, cancelToken: cancelToken);
       return refreshed.accessToken;
     }
 
@@ -1943,6 +2039,7 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
   }
 
   Future<void> _storeNativeAccessToken(String token) async {
+    await _verifyOwner(token);
     await _storage.writeGoogleDriveAccessToken(token);
     await _storage.writeGoogleDriveExpiresAt(
       DateTime.now().toUtc().add(const Duration(minutes: 50)),
@@ -1976,7 +2073,8 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
       final GoogleDriveAccountProfile account = await GoogleDriveAccountClient(
         dio: ref.read(googleDriveDioFactoryProvider)(),
       ).fetchProfile(accessToken, cancelToken: requestToken);
-      if (await _storedAccessToken() == accessToken) {
+      if (_verified == accessToken &&
+          await _storedAccessToken() == accessToken) {
         await _storage.writeGoogleDriveAccountProfile(
           jsonEncode(account.toJson()),
         );

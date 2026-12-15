@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 
 import '../domain/player_models.dart';
@@ -426,8 +427,10 @@ class SeekThumbnailService {
 
   Future<void> warm(SeekThumbnailPlan plan, PlayerBackend backend) async {
     if (_disposed || plan.candidates.isEmpty) return;
+    final generation = _generation;
     await activate(plan, backend);
     if (_disposed ||
+        generation != _generation ||
         _activeContextKey != '${backend.name}|${plan.sessionKey}') {
       return;
     }
@@ -438,7 +441,10 @@ class SeekThumbnailService {
     }
   }
 
+  int _generation = 0;
+
   void cancelPending() {
+    _generation++;
     _extractor?.cancelPending();
     // A replacement interactive request must not coalesce with work that was
     // just cancelled by the progressive background scheduler.
@@ -456,7 +462,8 @@ class SeekThumbnailService {
       position,
       duration: duration,
     );
-    final String requestKey = '${plan.sessionKey}|${bucket.inMilliseconds}';
+    final String requestKey =
+        '${backend.name}|${plan.sessionKey}|${bucket.inMilliseconds}';
     final Future<SeekThumbnail?>? existing = _inFlight[requestKey];
     if (existing != null) {
       if (kDebugMode) {
@@ -482,14 +489,21 @@ class SeekThumbnailService {
     Duration bucket,
     Duration duration,
   ) async {
+    final generation = _generation;
     await activate(plan, backend);
     if (_disposed ||
+        generation != _generation ||
         _activeContextKey != '${backend.name}|${plan.sessionKey}') {
       return null;
     }
     final SeekThumbnailExtractor? extractor = _extractor;
     if (extractor == null) return null;
-    final Stopwatch stopwatch = Stopwatch()..start();
+    bool current() =>
+        !_disposed &&
+        generation == _generation &&
+        identical(extractor, _extractor) &&
+        _activeContextKey == _desiredContextKey;
+    final Stopwatch stopwatch = clock.stopwatch()..start();
 
     for (final int index in _candidateOrder(plan)) {
       final SeekThumbnailSource candidate = plan.candidates[index];
@@ -539,7 +553,7 @@ class SeekThumbnailService {
             .timeout(
               candidateBudget,
               onTimeout: () {
-                extractor.cancelPending();
+                if (current()) extractor.cancelPending();
                 return const SeekThumbnailExtractionResult.failure(
                   SeekThumbnailFailure(
                     scope: SeekThumbnailFailureScope.transient,
@@ -563,6 +577,7 @@ class SeekThumbnailService {
           ),
         );
       }
+      if (!current()) return null;
       final SeekThumbnail? thumbnail = extraction.thumbnail;
       if (thumbnail == null || thumbnail.bytes.isEmpty) {
         final SeekThumbnailFailure failure =

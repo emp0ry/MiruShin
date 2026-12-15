@@ -5,7 +5,7 @@
 <h1 align="center">MiruShin</h1>
 
 <p align="center">
-  <b>Your anime, movies, and shows: discover, track, and watch in one beautiful app.</b>
+  <b>Discover anime, films and shows. Keep your library and progress together.</b>
 </p>
 
 <p align="center">
@@ -27,10 +27,12 @@
 </p>
 
 <p align="center">
-MiruShin lets you browse trending titles, build your library, keep your progress in sync, and watch everything in a polished player, on your phone, TV, or computer.
+<a href="https://mirushin.emp0ry.com/app/">Open MiruShin Web</a> ·
+<a href="https://github.com/emp0ry/MiruShin/releases/latest">Download for your device</a> ·
+<a href="https://mirushin.emp0ry.com/">Website</a>
 </p>
 
-[Universal Addon Engine developer guide](docs/addon-engine/README.md)
+The Universal Addon Engine supports user-installed Stremio-compatible manifests and MiruShin Extended resources. Independent native builds also support opt-in Legacy Sora modules. Available resources and playback capabilities depend on the addon, platform and edition. [Universal Addon Engine developer guide](docs/addon-engine/README.md)
 
 ## Screenshots
 
@@ -60,7 +62,7 @@ MiruShin lets you browse trending titles, build your library, keep your progress
 | --- | --- |
 | 🔥 **Discover** | Browse trending, popular, and filtered rails. Switch between TMDB and AniList catalogs anytime. |
 | 📚 **Library** | Keep your own library, sync AniList, MyAnimeList, and Shikimori, continue watching, and track your progress in one place. |
-| ☁️ **Google Drive Sync** | Sync compact playback state, preferences, addons, API connections, relay preferences, and account connections through private Drive app data. Full library sync is optional and off by default on each device. |
+| ☁️ **Google Drive Sync** | Back up portable settings, progress and eligible addon links. Full library sync is optional. |
 | ▶️ **Watch** | Play HLS, MP4, and DASH with quality selection, voiceovers, subtitles, and autoplay next. |
 | 👥 **Watch Together** | Create a Watch with Friends room by code or QR and sync playback peer-to-peer across devices. |
 | 📥 **Offline** | Download episodes from the watch page and play them later from the Downloaded library tab. |
@@ -101,27 +103,35 @@ assumed MAL ID, and only fields supported by its importer (which has no date fie
 - 🔐 **Per-account workspaces** so switching AniList accounts also switches that account's Local Library and MAL/Shikimori connections.
 - 📤 **Exports** to MyAnimeList XML and Shikimori JSON.
 - 🧩 **Addons** for source search, installable from a manifest URL.
+- **Content & Safety** for mature content, optional neutral adult metadata, and supported sensitive-artwork controls. [Content policy](CONTENT_POLICY.md)
 
 ## Download
 
-Grab the latest build for your device from the **[Releases page](https://github.com/emp0ry/MiruShin/releases/latest)**:
+[Open MiruShin Web](https://mirushin.emp0ry.com/app/) to browse in your browser. The Web client is deployed separately. Browser addon playback requires a self-contained MP4 served with CORS, without custom headers, up to 64 MiB in 45 seconds. For Legacy Sora, offline playback or the bundled desktop BitTorrent engine, use a compatible native package.
+
+The [GitHub release](https://github.com/emp0ry/MiruShin/releases/latest) contains nine files for five native platforms.
 
 | Platform | What to download |
 | --- | --- |
 | **Android / Android TV** | `.apk` |
-| **iOS** | `.ipa`, or one-tap install via the source below |
+| **iOS** | Unsigned `.ipa` for signing with a compatible installer, or add the source below |
 | **Windows** | `.exe` installer, `.msi` installer, or portable `.zip` |
 | **macOS** | `.dmg` |
 | **Linux** | `AppImage`, `.tar.gz`, or `.deb` |
 
 > [!NOTE]
-> **Windows:** the `.exe` installer is unsigned, so Microsoft Defender may show a false-positive warning. If that happens, use the `.msi` installer or the portable `.zip` instead.
+> The independent Windows packages are unsigned. The macOS app has an ad hoc signature. Download only from this repository and check the SHA-256 digest on the release page before installing. Investigate any security warnings before continuing.
 
 On Linux, the `.deb` desktop entry registers `mirushin://` links. AppImage
 desktop integration uses the same scheme declaration. For the portable
 `.tar.gz`, extract it and run `./install-url-handler.sh`; run
 `./install-url-handler.sh --remove` before deleting that copy. Removal only
 clears the handler when it still points to the same portable executable.
+
+Linux also needs an unlocked Secret Service session for secure storage. On a
+minimal installation, set up the desktop keyring before launching MiruShin.
+The Debian package recommends GNOME Keyring. A desktop that already provides
+an unlocked Secret Service can use its existing keyring.
 
 ### iOS one-tap install
 
@@ -150,17 +160,17 @@ https://mirushin.emp0ry.com/source.json
 
 ## Getting Started
 
-Just install and open the app. Discovery and metadata work right away. No setup needed.
+Install and open the app to browse the available metadata catalogs. If your build lacks a public TMDB credential, enter your TMDB Read Access Token under Settings → API Connections to use TMDB.
 
-Want more? Two optional steps unlock the rest:
+Optional connections and features
 
 - **Sign in to AniList, MyAnimeList, or Shikimori** to sync library status and progress. AniList also unlocks profile pages, social surfaces, exports, and the AniList catalog.
 - **Choose Library sync source** in Settings → Library Log. AniList is the default; only the selected catalog imports tracking changes. Local edits are sent to all connected catalogs, and an outage never silently changes the source. With full-library Drive sync off, changes from that catalog apply automatically; a newer pending local edit is preserved. Pull down in Library or use its refresh button to fetch the current list.
 - **Add modules to watch** by opening the **Addons** page and pasting a trusted module manifest URL, then install and enable it.
 - **Watch with friends** from Settings or the player. The host creates a short-lived room code/QR, guests join on their own device, and playback events sync after pairing.
-- **Connect Google Drive Sync** to sync compact episode positions (including resets and rewatch cycles), stream choices, per-account settings, addons, API connections, persistent Watch with Friends relay preferences, AniList accounts, and their MAL/Shikimori sessions. Library reads and tracker delivery do not wait for Drive in this default mode. Playback sync sends current values and media identifiers, without catalog metadata or library history.
+- **Connect Google Drive Sync** to sync playback, source choices and portable settings. Starting with 3.2.0, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
 - **Sync full library** in Settings → Google Drive Sync is off by default, including after an update. This switch applies only to this device and is never synced through Drive. Enable it to restore or sync the complete Local Library. Existing backups and pending full-library changes are retained while it is off. Old cloud-only watch positions require temporarily enabling this switch; updated devices publish their existing local positions into the compact format automatically. A new device with no local library uses the selected catalog when it becomes available.
-- Tracker sessions and user-provided API credentials remain in the Google account's private `appDataFolder`; Google Drive OAuth tokens, temporary Watch Party credentials, and MiruShin's own OAuth secrets stay out of those synced records.
+- Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. Treat those files as sensitive. Revoke exposed credentials with their issuer. Disconnecting leaves these backups in place. The private 3.2.0 reader ignores stored tracker credentials and cookies on import. It also filters legacy Drive segments before applying them. The portable download inventory includes only catalog references and episode or chapter numbers. Download the media again on the receiving device.
 - **Disconnect** signs Drive Sync out only on this device and leaves the private backup intact. **Delete account** removes MiruShin's private Drive records and then disconnects the device; it never deletes the user's Google account or local library.
 
 > [!TIP]
@@ -179,20 +189,15 @@ Love MiruShin? Fuel its development with a coffee! ☕
 > [!IMPORTANT]
 > **MiruShin is a media player and interface layer. It does not host, upload, stream, or otherwise provide any media content, and it contains no built-in sources, catalogs, or modules. Offline files are saved locally only when the user chooses to download from their own configured sources.**
 
-- MiruShin ships **no** media content, media links, addons, addon manifests, or third-party API tokens of its own. All content, sources, and modules are supplied entirely by the user.
+- MiruShin ships no media files, source links, addon manifests, or private API credentials. Metadata comes from external catalog services. Users supply their own addons and media sources. Builds can include provider-approved public client configuration.
 - Any watch functionality depends solely on content, services, and modules that the **user** chooses to add. The developer (`emp0ry`) neither provides nor endorses any such source.
 - Addons are third-party code, created and maintained by their own authors. They may make network requests. **Only install modules from creators you trust.** Their content and behavior are the responsibility of their creators, not of MiruShin or `emp0ry`.
 - By using MiruShin you accept sole responsibility for the content you access and for complying with all applicable local, national, and international laws, including copyright, licensing terms, and other intellectual property rights. You must ensure you hold the legal right to access or use any content.
 - The software is provided **"as is"** and **"as available"**, without warranties of any kind. To the maximum extent permitted by law, the developer accepts no liability for user actions, user-provided content, or third-party services or modules.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
+- Media Details gallery backgrounds are provided by [Fanart.tv](https://fanart.tv/). Maintainers can supply the registered project key through `FANART_TV_PUBLIC_API_KEY`. Users can optionally add their Fanart.tv personal key in API Connections for earlier access to newly added artwork.
 
 For the full terms, see the [Legal Notice](LEGAL.md).
-
-## Visitors
-
-<p align="center">
-  <img alt="Visitors" src="https://count.getloli.com/get/@mirushin?theme=moebooru">
-</p>
 
 ## Legal
 
@@ -215,11 +220,15 @@ For the full terms, see the [Legal Notice](LEGAL.md).
 ```bash
 git clone https://github.com/emp0ry/MiruShin.git
 cd MiruShin
-flutter pub get
+flutter pub get --enforce-lockfile
+cp -n .env.example .env
+dart run build_runner build
 flutter run
 ```
 
-Run a specific target with `flutter run -d macos`, `-d windows`, `-d linux`, or `-d android`.
+Set public provider configuration in `.env` before code generation. Keep personal credentials in Settings. Run a specific target with `flutter run -d macos`, `-d windows`, `-d linux`, or `-d android`.
+
+For release profile selection and public client configuration, see [Distribution and age assurance](docs/distribution-readiness.md).
 
 ### AniList client defaults
 
@@ -291,6 +300,16 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 - [Shikimori](https://shikimori.io/) for tracker sync and Russian-title enrichment flows
 - [AniSkip](https://aniskip.com/) for OP/ED marker support
 
+## Experimental MiruShin ID
+
+MiruShin ID is an optional account for a small set of portable preferences. Guest mode, tracker connections and Google Drive sync remain available. The hosted preview uses Supabase Auth, Cloudflare Turnstile and Resend for account emails. Public registration is closed. Google sign-in is available to approved testers on supported staging builds and uses a separate permission request from Drive. Compatible servers can synchronize up to 100 current watching and reading positions. You can also save individual public addon references for review on another device. Contact [support@emp0ry.com](mailto:support@emp0ry.com) for help or follow the [account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html).
+
+[Preview terms](TERMS_OF_SERVICE.md) · [Privacy](PRIVACY_POLICY.md) · [Content policy](CONTENT_POLICY.md) · [Security reporting](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Distribution profiles
+
+MiruShin is a media client with optional tracker accounts and user-installed data sources. Structured Stremio-compatible and MiruShin Extended addons use fixed app capabilities. Legacy Sora executes downloaded scripts and is available with consent in supported independent builds. Marketplace build profiles are experimental and preserve standard playback, metadata and local library functions. See the channel-specific feature and review matrix. [Distribution readiness](docs/distribution-readiness.md)
+
 ## Website
 
-The [product website](https://mirushin.emp0ry.com/) is also available at [emp0ry.com/MiruShin/](https://emp0ry.com/MiruShin/). Website sources and publication are maintained in the private emp0ry.com project. Completed application releases notify its central static build; this repository contains the application and its technical documentation.
+The [product website](https://mirushin.emp0ry.com/) is also available at [emp0ry.com/MiruShin/](https://emp0ry.com/MiruShin/). Website sources and publication are maintained in the private emp0ry.com project. Native releases refresh the website downloads and iOS feed. The Web build is published independently under `/app/`.

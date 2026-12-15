@@ -86,6 +86,18 @@ class MediaItem {
     );
   }
 
+  MediaItem withTranslatedTitle(String translated) {
+    final value = translated.trim();
+    if (value.isEmpty || value == title) return this;
+    return copyWith(
+      title: value,
+      aliases: {
+        title,
+        ...aliases,
+      }.where((name) => name.isNotEmpty && name != value).toList(),
+    );
+  }
+
   MediaItem copyWith({
     String? title,
     String? originalTitle,
@@ -102,6 +114,7 @@ class MediaItem {
     List<String>? aliases,
     String? originalLanguage,
     MediaTrailer? trailer,
+    bool clearTrailer = false,
   }) {
     return MediaItem(
       id: id,
@@ -122,7 +135,7 @@ class MediaItem {
       statusLabel: statusLabel ?? this.statusLabel,
       aliases: aliases ?? this.aliases,
       originalLanguage: originalLanguage ?? this.originalLanguage,
-      trailer: trailer ?? this.trailer,
+      trailer: clearTrailer ? null : trailer ?? this.trailer,
     );
   }
 

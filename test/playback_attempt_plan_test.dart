@@ -3,6 +3,24 @@ import 'package:mirushin/features/player/domain/playback_attempt_plan.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 
 void main() {
+  test('guarded addon routes keep only one attempt per available engine', () {
+    final attempts = buildPlaybackAttemptPlan(
+      preference: PlayerBackend.auto,
+      mpvAvailable: true,
+      fvpAvailable: true,
+      proxyEligible: true,
+      directEligible: true,
+    );
+    expect(guardedPlaybackAttempts(attempts).map((a) => a.backend), [
+      PlayerBackend.mpv,
+      PlayerBackend.fvp,
+    ]);
+    expect(
+      guardedPlaybackAttempts(attempts).every((a) => a.disableProxy),
+      isTrue,
+    );
+  });
+
   List<String> labels(List<PlaybackAttempt> attempts) {
     return attempts.map((PlaybackAttempt attempt) => attempt.label).toList();
   }

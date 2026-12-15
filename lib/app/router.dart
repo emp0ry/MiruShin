@@ -151,7 +151,10 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
           path: AppRoutes.settings,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
             state,
-            const SettingsPage(),
+            SettingsPage(
+              openConnections:
+                  state.uri.queryParameters['section'] == 'connections',
+            ),
             motion: AppPageMotion.destination,
           ),
         ),

@@ -367,13 +367,13 @@ class ShikimoriApiClient {
         final String field = manga ? 'mangas' : 'animes';
         final String progressFields = manga
             ? 'chapters volumes'
-            : 'episodes episodesAired nextEpisodeAt';
+            : 'episodes episodesAired nextEpisodeAt rating';
         final Response<dynamic> response = await _request(
           'POST',
           '/api/graphql',
           data: <String, dynamic>{
             'query':
-                '{ $field(ids: "$joined", limit: 50) { id malId name russian status $progressFields score poster { originalUrl mainUrl } } }',
+                '{ $field(ids: "$joined", limit: 50) { id malId name russian status $progressFields score genres { name } poster { originalUrl mainUrl } } }',
           },
           authenticated: false,
         );
@@ -434,10 +434,16 @@ class ShikimoriApiClient {
       posterUrl: posterUrl,
       backdropUrl: '',
       rating: _double(node?['score']),
-      genres: const <String>[],
+      genres: (node?['genres'] as List? ?? [])
+          .whereType<Map>()
+          .map((genre) => _string(genre['name']))
+          .where((name) => name.isNotEmpty)
+          .toList(),
       sourceProvider: 'Shikimori',
       externalIds: <String, String>{
         'shikimori': '$shikimoriId',
+        if (_string(node?['rating']).isNotEmpty)
+          'shikimori_rating': _string(node?['rating']),
         if (malId > 0) 'mal': '$malId',
         if (manga) 'anilist_type': 'MANGA',
         if (manga && _int(node?['volumes']) > 0)

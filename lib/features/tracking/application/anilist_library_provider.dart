@@ -282,9 +282,9 @@ class AniListRussianAliasController extends AsyncNotifier<Map<int, String>> {
       ...cached.fetchedAtByMalId,
     };
     for (final int malId in pendingIds) {
-      nextFetchedAt[malId] = now;
       final String? title = fetched[malId]?.trim();
       if (title != null && title.isNotEmpty) {
+        nextFetchedAt[malId] = now;
         nextTitles[malId] = title;
       }
     }

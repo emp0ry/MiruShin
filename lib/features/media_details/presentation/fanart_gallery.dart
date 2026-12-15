@@ -19,6 +19,7 @@ import '../../../shared/models/media_item.dart';
 import '../application/fanart_gallery_provider.dart';
 import '../domain/fanart_gallery.dart';
 import 'artwork_export.dart';
+import 'poster_fullscreen_viewer.dart' show ArtworkViewerGate;
 
 const ValueKey<String> fanartGallerySectionKey = ValueKey<String>(
   'fanart-gallery-section',
@@ -48,7 +49,11 @@ class FanartGallerySection extends ConsumerWidget {
     }
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xxl),
-      child: FanartGalleryContent(gallery: gallery, mediaTitle: item.title),
+      child: FanartGalleryContent(
+        gallery: gallery,
+        mediaTitle: item.title,
+        media: item,
+      ),
     );
   }
 }
@@ -57,11 +62,13 @@ class FanartGalleryContent extends StatelessWidget {
   const FanartGalleryContent({
     required this.gallery,
     required this.mediaTitle,
+    this.media,
     super.key,
   });
 
   final FanartGallery gallery;
   final String mediaTitle;
+  final MediaItem? media;
 
   @override
   Widget build(BuildContext context) {
@@ -72,13 +79,17 @@ class FanartGalleryContent extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const SectionHeader(title: 'Gallery'),
+          const SectionHeader(
+            title: 'Gallery',
+            subtitle: 'Backgrounds provided by Fanart.tv',
+          ),
           _FanartGalleryGroup(
             title: 'Backgrounds',
             showTitle: false,
             images: all,
             allImages: all,
             mediaTitle: mediaTitle,
+            media: media,
           ),
         ],
       ),
@@ -92,6 +103,7 @@ class _FanartGalleryGroup extends StatelessWidget {
     required this.images,
     required this.allImages,
     required this.mediaTitle,
+    this.media,
     this.showTitle = true,
   });
 
@@ -99,6 +111,7 @@ class _FanartGalleryGroup extends StatelessWidget {
   final List<FanartBackground> images;
   final List<FanartBackground> allImages;
   final String mediaTitle;
+  final MediaItem? media;
   final bool showTitle;
 
   @override
@@ -151,6 +164,7 @@ class _FanartGalleryGroup extends StatelessWidget {
                             images: allImages,
                             initialIndex: allImages.indexOf(image),
                             mediaTitle: mediaTitle,
+                            media: media,
                           );
                         },
                       ),
@@ -245,14 +259,19 @@ Future<void> showFanartGalleryViewer(
   required List<FanartBackground> images,
   required int initialIndex,
   required String mediaTitle,
+  MediaItem? media,
 }) {
   if (images.isEmpty) return Future<void>.value();
   return showImmersiveArtwork(
     context,
-    (_) => FanartGalleryViewer(
-      images: images,
-      initialIndex: initialIndex,
-      mediaTitle: mediaTitle,
+    (_) => ArtworkViewerGate(
+      media: media,
+      unavailableLabel: 'Background image unavailable',
+      child: FanartGalleryViewer(
+        images: images,
+        initialIndex: initialIndex,
+        mediaTitle: mediaTitle,
+      ),
     ),
   );
 }

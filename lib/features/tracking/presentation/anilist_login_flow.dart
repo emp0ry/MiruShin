@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation/app_page_transition.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../settings/application/settings_state.dart';
@@ -57,6 +58,7 @@ Future<void> loginAniList(BuildContext context, WidgetRef ref) async {
     } else {
       final browserResult =
           isMobile &&
+              !PrivateQa.isolated &&
               !TvPlatform.isAndroidTv &&
               clientId.trim() == AppConstants.aniListMobileClientId
           ? await showDialog<({AniListOAuthResult? oauth, bool fallback})>(

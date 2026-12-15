@@ -71,6 +71,17 @@ class SoraJsRuntime {
   // SIGSEGVs on Linux). Instead every async hop is a synchronous channel
   // message plus a pure-JS promise resolved later via `evaluate('__miruResolve...')`.
   int _reqSeq = 0;
+  // Host authority comes from the serialized Dart call, never a script's
+  // mutable global or claimed addon id. Discard results after the call ends.
+  _LoadedSoraModule? _activeModule;
+  int _epoch = 0;
+  bool _current(String id, int epoch) =>
+      _activeModule != null &&
+      identical(_loaded[id], _activeModule) &&
+      epoch == _epoch &&
+      !_activeModule!._disposed &&
+      _allowed(id);
+
   // Active `_call` completers keyed by call id; completed by the synchronous
   // `MiruSoraCallDone` channel message rather than `handlePromise`.
   final Map<String, Completer<String>> _pendingCalls =
@@ -392,46 +403,53 @@ class SoraJsRuntime {
     _requireAccess(addon.id);
     final JavascriptRuntime rt = _runtime();
 
-    // Set per-call addon context so message-bridge handlers know which addon
-    // is active. Safe because all JS calls are serialized.
-    rt.evaluate(
-      'globalThis.__miruCurrentAddonId=${jsonEncode(addon.id)};'
-      'globalThis.__miruSoraBaseUrl=${jsonEncode(addon.manifest.baseUrl)};'
-      'globalThis.__miruSoraSearchBaseUrl=${jsonEncode(addon.manifest.searchBaseUrl)};',
-    );
-
-    final String argsJson = jsonEncode(args);
+    _epoch++;
+    _activeModule = module;
     try {
-      for (final String functionName in functionNames) {
-        module.activeFunctionName = functionName;
-        final Object? decoded = await _invokeFunction(
-          rt: rt,
-          addon: addon,
-          functionName: functionName,
-          argsJson: argsJson,
-          shouldCancel: shouldCancel,
-        );
-        module.activeFunctionName = null;
-        if (_isMissingFunction(decoded)) {
-          continue;
-        }
-        return decoded;
-      }
-      if (!required) {
-        return null;
-      }
-      throw SoraAddonException(
-        '${addon.manifest.sourceName} does not expose ${functionNames.first}().',
+      // Set per-call addon context so message-bridge handlers know which addon
+      // is active. Safe because all JS calls are serialized.
+      rt.evaluate(
+        'globalThis.__miruCurrentAddonId=${jsonEncode(addon.id)};'
+        'globalThis.__miruSoraBaseUrl=${jsonEncode(addon.manifest.baseUrl)};'
+        'globalThis.__miruSoraSearchBaseUrl=${jsonEncode(addon.manifest.searchBaseUrl)};',
       );
-    } finally {
-      // Let any fire-and-forget background tasks (un-awaited fetchv2 /
-      // setTimeout) this call spawned settle BEFORE releasing the serialize
-      // lock, so none of them resolve later against the next addon's mutated
-      // global context.
-      if (settlePending) {
-        await _settlePending(rt, module);
+
+      final String argsJson = jsonEncode(args);
+      try {
+        for (final String functionName in functionNames) {
+          module.activeFunctionName = functionName;
+          final Object? decoded = await _invokeFunction(
+            rt: rt,
+            addon: addon,
+            functionName: functionName,
+            argsJson: argsJson,
+            shouldCancel: shouldCancel,
+          );
+          module.activeFunctionName = null;
+          if (_isMissingFunction(decoded)) {
+            continue;
+          }
+          return decoded;
+        }
+        if (!required) {
+          return null;
+        }
+        throw SoraAddonException(
+          '${addon.manifest.sourceName} does not expose ${functionNames.first}().',
+        );
+      } finally {
+        // Let any fire-and-forget background tasks (un-awaited fetchv2 /
+        // setTimeout) this call spawned settle BEFORE releasing the serialize
+        // lock, so none of them resolve later against the next addon's mutated
+        // global context.
+        if (settlePending) {
+          await _settlePending(rt, module);
+        }
+        module.activeFunctionName = null;
       }
-      module.activeFunctionName = null;
+    } finally {
+      _activeModule = null;
+      _epoch++;
     }
   }
 
@@ -606,6 +624,9 @@ class SoraJsRuntime {
     // Remove any stale version of this module (script changed).
     _removeModule(addon.id);
 
+    while (_loadOrder.length >= 8) {
+      _removeModule(_loadOrder.first);
+    }
     final String source = await _store.readScript(addon);
     final JavascriptRuntime rt = _runtime();
     final String moduleSource = _prepareModuleSource(source);
@@ -709,12 +730,15 @@ class SoraJsRuntime {
     runtime.onMessage('MiruSoraLog', (dynamic args) {
       final Map<String, dynamic> payload = _asMap(args);
       final String addonId = _string(payload['__addonId']);
+      if (!_current(addonId, _epoch)) return null;
       final dynamic msgs = payload['messages'];
       final String message = msgs is List
           ? msgs.join(' ')
           : msgs?.toString() ?? '';
       if (message.trim().isNotEmpty) {
-        _loaded[addonId]?.logs.add(message);
+        final logs = _activeModule!.logs;
+        if (logs.length >= 64) logs.removeAt(0);
+        logs.add(message.length <= 512 ? message : message.substring(0, 512));
       }
       return null;
     });
@@ -792,9 +816,10 @@ class SoraJsRuntime {
     String addonId,
     Map<String, dynamic> payload,
   ) async {
+    final epoch = _epoch;
     final _LoadedSoraModule? module = _loaded[addonId];
     String body;
-    if (!_allowed(addonId) || module == null || module._disposed) {
+    if (!_current(addonId, epoch) || module == null || module._disposed) {
       body = jsonEncode(<String, dynamic>{
         '__miruResponse': true,
         'status': 0,
@@ -815,7 +840,11 @@ class SoraJsRuntime {
         });
       }
     }
-    _resolveJs(reqId, body);
+    if (_current(addonId, epoch)) {
+      _resolveJs(reqId, body);
+    } else if (_epoch == epoch) {
+      _resolveJs(reqId, '{}');
+    }
   }
 
   Future<void> _dispatchDelay(
@@ -827,8 +856,9 @@ class SoraJsRuntime {
       payload['milliseconds'],
       fallback: 16,
     ).clamp(0, 60000).toInt();
+    final epoch = _epoch;
     final _LoadedSoraModule? module = _loaded[addonId];
-    if (!_allowed(addonId) || module == null || module._disposed) {
+    if (!_current(addonId, epoch) || module == null || module._disposed) {
       _resolveJs(reqId, 'cancelled');
       return;
     }
@@ -843,7 +873,9 @@ class SoraJsRuntime {
       module._delayCompleters.remove(c);
       if (!c.isCompleted) c.complete();
     }
-    _resolveJs(reqId, 'true');
+    if (_epoch == epoch) {
+      _resolveJs(reqId, _current(addonId, epoch) ? 'true' : 'cancelled');
+    }
   }
 
   Future<void> _dispatchNetworkFetch(
@@ -851,9 +883,10 @@ class SoraJsRuntime {
     String addonId,
     Map<String, dynamic> payload,
   ) async {
+    final epoch = _epoch;
     final _LoadedSoraModule? module = _loaded[addonId];
     String body;
-    if (!_allowed(addonId) || module == null || module._disposed) {
+    if (!_current(addonId, epoch) || module == null || module._disposed) {
       body = jsonEncode(<String, Object?>{
         'originalUrl': _string(payload['url']),
         'requests': <String>[],
@@ -888,7 +921,11 @@ class SoraJsRuntime {
         });
       }
     }
-    _resolveJs(reqId, body);
+    if (_current(addonId, epoch)) {
+      _resolveJs(reqId, body);
+    } else if (_epoch == epoch) {
+      _resolveJs(reqId, '{}');
+    }
   }
 
   // HTTP helpers

@@ -41,7 +41,6 @@ if ! command -v flutter >/dev/null 2>&1; then
 fi
 if [[ ! -f .env ]]; then
   echo "ERROR: .env is missing. It is gitignored; create it with at least:" >&2
-  echo "  TMDB_READ_ACCESS_TOKEN=<token>" >&2
   echo "  MODULE_LIBRARY_URL=<url>" >&2
   exit 1
 fi
@@ -78,8 +77,8 @@ if [[ "$GEN_ENV" == true || ! -f lib/core/env/env.g.dart ]]; then
   dart run build_runner build --delete-conflicting-outputs
 fi
 
-echo "==> flutter build ios --release --no-codesign"
-flutter build ios --release --no-codesign
+echo "==> Building the independent iOS release"
+flutter build ios --release --dart-define=MIRUSHIN_DISTRIBUTION=ios-independent --no-codesign
 
 # Package
 VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)"

@@ -6,6 +6,7 @@
 // Storage is a single KV entry per room with a short TTL, so abandoned rooms
 // expire automatically and nothing is retained long-term.
 import { corsHeaders, json } from './index';
+import { readJsonObject } from './json-request';
 
 export interface WatchPartyEnv {
 	WATCH_PARTY: KVNamespace;
@@ -46,18 +47,6 @@ function generateCode(): string {
 		out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
 	}
 	return out;
-}
-
-async function readJsonBody(request: Request): Promise<Record<string, unknown> | null> {
-	const text = await request.text();
-	if (text.length > MAX_BODY_BYTES) return null;
-	try {
-		const parsed = JSON.parse(text);
-		if (!parsed || typeof parsed !== 'object') return null;
-		return parsed as Record<string, unknown>;
-	} catch {
-		return null;
-	}
 }
 
 async function loadRoom(env: WatchPartyEnv, code: string): Promise<RoomData | null> {
@@ -101,7 +90,7 @@ export async function handleWatchParty(request: Request, url: URL, env: WatchPar
 		if (request.method !== 'POST') {
 			return json({ error: 'method_not_allowed' }, 405);
 		}
-		const body = await readJsonBody(request);
+		const body = await readJsonObject(request, MAX_BODY_BYTES);
 		if (!body || body.offer == null) {
 			return json({ error: 'invalid_request' }, 400);
 		}
@@ -148,7 +137,7 @@ export async function handleWatchParty(request: Request, url: URL, env: WatchPar
 		const room = await loadRoom(env, code);
 		if (!room) return json({ error: 'not_found' }, 404);
 		if (request.method === 'POST') {
-			const body = await readJsonBody(request);
+			const body = await readJsonObject(request, MAX_BODY_BYTES);
 			if (!body || body.answer == null) {
 				return json({ error: 'invalid_request' }, 400);
 			}
@@ -177,7 +166,7 @@ export async function handleWatchParty(request: Request, url: URL, env: WatchPar
 		const room = await loadRoom(env, code);
 		if (!room) return json({ error: 'not_found' }, 404);
 		if (request.method === 'POST') {
-			const body = await readJsonBody(request);
+			const body = await readJsonObject(request, MAX_BODY_BYTES);
 			const role = body?.role;
 			if (!body || body.candidate == null || (role !== 'host' && role !== 'guest')) {
 				return json({ error: 'invalid_request' }, 400);

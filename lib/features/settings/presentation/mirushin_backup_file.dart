@@ -40,9 +40,10 @@ Future<String?> pickMiruShinBackupJson() async {
 
 Future<String?> saveMiruShinBackupJson(
   BuildContext context,
-  String json,
-) async {
-  final String filename = miruShinBackupFilename();
+  String json, {
+  String? filename,
+}) async {
+  filename ??= miruShinBackupFilename();
   final Uint8List bytes = Uint8List.fromList(utf8.encode(json));
   final Rect shareOrigin = _shareOrigin(context);
 

@@ -132,10 +132,24 @@ Future<List<HttpServer>> _bindOAuthServers(int port) async {
   // is not a portable dual-stack localhost listener (notably with Safari on
   // macOS), so it can leave a valid OAuth redirect with no reachable server.
   try {
-    servers.add(
-      await HttpServer.bind(InternetAddress.loopbackIPv4, port, shared: true),
-    );
+    servers.add(await HttpServer.bind(InternetAddress.loopbackIPv4, port));
   } catch (error) {
+    // Never split ownership of localhost between two installed applications.
+    // Tolerate only an unavailable address family (for IPv4-only machines).
+    if (error is! SocketException ||
+        !const {
+          47,
+          49,
+          97,
+          99,
+          10047,
+          10049,
+        }.contains(error.osError?.errorCode)) {
+      for (final bound in servers) {
+        await bound.close(force: true);
+      }
+      rethrow;
+    }
     lastError = error;
     if (kDebugMode) {
       debugPrint('[AniList OAuth] Failed to bind 127.0.0.1:$port: $error');
@@ -144,14 +158,25 @@ Future<List<HttpServer>> _bindOAuthServers(int port) async {
 
   try {
     servers.add(
-      await HttpServer.bind(
-        InternetAddress.loopbackIPv6,
-        port,
-        v6Only: true,
-        shared: true,
-      ),
+      await HttpServer.bind(InternetAddress.loopbackIPv6, port, v6Only: true),
     );
   } catch (error) {
+    // Never split ownership of localhost between two installed applications.
+    // Tolerate only an unavailable address family (for IPv4-only machines).
+    if (error is! SocketException ||
+        !const {
+          47,
+          49,
+          97,
+          99,
+          10047,
+          10049,
+        }.contains(error.osError?.errorCode)) {
+      for (final bound in servers) {
+        await bound.close(force: true);
+      }
+      rethrow;
+    }
     lastError = error;
     if (kDebugMode) {
       debugPrint('[AniList OAuth] Failed to bind [::1]:$port: $error');

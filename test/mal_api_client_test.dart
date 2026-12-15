@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/features/tracking/data/mal_api_client.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -102,7 +103,6 @@ void main() {
       final mal = MalApiClient(
         accessToken: '',
         catalogClientId: 'catalog-id',
-        includeAdultCatalog: false,
         dio: Dio()..httpClientAdapter = adapter,
       );
       final manga = await mal.searchManga('Berserk', page: 2, pageSize: 12);
@@ -110,11 +110,19 @@ void main() {
       expect(manga.single.type, MediaType.manga);
       expect(adapter.lastPath, '/manga');
       expect(adapter.lastQuery?['offset'], 12);
+      expect(adapter.lastQuery?['nsfw'], true);
+      final child = MalApiClient(
+        accessToken: '',
+        catalogClientId: 'catalog-id',
+        dio: Dio()..httpClientAdapter = adapter,
+        policy: const ContentSafetyPolicy(knownMinor: true),
+      );
+      await child.searchManga('Berserk');
       expect(adapter.lastQuery?['nsfw'], false);
       expect(adapter.lastQuery?['fields'], contains('num_chapters'));
       expect(adapter.lastQuery?['fields'], isNot(contains('num_episodes')));
       expect(adapter.lastClientId, 'catalog-id');
-      expect(adapter.authorizationHeaders.single, isNull);
+      expect(adapter.authorizationHeaders, everyElement(isNull));
       await mal.updateStatus(malId: 5114, episodesWatched: 1);
       expect(adapter.lastClientId, isNull);
     },

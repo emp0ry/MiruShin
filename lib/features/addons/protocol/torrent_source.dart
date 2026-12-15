@@ -1,3 +1,4 @@
+import '../../../core/content/distribution_profile.dart';
 import 'addon_urls.dart';
 
 class TorrentSource {
@@ -55,12 +56,16 @@ class TorrentSource {
   }
 }
 
-const bool torrentBuildIncluded =
-    bool.fromEnvironment('MIRUSHIN_TORRENT_COMPANION', defaultValue: true) &&
-    String.fromEnvironment('MIRUSHIN_EDITION') != 'store';
+final bool torrentBuildIncluded =
+    const bool.fromEnvironment(
+      'MIRUSHIN_TORRENT_COMPANION',
+      defaultValue: true,
+    ) &&
+    DistributionProfile.current.allowsTorrents;
 
 class TorrentCompanion {
-  TorrentCompanion(String configured) : base = addonHttpUri(configured.trim()) {
+  TorrentCompanion(String configured, {this.managed = false})
+    : base = addonHttpUri(configured.trim()) {
     if (base.host != '127.0.0.1' ||
         base.hasQuery ||
         base.scheme != 'http' ||
@@ -72,7 +77,9 @@ class TorrentCompanion {
   }
 
   final Uri base;
+  final bool managed;
 
-  Uri mediaUrl(TorrentSource source) =>
-      base.resolve('${source.infoHash}/${source.fileIndex ?? 'largest'}.mp4');
+  Uri mediaUrl(TorrentSource source) => base.resolve(
+    '${source.infoHash}/${source.fileIndex ?? 'largest'}.${managed ? 'media' : 'mp4'}',
+  );
 }

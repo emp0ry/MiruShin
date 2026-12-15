@@ -252,7 +252,11 @@ abstract final class AppTheme {
               shape: RoundedRectangleBorder(
                 borderRadius: AppRadius.all(AppRadius.md),
               ),
-              textStyle: const TextStyle(fontWeight: FontWeight.w700),
+              textStyle: TextStyle(
+                fontFamily: faces.first,
+                fontFamilyFallback: faces.sublist(1),
+                fontWeight: FontWeight.w700,
+              ),
             ).copyWith(
               // Brighten the fill on focus so the D-pad selection reads clearly.
               overlayColor: WidgetStateProperty.resolveWith<Color?>((
@@ -280,7 +284,11 @@ abstract final class AppTheme {
               shape: RoundedRectangleBorder(
                 borderRadius: AppRadius.all(AppRadius.md),
               ),
-              textStyle: const TextStyle(fontWeight: FontWeight.w700),
+              textStyle: TextStyle(
+                fontFamily: faces.first,
+                fontFamilyFallback: faces.sublist(1),
+                fontWeight: FontWeight.w700,
+              ),
             ).copyWith(
               overlayColor: WidgetStateProperty.resolveWith<Color?>((
                 Set<WidgetState> states,

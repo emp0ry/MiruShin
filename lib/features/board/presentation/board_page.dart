@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -32,6 +31,7 @@ import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
 import '../../library/application/local_library_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
@@ -53,15 +53,19 @@ class _BoardPageState extends ConsumerState<BoardPage> {
 
   @override
   Widget build(BuildContext context) {
+    final policy = ref.watch(metadataContentPolicyProvider);
     final AsyncValue<BoardRails> asyncRails = ref.watch(boardRailsProvider);
     final BoardRails rails = asyncRails.maybeWhen(
       skipLoadingOnReload: true,
-      data: (BoardRails value) => value,
+      data: (BoardRails value) => value.where(policy.allowsRecommendation),
       orElse: BoardRails.empty,
     );
     final bool loadingInitialBoard =
         asyncRails.isLoading && !asyncRails.hasValue;
     final CatalogMode mode = ref.watch(catalogModeProvider);
+    final needsTmdb =
+        mode == CatalogMode.tmdb &&
+        !ref.watch(settingsProvider.select((s) => s.hasTmdbToken));
     final MediaItem? hero = rails.heroForSeed(
       _heroSeed,
       preferRecentMovies: mode == CatalogMode.tmdb,
@@ -104,7 +108,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 .expand((AniListAnimeListFolder f) => f.entries)
                 .where(
                   (AniListAnimeListEntry e) =>
-                      e.mediaItem.statusLabel != 'NOT_YET_RELEASED',
+                      e.mediaItem.statusLabel != 'NOT_YET_RELEASED' &&
+                      policy.allowsMedia(e.mediaItem),
                 )
                 .toList(growable: true)
               ..sort(
@@ -135,7 +140,9 @@ class _BoardPageState extends ConsumerState<BoardPage> {
         ? ref
               .watch(localLibraryProvider)
               .where(
-                (LibraryItem item) => item.mediaItem.id.startsWith('tmdb:'),
+                (LibraryItem item) =>
+                    item.mediaItem.id.startsWith('tmdb:') &&
+                    policy.allowsMedia(item.mediaItem),
               )
               .take(12)
               .map((LibraryItem item) => item.mediaItem)
@@ -149,7 +156,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 ?.value
                 .folders
                 .where((f) => f.status == AniListListStatus.current)
-                .expand((f) => f.entries),
+                .expand((f) => f.entries)
+                .where((e) => policy.allowsMedia(e.mediaItem)),
           ]
         : <AniListAnimeListEntry>[];
     reading.sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
@@ -187,11 +195,15 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               const _BoardHeroSkeleton()
             else if (hero == null)
               NeutralPlaceholder(
-                title: context.t('Could not load catalog'),
+                title: context.t(
+                  needsTmdb
+                      ? 'TMDB access is not configured'
+                      : 'Could not load catalog',
+                ),
                 message: context.t(
-                  mode == CatalogMode.anilist
-                      ? 'Try again to load the latest titles.'
-                      : 'Configure a metadata source in Settings to populate the board.',
+                  needsTmdb
+                      ? 'Add a personal TMDB read token in API connections or switch to AniList. Your saved titles are still available.'
+                      : 'Try again to load the latest titles.',
                 ),
                 height: 340,
                 icon: Icons.movie_filter_rounded,
@@ -200,20 +212,33 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                   spacing: AppSpacing.sm,
                   runSpacing: AppSpacing.sm,
                   children: <Widget>[
-                    FilledButton.tonal(
-                      onPressed: () => ref.invalidate(boardRailsProvider),
-                      child: Text(context.t('Retry')),
-                    ),
+                    if (needsTmdb)
+                      FilledButton.tonal(
+                        onPressed: () => ref
+                            .read(catalogModeProvider.notifier)
+                            .setMode(CatalogMode.anilist),
+                        child: Text(context.t('Switch to AniList')),
+                      )
+                    else
+                      FilledButton.tonal(
+                        onPressed: () => ref.invalidate(boardRailsProvider),
+                        child: Text(context.t('Retry')),
+                      ),
                     if (mode == CatalogMode.tmdb)
                       TextButton(
-                        onPressed: () => context.go(AppRoutes.settings),
+                        onPressed: () => context.go(
+                          '${AppRoutes.settings}?section=connections',
+                        ),
                         child: Text(context.t('Settings')),
                       ),
                   ],
                 ),
               )
             else
-              _HeroSection(item: localizedCatalogItem(ref, hero), mode: mode),
+              _HeroSection(
+                item: policy.forDisplay(localizedCatalogItem(ref, hero)),
+                mode: mode,
+              ),
             if (mode == CatalogMode.tmdb
                 ? rails.recentMovies.isNotEmpty
                 : continueWatching.isNotEmpty) ...<Widget>[
@@ -648,17 +673,9 @@ class _HeroSection extends ConsumerWidget {
 
     Widget image(String url, Widget fallback, {BoxFit fit = BoxFit.cover}) {
       if (url.isEmpty) return fallback;
-      if (url == poster) {
-        return PosterImage(
-          imageUrl: url,
-          fit: fit,
-          errorWidget: (_, _, _) => fallback,
-        );
-      }
-      return CachedNetworkImage(
+      return PosterImage(
         imageUrl: url,
         fit: fit,
-        placeholder: (_, _) => const SizedBox.expand(),
         errorWidget: (_, _, _) => fallback,
       );
     }
@@ -817,37 +834,44 @@ class _HeroSection extends ConsumerWidget {
             borderRadius: BorderRadius.circular(16),
             child: ColoredBox(
               color: themeColors.surface,
-              child: IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      flex: 4,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: constraints.maxWidth < 840 ? 18 : 32,
-                          vertical: 24,
+              // Size the row from the caption. Artwork resolves its physical
+              // pixel bounds in LayoutBuilder and has no intrinsic height.
+              child: Stack(
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 196),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: constraints.maxWidth < 840 ? 18 : 32,
+                              vertical: 24,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                heading,
+                                const SizedBox(height: 12),
+                                description,
+                              ],
+                            ),
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            heading,
-                            const SizedBox(height: 12),
-                            description,
-                          ],
-                        ),
-                      ),
+                        const Spacer(flex: 5),
+                      ],
                     ),
-                    Expanded(
-                      flex: 5,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 196),
-                        child: artwork,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  PositionedDirectional(
+                    top: 0,
+                    bottom: 0,
+                    end: 0,
+                    width: constraints.maxWidth * 5 / 9,
+                    child: artwork,
+                  ),
+                ],
               ),
             ),
           );
@@ -1089,6 +1113,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
 
   @override
   Widget build(BuildContext context) {
+    final policy = ref.watch(metadataContentPolicyProvider);
     final bool forceCompact = ref.watch(
       settingsProvider.select(
         (SettingsState settings) => settings.compactCards,
@@ -1113,7 +1138,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
         final List<MediaItem> items = _visibleItems(
           pageSize: pageSize,
           compact: compact,
-        );
+        ).where(policy.allowsMedia).toList();
         final VoidCallback? onShowMore = widget.loadMoreQuery == null
             ? null
             : () => unawaited(_loadMore(pageSize: pageSize, compact: compact));

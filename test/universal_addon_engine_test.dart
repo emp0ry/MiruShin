@@ -111,6 +111,7 @@ void main() {
       ], AddonCancellation());
       final media = AddonMedia({
         'id': 'mock:title',
+        'classification': 'general',
         'name': 'Fixture',
         'type': 'movie',
       }, expectedType: 'movie');
@@ -369,6 +370,7 @@ void main() {
                   body = {
                     'meta': {
                       'id': 'mock:movie',
+                      'classification': 'general',
                       'type': 'movie',
                       'name': 'Movie',
                     },
@@ -393,6 +395,7 @@ void main() {
       final playback = AddonPlayback(protocol, [addon], AddonCancellation());
       final movie = AddonMedia({
         'id': 'mock:movie',
+        'classification': 'general',
         'type': 'movie',
         'name': 'Movie',
       }, expectedType: 'movie');
@@ -691,6 +694,7 @@ void main() {
       );
       final AddonMedia media = AddonMedia({
         'id': 'mock:one',
+        'classification': 'general',
         'type': 'movie',
         'name': 'Mock video',
       }, expectedType: 'movie');

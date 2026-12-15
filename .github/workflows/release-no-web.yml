@@ -124,19 +124,22 @@ jobs:
     uses: ./.github/workflows/verify.yml
 
   build-all:
-    needs: [prepare-release, verify]
+    needs: prepare-release
     permissions:
       contents: read
     uses: ./.github/workflows/build-all-no-web.yml
     secrets: inherit
 
   publish-release:
-    needs: [prepare-release, build-all]
+    needs: [prepare-release, verify, build-all]
     runs-on: ubuntu-latest
     permissions:
       actions: write
       contents: write
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Download bundled builds
         uses: actions/download-artifact@v8
         with:
@@ -176,6 +179,8 @@ jobs:
             fi
           done
 
+          python3 tool/security/verify_native_release.py dist
+          sha256sum dist/*
           printf '%s\n' "${assets[@]}"
           echo "count=${#assets[@]}" >> "$GITHUB_OUTPUT"
 
@@ -201,6 +206,8 @@ jobs:
             --title "$RELEASE_TITLE" \
             --notes-file "$notes"
           gh release upload "$RELEASE_TAG" "${assets[@]}"
+          gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/assets.json"
+          python3 tool/security/verify_native_release.py dist "$RUNNER_TEMP/assets.json"
           gh release edit "$RELEASE_TAG" --draft=false --latest
 
       - name: Write release summary

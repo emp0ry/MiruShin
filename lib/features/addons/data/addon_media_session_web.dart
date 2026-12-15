@@ -19,6 +19,7 @@ Future<AddonMediaSession> open(
   AddonMediaAccess access, {
   AddonCancellation? cancellation,
   required bool offline,
+  void Function(TorrentProgress)? onProgress,
 }) async {
   if (offline || !canPlay(access)) {
     throw const AddonException(

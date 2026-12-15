@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -18,6 +18,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/cache/artwork_cache_manager.dart';
 import '../../../core/cache/metadata_cache_store.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/content/distribution_profile.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/adaptive_page.dart';
@@ -34,6 +35,7 @@ import '../../calendar/application/calendar_items_provider.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../downloads/application/download_settings.dart';
 import '../../downloads/application/downloads_provider.dart';
+import '../../downloads/domain/download_inventory.dart';
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/google_drive_sync_controller.dart';
 import '../../library/application/local_library_provider.dart';
@@ -41,7 +43,9 @@ import '../../library/data/google_drive_account_client.dart';
 import '../../library/presentation/google_drive_login_flow.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
+import '../../metadata/data/russian_catalog_cache.dart';
 import '../../metadata/data/tmdb_metadata_provider.dart';
+import '../../mirushin_id/presentation/mirushin_id_section.dart';
 import '../../player/application/player_settings.dart';
 import '../../player/data/discord_rpc_service.dart';
 import '../../player/domain/player_models.dart';
@@ -63,7 +67,10 @@ import '../application/desktop_update_controller.dart';
 import '../application/mirushin_backup_service.dart';
 import '../application/settings_state.dart';
 import '../application/update_checker_provider.dart';
+import '../data/workspace_preferences_store.dart';
+import 'content_safety_section.dart';
 import 'mirushin_backup_file.dart';
+import 'platform_age_section.dart';
 import 'widgets/google_drive_library_sync_row.dart';
 import 'widgets/library_export_section.dart';
 import 'widgets/library_sync_source_row.dart';
@@ -83,7 +90,8 @@ enum _SettingsGroup {
 }
 
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key});
+  const SettingsPage({super.key, this.openConnections = false});
+  final bool openConnections;
 
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
@@ -92,6 +100,15 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   _SettingsGroup _selected = _SettingsGroup.preferences;
   final Set<_SettingsGroup> _visited = {_SettingsGroup.preferences};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openConnections) {
+      _selected = _SettingsGroup.connections;
+      _visited.add(_selected);
+    }
+  }
 
   void _showGroup(_SettingsGroup group) {
     setState(() {
@@ -115,10 +132,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               controller: controller,
               showMetadataLanguage: !aniList,
             ),
+            const ContentSafetySection(),
             if (aniList && settings.hasAniListSession)
               const _AniListSettingsShortcutSection(),
           ],
           _SettingsGroup.connections: <Widget>[
+            const MirushinIdSection(),
+            if (DistributionProfile.current.hasNativeAgeProvider)
+              const PlatformAgeSection(),
             if (aniList) const _AccountSection(),
             if (aniList) const _TrackerConnectionsSection(),
             const _GoogleDriveSyncSection(),
@@ -138,10 +159,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             const _LibraryDiagnosticsSection(),
             _CacheSection(settings: settings, controller: controller),
           ],
-          _SettingsGroup.app: const <Widget>[
-            _UpdateSection(),
-            _AboutSection(),
-            SupportMiruShinCard(),
+          _SettingsGroup.app: <Widget>[
+            const _UpdateSection(),
+            const _AboutSection(),
+            if (const {
+              DistributionProfile.desktop,
+              DistributionProfile.androidIndependent,
+              DistributionProfile.iosIndependent,
+              DistributionProfile.officialWeb,
+            }.contains(DistributionProfile.current))
+              const SupportMiruShinCard(),
           ],
         };
     final theme = Theme.of(context);
@@ -230,25 +257,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               for (final group in _SettingsGroup.values)
                                 Semantics(
                                   selected: _selected == group,
-                                  child: ListTile(
-                                    dense: true,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(10),
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    child: ListTile(
+                                      dense: !TvPlatform.isAndroidTv,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      selectedTileColor:
+                                          theme.colorScheme.primaryContainer,
+                                      contentPadding:
+                                          const EdgeInsetsDirectional.only(
+                                            start: 10,
+                                            end: 6,
+                                          ),
+                                      leading: Icon(group.icon, size: 17),
+                                      minLeadingWidth: 17,
+                                      horizontalTitleGap: 10,
+                                      title: Text(context.t(group.label)),
+                                      selected: _selected == group,
+                                      selectedColor:
+                                          theme.colorScheme.onPrimaryContainer,
+                                      onTap: () => _showGroup(group),
                                     ),
-                                    selectedTileColor:
-                                        theme.colorScheme.surfaceContainerHigh,
-                                    contentPadding:
-                                        const EdgeInsetsDirectional.only(
-                                          start: 10,
-                                          end: 6,
-                                        ),
-                                    leading: Icon(group.icon, size: 17),
-                                    minLeadingWidth: 17,
-                                    horizontalTitleGap: 10,
-                                    title: Text(context.t(group.label)),
-                                    selected: _selected == group,
-                                    selectedColor: theme.colorScheme.primary,
-                                    onTap: () => _showGroup(group),
                                   ),
                                 ),
                             ],
@@ -717,7 +748,7 @@ class _GoogleDriveSyncSectionState
               ? context.t('Connected. Waiting for the first sync.')
               : '${context.t('Last sync')}: ${_formatDriveTime(state!.lastSyncAt!)}'
         : context.t(
-            'Connect Google Drive to keep your MiruShin data up to date across your devices.',
+            'Back up preferences and progress in your Google Drive. Library sync is optional.',
           );
     if (connected && pendingDriveChanges > 0) {
       status =
@@ -736,7 +767,7 @@ class _GoogleDriveSyncSectionState
       icon: connected ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
       children: <Widget>[
         if (connected)
-          _GoogleDriveAccountCard(
+          GoogleDriveAccountCard(
             account: state?.account,
             status: status,
             syncing: syncing,
@@ -750,6 +781,15 @@ class _GoogleDriveSyncSectionState
             cloudEntryCount: libraryEnabled ? state?.cloudEntryCount : null,
             busy: _busy,
             onSync: _syncNow,
+            onCancel:
+                syncing &&
+                    ref
+                        .read(googleDriveSyncControllerProvider.notifier)
+                        .canCancelSync
+                ? ref
+                      .read(googleDriveSyncControllerProvider.notifier)
+                      .cancelSync
+                : null,
             onDisconnect: _disconnect,
             onDeleteCloudData: _deleteCloudAccount,
           )
@@ -772,7 +812,7 @@ class _GoogleDriveSyncSectionState
         SettingsRow(
           title: context.t('Sync across devices'),
           subtitle: context.t(
-            'Keep watch positions, accounts, API connections, addons, relay preferences, and settings up to date across your devices. Full library sync is optional.',
+            'Drive syncs portable settings, progress and eligible addon links. Sign in separately on each device. Older backups may contain credentials.',
           ),
         ),
         const GoogleDriveLibrarySyncRow(),
@@ -877,8 +917,9 @@ class _GoogleDriveSyncSectionState
   }
 }
 
-class _GoogleDriveAccountCard extends StatelessWidget {
-  const _GoogleDriveAccountCard({
+class GoogleDriveAccountCard extends StatelessWidget {
+  const GoogleDriveAccountCard({
+    super.key,
     required this.account,
     required this.status,
     required this.syncing,
@@ -892,6 +933,7 @@ class _GoogleDriveAccountCard extends StatelessWidget {
     required this.cloudEntryCount,
     required this.busy,
     required this.onSync,
+    required this.onCancel,
     required this.onDisconnect,
     required this.onDeleteCloudData,
   });
@@ -909,6 +951,7 @@ class _GoogleDriveAccountCard extends StatelessWidget {
   final int? cloudEntryCount;
   final bool busy;
   final VoidCallback onSync;
+  final VoidCallback? onCancel;
   final VoidCallback onDisconnect;
   final VoidCallback onDeleteCloudData;
 
@@ -983,7 +1026,7 @@ class _GoogleDriveAccountCard extends StatelessWidget {
       runSpacing: AppSpacing.sm,
       children: <Widget>[
         FilledButton.icon(
-          onPressed: busy ? null : onSync,
+          onPressed: busy || syncing ? null : onSync,
           icon: syncing
               ? const SizedBox.square(
                   dimension: 16,
@@ -992,8 +1035,14 @@ class _GoogleDriveAccountCard extends StatelessWidget {
               : const Icon(Icons.sync_rounded),
           label: Text(context.t('Sync now')),
         ),
+        if (syncing && onCancel != null)
+          OutlinedButton.icon(
+            onPressed: onCancel,
+            icon: const Icon(Icons.stop_circle_outlined),
+            label: Text(context.t('Cancel sync')),
+          ),
         OutlinedButton.icon(
-          onPressed: busy ? null : onDisconnect,
+          onPressed: busy || syncing ? null : onDisconnect,
           icon: const Icon(Icons.logout_rounded),
           label: Text(context.t('Disconnect')),
         ),
@@ -1027,9 +1076,9 @@ class _GoogleDriveAccountCard extends StatelessWidget {
               }
               return Row(
                 children: <Widget>[
-                  Expanded(child: identity),
+                  Flexible(flex: 2, fit: FlexFit.tight, child: identity),
                   const SizedBox(width: AppSpacing.lg),
-                  actions,
+                  Flexible(flex: 3, child: actions),
                 ],
               );
             },
@@ -1153,7 +1202,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
         SettingsRow(
           title: context.t('Fanart.tv API key'),
           subtitle: context.t(
-            'Stored in secure platform storage. Used for Media Details Gallery backgrounds.',
+            'An optional personal key gives you earlier access to new Gallery backgrounds.',
           ),
           trailing: _TextSettingField(
             initialValue: settings.fanartTvApiKey,
@@ -1167,7 +1216,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
           SettingsRow(
             title: context.t('Use custom API key'),
             subtitle: context.t(
-              'Off: use the built-in TMDB key. On: enter your own TMDB Read Access Token.',
+              'Use your own TMDB Read Access Token. Some builds require one to browse TMDB.',
             ),
             trailing: CompactSwitch(
               value: settings.tmdbUseCustomKey,
@@ -1182,7 +1231,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
               ),
               trailing: _TextSettingField(
                 initialValue: settings.tmdbReadAccessToken,
-                hintText: 'duHahLci2pJIZbQ2MoJ0...',
+                hintText: context.t('Enter TMDB API Read Access Token'),
                 obscureText: true,
                 onChanged: controller.setTmdbReadAccessToken,
               ),
@@ -1206,21 +1255,6 @@ class _ApiConnectionsSection extends ConsumerWidget {
               onChanged: controller.setTmdbRegion,
             ),
           ),
-          // Temporarily hidden: TMDB only flags movies as adult, so this toggle
-          // can't filter mature anime/series. The filter logic + setting remain
-          // (default off) so re-enabling is just restoring this row.
-          // SettingsRow(
-          //   title: context.t('Show adult content'),
-          //   subtitle: context.t(
-          //     'Include +18 titles in TMDB search and discovery.',
-          //   ),
-          //   trailing: CompactSwitch(
-          //     value: settings.tmdbShowAdultContent,
-          //     onChanged: settings.tmdbEnabled
-          //         ? controller.setTmdbShowAdultContent
-          //         : null,
-          //   ),
-          // ),
           SettingsRow(
             title: context.t('TMDB connection'),
             subtitle: settings.hasTmdbToken
@@ -1293,38 +1327,25 @@ class _ApiConnectionsSection extends ConsumerWidget {
 
   Future<void> _testTmdbConnection(BuildContext context) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    String message;
     try {
-      final List<dynamic> results = await TmdbMetadataProvider(
+      final verified = await TmdbMetadataProvider(
         readAccessToken: settings.effectiveTmdbReadAccessToken,
         language: settings.effectiveTmdbLanguage,
         region: settings.tmdbRegion,
-      ).getTrending();
-      if (!context.mounted) {
-        return;
-      }
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tf('TMDB OK · {count} trending items', <String, Object?>{
-              'count': results.length,
-            }),
-          ),
-        ),
-      );
-    } catch (error) {
-      if (!context.mounted) {
-        return;
-      }
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tf('TMDB connection failed: {error}', <String, Object?>{
-              'error': error,
-            }),
-          ),
-        ),
-      );
+      ).verifyCredentials();
+      message = verified
+          ? 'TMDB credentials verified.'
+          : 'TMDB could not verify the token.';
+    } on DioException catch (error) {
+      message = error.response?.statusCode == 401
+          ? 'TMDB rejected the token. Check the API Read Access Token in your TMDB account settings.'
+          : 'Could not connect to TMDB. Try again later.';
+    } on Exception {
+      message = 'Could not connect to TMDB. Try again later.';
     }
+    if (!context.mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(context.t(message))));
   }
 }
 
@@ -1727,7 +1748,7 @@ class _AppearanceSection extends StatelessWidget {
         SettingsRow(
           title: context.t('Accent color'),
           trailing: Wrap(
-            spacing: AppSpacing.sm,
+            spacing: 0,
             runSpacing: AppSpacing.sm,
             children: <Widget>[
               for (final Color color in AppColors.accentOptions)
@@ -1736,7 +1757,9 @@ class _AppearanceSection extends StatelessWidget {
                   selected: settings.accentColor.toARGB32() == color.toARGB32(),
                   onPressed: () => controller.setAccentColor(color),
                 ),
-              _CustomAccentColorSwatch(
+              _AccentColorSwatch(
+                custom: true,
+                color: settings.accentColor,
                 selected: !AppColors.accentOptions.any(
                   (Color color) =>
                       settings.accentColor.toARGB32() == color.toARGB32(),
@@ -1811,95 +1834,86 @@ class _AccentColorSwatch extends StatelessWidget {
     required this.color,
     required this.selected,
     required this.onPressed,
+    this.custom = false,
   });
 
   final Color color;
   final bool selected;
+  final bool custom;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
+    final hex = color
+        .toARGB32()
+        .toRadixString(16)
+        .padLeft(8, '0')
+        .substring(2)
+        .toUpperCase();
+    final label = custom
+        ? context.t('Custom color')
+        : context.t(switch (color) {
+            AppColors.accentPurple => 'Purple',
+            AppColors.accentAqua => 'Aqua',
+            AppColors.accentMint => 'Mint',
+            AppColors.accentRose => 'Rose',
+            _ => 'Amber',
+          });
+    final description = custom && !selected ? label : '$label #$hex';
+    final ink = color.computeLuminance() > .179 ? Colors.black : Colors.white;
     return Tooltip(
-      message: context.t('Accent color'),
+      message: description,
+      excludeFromSemantics: true,
       child: Semantics(
         button: true,
         selected: selected,
-        label: context.t('Accent color'),
-        child: InkWell(
-          borderRadius: AppRadius.all(99),
-          onTap: onPressed,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 36,
-            height: 36,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected
-                    ? Theme.of(context).colorScheme.onSurface
-                    : Theme.of(
-                        context,
-                      ).colorScheme.outlineVariant.withValues(alpha: 0.4),
-                width: selected ? 2 : 1,
-              ),
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CustomAccentColorSwatch extends StatelessWidget {
-  const _CustomAccentColorSwatch({
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final bool selected;
-  final VoidCallback onPressed;
-
-  static const List<Color> _colors = <Color>[
-    AppColors.accentPurple,
-    AppColors.accentAqua,
-    AppColors.accentMint,
-    AppColors.accentRose,
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: context.t('Custom color'),
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: context.t('Custom color'),
-        child: InkWell(
-          borderRadius: AppRadius.all(99),
-          onTap: onPressed,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            width: 36,
-            height: 36,
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: selected
-                    ? Theme.of(context).colorScheme.onSurface
-                    : Theme.of(
-                        context,
-                      ).colorScheme.outlineVariant.withValues(alpha: 0.4),
-                width: selected ? 2 : 1,
-              ),
-            ),
-            child: ClipOval(
-              child: CustomPaint(
-                painter: _SegmentedColorCirclePainter(_colors),
+        label: description,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onPressed,
+            child: SizedBox.square(
+              dimension: 44,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 36,
+                  height: 36,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: selected
+                          ? Theme.of(context).colorScheme.onSurface
+                          : Colors.transparent,
+                      width: 2,
+                    ),
+                  ),
+                  child: custom && !selected
+                      ? ClipOval(
+                          child: CustomPaint(
+                            painter: _SegmentedColorCirclePainter(
+                              AppColors.accentOptions,
+                            ),
+                          ),
+                        )
+                      : DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                          ),
+                          child: selected
+                              ? Icon(
+                                  custom
+                                      ? Icons.edit_rounded
+                                      : Icons.check_rounded,
+                                  size: 16,
+                                  color: ink,
+                                )
+                              : null,
+                        ),
+                ),
               ),
             ),
           ),
@@ -1955,6 +1969,34 @@ class _AccentColorPickerDialogState extends State<_AccentColorPickerDialog> {
 
   Color get _selectedColor => _color.toColor().withValues(alpha: 1);
 
+  late final _hex = TextEditingController(text: _hexColor(_selectedColor));
+  bool _invalid = false;
+
+  @override
+  void dispose() {
+    _hex.dispose();
+    super.dispose();
+  }
+
+  void _adjust(HSVColor next) {
+    setState(() {
+      _color = next;
+      _invalid = false;
+      _hex.text = _hexColor(_selectedColor);
+    });
+  }
+
+  void _enterColor(String value) {
+    final input = value.trim();
+    setState(() {
+      _invalid = !RegExp(r'^#?[0-9a-fA-F]{6}$').hasMatch(input);
+      if (!_invalid) {
+        final rgb = int.parse(input.replaceFirst('#', ''), radix: 16);
+        _color = HSVColor.fromColor(Color(0xff000000 | rgb));
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final Color selected = _selectedColor;
@@ -1973,9 +2015,7 @@ class _AccentColorPickerDialogState extends State<_AccentColorPickerDialog> {
                 saturation: _color.saturation,
                 value: _color.value,
                 onChanged: (double saturation, double value) {
-                  setState(() {
-                    _color = _color.withSaturation(saturation).withValue(value);
-                  });
+                  _adjust(_color.withSaturation(saturation).withValue(value));
                 },
               ),
 
@@ -2024,9 +2064,7 @@ class _AccentColorPickerDialogState extends State<_AccentColorPickerDialog> {
                             1,
                           ).toColor(),
                           onChanged: (double value) {
-                            setState(() {
-                              _color = _color.withValue(value);
-                            });
+                            _adjust(_color.withValue(value));
                           },
                         ),
                       ],
@@ -2037,6 +2075,21 @@ class _AccentColorPickerDialogState extends State<_AccentColorPickerDialog> {
 
               const SizedBox(height: AppSpacing.xl),
 
+              TextField(
+                key: const ValueKey('theme-hex'),
+                controller: _hex,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: 'HEX',
+                  errorText: _invalid ? '#RRGGBB' : null,
+                ),
+                onChanged: _enterColor,
+                onSubmitted: (_) {
+                  if (!_invalid) Navigator.of(context).pop(_selectedColor);
+                },
+              ),
+              const SizedBox(height: AppSpacing.md),
               _ColorValueFields(color: selected),
             ],
           ),
@@ -2048,7 +2101,9 @@ class _AccentColorPickerDialogState extends State<_AccentColorPickerDialog> {
           child: Text(context.t('Cancel')),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(selected),
+          onPressed: _invalid
+              ? null
+              : () => Navigator.of(context).pop(selected),
           child: Text(context.t('Apply')),
         ),
       ],
@@ -2351,11 +2406,6 @@ class _ColorValueFields extends StatelessWidget {
 
     return Row(
       children: <Widget>[
-        Expanded(
-          flex: 2,
-          child: _ColorValueBox(label: 'HEX', value: _hexColor(color)),
-        ),
-        const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: _ColorValueBox(label: 'R', value: r.toString()),
         ),
@@ -2858,12 +2908,19 @@ String _formatDownloadSize(int bytes) {
   return '${size.toStringAsFixed(decimals)} ${units[unit]}';
 }
 
+final _backupInventory = FutureProvider.autoDispose<List<String>>((ref) {
+  ref.watch(drivePreferencesRevisionProvider);
+  ref.watch(downloadsProvider);
+  return DownloadInventory.otherDevices();
+});
+
 class _DownloadsSection extends ConsumerWidget {
   const _DownloadsSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final int episodeCount = ref.watch(downloadsProvider).length;
+    final inventory = ref.watch(_backupInventory).value ?? const <String>[];
     final String sizeLabel = ref
         .watch(_downloadsSizeProvider)
         .when(data: (String s) => s, loading: () => '…', error: (_, _) => '—');
@@ -2881,6 +2938,46 @@ class _DownloadsSection extends ConsumerWidget {
             child: Text(context.t('Delete all')),
           ),
         ),
+        if (inventory.isNotEmpty)
+          SettingsRow(
+            title: context.t('Download history from other devices'),
+            subtitle: context.t(
+              'References only. Download again on this device to play offline.',
+            ),
+            trailing: TextButton(
+              child: Text('${inventory.length} ›'),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: Text(context.t('Download history from other devices')),
+                  content: SizedBox(
+                    width: 400,
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: inventory.length,
+                      itemBuilder: (_, index) {
+                        final fields = inventory[index].split('.');
+                        return ListTile(
+                          title: Text(
+                            '${fields[0].toUpperCase()} #${fields[2]} · ${context.t(fields[1])}',
+                          ),
+                          subtitle: Text(
+                            '${context.t("Season")} ${fields[3]} · ${context.t(fields[1] == "manga" ? "Chapter" : "Episode")} ${fields.skip(4).join(".")}',
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(context.t("Close")),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -3021,7 +3118,7 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
           await _confirmBackupAction(
             title: 'Import full backup?',
             message:
-                'Importing replaces this device\'s saved MiruShin settings, local library state, and addons. Older backups can also restore saved account sessions.',
+                'Importing replaces this device\'s saved MiruShin settings, local library state, and addons. Saved passwords, account sessions and site cookies are skipped. Sign in separately.',
             action: 'Import',
           ) ??
           false;
@@ -3199,14 +3296,8 @@ Future<void> _clearAppCache(BuildContext context, WidgetRef ref) async {
   // Also remove images written by MiruShin versions that used the package's
   // legacy default cache before the dedicated artwork cache was introduced.
   await DefaultCacheManager().emptyCache();
-  try {
-    final dynamic tmp = await getTemporaryDirectory();
-    await for (final dynamic entity in tmp.list(recursive: false)) {
-      try {
-        await entity.delete(recursive: true);
-      } catch (_) {}
-    }
-  } catch (_) {}
+  // Other plugins can own active transfers and database files in the
+  // temporary directory. Only named artwork and metadata stores are ours.
   await _clearMetadataStores(ref);
   _clearMetadataProviders(ref);
   ref.invalidate(_cacheSizeProvider);
@@ -3231,6 +3322,8 @@ Future<void> _clearMetadataStores(WidgetRef ref) async {
   final MetadataCacheStore store = ref.read(metadataCacheStoreProvider);
   await store.removeByPrefix('tmdb');
   await store.removeByPrefix('anilist');
+  await RussianCatalogCache.shared.clear();
+  await store.removeByPrefix(RussianCatalogCache.key);
 }
 
 class _AboutSection extends StatelessWidget {
@@ -3243,16 +3336,63 @@ class _AboutSection extends StatelessWidget {
       icon: Icons.info_rounded,
       children: <Widget>[
         SettingsRow(
+          title: 'MiruShin',
+          subtitle: context.t(
+            'Discover movies, shows, anime and manga. Track your library and use sources you choose.',
+          ),
+        ),
+        SettingsRow(
           title: context.t('App version'),
-          subtitle: AppConstants.appVersion.split('+').first,
+          subtitle:
+              '${AppConstants.appVersion} · ${DistributionProfile.current.name}',
         ),
-        SettingsRow(
-          title: context.t('Credits'),
-          subtitle: context.t('Built as a polished Flutter foundation.'),
-        ),
-        SettingsRow(
-          title: context.t('Legal notices'),
-          // subtitle: context.t(AppConstants.tmdbAttribution),
+        SettingsRow(title: context.t('Developer'), subtitle: 'emp0ry'),
+        Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            for (final (label, url) in [
+              ('Official website', AppConstants.appWebsiteUrl),
+              ('Web app', 'https://mirushin.emp0ry.com/app'),
+              ('GitHub', 'https://github.com/emp0ry/MiruShin'),
+              (
+                'Report a bug',
+                'https://github.com/emp0ry/MiruShin/issues/new/choose',
+              ),
+              ('Contact support', 'mailto:support@emp0ry.com'),
+              (
+                'GPL-3.0',
+                'https://github.com/emp0ry/MiruShin/blob/main/LICENSE',
+              ),
+              ('Privacy Policy', 'https://mirushin.emp0ry.com/privacy'),
+              ('Terms of Use', 'https://mirushin.emp0ry.com/terms'),
+              ('Content Policy', 'https://mirushin.emp0ry.com/content-policy'),
+              ('Legal notices', 'https://mirushin.emp0ry.com/legal'),
+              (
+                'Account deletion',
+                'https://mirushin.emp0ry.com/account-deletion',
+              ),
+            ])
+              TextButton(
+                onPressed: () async {
+                  final opened = await openExternalUrl(url);
+                  if (!opened && context.mounted) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: SelectableText(url)));
+                  }
+                },
+                child: Text(context.t(label)),
+              ),
+            TextButton(
+              onPressed: () => showLicensePage(
+                context: context,
+                applicationName: 'MiruShin',
+                applicationVersion: AppConstants.appVersion,
+              ),
+              child: Text(context.t('Third-party licenses')),
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.sm),
         GlassCard(

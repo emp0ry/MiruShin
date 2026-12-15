@@ -81,7 +81,7 @@ class AppDelegate: FlutterAppDelegate {
 // MARK: - Decoder-only seek thumbnail bridge
 
 @_cdecl("mirushin_seek_thumbnail_decode")
-func mirushinSeekThumbnailDecode(
+public func mirushinSeekThumbnailDecode(
   _ input: UnsafePointer<CChar>?,
   _ httpHeaders: UnsafePointer<CChar>?,
   _ targetMs: Int64,
@@ -174,7 +174,7 @@ func mirushinSeekThumbnailDecode(
 }
 
 @_cdecl("mirushin_seek_thumbnail_free")
-func mirushinSeekThumbnailFree(_ data: UnsafeMutablePointer<UInt8>?) {
+public func mirushinSeekThumbnailFree(_ data: UnsafeMutablePointer<UInt8>?) {
   free(data)
 }
 
@@ -390,7 +390,7 @@ func mirushinSeekThumbnailSessionDestroy(_ pointer: UnsafeMutableRawPointer?) {
 }
 
 @_cdecl("mirushin_seek_thumbnail_output_size")
-func mirushinSeekThumbnailOutputSize(
+public func mirushinSeekThumbnailOutputSize(
   _ codedWidth: Int32,
   _ codedHeight: Int32,
   _ sarNum: Int32,

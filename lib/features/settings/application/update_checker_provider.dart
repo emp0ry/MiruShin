@@ -2,11 +2,13 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
+import '../../../core/platform/private_qa.dart';
 import '../domain/update_models.dart';
 
 export '../domain/update_models.dart' show UpdateInfo;
 
 final updateCheckerProvider = FutureProvider<UpdateInfo?>((ref) async {
+  if (PrivateQa.isolated) return null;
   try {
     final Response<dynamic> response = await Dio().get<dynamic>(
       'https://api.github.com/repos/emp0ry/MiruShin/releases/latest',

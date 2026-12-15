@@ -35,6 +35,7 @@ import '../../../shared/utils/anilist_markup.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../notifications/airing_notification_scope.dart';
 import '../../player/application/player_settings.dart';
@@ -404,7 +405,9 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
             ),
           ),
           _ActivityFeedSliver(
-            items: _items,
+            items: _items
+                .where(ref.watch(aniListProfileClientProvider).allowsActivity)
+                .toList(),
             loading: _loading,
             hasMore: _hasMore,
             error: _error,
@@ -1114,12 +1117,19 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: '18+ Content',
                     trailing: CompactSwitch(
-                      value: draft.displayAdultContent,
-                      onChanged: (bool value) {
-                        _updateDraft(
-                          draft.copyWith(displayAdultContent: value),
-                        );
-                      },
+                      value:
+                          draft.displayAdultContent &&
+                          ref
+                              .watch(metadataContentPolicyProvider)
+                              .allowsAniListAdultPreference,
+                      onChanged:
+                          ref
+                              .watch(metadataContentPolicyProvider)
+                              .allowsAniListAdultPreference
+                          ? (bool value) => _updateDraft(
+                              draft.copyWith(displayAdultContent: value),
+                            )
+                          : null,
                     ),
                   ),
                   SettingsRow(

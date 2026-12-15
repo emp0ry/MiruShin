@@ -9,6 +9,41 @@ import 'package:mirushin/shared/models/anilist_models.dart';
 
 void main() {
   test(
+    'wrong path, stale state and duplicate fields do not consume an attempt',
+    () async {
+      final port = await _unusedPort();
+      final listener = await startOAuthCodeListener(
+        port: port,
+        expectedPath: '/token',
+        expectedState: 'current',
+      );
+      addTearDown(listener.cancel);
+      final base = 'http://127.0.0.1:$port';
+      for (final target in [
+        '/wrong?code=wrong&state=current',
+        '/token?error=cancel&state=old',
+        '/token?code=old&state=stale',
+        '/token?code=a&code=b&state=current',
+        '/token?code=a&state=bad&state=current',
+        '/token?error=bad&code=a&state=current',
+      ]) {
+        await _get(Uri.parse('$base$target'));
+      }
+      await _get(Uri.parse('$base/token?code=valid&state=current'));
+      expect((await listener.wait())?.code, 'valid');
+    },
+  );
+
+  test('an already owned callback port cannot be silently shared', () async {
+    final occupied = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(occupied.close);
+    await expectLater(
+      startOAuthCodeListener(port: occupied.port),
+      throwsA(isA<SocketException>()),
+    );
+  });
+
+  test(
     'authorization-code listener accepts an IPv4 localhost callback',
     () async {
       final int port = await _unusedPort();

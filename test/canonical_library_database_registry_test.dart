@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
@@ -135,6 +136,76 @@ void main() {
         await subscription.cancel();
         await registry.closeAll();
         await directory.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
+    'shutdown after repeated held writes preserves committed data',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'mirushin-close-wal-',
+      );
+      final file = File('${directory.path}/library.sqlite');
+      addTearDown(() => directory.delete(recursive: true));
+      for (var run = 1; run <= 8; run++) {
+        final database = CanonicalLibraryDatabase(
+          canonicalLibraryNativeConnection(file),
+        );
+        final registry = CanonicalLibraryDatabaseRegistry()..register(database);
+        await database.customStatement(
+          'CREATE TABLE IF NOT EXISTS qa_checkpoints (run INTEGER PRIMARY KEY)',
+        );
+        final repository = CanonicalLibraryRepository(database);
+        final initial = Completer<void>();
+        final watch = repository.watchEpisodeProgress('anilist:21').listen((_) {
+          if (!initial.isCompleted) initial.complete();
+        });
+        await initial.future.timeout(const Duration(seconds: 5));
+        watch.pause();
+
+        final started = Completer<void>();
+        final release = Completer<void>();
+        final writer = database.transaction(() async {
+          await database.customStatement(
+            'INSERT INTO qa_checkpoints VALUES (?)',
+            [run],
+          );
+          started.complete();
+          await release.future;
+        });
+        await started.future.timeout(const Duration(seconds: 5));
+        try {
+          final before = await database
+              .customSelect('SELECT count(*) AS n FROM qa_checkpoints')
+              .getSingle();
+          expect(before.read<int>('n'), run - 1);
+        } finally {
+          release.complete();
+          await writer;
+          final elapsed = Stopwatch()..start();
+          await registry.closeAll().timeout(const Duration(seconds: 3));
+          debugPrint(
+            'QA database run $run close=${elapsed.elapsedMilliseconds}ms',
+          );
+          await watch.cancel();
+        }
+      }
+
+      final reopened = CanonicalLibraryDatabase(
+        canonicalLibraryNativeConnection(file),
+      );
+      try {
+        final committed = await reopened
+            .customSelect('SELECT count(*) AS n FROM qa_checkpoints')
+            .getSingle();
+        expect(committed.read<int>('n'), 8);
+        final integrity = await reopened
+            .customSelect('PRAGMA quick_check')
+            .getSingle();
+        expect(integrity.data.values.single, 'ok');
+      } finally {
+        await reopened.close();
       }
     },
   );

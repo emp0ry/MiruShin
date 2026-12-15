@@ -4,18 +4,18 @@ import 'package:mirushin/core/cache/metadata_cache_store.dart';
 import 'package:mirushin/features/media_details/application/fanart_gallery_provider.dart';
 import 'package:mirushin/features/media_details/data/fanart_tv_client.dart';
 import 'package:mirushin/features/media_details/domain/fanart_gallery.dart';
+import 'package:mirushin/features/metadata/data/anime_episode_metadata_client.dart';
 import 'package:mirushin/features/metadata/data/tmdb_metadata_provider.dart';
 import 'package:mirushin/features/metadata/domain/tmdb_media_identity.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 
 void main() {
-  test('runtime Fanart.tv API key overrides the optional build key', () {
+  test('a saved Fanart.tv key makes the provider available', () {
     const SettingsState settings = SettingsState(
       fanartTvApiKey: '  user-project-key  ',
     );
 
-    expect(settings.effectiveFanartTvApiKey, 'user-project-key');
     expect(settings.hasFanartTvApiKey, isTrue);
   });
 
@@ -87,6 +87,83 @@ void main() {
   });
 
   group('FanartIdentityResolver', () {
+    test('resolves exact AniZip TV and movie mappings without TMDB', () async {
+      for (final (id, titleFormat, mappedType, expected) in [
+        (
+          701,
+          'TV',
+          'TV',
+          const FanartIdentity(id: 800, kind: FanartMediaKind.tv),
+        ),
+        (
+          702,
+          'MOVIE',
+          'MOVIE',
+          const FanartIdentity(id: 900, kind: FanartMediaKind.movie),
+        ),
+      ]) {
+        final episodes = AnimeEpisodeMetadataClient(
+          dio: _respondingDio(
+            (request) {
+              expect(request.uri.host, 'api.ani.zip');
+              expect(request.uri.queryParameters['anilist_id'], '$id');
+            },
+            {
+              'mappings': {
+                'anilist_id': id,
+                'type': mappedType,
+                'thetvdb_id': 800,
+                'themoviedb_id': '900',
+              },
+            },
+          ),
+        );
+        final resolver = FanartIdentityResolver(
+          resolveAniListMappings: (id) =>
+              episodes.fetchAniZipMappings('anilist', id),
+        );
+        expect(
+          await resolver.resolve(
+            _media(
+              id: 'anilist:$id',
+              type: MediaType.anime,
+              externalIds: {'anilist': '$id', 'anilist_format': titleFormat},
+            ),
+          ),
+          expected,
+        );
+      }
+    });
+
+    test(
+      'a disputed cross-catalog identity does not admit a gallery',
+      () async {
+        const resolver = FanartIdentityResolver(
+          resolveAniListMappings: _otherAnime,
+        );
+        final result = await resolver.resolve(
+          _media(
+            id: 'anilist:705',
+            type: MediaType.anime,
+            externalIds: {'anilist': '705', 'anilist_format': 'TV'},
+          ),
+        );
+        expect(result, isNull);
+      },
+    );
+
+    test('resolves a known TVDB series without a TMDB credential', () async {
+      const resolver = FanartIdentityResolver();
+      final result = await resolver.resolve(
+        _media(
+          id: 'anilist:21',
+          type: MediaType.anime,
+          externalIds: const {'anilist': '21', 'tvdb': '81797'},
+        ),
+      );
+      expect(result, const FanartIdentity(id: 81797, kind: FanartMediaKind.tv));
+    });
+
     test('uses a TMDB movie ID directly', () async {
       bool resolvedTvdb = false;
       final FanartIdentityResolver resolver = FanartIdentityResolver(
@@ -202,6 +279,62 @@ void main() {
   });
 
   group('FanartTvClient', () {
+    test(
+      'uses the project key when the optional personal key is rejected',
+      () async {
+        final requests = <RequestOptions>[];
+        final dio = Dio(
+          BaseOptions(baseUrl: 'https://webservice.fanart.tv/v3.2'),
+        );
+        dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              requests.add(request);
+              if (requests.length == 1) {
+                handler.reject(
+                  DioException.badResponse(
+                    statusCode: 401,
+                    requestOptions: request,
+                    response: Response<void>(
+                      requestOptions: request,
+                      statusCode: 401,
+                    ),
+                  ),
+                );
+              } else {
+                handler.resolve(
+                  Response<Object>(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: <String, dynamic>{},
+                  ),
+                );
+              }
+            },
+          ),
+        );
+        await FanartTvClient(
+          projectKey: 'project-key',
+          personalKey: 'personal-key',
+          dio: dio,
+        ).fetchGallery(
+          const FanartIdentity(id: 862, kind: FanartMediaKind.movie),
+        );
+
+        expect(requests, hasLength(2));
+        expect(requests.first.headers['client-key'], 'personal-key');
+        expect(requests.last.headers, isNot(contains('client-key')));
+        expect(
+          requests.every(
+            (request) =>
+                request.headers['api-key'] == 'project-key' &&
+                !request.followRedirects,
+          ),
+          isTrue,
+        );
+      },
+    );
+
     test('reads movie4kbackground before moviebackground', () async {
       late RequestOptions request;
       final Dio dio = _respondingDio(
@@ -230,7 +363,10 @@ void main() {
         },
       );
       final FanartGallery gallery =
-          await FanartTvClient(apiKey: 'project-key', dio: dio).fetchGallery(
+          await FanartTvClient(
+            projectKey: 'project-key',
+            dio: dio,
+          ).fetchGallery(
             const FanartIdentity(id: 550, kind: FanartMediaKind.movie),
           );
 
@@ -273,7 +409,7 @@ void main() {
         },
       );
       final FanartGallery gallery = await FanartTvClient(
-        apiKey: 'project-key',
+        projectKey: 'project-key',
         dio: dio,
       ).fetchGallery(const FanartIdentity(id: 81189, kind: FanartMediaKind.tv));
 
@@ -284,7 +420,7 @@ void main() {
 
     test('normalizes an empty Fanart response to an empty Gallery', () async {
       final FanartGallery gallery = await FanartTvClient(
-        apiKey: 'project-key',
+        projectKey: 'project-key',
         dio: _respondingDio((_) {}, <String, dynamic>{}),
       ).fetchGallery(const FanartIdentity(id: 1, kind: FanartMediaKind.movie));
       expect(gallery.isEmpty, isTrue);
@@ -316,6 +452,7 @@ void main() {
                   'results': <Map<String, dynamic>>[
                     <String, dynamic>{
                       'id': 372058,
+                      'adult': false,
                       'title': 'Your Name',
                       'original_title': 'Kimi no Na wa',
                       'release_date': '2016-08-26',
@@ -387,6 +524,25 @@ void main() {
       isTrue,
     );
     expect(client.calls, 1);
+    expect((await repository.galleryFor(item)).isNotEmpty, isTrue);
+    expect(client.calls, 1);
+  });
+
+  test('a transient gallery error can be retried for the same title', () async {
+    final client = _CountingFanartClient(failFirstCall: true);
+    final repository = FanartGalleryRepository(
+      identityResolver: const FanartIdentityResolver(),
+      client: client,
+      cache: _MemoryMetadataCacheStore(),
+    );
+    final item = _media(
+      id: 'tmdb:movie:862',
+      type: MediaType.movie,
+      externalIds: const {'tmdb': '862', 'tmdb_media_type': 'movie'},
+    );
+    await expectLater(repository.galleryFor(item), throwsStateError);
+    expect((await repository.galleryFor(item)).isNotEmpty, isTrue);
+    expect(client.calls, 2);
   });
 
   test(
@@ -491,16 +647,25 @@ class _MemoryMetadataCacheStore extends MetadataCacheStore {
 }
 
 class _CountingFanartClient extends FanartTvClient {
-  _CountingFanartClient() : super(apiKey: 'test');
+  _CountingFanartClient({this.failFirstCall = false})
+    : super(projectKey: 'test');
 
+  final bool failFirstCall;
   int calls = 0;
 
   @override
   Future<FanartGallery> fetchGallery(FanartIdentity identity) async {
     calls += 1;
     await Future<void>.delayed(Duration.zero);
+    if (failFirstCall && calls == 1) throw StateError('Transient test error');
     return FanartGallery.fromBackgrounds(<FanartBackground>[
       _background('result', 1920, 1080),
     ]);
   }
 }
+
+Future<Map<String, Object?>?> _otherAnime(int id) async => {
+  'anilistId': id + 1,
+  'type': 'TV',
+  'tvdbId': 900,
+};

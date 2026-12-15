@@ -147,7 +147,7 @@ class _SearchClient extends AniListApiClient {
         rating: 0,
         genres: [],
         sourceProvider: 'AniList',
-        externalIds: {},
+        externalIds: const {'anilist_is_adult': 'false'},
         statusLabel: '',
       ),
     ];
@@ -210,6 +210,7 @@ class _CatalogAdapter implements HttpClientAdapter {
               {
                 'id': 1,
                 'idMal': 101,
+                'isAdult': false,
                 'type': mediaType,
                 'title': {'english': 'Base', 'romaji': 'Base'},
                 'coverImage': {},

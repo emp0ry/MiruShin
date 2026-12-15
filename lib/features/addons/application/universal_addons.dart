@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/security/app_secure_storage.dart';
+import '../../mirushin_id/application/mirushin_id_controller.dart';
+import '../../mirushin_id/application/public_addon.dart';
 import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
 import '../data/managed_torrent.dart';
@@ -21,6 +23,24 @@ final universalAddonsProvider =
     AsyncNotifierProvider<UniversalAddons, List<NetworkAddon>>(
       UniversalAddons.new,
     );
+
+// Ranking alone must never enable a source, contact a host or suppress fallback.
+List<NetworkAddon> preferInstalledSource(
+  List<NetworkAddon> sources,
+  String? hint,
+) {
+  if (hint == null) return sources;
+  final matches = sources
+      .where((a) => a.enabled && a.sourceHint == hint)
+      .toList();
+  if (matches.length != 1 || identical(matches.single, sources.first)) {
+    return sources;
+  }
+  return [
+    matches.single,
+    ...sources.where((a) => !identical(a, matches.single)),
+  ];
+}
 
 class NetworkAddon {
   NetworkAddon({
@@ -44,7 +64,12 @@ class NetworkAddon {
   final StremioManifest manifest;
   final MiruShinCapabilities? capabilities;
 
-  AddonRating get rating => capabilities?.rating ?? AddonRating.unknown;
+  AddonRating get rating {
+    final label = capabilities?.rating ?? AddonRating.unknown;
+    return manifest.adult && label.index < AddonRating.adult.index
+        ? AddonRating.adult
+        : label;
+  }
 
   Uri get configureUrl => addonConfigureUri(url);
 
@@ -59,6 +84,37 @@ class NetworkAddon {
     }
     return target;
   }
+
+  PublicAddon? publicCandidate(int index, {bool paths = false}) =>
+      PublicAddon.candidate(
+        url: url.toString(),
+        installationKey: key,
+        extended: capabilities != null,
+        local: allowLocal,
+        paths: paths,
+        configurable:
+            manifest.configurationRequired ||
+            manifest.configurable ||
+            rawManifest['config'] != null,
+        rank: index,
+        enabled: enabled,
+      );
+
+  String? get hintKey =>
+      addonHintKey(rawManifest['id'], extended: capabilities != null);
+  bool matchesHint(AddonHint item) =>
+      !allowLocal &&
+      !manifest.configurable &&
+      !manifest.configurationRequired &&
+      rawManifest['config'] == null &&
+      hintKey == item.key &&
+      canMatchAddonAddress(url.toString());
+
+  String? get sourceHint => publicCandidate(0, paths: true)?.sourceHint;
+
+  bool matchesPublic(PublicAddon item) =>
+      publicCandidate(item.rank, paths: true)?.key == item.key &&
+      url.toString() == item.url;
 
   NetworkAddon withEnabled(bool value) => copyAccess(enabled: value);
 
@@ -204,11 +260,54 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
           'behaviorHints',
         ])
           if (manifest.containsKey(key)) key: manifest[key],
+        if (manifest['config'] != null) 'config': true,
       },
       rawCapabilities: capabilities,
       allowLocal: allowLocal,
     );
   }
+
+  // Called only after a fresh inspection and a separate install confirmation.
+  Future<void> restorePublic(
+    NetworkAddon addon,
+    PublicAddon item,
+    bool Function() stillApproved,
+  ) => _change((current) {
+    if (!stillApproved() ||
+        !addon.matchesPublic(item) ||
+        current.any((a) => a.key == addon.key || a.url == addon.url) ||
+        current.length >= 50) {
+      throw const AddonException('Could not install the addon.');
+    }
+    current.insert(
+      item.rank.clamp(0, current.length),
+      addon.withEnabled(item.enabled),
+    );
+    return current;
+  });
+
+  Future<void> restoreMatched(
+    NetworkAddon addon,
+    AddonHint hint,
+    bool Function() approved,
+  ) => _change((current) {
+    if (!approved() ||
+        !addon.matchesHint(hint) ||
+        current.length >= 50 ||
+        current.any(
+          (a) =>
+              a.url == addon.url ||
+              a.key == addon.key ||
+              a.manifest.id == addon.manifest.id,
+        )) {
+      throw const AddonException('Could not install the addon.');
+    }
+    current.insert(
+      hint.rank.clamp(0, current.length),
+      addon.withEnabled(hint.enabled),
+    );
+    return current;
+  });
 
   Future<void> install(NetworkAddon addon, {bool? restoreEnabled}) {
     if (addon.manifest.configurationRequired) {
@@ -332,6 +431,7 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
         );
       }
       state = AsyncData(entries);
+      if (ref.mounted) ref.read(mirushinIdProvider)?.portableChanged();
     });
     _writes = operation.then((_) {}, onError: (Object _, StackTrace _) {});
     return operation;
@@ -339,18 +439,26 @@ class UniversalAddons extends AsyncNotifier<List<NetworkAddon>> {
 }
 
 class AddonLibrary {
-  AddonLibrary(this.protocol, this.addon, this.cancellation);
+  AddonLibrary(
+    this.protocol,
+    this.addon,
+    this.cancellation, {
+    this.policy = AddonContentPolicy.current,
+  });
 
   final AddonProtocol protocol;
   final NetworkAddon addon;
   final AddonCancellation cancellation;
 
+  final AddonContentPolicy policy;
+
   bool allows(List<AddonRating> ratings) =>
-      AddonContentPolicy.current.allows([addon.rating, ...ratings]);
+      policy.allowsTransport([addon.rating]) && policy.allows(ratings);
 
   Future<List<AddonMedia>> catalog(
     AddonCatalog catalog, {
     required bool extended,
+    bool Function(AddonMedia)? matchesLibraryTitle,
     Map<String, String> extras = const {},
   }) async {
     if (catalog.extras.entries.any(
@@ -376,7 +484,11 @@ class AddonLibrary {
           expectedType: catalog.type,
           extended: extended,
         );
-        if (allows([media.rating])) items.add(media);
+        if (allows([media.rating]) ||
+            (media.rating == AddonRating.unknown &&
+                matchesLibraryTitle?.call(media) == true)) {
+          items.add(media);
+        }
       } on AddonException {
         // One invalid preview must not discard the rest of the catalog.
       }
@@ -388,10 +500,17 @@ class AddonLibrary {
     AddonMedia preview, {
     required bool extended,
     bool refresh = false,
+    bool verifiedLibraryTitle = false,
   }) async {
+    if (preview.rating != AddonRating.unknown && !allows([preview.rating])) {
+      throw const AddonException(
+        'This title is restricted by your edition’s content policy.',
+      );
+    }
     if (!extended &&
         !addon.manifest.supports('meta', preview.type, preview.id)) {
-      return preview;
+      if (verifiedLibraryTitle || allows([preview.rating])) return preview;
+      throw const AddonException('Details unavailable');
     }
     final AddonJson response = await resource(
       'meta',
@@ -409,7 +528,9 @@ class AddonLibrary {
       expectedType: preview.type,
       extended: extended,
     );
-    if (!allows([preview.rating, media.rating])) {
+    if ((!verifiedLibraryTitle && !allows([media.rating])) ||
+        !policy.allowsTransport([addon.rating]) ||
+        (media.rating != AddonRating.unknown && !allows([media.rating]))) {
       throw const AddonException(
         'This title is restricted by your edition’s content policy.',
       );
@@ -425,7 +546,7 @@ class AddonLibrary {
     Map<String, String> extras = const {},
     bool refresh = false,
   }) {
-    if (!addon.enabled || !allows(const [])) {
+    if (!addon.enabled || !policy.allowsTransport([addon.rating])) {
       throw const AddonException('Enable this addon to use it.');
     }
     return protocol.resource(

@@ -34,3 +34,6 @@ variation sequences preserve source characters. The two presentation subsets
 provide a consistent single-grapheme style when a paragraph engine ignores a
 selector during font fallback. Composite CJK fallback shares identical outlines
 across regional faces.
+
+The upright Rubik variable font (Latin and Cyrillic) and its SIL OFL come from
+MiruShin 3a418ef4f789722a7b08dea513cca21c9b58d68c.

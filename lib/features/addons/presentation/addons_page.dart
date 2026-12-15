@@ -119,7 +119,8 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
   final _status = <String, String>{};
   final _pending = MiruShinDeepLinkService.instance.pendingAddonInstall;
   List<String> _priority = [];
-  String _search = '';
+  final _search = TextEditingController();
+  final _expanded = <String>{};
   _AddonProtocol? _protocol;
   _AddonState? _enabled;
   AddonCapability? _capability;
@@ -158,6 +159,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
   @override
   void dispose() {
     _pending.removeListener(_showInstallLink);
+    _search.dispose();
     _cancellation.cancel();
     super.dispose();
   }
@@ -204,10 +206,15 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
   ) async {
     if (legacyEnabled) await ref.read(soraAddonsProvider.notifier).updateAll();
     bool failed = false;
-    for (final addon in network) {
-      if (!mounted) return;
-      if (addon.enabled && !await _refresh(addon)) failed = true;
+    // Reserve request capacity for visible artwork and other surfaces.
+    final pending = network.where((addon) => addon.enabled).iterator;
+    Future<void> worker() async {
+      while (mounted && pending.moveNext()) {
+        if (!await _refresh(pending.current)) failed = true;
+      }
     }
+
+    await Future.wait([worker(), worker(), worker()]);
     if (mounted) {
       final legacy = ref.read(soraAddonsProvider);
       failed =
@@ -293,7 +300,14 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
     final legacyEnabled = access.value?.enabled == true;
     final addons = network.value ?? const <NetworkAddon>[];
     final all = _ordered(addons, legacy.installed);
-    final query = _search.trim().toLowerCase();
+    final query = _search.text.trim().toLowerCase();
+    final filtered =
+        query.isNotEmpty ||
+        _protocol != null ||
+        _enabled != null ||
+        _capability != null ||
+        _type != null ||
+        _sort != _AddonSort.priority;
     final visible = all
         .where(
           (entry) =>
@@ -380,7 +394,8 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
               Expanded(
                 child: TvTextFieldFocus(
                   child: TextField(
-                    onChanged: (value) => setState(() => _search = value),
+                    controller: _search,
+                    onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
                       labelText: context.t('Search addons'),
                       prefixIcon: const Icon(Icons.search_rounded),
@@ -389,6 +404,19 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
+              if (filtered)
+                IconButton(
+                  tooltip: context.t('Clear search and filters'),
+                  onPressed: () => setState(() {
+                    _search.clear();
+                    _protocol = null;
+                    _enabled = null;
+                    _capability = null;
+                    _type = null;
+                    _sort = _AddonSort.priority;
+                  }),
+                  icon: const Icon(Icons.close_rounded),
+                ),
               IconButton(
                 tooltip: context.t('Filter'),
                 isSelected: _filters,
@@ -439,26 +467,25 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
             ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: AppSpacing.sm,
-                children: [
-                  for (final protocol in [
-                    null,
-                    ..._AddonProtocol.values.where(
-                      (value) =>
-                          value != _AddonProtocol.legacy ||
-                          legacyAddonBuildAvailable,
-                    ),
-                  ])
-                    ChoiceChip(
-                      label: Text(context.t(protocol?.label ?? 'All')),
-                      selected: _protocol == protocol,
-                      onSelected: (_) => setState(() => _protocol = protocol),
-                    ),
-                ],
-              ),
+            child: Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: [
+                for (final protocol in [
+                  null,
+                  ..._AddonProtocol.values.where(
+                    (value) =>
+                        value != _AddonProtocol.legacy ||
+                        legacyAddonBuildAvailable,
+                  ),
+                ])
+                  ChoiceChip(
+                    label: Text(context.t(protocol?.label ?? 'All')),
+                    showCheckmark: false,
+                    selected: _protocol == protocol,
+                    onSelected: (_) => setState(() => _protocol = protocol),
+                  ),
+              ],
             ),
           ),
           if (network.error case final AddonException error)
@@ -520,8 +547,8 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
     final status = legacyUnavailable
         ? context.t('Legacy Engine authorization required')
         : _status[entry.id] ?? entry.legacy?.lastError;
+    final expanded = _expanded.contains(entry.id);
     final metadata = [
-      entry.protocol.label,
       if (entry.author.isNotEmpty) entry.author,
       if (entry.version.isNotEmpty) entry.version,
       for (final type in entry.types) context.t(addonMediaTypeLabel(type)),
@@ -534,88 +561,153 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (network != null)
-              _GuardedAddonIcon(addon: network)
-            else
-              _NetworkIcon(url: entry.icon, size: 40),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(entry.name, style: theme.textTheme.titleMedium),
-                  Text(metadata.join(' · '), style: theme.textTheme.bodySmall),
-                  if (entry.description.isNotEmpty)
-                    Text(
-                      entry.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  if (status != null)
-                    Text(context.t(status), style: theme.textTheme.bodySmall),
-                ],
-              ),
-            ),
-            CompactSwitch(
-              value: entry.enabled,
-              onChanged: _busy || legacyUnavailable
-                  ? null
-                  : (value) => _run(() => _setEnabled(entry, value)),
-            ),
-            PopupMenuButton<Future<void> Function()>(
-              enabled: !_busy,
-              tooltip: context.t('Addon actions'),
-              onSelected: (action) => _run(action),
-              itemBuilder: (_) => [
-                if (network != null &&
-                    entry.enabled &&
-                    (entry.capabilities.contains(AddonCapability.catalog) ||
-                        entry.capabilities.contains(AddonCapability.video) ||
-                        entry.capabilities.contains(AddonCapability.metadata)))
-                  _menu('Browse', () async {
-                    await Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => AddonCatalogPage(addon: network),
-                      ),
-                    );
-                  }),
-                if (network?.manifest.configurable == true)
-                  _menu('Configure', () => _openAddonConfig(network!)),
-                if (network != null && !network.allowLocal)
-                  _menu('Review local network access', () async {
-                    await showAddAddonDialog(
-                      context,
-                      initialUrl: network.url.toString(),
-                    );
-                  }),
-                if (network?.allowLocal == true)
-                  _menu(
-                    'Revoke local network access',
-                    () => ref
-                        .read(universalAddonsProvider.notifier)
-                        .revokeLocalAccess(network!.key),
-                  ),
+            Row(
+              children: [
                 if (network != null)
-                  _menu('Check for updates', () async {
-                    await _refresh(network);
-                  })
-                else if (!legacyUnavailable && entry.enabled)
-                  _menu(
-                    'Check for updates',
-                    () => ref
-                        .read(soraAddonsProvider.notifier)
-                        .updateAddon(entry.legacy!.id),
+                  _GuardedAddonIcon(addon: network)
+                else
+                  _NetworkIcon(url: entry.icon, size: 40),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    expanded: expanded,
+                    child: InkWell(
+                      borderRadius: AppRadius.all(AppRadius.sm),
+                      onTap: () => setState(() {
+                        if (!_expanded.add(entry.id)) {
+                          _expanded.remove(entry.id);
+                        }
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.xs,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.name,
+                              style: theme.textTheme.titleMedium,
+                              maxLines: expanded ? null : 2,
+                              overflow: expanded ? null : TextOverflow.ellipsis,
+                            ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '${entry.protocol.label} · #${index + 1}',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ),
+                                Icon(
+                                  expanded
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                if (index > 0)
-                  _menu('Move addon up', () => _move(all, index, -1)),
-                if (index + 1 < all.length)
-                  _menu('Move addon down', () => _move(all, index, 1)),
-                _menu('Remove', () => _remove(entry)),
+                ),
+                CompactSwitch(
+                  value: entry.enabled,
+                  onChanged: _busy || legacyUnavailable
+                      ? null
+                      : (value) => _run(() => _setEnabled(entry, value)),
+                ),
+                PopupMenuButton<Future<void> Function()>(
+                  enabled: !_busy,
+                  tooltip: context.t('Addon actions'),
+                  onSelected: (action) => _run(action),
+                  itemBuilder: (_) => [
+                    if (network != null &&
+                        entry.enabled &&
+                        (entry.capabilities.contains(AddonCapability.catalog) ||
+                            entry.capabilities.contains(
+                              AddonCapability.video,
+                            ) ||
+                            entry.capabilities.contains(
+                              AddonCapability.metadata,
+                            )))
+                      _menu('Browse', () async {
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => AddonCatalogPage(addon: network),
+                          ),
+                        );
+                      }),
+                    if (network?.manifest.configurable == true)
+                      _menu('Configure', () => _openAddonConfig(network!)),
+                    if (network != null)
+                      _menu('Report addon', () => _reportAddon(network)),
+                    if (network != null && !network.allowLocal)
+                      _menu('Review local network access', () async {
+                        await showAddAddonDialog(
+                          context,
+                          initialUrl: network.url.toString(),
+                        );
+                      }),
+                    if (network?.allowLocal == true)
+                      _menu(
+                        'Revoke local network access',
+                        () => ref
+                            .read(universalAddonsProvider.notifier)
+                            .revokeLocalAccess(network!.key),
+                      ),
+                    if (network != null)
+                      _menu('Check for updates', () async {
+                        await _refresh(network);
+                      })
+                    else if (!legacyUnavailable && entry.enabled)
+                      _menu(
+                        'Check for updates',
+                        () => ref
+                            .read(soraAddonsProvider.notifier)
+                            .updateAddon(entry.legacy!.id),
+                      ),
+                    if (index > 0)
+                      _menu('Move addon up', () => _move(all, index, -1)),
+                    if (index + 1 < all.length)
+                      _menu('Move addon down', () => _move(all, index, 1)),
+                    _menu('Remove', () => _remove(entry)),
+                  ],
+                ),
               ],
             ),
+            if (expanded || status != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(
+                  top: AppSpacing.sm,
+                  end: AppSpacing.sm,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (expanded) ...[
+                      Text(
+                        metadata.join(' · '),
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      if (entry.description.isNotEmpty)
+                        Text(
+                          entry.description,
+                          maxLines: 8,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                    if (status != null)
+                      Text(context.t(status), style: theme.textTheme.bodySmall),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -716,6 +808,19 @@ Future<void> _openAddonConfig(NetworkAddon addon) async {
     mode: LaunchMode.externalApplication,
   )) {
     throw const AddonException('Could not open addon configuration.');
+  }
+}
+
+Future<void> _reportAddon(NetworkAddon addon) async {
+  final subject = Uri.encodeComponent('MiruShin addon report');
+  final body = Uri.encodeComponent(
+    'Addon origin: ${addon.url.origin}\n\nDescribe the concern: ',
+  );
+  if (!await launchUrl(
+    Uri.parse('mailto:support@emp0ry.com?subject=$subject&body=$body'),
+    mode: LaunchMode.externalApplication,
+  )) {
+    throw const AddonException('Could not open the email app.');
   }
 }
 
@@ -1715,6 +1820,8 @@ class _NetworkPreview extends StatelessWidget {
           [
             entry.protocol.label,
             entry.version,
+            if (addon.manifest.adult) '18+',
+            if (addon.manifest.p2p) 'P2P',
             for (final type in entry.types)
               context.t(addonMediaTypeLabel(type)),
             for (final capability in entry.capabilities)

@@ -1,4 +1,5 @@
 import java.io.FileInputStream
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -15,6 +16,22 @@ plugins {
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseKeystore = keystorePropertiesFile.exists()
+val miruBuildDefines = providers.gradleProperty("dart-defines")
+    .orElse("")
+    .get()
+    .split(",")
+    .mapNotNull { runCatching { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }.getOrNull() }
+val miruProfiles = miruBuildDefines.filter { it.startsWith("MIRUSHIN_DISTRIBUTION=") }
+require(miruProfiles.size <= 1 && miruBuildDefines.none { it.startsWith("MIRUSHIN_EDITION=") }) {
+    "Use exactly one MIRUSHIN_DISTRIBUTION and remove MIRUSHIN_EDITION."
+}
+val miruProfile = miruProfiles.singleOrNull()?.substringAfter('=')
+if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }) {
+    require(miruProfile in setOf("google-play", "android-independent")) {
+        "Android release builds require the google-play or android-independent distribution."
+    }
+}
+val usesPlayAgeSignals = miruProfile == "google-play"
 if (hasReleaseKeystore) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
@@ -23,6 +40,9 @@ android {
     namespace = "com.emp0ry.mirushin"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+    sourceSets.getByName("main").java.srcDir(
+        if (usesPlayAgeSignals) "src/playAge/kotlin" else "src/noPlayAge/kotlin"
+    )
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -86,6 +106,9 @@ flutter {
 }
 
 dependencies {
+    if (usesPlayAgeSignals) {
+        implementation("com.google.android.play:age-signals:0.0.6")
+    }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }

@@ -35,6 +35,9 @@ class CatalogRequestContext {
   bool _baseCompleted = false;
   Object? _reason;
   DateTime? retryAt;
+  // Counts apply only to this request. Never retain titles, IDs or queries.
+  int? providerCount;
+  bool cacheHit = false;
   List<MediaItem>? enrichedItems;
   bool get isCancelled => cancellation.isCancelled;
 

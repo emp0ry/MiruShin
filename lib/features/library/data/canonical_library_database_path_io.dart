@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../core/platform/private_qa.dart';
+
 /// Keeps persistent databases in the app-private Application Support tree.
 ///
 /// drift_flutter defaults to Documents, which makes database files visible as
@@ -18,6 +20,10 @@ Future<Object> canonicalLibraryDatabaseDirectory({
     path.join(support.path, 'MiruShin', 'Library'),
   );
   await targetDirectory.create(recursive: true);
+
+  // A release may still own the pre-Drift database in shared Documents.
+  // Even inspecting its companion files here risks moving another app's WAL.
+  if (PrivateQa.isolated) return targetDirectory;
 
   final Directory documents = await getApplicationDocumentsDirectory();
   final String sourceName = legacyDatabaseName ?? databaseName;

@@ -101,3 +101,22 @@ String addonRouteValue(String value) {
   }
   return Uri.encodeComponent(value);
 }
+
+/// Local input only. Syntax checks do not establish confidentiality or
+/// routability. Native transport must still validate resolved destinations.
+bool canMatchAddonAddress(String input) {
+  if (input.length > 512 ||
+      !RegExp(
+        r'^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?:/[A-Za-z0-9_-][A-Za-z0-9._~-]{0,95})*/manifest\.json$',
+      ).hasMatch(input)) {
+    return false;
+  }
+  final url = Uri.tryParse(input);
+  return url != null &&
+      url.toString() == input &&
+      url.host.length <= 253 &&
+      !isLocalAddonHost(url.host) &&
+      !RegExp(
+        r'\.(?:internal|invalid|test|onion|home|arpa)$',
+      ).hasMatch(url.host);
+}

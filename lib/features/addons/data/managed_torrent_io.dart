@@ -102,7 +102,7 @@ class ManagedTorrentEngine {
         }),
       );
       final url = await endpoint.future.timeout(const Duration(seconds: 8));
-      return _closing ? null : TorrentCompanion(url);
+      return _closing ? null : TorrentCompanion(url, managed: true);
     } on Object {
       if (child != null) await _stop(child);
       if (_closing) return null;
@@ -117,7 +117,7 @@ class ManagedTorrentEngine {
       await (() async {
         await process.stdin.close();
         await process.exitCode;
-      })().timeout(const Duration(milliseconds: 700));
+      })().timeout(const Duration(milliseconds: 2500));
     } on Object {
       process.kill(ProcessSignal.sigkill);
     }
@@ -132,7 +132,7 @@ class ManagedTorrentEngine {
     } else if (_starting case final Future<TorrentCompanion?> starting) {
       // An in-flight Process.start checks _closing as soon as it gets a PID.
       try {
-        await starting.timeout(const Duration(milliseconds: 700));
+        await starting.timeout(const Duration(milliseconds: 2500));
       } on Object {
         // stdin is also closed by the OS when MiruShin exits.
       }

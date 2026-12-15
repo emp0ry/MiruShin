@@ -76,8 +76,8 @@ class AccountDriveSyncService {
           : local.createdAt,
     );
 
-    await _secureStorage.writeAccountDriveSnapshot(local.encode());
     await _preferences.setBool(_pendingKey, pending);
+    await _secureStorage.writeAccountDriveSnapshot(local.encode());
     processed.addAll(
       incoming.map((AccountReplicaSegment value) => value.fileName),
     );

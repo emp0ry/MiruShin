@@ -12,6 +12,28 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'an interrupted preference upload persists pending work and replays once',
+    () async {
+      SharedPreferences.setMockInitialValues({'settings.themeMode': 'oled'});
+      final prefs = await SharedPreferences.getInstance();
+      final service = PreferenceDriveSyncService(preferences: prefs);
+      final cloud = _MemoryPreferenceCloud()..fail = true;
+      await expectLater(
+        service.sync(cloud: cloud, deviceId: 'a'),
+        throwsStateError,
+      );
+      expect(prefs.getBool(PreferenceDriveSyncService.pendingKey), true);
+      cloud.fail = false;
+      await PreferenceDriveSyncService(
+        preferences: prefs,
+      ).sync(cloud: cloud, deviceId: 'a');
+      await service.sync(cloud: cloud, deviceId: 'a');
+      expect(cloud.files.length, 1);
+      expect(prefs.getBool(PreferenceDriveSyncService.pendingKey), false);
+    },
+  );
+
+  test(
     'full-library switch is neither exported nor applied from Drive',
     () async {
       final cloud = _MemoryPreferenceCloud();
@@ -408,6 +430,7 @@ void main() {
 }
 
 class _MemoryPreferenceCloud implements PreferenceCloudReplica {
+  bool fail = false;
   final Map<String, PreferenceReplicaSegment> files =
       <String, PreferenceReplicaSegment>{};
 
@@ -424,6 +447,7 @@ class _MemoryPreferenceCloud implements PreferenceCloudReplica {
 
   @override
   Future<void> pushPreferenceSegment(PreferenceReplicaSegment segment) async {
+    if (fail) throw StateError("offline");
     files.putIfAbsent(segment.fileName, () => segment);
   }
 }

@@ -97,7 +97,10 @@ void main() {
               rating: 8,
               genres: [],
               sourceProvider: 'AniList',
-              externalIds: {'anilist': '${index + 1}'},
+              externalIds: {
+                'anilist': '${index + 1}',
+                'anilist_is_adult': 'false',
+              },
               episodeCount: 12,
               statusLabel: 'FINISHED',
             ),

@@ -10,6 +10,8 @@ import 'catalog_request_context.dart';
 /// Only AniList traffic is queued; other providers keep their independent lanes.
 class AniListRequestScheduler {
   AniListRequestScheduler({
+    this.host = 'graphql.anilist.co',
+    this.deferOptionalReads = false,
     this.requestLimit = 28,
     this.window = const Duration(minutes: 1),
     this.minimumSpacing = const Duration(milliseconds: 600),
@@ -18,6 +20,16 @@ class AniListRequestScheduler {
   }) : _now = now ?? DateTime.now;
 
   static final shared = AniListRequestScheduler();
+  // Independent budget. Don't hold up a title card for a long cooldown.
+  static final shikimori = AniListRequestScheduler(
+    host: 'shikimori.io',
+    requestLimit: 75,
+    minimumSpacing: const Duration(milliseconds: 420),
+    maxConcurrentRequests: 2,
+    deferOptionalReads: true,
+  );
+  final String host;
+  final bool deferOptionalReads;
   final int requestLimit;
   final Duration window;
   final Duration minimumSpacing;
@@ -52,7 +64,10 @@ class AniListRequestScheduler {
   }
 
   void install(Dio dio) {
-    if (dio.interceptors.any((value) => value is _AniListBudgetInterceptor)) {
+    if (dio.interceptors.any(
+      (value) =>
+          value is _AniListBudgetInterceptor && value.scheduler.host == host,
+    )) {
       return;
     }
     dio.interceptors.add(_AniListBudgetInterceptor(this));
@@ -80,7 +95,27 @@ class AniListRequestScheduler {
   void _drain() {
     _wake?.cancel();
     _wake = null;
-    if (_waiting.isEmpty || _active >= maxConcurrentRequests) return;
+    if (_waiting.isEmpty) return;
+    if (deferOptionalReads) {
+      final retry = catalogRetryAt;
+      if (retry != null) {
+        final pending = _waiting.toList();
+        _waiting.clear();
+        for (final waiter in pending) {
+          CatalogRequestContext.fromOptions(
+            waiter.options,
+          )?.waitingUntil(retry);
+          waiter.result.completeError(
+            DioException(
+              requestOptions: waiter.options,
+              error: StateError('Provider cooling down'),
+            ),
+          );
+        }
+        return;
+      }
+    }
+    if (_active >= maxConcurrentRequests) return;
     // Keep a launch slot available for a user search even when two slow
     // background reads are still awaiting their responses.
     final backgroundLimit = maxConcurrentRequests > 1
@@ -217,14 +252,14 @@ class _Permit {
 class _AniListBudgetInterceptor extends Interceptor {
   _AniListBudgetInterceptor(this.scheduler);
   final AniListRequestScheduler scheduler;
-  static const _permitKey = 'mirushin.anilist.requestPermit';
+  String get _permitKey => 'mirushin.${scheduler.host}.requestPermit';
 
   @override
   void onRequest(
     RequestOptions options,
     RequestInterceptorHandler handler,
   ) async {
-    if (options.uri.host != 'graphql.anilist.co') {
+    if (options.uri.host != scheduler.host) {
       handler.next(options);
       return;
     }

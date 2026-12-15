@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
+import '../../mirushin_id/application/mirushin_id_controller.dart';
+import '../../mirushin_id/application/portable_journal.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
 import '../../watch/domain/normalized_models.dart';
@@ -431,6 +433,14 @@ class LocalLibraryController extends Notifier<List<LibraryItem>> {
         .where((LibraryItem item) => item.mediaItem.id != mediaId)
         .toList(growable: false);
     await _persist(repository);
+    if (existing != null && ref.mounted && generation == _workspaceGeneration) {
+      await ref
+          .read(mirushinIdProvider)
+          ?.recordPoint(
+            resumeKey(existing.mediaItem.type, existing.mediaItem.externalIds),
+            null,
+          );
+    }
   }
 
   bool _isCanonicalMedia(MediaItem media) {

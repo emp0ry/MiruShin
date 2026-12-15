@@ -3,9 +3,12 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/content/content_safety_policy.dart';
 import '../../../core/network/request_cancellation_scope.dart';
 import '../../../core/utils/settings_preferences.dart';
+import '../../mirushin_id/application/content_eligibility_provider.dart';
 import '../../notifications/airing_notification_scheduler.dart';
+import '../../settings/application/content_safety_preferences.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
 import '../../tracking/data/anilist_api_client.dart';
@@ -22,6 +25,12 @@ final aniListUserSettingsClientProvider = Provider<AniListApiClient>((ref) {
   return AniListApiClient(
     accessToken: account.$2.trim(),
     cancellationScope: requests,
+    policy: ContentSafetyPolicy(
+      storeEdition: ContentSafetyPolicy.current.storeEdition,
+      adultEligible: ref.watch(contentEligibilityProvider).adultEligible,
+      knownMinor: ref.watch(mirushinKnownMinorProvider),
+      deviceAdultConfirmed: ref.watch(deviceConfirmedAdultProvider),
+    ),
   );
 });
 
@@ -61,19 +70,39 @@ final aniListEffectiveTitleLanguageProvider = Provider<String>((Ref ref) {
       );
 });
 
-final aniListEffectiveAdultContentProvider = Provider<bool>((Ref ref) {
-  final bool fallback = ref.watch(
+enum AniListCatalogAccess { guest, enabled, disabled, checking, unavailable }
+
+/// A guest has no Viewer preference. Never treat an unresolved, expired or
+/// mismatched signed-in session as an anonymous request.
+final aniListCatalogAccessProvider = Provider<AniListCatalogAccess>((ref) {
+  final tracker = ref.watch(
     settingsProvider.select(
-      (SettingsState settings) => settings.anilistShowAdultContent,
+      (s) => (
+        s.hasAniListSession,
+        s.anilistViewerId,
+        s.anilistAccessToken.trim().isEmpty,
+      ),
     ),
   );
-  return ref
-      .watch(aniListUserSettingsProvider)
-      .maybeWhen(
-        data: (AniListUserSettings value) => value.displayAdultContent,
-        orElse: () => fallback,
-      );
+  if (tracker.$3 && tracker.$2 == null) return AniListCatalogAccess.guest;
+  if (!tracker.$1 || tracker.$2 == null) {
+    return AniListCatalogAccess.unavailable;
+  }
+  final remote = ref.watch(aniListRemoteUserSettingsProvider);
+  if (remote.isLoading) return AniListCatalogAccess.checking;
+  final viewer = remote.asData?.value;
+  if (viewer == null || viewer.viewerId != tracker.$2) {
+    return AniListCatalogAccess.unavailable;
+  }
+  return viewer.displayAdultContent
+      ? AniListCatalogAccess.enabled
+      : AniListCatalogAccess.disabled;
 });
+
+final aniListEffectiveAdultContentProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(aniListCatalogAccessProvider) == AniListCatalogAccess.enabled,
+);
 
 final aniListEffectiveScoreFormatProvider = Provider<String>((Ref ref) {
   final String fallback = ref.watch(

@@ -349,8 +349,8 @@ class AddonDriveSyncService {
     AddonReplicaSegment segment, {
     required bool pending,
   }) async {
-    await _preferences.setString(_snapshotKey, segment.encode());
     await _preferences.setBool(_pendingKey, pending);
+    await _preferences.setString(_snapshotKey, segment.encode());
   }
 
   String _addonKey(Map<String, dynamic> value) {

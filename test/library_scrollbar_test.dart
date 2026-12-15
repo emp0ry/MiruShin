@@ -8,12 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
+import 'package:mirushin/core/widgets/poster_image.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
 import 'package:mirushin/features/library/application/library_refresh_controller.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/library/presentation/library_page.dart';
+import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/profile/application/anilist_user_settings_provider.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/settings/data/workspace_preferences_store.dart';
@@ -54,13 +57,16 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final List<AniListAnimeListFolder> folders = <AniListAnimeListFolder>[
-        _folder(AniListListStatus.current, 1, avgScore: 80),
+        _folder(AniListListStatus.current, 1, avgScore: 80, testArtwork: true),
         _folder(AniListListStatus.completed, 101),
       ];
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            metadataContentPolicyProvider.overrideWithValue(
+              const ContentSafetyPolicy(adultEligible: true),
+            ),
             libraryRefreshControllerProvider.overrideWithValue(
               LibraryRefreshController(
                 (_, _, _) async =>
@@ -122,6 +128,37 @@ void main() {
       );
       expect(find.byTooltip('Increase progress'), findsNothing);
       expect(find.byTooltip('Edit'), findsWidgets);
+      void expectSafeCovers() {
+        final sensitivePoster = find.byWidgetPredicate(
+          (widget) =>
+              widget is PosterImage &&
+              widget.imageUrl.endsWith('/sensitive.png'),
+        );
+        expect(
+          find.ancestor(
+            of: sensitivePoster,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is SensitiveArtworkBlur && widget.enabled,
+            ),
+          ),
+          findsWidgets,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is PosterImage &&
+                widget.imageUrl.endsWith('/blocked.png'),
+          ),
+          findsNothing,
+        );
+      }
+
+      expectSafeCovers();
+      await tester.tap(find.byTooltip('Grid view'));
+      await tester.pumpAndSettle();
+      expectSafeCovers();
+      await tester.tap(find.byTooltip('List view'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Completed  20'));
       await tester.pumpAndSettle();
       await tester.drag(
@@ -1386,6 +1423,7 @@ AniListAnimeListEntry _newEntry(int mediaId, String title) {
       sourceProvider: 'AniList',
       externalIds: <String, String>{
         'anilist': '$mediaId',
+        'anilist_is_adult': 'false',
         'mal': '${mediaId + 1000}',
       },
       episodeCount: 12,
@@ -1415,7 +1453,7 @@ AniListAnimeListEntry _malOnlyEntry(
       rating: 0,
       genres: const <String>[],
       sourceProvider: 'MyAnimeList',
-      externalIds: <String, String>{'mal': '$malId'},
+      externalIds: <String, String>{'mal': '$malId', 'mal_nsfw': 'white'},
       episodeCount: 12,
       statusLabel: 'FINISHED',
     ),
@@ -1643,6 +1681,7 @@ AniListAnimeListFolder _folder(
   AniListListStatus status,
   int firstId, {
   int? avgScore,
+  bool testArtwork = false,
 }) {
   return AniListAnimeListFolder(
     name: status.label,
@@ -1661,12 +1700,22 @@ AniListAnimeListFolder _folder(
           overview: '',
           type: MediaType.anime,
           year: 2026,
-          posterUrl: '',
+          posterUrl: switch ((testArtwork, index)) {
+            (true, 0) => 'https://example.invalid/sensitive.png',
+            (true, 1) => 'https://example.invalid/blocked.png',
+            _ => '',
+          },
           backdropUrl: '',
           rating: 8,
           genres: const <String>[],
           sourceProvider: 'AniList',
-          externalIds: <String, String>{'anilist': '$id'},
+          externalIds: <String, String>{
+            'anilist': '$id',
+            'anilist_is_adult': 'false',
+            if (testArtwork && index == 0) 'poster_classification': 'sensitive',
+            if (testArtwork && index == 1)
+              'poster_classification': 'prohibited',
+          },
           episodeCount: 12,
           statusLabel: 'FINISHED',
         ),

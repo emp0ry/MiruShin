@@ -10,17 +10,19 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
+import '../../metadata/application/metadata_content_policy.dart';
+import '../../mirushin_id/application/mirushin_id_controller.dart';
+import '../../mirushin_id/application/portable_journal.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_reader_resume.dart';
-import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
-import '../protocol/media_identity.dart';
 import 'addon_catalog_page.dart';
+import 'network_source_row.dart';
 import 'source_selection_widgets.dart';
 
 typedef AddonCatalogResult = ({
@@ -37,13 +39,18 @@ final addonCatalogResultsProvider = StreamProvider.autoDispose
       final List<NetworkAddon> addons =
           ref.watch(universalAddonsProvider).value ?? const [];
       final protocol = ref.watch(addonProtocolProvider);
+      final policy = AddonContentPolicy.fromPolicy(
+        ref.watch(metadataContentPolicyProvider),
+      );
       final AddonCancellation cancellation = AddonCancellation();
       ref.onDispose(cancellation.cancel);
       final candidates =
           [
                 for (final NetworkAddon addon in addons)
                   if (addon.enabled &&
-                      AddonContentPolicy.current.allows([addon.rating])) ...[
+                      (key.query.isNotEmpty ||
+                          addon.rating.index < AddonRating.sexualized.index) &&
+                      policy.allowsTransport([addon.rating])) ...[
                     if (!key.comicsOnly)
                       for (final AddonCatalog catalog
                           in addon.manifest.catalogs)
@@ -85,6 +92,7 @@ final addonCatalogResultsProvider = StreamProvider.autoDispose
                         protocol,
                         candidate.addon,
                         cancellation,
+                        policy: policy,
                       ).catalog(
                         candidate.catalog,
                         extended: candidate.extended,
@@ -136,13 +144,25 @@ class AddonCatalogShelf extends ConsumerWidget {
     if (search.length == 1 || search.length > 256) {
       return const SizedBox.shrink();
     }
+    final policy = AddonContentPolicy.fromPolicy(
+      ref.watch(metadataContentPolicyProvider),
+    );
     final List<AddonCatalogResult> entries =
-        ref
-            .watch(
-              addonCatalogResultsProvider((query: search, comicsOnly: false)),
+        (ref
+                    .watch(
+                      addonCatalogResultsProvider((
+                        query: search,
+                        comicsOnly: false,
+                      )),
+                    )
+                    .value ??
+                const <AddonCatalogResult>[])
+            .where(
+              (entry) =>
+                  policy.allows([entry.media.rating]) &&
+                  policy.allowsTransport([entry.addon.rating]),
             )
-            .value ??
-        const [];
+            .toList();
     if (entries.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -166,7 +186,15 @@ class AddonContinueReading extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final reading = ref.watch(lastAddonReadingProvider).value;
-    if (reading == null) return const SizedBox.shrink();
+    if (reading == null || reading.rating == null) {
+      return const SizedBox.shrink();
+    }
+    final policy = AddonContentPolicy.fromPolicy(
+      ref.watch(metadataContentPolicyProvider),
+    );
+    if (!policy.allows([AddonContentPolicy.rating(reading.rating)])) {
+      return const SizedBox.shrink();
+    }
     final addons =
         ref.watch(universalAddonsProvider).value ?? const <NetworkAddon>[];
     final addon = addons
@@ -174,7 +202,7 @@ class AddonContinueReading extends ConsumerWidget {
           (entry) =>
               entry.key == reading.addon &&
               entry.canRead(reading.type) &&
-              AddonContentPolicy.current.allows([entry.rating]),
+              policy.allowsTransport([entry.rating]),
         )
         .firstOrNull;
     if (addon == null) return const SizedBox.shrink();
@@ -197,6 +225,7 @@ class AddonContinueReading extends ConsumerWidget {
                   'id': reading.id,
                   'type': reading.type,
                   'name': reading.title,
+                  'classification': reading.rating,
                 }, expectedType: reading.type),
               ),
             ),
@@ -222,7 +251,12 @@ Future<void> openLibraryAddonReader(
         builder: (_) => AddonTitlePage(
           addon: addon,
           preview: AddonMedia(
-            {'id': resume.id, 'type': resume.type, 'name': resume.title},
+            {
+              'id': resume.id,
+              'type': resume.type,
+              'name': resume.title,
+              'classification': resume.rating,
+            },
             expectedType: resume.type,
             extended: true,
           ),
@@ -263,45 +297,41 @@ class _LibraryAddonReadingSourcesPageState
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
+    final content = ref.watch(metadataContentPolicyProvider);
+    if (!content.allowsInstalledAddonSources(item)) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          child: Text(context.t('Reading stopped due to content settings.')),
+        ),
+      );
+    }
     final installed = ref.watch(universalAddonsProvider);
     final priority =
         ref.watch(addonDisplayPriorityProvider).value ?? const <String>[];
-    final sources = orderAddonEntries({
-      for (final addon in installed.value ?? const <NetworkAddon>[])
-        if (addon.readingTypes.any(addon.canRead) &&
-            AddonContentPolicy.current.allows([addon.rating]))
-          'network:${addon.key}': addon,
-    }, priority);
-    final result = ref.watch(
-      addonCatalogResultsProvider((query: item.title, comicsOnly: true)),
+    final hint = ref
+        .watch(mirushinIdProvider)
+        ?.preferredSource(resumeKey(item.type, item.externalIds));
+    final sources = preferInstalledSource(
+      orderAddonEntries({
+        for (final addon in installed.value ?? const <NetworkAddon>[])
+          if (addon.readingTypes.any(addon.canRead) &&
+              AddonContentPolicy.fromPolicy(
+                content,
+              ).allowsTransport([addon.rating]))
+            'network:${addon.key}': addon,
+      }, priority),
+      hint,
     );
-    final established = MediaIdentity(
-      establishedAddonIds(item),
-      scope: 'library',
-      id: item.id,
-    );
-    final matches = [
-      if (isReadingMedia(item))
-        for (final addon in sources)
-          for (final entry in result.value ?? const <AddonCatalogResult>[])
-            if (entry.addon.key == addon.key &&
-                entry.extended &&
-                addon.canRead(entry.media.type) &&
-                established.matches(
-                  MediaIdentity(
-                    entry.media.externalIds,
-                    scope: addon.key,
-                    id: entry.media.id,
-                  ),
-                ))
-              entry,
-    ];
+    final matches = _tab == 0 && isReadingMedia(item)
+        ? verifiedReadingSources(ref, item, sources)
+        : const <NetworkTitle>[];
     final selected = _selected;
     final selectedAvailable =
         selected != null &&
         sources.any(
           (addon) =>
-              addon.key == selected.addon.key &&
+              selected.availableFrom(addon) &&
               addon.canRead(selected.media.type),
         );
     return Scaffold(
@@ -339,7 +369,7 @@ class _LibraryAddonReadingSourcesPageState
                   : ListView(
                       padding: EdgeInsets.zero,
                       children: [
-                        if (installed.isLoading || result.isLoading)
+                        if (installed.isLoading)
                           const LinearProgressIndicator()
                         else if (sources.isEmpty || !isReadingMedia(item))
                           ListTile(
@@ -354,55 +384,36 @@ class _LibraryAddonReadingSourcesPageState
                             ),
                           )
                         else ...[
-                          if (matches.isEmpty)
-                            Text(
-                              context.t(
-                                'No verified chapter sources for this title. Browse a reading addon to find it manually.',
-                              ),
-                            ),
                           if (matches.length > 1)
                             ListTile(
                               title: Text(context.t('Automatic')),
                               leading: const Icon(Icons.auto_awesome_rounded),
                               onTap: () => _pick(matches.first),
                             ),
-                          for (final entry in matches)
+                          for (final addon in sources)
                             Padding(
                               padding: const EdgeInsets.only(
-                                bottom: AppSpacing.sm,
+                                bottom: AppSpacing.md,
                               ),
-                              child: SourceSelectionTile(
-                                selected: identical(entry, selected),
-                                onTap: () => _pick(entry),
-                                child: ListTile(
-                                  leading: const Icon(Icons.menu_book_outlined),
-                                  title: Text(entry.addon.manifest.name),
-                                  subtitle: Text(entry.media.title),
-                                  trailing: const Icon(
-                                    Icons.chevron_right_rounded,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          for (final addon in sources.where(
-                            (addon) => !matches.any(
-                              (entry) => entry.addon.key == addon.key,
-                            ),
-                          ))
-                            ListTile(
-                              leading: const Icon(Icons.menu_book_outlined),
-                              title: Text(addon.manifest.name),
-                              subtitle: Text(
-                                context.t('Browse reading catalog'),
-                              ),
-                              onTap: () => Navigator.of(context).push<void>(
-                                MaterialPageRoute(
-                                  builder: (_) => AddonCatalogPage(
-                                    addon: addon,
-                                    libraryManga: item,
-                                    readingOnly: true,
-                                  ),
-                                ),
+                              child: NetworkSourceRow(
+                                key: ValueKey((addon.key, addon.url, item.id)),
+                                addon: addon,
+                                item: item,
+                                selected: selected?.addon.key == addon.key,
+                                selectedId: selected?.media.id,
+                                onPick: (match) {
+                                  if (match != null) _pick(match);
+                                },
+                                onBrowse: () =>
+                                    Navigator.of(context).push<void>(
+                                      MaterialPageRoute(
+                                        builder: (_) => AddonCatalogPage(
+                                          addon: addon,
+                                          libraryManga: item,
+                                          readingOnly: true,
+                                        ),
+                                      ),
+                                    ),
                               ),
                             ),
                         ],

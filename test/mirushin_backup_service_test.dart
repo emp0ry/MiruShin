@@ -57,6 +57,8 @@ void main() {
     'backup restores settings and addons while keeping current credentials',
     () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
+        'mirushinId.sync.v1': 'local-consent',
+        'mirushinId.adultMetadata.desktop.fixture': true,
         'settings.themeMode': 'oled',
         'settings.compactMode': true,
         'settings.anilistAvatarUrl': 'https://img.test/anilist.jpg',
@@ -160,6 +162,8 @@ void main() {
         supportDirectoryProvider: () async => support,
       );
       final String raw = await service.createBackupJson();
+      expect(raw, isNot(contains('mirushinId.')));
+      await preferences.setString('mirushinId.sync.v1', 'new-consent');
       final Map<String, dynamic> document = Map<String, dynamic>.from(
         jsonDecode(raw) as Map,
       );
@@ -240,7 +244,9 @@ void main() {
         '${staleAddon.path}${Platform.pathSeparator}module.js',
       ).writeAsString('stale');
 
+      await preferences.setString('mirushinId.sync.v1', 'new-consent');
       await service.importBackupJson(raw);
+      expect(preferences.getString('mirushinId.sync.v1'), 'new-consent');
 
       expect(preferences.getString('settings.themeMode'), 'oled');
       expect(preferences.getBool('settings.compactMode'), isTrue);
@@ -490,42 +496,42 @@ void main() {
     expect(preferences.getString('settings.themeMode'), 'dark');
   });
 
-  test('failed secure restore rolls preferences back', () async {
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      'settings.themeMode': 'light',
-    });
-    final SharedPreferences preferences = await SharedPreferences.getInstance();
-    final _FakeSecureStorage secure = _FakeSecureStorage(<String, String>{
-      AppSecureStorage.anilistAccessTokenKey: 'old-token',
-    });
-    final MiruShinBackupService service = MiruShinBackupService(
-      preferences: preferences,
-      secureStorage: secure,
-    );
-    final document = jsonDecode(await service.createBackupJson()) as Map;
-    final backup = jsonEncode({
-      ...document,
-      'version': 1,
-      'secureStorage': {AppSecureStorage.anilistAccessTokenKey: 'old-token'},
-    });
+  test(
+    'v1 restores safe settings without replacing current credentials',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'settings.themeMode': 'light',
+      });
+      final SharedPreferences preferences =
+          await SharedPreferences.getInstance();
+      final _FakeSecureStorage secure = _FakeSecureStorage(<String, String>{
+        AppSecureStorage.anilistAccessTokenKey: 'old-token',
+      });
+      final MiruShinBackupService service = MiruShinBackupService(
+        preferences: preferences,
+        secureStorage: secure,
+      );
+      final document = jsonDecode(await service.createBackupJson()) as Map;
+      final backup = jsonEncode({
+        ...document,
+        'version': 1,
+        'secureStorage': {AppSecureStorage.anilistAccessTokenKey: 'old-token'},
+      });
 
-    await preferences.setString('settings.themeMode', 'oled');
-    secure.values = <String, String>{
-      AppSecureStorage.anilistAccessTokenKey: 'current-token',
-    };
-    secure.failNextReplace = true;
-
-    await expectLater(
-      service.importBackupJson(backup),
-      throwsA(isA<MiruShinBackupException>()),
-    );
-
-    expect(preferences.getString('settings.themeMode'), 'oled');
-    expect(
-      secure.values[AppSecureStorage.anilistAccessTokenKey],
-      'current-token',
-    );
-  });
+      await preferences.setString('settings.themeMode', 'oled');
+      secure.values = <String, String>{
+        AppSecureStorage.anilistAccessTokenKey: 'current-token',
+      };
+      secure.failNextReplace = true;
+      await service.importBackupJson(backup);
+      expect(secure.failNextReplace, isTrue);
+      expect(preferences.getString('settings.themeMode'), 'light');
+      expect(
+        secure.values[AppSecureStorage.anilistAccessTokenKey],
+        'current-token',
+      );
+    },
+  );
 
   test('backup controls are translated in every supported locale', () {
     const List<String> keys = <String>[
@@ -537,7 +543,7 @@ void main() {
       'Export full backup?',
       'Import full backup?',
       'This backup contains app settings, library data, and addons. Sign in separately on the device where you restore it.',
-      "Importing replaces this device's saved MiruShin settings, local library state, and addons. Older backups can also restore saved account sessions.",
+      "Importing replaces this device's saved MiruShin settings, local library state, and addons. Saved passwords, account sessions and site cookies are skipped. Sign in separately.",
       'Backup export cancelled',
       'Backup exported',
       'Backup import cancelled',

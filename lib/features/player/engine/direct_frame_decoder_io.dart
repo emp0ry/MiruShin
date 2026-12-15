@@ -21,6 +21,23 @@ class NativeDirectFrameDecoder implements DirectFrameDecoder {
       library.lookup<NativeFunction<_SessionCreateNative>>(
         'mirushin_seek_thumbnail_session_create',
       );
+      // Resolve the complete session ABI before starting an isolate. A
+      // partially stripped host can still expose create and cancel.
+      library.lookup<NativeFunction<_FreeNative>>(
+        'mirushin_seek_thumbnail_free',
+      );
+      library.lookup<NativeFunction<_SessionResetNative>>(
+        'mirushin_seek_thumbnail_session_reset_cancel',
+      );
+      library.lookup<NativeFunction<_SessionOpenNative>>(
+        'mirushin_seek_thumbnail_session_open',
+      );
+      library.lookup<NativeFunction<_SessionDecodeNative>>(
+        'mirushin_seek_thumbnail_session_decode',
+      );
+      library.lookup<NativeFunction<_SessionDestroyNative>>(
+        'mirushin_seek_thumbnail_session_destroy',
+      );
       _supported = true;
     } on Object {
       _supported = false;
@@ -71,7 +88,15 @@ class NativeDirectFrameDecoder implements DirectFrameDecoder {
         },
         debugName: 'MiruShinSeekThumbnailDecoder',
       );
-      _worker = await ready.first as SendPort;
+      _worker =
+          await ready.first.timeout(const Duration(seconds: 3)) as SendPort;
+    } on Object {
+      // A worker that fails before its handshake must not block shutdown.
+      _supported = false;
+      _isolate?.kill(priority: Isolate.immediate);
+      _isolate = null;
+      responses.close();
+      _responses = null;
     } finally {
       ready.close();
     }
@@ -144,6 +169,11 @@ class NativeDirectFrameDecoder implements DirectFrameDecoder {
       );
     }
     await _ensureWorker();
+    if (!_supported) {
+      return const DirectFrameDecodeResult.failure(
+        DirectFrameFailureKind.unavailable,
+      );
+    }
     if (_disposed || _worker == null) {
       return const DirectFrameDecodeResult.failure(
         DirectFrameFailureKind.cancelled,

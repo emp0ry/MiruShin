@@ -153,3 +153,14 @@ List<PlaybackAttempt> buildPlaybackAttemptPlan({
     ],
   ];
 }
+
+/// Addons already own a guarded proxy. The engine sees the same input for
+/// either route, so retrying a second route would duplicate the same request.
+List<PlaybackAttempt> guardedPlaybackAttempts(List<PlaybackAttempt> plan) {
+  final seen = <PlayerBackend>{};
+  return [
+    for (final attempt in plan)
+      if (seen.add(attempt.backend))
+        PlaybackAttempt(backend: attempt.backend, route: PlaybackRoute.direct),
+  ];
+}

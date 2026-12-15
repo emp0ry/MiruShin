@@ -156,7 +156,17 @@ class AnimeEpisodeMetadataClient {
       final mapped = snake ?? camel;
       if (mapped != null && mapped > 0) normalized[entry.value] = mapped;
     }
-    return normalized[aliases[provider]] == id ? normalized : null;
+    if (normalized[aliases[provider]] != id) return null;
+    final type = mappings['type'];
+    if (type is String) normalized['type'] = type;
+    for (final (key, name) in [
+      ('thetvdb_id', 'tvdbId'),
+      ('themoviedb_id', 'tmdbId'),
+    ]) {
+      final mapped = int.tryParse(mappings[key]?.toString() ?? '');
+      if (mapped != null && mapped > 0) normalized[name] = mapped;
+    }
+    return normalized;
   }
 
   Future<Map<String, Object?>?> _fetchAniZipDocument(String key, int id) async {

@@ -1,3 +1,4 @@
+import '../../../core/content/content_safety_policy.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/anime_airing.dart';
 import '../../../shared/models/media_item.dart';
@@ -1580,7 +1581,10 @@ MediaItem _mergeMedia(
     rating: preferred.rating == 0 ? fallback.rating : preferred.rating,
     genres: preferred.genres.isEmpty ? fallback.genres : preferred.genres,
     externalIds: identity.mergeExternalIds(
-      mergeAiringMetadata(fallback.externalIds, preferred.externalIds),
+      ContentSafetyPolicy.mergeClassifications(
+        fallback.externalIds,
+        mergeAiringMetadata(fallback.externalIds, preferred.externalIds),
+      ),
     ),
     episodeCount: preferred.episodeCount ?? fallback.episodeCount,
     runtimeMinutes: preferred.runtimeMinutes ?? fallback.runtimeMinutes,

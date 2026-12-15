@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/player/engine/direct_frame_decoder.dart';
@@ -1706,7 +1707,7 @@ segment-5.ts
 
     test(
       'the total fallback deadline bounds a failing quality chain',
-      () async {
+      () => fakeAsync((time) {
         final _FakeExtractor extractor = _FakeExtractor(
           defaultDelay: const Duration(milliseconds: 100),
         );
@@ -1715,7 +1716,7 @@ segment-5.ts
           extractionTimeout: const Duration(milliseconds: 20),
           onlineRequestTimeout: const Duration(milliseconds: 45),
         );
-        addTearDown(service.dispose);
+
         final MediaServer server = _onlineServer(<StreamQuality>[
           _quality('360p', 360),
           _quality('240p', 240),
@@ -1726,19 +1727,64 @@ segment-5.ts
           server: server,
           activeQuality: server.qualities.first,
         );
-        final Stopwatch stopwatch = Stopwatch()..start();
+        var done = false;
 
-        final SeekThumbnail? result = await service.request(
+        service
+            .request(
+              plan: plan,
+              backend: PlayerBackend.mpv,
+              position: Duration.zero,
+              duration: const Duration(minutes: 24),
+            )
+            .then((result) {
+              expect(result, isNull);
+              done = true;
+            });
+        time.elapse(const Duration(milliseconds: 44));
+        expect(done, isFalse);
+        expect(extractor.cancelCount, 2);
+        time.elapse(const Duration(milliseconds: 1));
+        expect(done, isTrue);
+        expect(extractor.cancelCount, 3);
+        expect(extractor.urls, hasLength(3));
+        time.elapse(const Duration(milliseconds: 200));
+        expect(service.cacheEntryCount, 0);
+        unawaited(service.dispose());
+        time.flushMicrotasks();
+      }),
+    );
+
+    test(
+      'a cancelled extraction cannot populate the cache or advance its fallback chain',
+      () async {
+        final gate = Completer<void>();
+        final extractor = _FakeExtractor(gate: gate);
+        final service = SeekThumbnailService(
+          extractorFactory: (_) => extractor,
+        );
+        addTearDown(service.dispose);
+        final server = _onlineServer([
+          _quality('360p', 360),
+          _quality('144p', 144),
+        ]);
+        final plan = buildSeekThumbnailPlan(
+          item: _item(server),
+          server: server,
+          activeQuality: server.qualities.first,
+        );
+        final stale = service.request(
           plan: plan,
           backend: PlayerBackend.mpv,
           position: Duration.zero,
-          duration: const Duration(minutes: 24),
+          duration: const Duration(minutes: 2),
         );
-        stopwatch.stop();
-
-        expect(result, isNull);
-        expect(stopwatch.elapsed, lessThan(const Duration(milliseconds: 200)));
-        expect(extractor.cancelCount, greaterThanOrEqualTo(2));
+        await pumpEventQueue();
+        expect(extractor.urls, hasLength(1));
+        service.cancelPending();
+        gate.complete();
+        expect(await stale, isNull);
+        expect(service.cacheEntryCount, 0);
+        expect(extractor.urls, hasLength(1));
       },
     );
 

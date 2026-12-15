@@ -90,6 +90,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        bindPlatformAge(this, flutterEngine.dartExecutor.binaryMessenger)
 
         // Media session channel
         val mch = MethodChannel(

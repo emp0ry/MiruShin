@@ -11,8 +11,11 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/page_back_button.dart';
+import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
+import '../../metadata/application/metadata_providers.dart'
+    show localizedCatalogTitle;
 import '../application/addon_capabilities.dart';
 
 class SourceSelectionTabs extends StatelessWidget {
@@ -151,7 +154,7 @@ class SourceMediaHeader extends ConsumerWidget {
               Semantics(
                 header: true,
                 child: AppText(
-                  item.title,
+                  localizedCatalogTitle(ref, item),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: AppFonts.forMediaTitle(item, type.headlineMedium),
@@ -165,6 +168,315 @@ class SourceMediaHeader extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class AddonSearchHeader extends StatefulWidget {
+  const AddonSearchHeader({
+    required this.name,
+    required this.iconUrl,
+    super.key,
+    this.onSearch,
+    this.status,
+  });
+  final String name;
+  final String iconUrl;
+  final ValueChanged<String>? onSearch;
+  final String? status;
+
+  @override
+  State<AddonSearchHeader> createState() => _AddonSearchHeaderState();
+}
+
+class _AddonSearchHeaderState extends State<AddonSearchHeader> {
+  final _controller = TextEditingController();
+  bool _editing = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final query = _controller.text.trim();
+    if (query.isEmpty) return;
+    setState(() => _editing = false);
+    widget.onSearch?.call(query);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        AddonLogo(url: widget.iconUrl),
+        const SizedBox(width: AppSpacing.sm),
+        if (_editing) ...[
+          Expanded(
+            child: TvTextFieldFocus(
+              releaseHorizontal: true,
+              child: TextField(
+                autofocus: true,
+                controller: _controller,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: context.t('Custom search…'),
+                  isDense: true,
+                ),
+                onSubmitted: (_) => _submit(),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: context.t('Search'),
+            icon: const Icon(Icons.search_rounded, size: 20),
+            onPressed: _submit,
+          ),
+          IconButton(
+            tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
+            icon: const Icon(Icons.close_rounded, size: 20),
+            onPressed: () {
+              _controller.clear();
+              setState(() => _editing = false);
+            },
+          ),
+        ] else ...[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(widget.name, style: theme.textTheme.titleSmall),
+                if (widget.status case final String status)
+                  Text(
+                    status,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (widget.onSearch != null)
+            TextButton.icon(
+              onPressed: () => setState(() => _editing = true),
+              icon: const Icon(Icons.manage_search_rounded, size: 18),
+              label: Text(context.t('Custom Search')),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class AddonLogo extends StatelessWidget {
+  const AddonLogo({super.key, required this.url});
+
+  static const double _size = 28;
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget fallback = Container(
+      width: _size,
+      height: _size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
+      ),
+      child: Icon(Icons.extension_rounded, size: _size * 0.48),
+    );
+    if (url.trim().isEmpty) {
+      return fallback;
+    }
+    return ClipOval(
+      child: CachedNetworkImage(
+        imageUrl: url,
+        width: _size,
+        height: _size,
+        fit: BoxFit.cover,
+        placeholder: (BuildContext context, String url) => fallback,
+        errorWidget: (BuildContext context, String url, Object error) =>
+            fallback,
+      ),
+    );
+  }
+}
+
+class SourceResultTile extends StatelessWidget {
+  const SourceResultTile({
+    super.key,
+    required this.title,
+    this.image = '',
+    this.score,
+    this.languageCode = '',
+    this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title, image, languageCode;
+  final double? score;
+  final String? subtitle;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: SourceSelectionTile(
+        selected: selected,
+        onTap: onTap,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final bool narrow =
+                constraints.maxWidth <
+                360 * MediaQuery.textScalerOf(context).scale(14) / 14;
+            final badge = score == null
+                ? null
+                : _ScoreBadge(score: score!, languageCode: languageCode);
+            final scheme = Theme.of(context).colorScheme;
+            return Row(
+              children: [
+                ClipRRect(
+                  borderRadius: AppRadius.all(AppRadius.md),
+                  child: SizedBox(
+                    width: narrow ? 60 : 72,
+                    height: narrow ? 42 : 48,
+                    child: image.isEmpty
+                        ? _ThumbnailFallback(title: title)
+                        : CachedNetworkImage(
+                            imageUrl: image,
+                            fit: BoxFit.cover,
+                            errorWidget: (context, url, err) =>
+                                _ThumbnailFallback(title: title),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      if (subtitle case final info?)
+                        Text(
+                          info,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      if (narrow && badge != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        badge,
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                if (!narrow && badge != null) ...[
+                  badge,
+                  const SizedBox(width: AppSpacing.sm),
+                ],
+                Icon(
+                  selected
+                      ? Icons.check_circle_rounded
+                      : Icons.chevron_right_rounded,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  size: 20,
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ScoreBadge extends StatelessWidget {
+  const _ScoreBadge({required this.score, required this.languageCode});
+
+  final double score;
+  final String languageCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final strong = score >= 0.8;
+    final color = strong ? scheme.primary : scheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: 2,
+      ),
+      decoration: BoxDecoration(
+        color: strong
+            ? color.withValues(alpha: 0.12)
+            : scheme.surfaceContainerHighest,
+        borderRadius: AppRadius.all(AppRadius.sm),
+      ),
+      child: Text(
+        '${_languageFlag(languageCode)} ${(score * 100).round()}%'.trim(),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+String _languageFlag(String languageCode) {
+  final String countryCode = switch (languageCode.toLowerCase()) {
+    'ja' => 'JP',
+    'ru' => 'RU',
+    'en' => 'US',
+    _ => '',
+  };
+  if (countryCode.isEmpty) return '';
+  const int base = 0x1F1E6;
+  return String.fromCharCodes(
+    countryCode.codeUnits.map((int unit) => base + unit - 65),
+  );
+}
+
+class _ThumbnailFallback extends StatelessWidget {
+  const _ThumbnailFallback({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            scheme.primary.withValues(alpha: 0.18),
+            scheme.secondary.withValues(alpha: 0.12),
+          ],
+        ),
+      ),
+      child: Center(
+        child: Text(
+          title.isNotEmpty ? title.characters.first.toUpperCase() : '?',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            color: scheme.primary,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
     );
   }
 }

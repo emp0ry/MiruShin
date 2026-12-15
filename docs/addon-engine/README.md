@@ -68,11 +68,28 @@ responses. See the current guide for limits and host verification steps.
 
 Packaged Full builds for macOS, Windows x64, and Linux x64 bundle the
 WebTorrent runtime and open it on demand. The player asks before joining
-a swarm. The automatic desktop engine supports BitTorrent v1 MP4 streams
-with peers on the built-in public IPv4 tracker. It does not import tracker
-or web seed URLs from addons. The process binds its media endpoint to
-loopback with a per-launch access token and discards its temporary media
-cache after playback. Android, Android TV, iOS, and Web have no bundled
+a swarm. The desktop engine uses BitTorrent v1, TCP peers and two built-in
+public IPv4 UDP trackers. It ignores addon tracker and web seed URLs. It
+serves MP4, M4V, MKV and WebM candidates through an authenticated loopback
+endpoint. The gateway checks the media signature before passing a stream
+to the decoder.
+
+The embedded engine starts with no files selected. Only pieces overlapping
+the requested file range are selected, in windows of up to 8 MiB or one
+larger piece. WebTorrent checks each piece against its hash. The in-memory
+cache holds up to 96 MiB of verified pieces per torrent, with up to four
+sessions and eight readers per session. A backwards seek can fetch an
+evicted piece again. Cache limits exclude protocol buffers, pending pieces
+and the decoder. Metadata is bounded to 8192 files, 262144 pieces and
+32 MiB per piece. Total batch size and film length do not determine the
+cache size. The first probe has its own two-minute ceiling and progress
+watchdog. Backend retries share the decoder startup deadline.
+
+Run `npm test` in `tool/addon-torrent-companion` after installing its locked
+dependencies. The large-pack regression uses two loopback peers and a
+synthetic 74 GiB index. It transfers selected test pieces only.
+
+Android, Android TV, iOS, and Web have no bundled
 automatic torrent engine. Desktop and other native builds keep the
 advanced loopback companion setting for existing setups.
 
@@ -86,11 +103,6 @@ addresses are left out, with a notice before export. Importing a network
 addon reviews its current manifest again. Local-network permissions do
 not travel in exports.
 
-To stage a Store dependency graph, run
-`python3 tool/stage_store_addon_build.py /path/to/new/staging-directory`. Set
-up generated build files in the staged checkout as for a regular build. Pass
-`--dart-define=MIRUSHIN_EDITION=store` to a Flutter build. The staging command
-substitutes the Legacy stub, drops the Flutter JS dependency, and excludes
-the Android QuickJS sources and optional torrent companion tool.
-`MIRUSHIN_LEGACY_ADDONS=false` disables Legacy execution in Full builds.
-`MIRUSHIN_TORRENT_COMPANION=false` removes the native torrent option.
+Stage a submission profile using `python3 tool/stage_store_addon_build.py /path/to/new/staging-directory --profile apple-app-store`. The staging tool removes the Legacy runtime and Flutter JS dependency. Structured addons remain available within the capabilities of the selected profile. Standard manifests and media are parsed as data. Catalog classifications and optional artwork classifications describe the corresponding payloads. Media storage, torrent and executable script support vary across profiles. A network addon gets local access only after consent for its own origin. HTTPS is required for public addon requests. The app checks native DNS results and redirects, and Web uses browser CORS with credentials omitted. [Distribution policy and reviewer notes](../distribution-readiness.md)
+
+Build the staged checkout with `--dart-define=MIRUSHIN_DISTRIBUTION=apple-app-store` or the exact profile selected during staging. Official Web and independent builds support a manually selected video source for an eligible coarse adult record. For this path, the stream row must carry a `classification` value of `general`, `teen` or `mature`, with `mature` subject to the app's mature-content setting. Return a direct HTTPS URL on the addon origin. A manifest rating or a work rating cannot replace the stream classification. Browser playback additionally requires a CORS-compatible, self-contained MP4. [Content safety matrix](../content-safety-verification.md)

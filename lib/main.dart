@@ -2,7 +2,11 @@ import 'dart:ui';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter/foundation.dart'
-    show LicenseEntryWithLineBreaks, LicenseRegistry;
+    show
+        LicenseEntryWithLineBreaks,
+        LicenseRegistry,
+        defaultTargetPlatform,
+        kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,17 +18,24 @@ import 'bootstrap/mirushin_fvp_bootstrap.dart';
 import 'bootstrap/mirushin_media_kit_bootstrap.dart';
 import 'core/cache/artwork_cache_manager.dart';
 import 'core/constants/app_constants.dart';
+import 'core/content/distribution_profile.dart';
 import 'core/persistence/shared_preferences_recovery.dart';
 import 'core/platform/single_instance_guard.dart';
 import 'core/platform/tv_platform.dart';
 import 'core/utils/settings_preferences.dart';
+import 'features/settings/application/content_safety_preferences.dart';
 import 'features/settings/application/settings_state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  DistributionProfile.releaseConfiguration.validateTarget(
+    web: kIsWeb,
+    platform: defaultTargetPlatform.name,
+  );
   LicenseRegistry.addLicense(() async* {
     for (final (names, file) in const [
       (['M PLUS Rounded 1c', 'Noto Sans', 'JetBrains Mono'], 'Fonts-OFL.txt'),
+      (['Rubik'], 'Rubik-OFL.txt'),
       (['Twemoji'], 'Twemoji-CC-BY.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks(
@@ -78,7 +89,12 @@ Future<void> main() async {
   configureMiruShinMediaKit();
   configureMiruShinFvp();
   configureMiruShinArtworkCache();
-  runApp(ProviderScope(child: MiruShinApp(initialRoute: initialRoute)));
+  runApp(
+    ProviderScope(
+      overrides: [contentPreferencesStoreProvider.overrideWithValue(prefs)],
+      child: MiruShinApp(initialRoute: initialRoute),
+    ),
+  );
 }
 
 bool _isRecoverableEmbeddedBrowserStartupError(Object error) {

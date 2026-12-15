@@ -10,6 +10,7 @@ Future<AddonMediaSession> open(
   AddonMediaAccess access, {
   AddonCancellation? cancellation,
   required bool offline,
+  void Function(TorrentProgress)? onProgress,
 }) async {
   throw const AddonException(
     'Protected addon video playback requires the native app.',

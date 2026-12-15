@@ -79,3 +79,7 @@ The captures, fixture runner and validation logs are local under `build/design-r
 1. Use a test account with MAL access, interrupt just the AniList connection, open Board, Discovery and a saved title with a MAL ID, then restore AniList. Verify the source message and that an existing library edit still syncs to the intended account.
 2. With a test account and an installed addon, check recent profile activity against AniList, follow a source through episode selection, and inspect offline downloads and the auxiliary menus on a device. The isolated Web profile ended at the empty source picker.
 3. Check native touch and screen reader behavior on iOS and Android, and traverse navigation, shelves, Settings and dialogs with an Android TV remote. Browser viewport, text-scaling and widget coverage do not exercise the hardware input paths.
+
+## 3.2 private build 133
+
+Rubik leads English and Russian text. Japanese uses M PLUS Rounded 1c with regional fallback for other scripts. Navigation, player and reader controls retain the 3.1.1 icons. Library uses compact, scrollable labels with accent underlines. The custom accent picker accepts six-digit RGB input with an optional hash. The stored selection stays distinct from the contrast-adjusted color used for each surface. A system theme follows platform brightness.

@@ -78,7 +78,8 @@ title completion require additional evidence about the edition and chapter order
    and verify that a redirected MP4 fails. Repeat in Firefox, Chromium and
    Safari where available. MPEG-4 container support does not guarantee support
    for its audio or video codecs.
-4. Run `flutter build windows` or `flutter build linux` on their host OS
+4. Run `flutter build windows --dart-define=MIRUSHIN_DISTRIBUTION=desktop`
+   or the corresponding Linux command on its host OS
    using `.github/workflows/build-windows.yml` or `build-linux.yml`. On Windows
    specifically run `flutter test test/sora_js_runtime_test.dart --plain-name
    'Windows replays Cloudflare clearance on the effective redirected host'`.
@@ -94,8 +95,9 @@ title completion require additional evidence about the edition and chapter order
    [Phase 2 guide](phase-2.md). A device test requires a signing route that the
    maintainer controls. Verify Sideloadly or standard sideloading, AltStore or
    SideStore, TrollStore, Jailbreak and LiveContainer independently on their
-   supported devices. For Store staging, use `tool/stage_store_addon_build.py`
-   and `MIRUSHIN_EDITION=store`. No new distribution entitlements are needed.
+   supported devices. Stage `apple-app-store` with
+   `tool/stage_store_addon_build.py --profile apple-app-store` and pass
+   `--dart-define=MIRUSHIN_DISTRIBUTION=apple-app-store` when building the copy.
 
 ## Security boundary
 

@@ -1,9 +1,13 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation/app_page_transition.dart';
+import '../../../core/content/content_safety_policy.dart';
+import '../../../shared/models/media_item.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import 'artwork_export.dart';
 
 const ValueKey<String> posterFullscreenViewerKey = ValueKey<String>(
@@ -78,6 +82,7 @@ Future<void> showNetworkPosterFullscreenViewer(
   required String imageUrl,
   required String title,
   String? previewImageUrl,
+  MediaItem? media,
 }) {
   return _showNetworkImageFullscreenViewer(
     context,
@@ -86,6 +91,7 @@ Future<void> showNetworkPosterFullscreenViewer(
     title: title,
     unavailableLabelKey: 'Poster unavailable',
     filenameSuffix: 'poster',
+    media: media,
   );
 }
 
@@ -93,6 +99,7 @@ Future<void> showNetworkBackdropFullscreenViewer(
   BuildContext context, {
   required String imageUrl,
   required String title,
+  MediaItem? media,
 }) {
   return _showNetworkImageFullscreenViewer(
     context,
@@ -100,6 +107,7 @@ Future<void> showNetworkBackdropFullscreenViewer(
     title: title,
     unavailableLabelKey: 'Background image unavailable',
     filenameSuffix: 'background',
+    media: media,
   );
 }
 
@@ -110,22 +118,59 @@ Future<void> _showNetworkImageFullscreenViewer(
   required String unavailableLabelKey,
   required String filenameSuffix,
   String? previewImageUrl,
+  MediaItem? media,
 }) {
   final source = imageUrl.trim();
   final preview = previewImageUrl?.trim();
   return showImmersiveArtwork(
     context,
-    (_) => _NetworkArtworkViewer(
-      title: title,
-      sources: {
-        if (source.isNotEmpty) maximumQualityArtworkUrl(source),
-        if (preview != null && preview.isNotEmpty) preview,
-        if (source.isNotEmpty) source,
-      },
-      unavailableLabelKey: unavailableLabelKey,
-      filenameSuffix: filenameSuffix,
+    (_) => ArtworkViewerGate(
+      media: media,
+      backdrop: filenameSuffix == 'background',
+      unavailableLabel: unavailableLabelKey,
+      child: _NetworkArtworkViewer(
+        title: title,
+        sources: {
+          if (source.isNotEmpty) maximumQualityArtworkUrl(source),
+          if (preview != null && preview.isNotEmpty) preview,
+          if (source.isNotEmpty) source,
+        },
+        unavailableLabelKey: unavailableLabelKey,
+        filenameSuffix: filenameSuffix,
+      ),
     ),
   );
+}
+
+class ArtworkViewerGate extends ConsumerWidget {
+  const ArtworkViewerGate({
+    required this.media,
+    required this.unavailableLabel,
+    required this.child,
+    this.backdrop = false,
+    super.key,
+  });
+
+  final MediaItem? media;
+  final String unavailableLabel;
+  final Widget child;
+  final bool backdrop;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final item = media;
+    if (item == null ||
+        ref
+                .watch(metadataContentPolicyProvider)
+                .artworkFor(item, backdrop: backdrop) ==
+            ArtworkVisibility.normal) {
+      return child;
+    }
+    return PosterFullscreenViewer(
+      title: context.t(unavailableLabel),
+      poster: const SizedBox.shrink(),
+    );
+  }
 }
 
 class _NetworkArtworkViewer extends StatefulWidget {

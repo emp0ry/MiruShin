@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/content/content_safety_policy.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/data/addon_media_session.dart';
 import '../../addons/protocol/addon_download_target.dart';
@@ -290,7 +291,10 @@ class MediaServer {
     this.streamType = StreamType.unknown,
     this.timing,
     this.addonMedia,
+    this.variantLines = const [],
+    this.reportedSeeds,
     this.addonDownload,
+    this.portableSourceHint,
     this.qualities = const <StreamQuality>[],
     this.voiceovers = const <VoiceOverTrack>[],
     this.subtitles = const <SubtitleTrack>[],
@@ -304,7 +308,12 @@ class MediaServer {
   final StreamType streamType;
   final StreamTiming? timing;
   final AddonMediaAccess? addonMedia;
+  // Transient provider metadata, separate from the playback locator.
+  final List<String> variantLines;
+  final int? reportedSeeds;
   final AddonDownloadTarget? addonDownload;
+  // Opaque hint for ranking an eligible, installed addon. Not a stream locator.
+  final String? portableSourceHint;
   final List<StreamQuality> qualities;
   final List<VoiceOverTrack> voiceovers;
   final List<SubtitleTrack> subtitles;
@@ -673,6 +682,9 @@ class MediaPlaybackItem {
     this.initialQualityId,
     this.initialVoiceoverId,
     this.refreshStreams,
+    this.contentMedia,
+    this.sourceRatings = const {},
+    this.classifiedUserVideo = false,
   });
 
   final String id;
@@ -694,6 +706,26 @@ class MediaPlaybackItem {
   final int? episodeCount;
   final String mediaStatusLabel;
   final bool ignoreProgress;
+  final MediaItem? contentMedia;
+  final Set<ContentRating> sourceRatings;
+  final bool classifiedUserVideo;
+
+  bool allowedBy(ContentSafetyPolicy policy) =>
+      (contentMedia == null ||
+          (externalIds.containsKey('mirushin_offline_download_id')
+              ? policy.allowsRecordedSource(contentMedia!)
+              : classifiedUserVideo
+              ? policy.allowsClassifiedUserVideo(contentMedia!)
+              : policy.allowsSources(contentMedia!))) &&
+      sourceRatings.every(policy.allowsAddonClaim);
+
+  bool get hasRevocableContent =>
+      externalIds.containsKey('mirushin_offline_download_id') ||
+      (contentMedia != null &&
+          ContentSafetyPolicy.current.requiresLivePlaybackPolicy(
+            contentMedia!,
+          )) ||
+      sourceRatings.any((rating) => rating.index >= ContentRating.mature.index);
 
   /// Quality the user explicitly picked for this playback (id/label), which wins
   /// over the saved global preferred quality. Null falls back to the preference.
@@ -705,8 +737,23 @@ class MediaPlaybackItem {
   final Future<NormalizedStreamBundle> Function(bool Function() isCancelled)?
   refreshStreams;
 
-  MediaPlaybackItem withIgnoreProgress(bool value) {
-    if (value == ignoreProgress) return this;
+  MediaPlaybackItem startingWith(MediaServer chosen) {
+    if (!servers.contains(chosen)) throw ArgumentError('Unknown stream choice');
+    if (identical(servers.first, chosen)) return this;
+    return _copy(
+      ignoreProgress,
+      List.unmodifiable([
+        chosen,
+        for (final server in servers)
+          if (!identical(server, chosen)) server,
+      ]),
+    );
+  }
+
+  MediaPlaybackItem withIgnoreProgress(bool value) =>
+      value == ignoreProgress ? this : _copy(value, servers);
+
+  MediaPlaybackItem _copy(bool value, List<MediaServer> servers) {
     return MediaPlaybackItem(
       id: id,
       title: title,
@@ -727,6 +774,9 @@ class MediaPlaybackItem {
       episodeCount: episodeCount,
       mediaStatusLabel: mediaStatusLabel,
       ignoreProgress: value,
+      contentMedia: contentMedia,
+      sourceRatings: sourceRatings,
+      classifiedUserVideo: classifiedUserVideo,
       initialQualityId: initialQualityId,
       initialVoiceoverId: initialVoiceoverId,
       refreshStreams: refreshStreams,
@@ -754,6 +804,9 @@ class MediaPlaybackItem {
       episodeCount: episodeCount,
       mediaStatusLabel: mediaStatusLabel,
       ignoreProgress: ignoreProgress,
+      contentMedia: contentMedia,
+      sourceRatings: sourceRatings,
+      classifiedUserVideo: classifiedUserVideo,
       initialQualityId: initialQualityId,
       initialVoiceoverId: initialVoiceoverId,
       refreshStreams: bundle.refreshCancellable ?? refreshStreams,
@@ -821,6 +874,7 @@ class MediaPlaybackItem {
       episodeCount: _episodeCountForPlayback(item, seasonNumber),
       mediaStatusLabel: item.statusLabel,
       ignoreProgress: ignoreProgress,
+      contentMedia: item,
       // Only an explicit per-playback choice (e.g. from the stream sheet) is
       // carried; the auto-play/auto-next paths pass null so the saved global
       // preferred quality still applies.
@@ -929,11 +983,13 @@ class PlayerError {
     required this.title,
     required this.message,
     this.canRetry = true,
+    this.diagnostics,
   });
 
   final String title;
   final String message;
   final bool canRetry;
+  final String? diagnostics;
 }
 
 List<MediaServer> mediaServersFromBundle(NormalizedStreamBundle bundle) {

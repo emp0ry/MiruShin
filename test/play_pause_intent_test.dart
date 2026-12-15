@@ -26,11 +26,133 @@ import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('transport refusal does not consume another decoder attempt', () {
+    for (final cause in [
+      'HTTP 401',
+      'status code: 404',
+      'signature expired',
+      'Failed host lookup',
+      'HTTP 429',
+    ]) {
+      expect(sourceUnavailableBeforeDecode(cause), isTrue);
+    }
+    for (final cause in [
+      'HEVC unsupported',
+      'first frame timeout',
+      'hardware decoder failed',
+    ]) {
+      expect(sourceUnavailableBeforeDecode(cause), isFalse);
+    }
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
+
+  test('stopping while an item is waiting never starts its decoder', () async {
+    var builds = 0;
+    final c = ProviderContainer(
+      overrides: [
+        playerEngineBuilderProvider.overrideWithValue(({
+          double? initialAspectRatio,
+          required PlayerBackend backend,
+          required bool youtubeEmbed,
+          required String trailerBackLabel,
+        }) {
+          builds++;
+          throw StateError('stale item');
+        }),
+      ],
+    );
+    addTearDown(c.dispose);
+    final controller = c.read(playbackControllerProvider.notifier);
+    final open = controller.load(
+      _testPlaybackItem('anilist:10').withIgnoreProgress(true),
+    );
+    await controller.stop();
+    await open;
+    expect(c.read(playbackControllerProvider).item, isNull);
+    expect(builds, 0);
+  });
+
+  test(
+    'failed source refresh is private and alternate source retains pause and position',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'mirushin.player.settings': '{"seekPreviewsEnabled":false}',
+      });
+      final database = CanonicalLibraryDatabase(NativeDatabase.memory());
+      final oldEngine = _LifecyclePlayerEngine(
+        initialState: const PlayerEngineState(position: Duration(seconds: 82)),
+      );
+      final replacement = _LifecyclePlayerEngine();
+      final c = ProviderContainer(
+        overrides: [
+          canonicalLibraryDatabaseProvider.overrideWithValue(database),
+          playerEngineBuilderProvider.overrideWithValue(
+            ({
+              double? initialAspectRatio,
+              required PlayerBackend backend,
+              required bool youtubeEmbed,
+              required String trailerBackLabel,
+            }) => replacement,
+          ),
+        ],
+      );
+      final controller = c.read(playbackControllerProvider.notifier);
+      addTearDown(() async {
+        await controller.stop();
+        c.dispose();
+        await database.close();
+        oldEngine.disposeNotifier();
+        replacement.disposeNotifier();
+      });
+      final item = _testPlaybackItem('anilist:10')
+          .withIgnoreProgress(true)
+          .withStreams(
+            _refreshFixtureBundle(
+              'expired',
+              refresh: (_) async {
+                throw StateError(
+                  'HTTP 403 Authorization private-header https://fixture.invalid/private-url',
+                );
+              },
+            ),
+          );
+      controller.debugSetPlaybackState(
+        PlaybackState(
+          item: item,
+          engine: oldEngine,
+          server: item.servers.single,
+          quality: StreamQuality.auto,
+        ),
+      );
+      final pending = controller.retry();
+      expect(
+        c.read(playbackControllerProvider).phase,
+        PlaybackPhase.recovering,
+      );
+      await pending;
+      final error = c.read(playbackControllerProvider).error!;
+      expect(error.message, PlaybackFailure.expired.message);
+      expect(error.diagnostics, 'refresh / expired');
+      expect(error.message, isNot(contains('private')));
+      await controller.switchServer(
+        const MediaServer(
+          id: 'second',
+          name: 'Second',
+          sourceName: 'Alternate',
+          url: 'https://example.invalid/alternate.mp4',
+          streamType: StreamType.mp4,
+        ),
+      );
+      expect(replacement.openedAt, const Duration(seconds: 82));
+      expect(replacement.playCalls, 0);
+      expect(c.read(playbackControllerProvider).desiredPlaying, isFalse);
+    },
+  );
 
   for (final cancel in [false, true]) {
     test(
@@ -173,6 +295,11 @@ void main() {
       }).timeout(const Duration(seconds: 5));
       expect(refreshes, 1);
       expect(engines.first.openedSource!.url, contains('expired'));
+      final freshRoutes = engines
+          .skip(1)
+          .map((engine) => engine.openedSource!.disableProxy);
+      expect(freshRoutes, isNotEmpty);
+      expect(freshRoutes.toSet(), hasLength(freshRoutes.length));
       expect(
         engines
             .skip(1)

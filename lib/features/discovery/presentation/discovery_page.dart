@@ -10,6 +10,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/network/catalog_request_context.dart';
+import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/catalog_search_field.dart';
@@ -24,6 +25,7 @@ import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/data/tmdb_metadata_provider.dart';
 import '../../profile/application/anilist_profile_provider.dart';
@@ -212,7 +214,6 @@ class _TmdbDiscoveryFilter {
     this.yearTo,
     this.minRating,
     this.originalLanguage,
-    this.includeAdult,
   });
 
   final List<int> genreIds;
@@ -221,7 +222,6 @@ class _TmdbDiscoveryFilter {
   final int? yearTo;
   final double? minRating;
   final String? originalLanguage;
-  final bool? includeAdult;
 
   bool get hasAnyFilter =>
       genreIds.isNotEmpty ||
@@ -229,8 +229,7 @@ class _TmdbDiscoveryFilter {
       yearFrom != null ||
       yearTo != null ||
       minRating != null ||
-      originalLanguage != null ||
-      includeAdult != null;
+      originalLanguage != null;
 
   _TmdbDiscoveryFilter copyWith({
     List<int>? genreIds,
@@ -239,7 +238,6 @@ class _TmdbDiscoveryFilter {
     Object? yearTo = _sentinel,
     Object? minRating = _sentinel,
     Object? originalLanguage = _sentinel,
-    Object? includeAdult = _sentinel,
   }) {
     return _TmdbDiscoveryFilter(
       genreIds: genreIds ?? this.genreIds,
@@ -250,9 +248,6 @@ class _TmdbDiscoveryFilter {
       originalLanguage: originalLanguage == _sentinel
           ? this.originalLanguage
           : originalLanguage as String?,
-      includeAdult: includeAdult == _sentinel
-          ? this.includeAdult
-          : includeAdult as bool?,
     );
   }
 
@@ -264,8 +259,7 @@ class _TmdbDiscoveryFilter {
       other.yearFrom == yearFrom &&
       other.yearTo == yearTo &&
       other.minRating == minRating &&
-      other.originalLanguage == originalLanguage &&
-      other.includeAdult == includeAdult;
+      other.originalLanguage == originalLanguage;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -275,7 +269,6 @@ class _TmdbDiscoveryFilter {
     yearTo,
     minRating,
     originalLanguage,
-    includeAdult,
   ]);
 
   static bool _intListEq(List<int> a, List<int> b) {
@@ -395,10 +388,22 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       mode,
       settings.effectiveTmdbReadAccessToken,
       settings.effectiveTmdbLanguage,
+      settings.tmdbRegion,
       settings.anilistAccessToken,
       settings.anilistViewerId,
+      settings.hasMalSession,
+      settings.malViewerId,
       ref.watch(aniListEffectiveTitleLanguageProvider),
-      ref.watch(aniListEffectiveAdultContentProvider),
+      ref.watch(
+        metadataContentPolicyProvider.select(
+          (policy) => (
+            policy.allowsTmdbAdult,
+            policy.allowsAniListAdult,
+            policy.allowsMalGrayMetadata,
+            policy.allowsMature,
+          ),
+        ),
+      ),
     ).toString();
   }
 
@@ -547,6 +552,16 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     });
     final List<MediaItem> firstPage = await _fetchPage(1, request, requestId);
     if (!mounted || requestId != _requestSerial) return;
+    if (PrivateQa.isolated) {
+      final policy = ref.read(metadataContentPolicyProvider);
+      final visible = _dedupe(firstPage).where(policy.allowsMedia).length;
+      debugPrint(
+        'CatalogQA profile=${policy.distribution.name} '
+        'mature=${policy.allowsMature} optIn=${policy.adultMetadataEnabled} '
+        'aniList=${policy.allowsAniListAdult} cache=${request.cacheHit} '
+        'returned=${request.providerCount ?? "unknown"} parsed=${firstPage.length} visible=$visible',
+      );
+    }
     setState(() {
       _items
         ..clear()
@@ -592,10 +607,11 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     CatalogRequestContext request,
     int requestId,
   ) async {
+    final mode = ref.read(catalogModeProvider);
     try {
       // Provider initialization may start unrelated account/settings work.
       // Give that work its own lifetime before entering this UI request zone.
-      if (ref.read(catalogModeProvider) == CatalogMode.anilist &&
+      if (mode == CatalogMode.anilist &&
           _advancedFilter.hasAnyFilter &&
           _query.trim().isEmpty) {
         ref.read(aniListProfileClientProvider);
@@ -651,7 +667,6 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
           yearTo: _tmdbAdvancedFilter.yearTo,
           minRating: _tmdbAdvancedFilter.minRating,
           originalLanguage: _tmdbAdvancedFilter.originalLanguage,
-          includeAdult: _tmdbAdvancedFilter.includeAdult,
         ),
       );
     }
@@ -770,9 +785,29 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     if (_settingsSignature != settingsKey) {
       _cancelRequest();
       _settingsSignature = settingsKey;
+      // Never paint the last account's result page during the reload frame.
+      _items.clear();
+      if (!ref.read(metadataContentPolicyProvider).allowsAniListAdult) {
+        final hidden = {
+          for (final tag in _cachedTags)
+            if (tag.isAdult) tag.name,
+        };
+        _advancedFilter = _advancedFilter.copyWith(
+          isAdult: null,
+          tagIn: _advancedFilter.tagIn
+              .where((tag) => !hidden.contains(tag))
+              .toList(),
+          tagNotIn: _advancedFilter.tagNotIn
+              .where((tag) => !hidden.contains(tag))
+              .toList(),
+        );
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
     }
-    final List<MediaItem> items = _visibleItems();
+    final policy = ref.watch(metadataContentPolicyProvider);
+    final List<MediaItem> items = _visibleItems()
+        .where(policy.allowsMedia)
+        .toList();
     final AsyncValue<List<AniListAnimeListFolder>> badgeFoldersAsync =
         mode == CatalogMode.anilist
         ? (_selectedAniListKind == _AniListDiscoveryKind.manga
@@ -1285,18 +1320,14 @@ class _TypeTabs extends StatelessWidget {
         button: true,
         child: InkWell(
           onTap: select,
+          borderRadius: BorderRadius.circular(10),
           child: Container(
             constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            margin: const EdgeInsets.symmetric(vertical: 3),
             decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  width: 2,
-                  color: active
-                      ? theme.colorScheme.primary
-                      : Colors.transparent,
-                ),
-              ),
+              borderRadius: BorderRadius.circular(10),
+              color: active ? theme.colorScheme.primaryContainer : null,
             ),
             child: Align(
               widthFactor: 1,
@@ -1416,7 +1447,7 @@ class _FilterBar extends StatelessWidget {
 
 // Advanced filter sheet
 
-class _DiscoveryAdvancedFilterSheet extends StatefulWidget {
+class _DiscoveryAdvancedFilterSheet extends ConsumerStatefulWidget {
   const _DiscoveryAdvancedFilterSheet({
     required this.initial,
     required this.genres,
@@ -1434,12 +1465,12 @@ class _DiscoveryAdvancedFilterSheet extends StatefulWidget {
   final _AniListDiscoveryKind kind;
 
   @override
-  State<_DiscoveryAdvancedFilterSheet> createState() =>
+  ConsumerState<_DiscoveryAdvancedFilterSheet> createState() =>
       _DiscoveryAdvancedFilterSheetState();
 }
 
 class _DiscoveryAdvancedFilterSheetState
-    extends State<_DiscoveryAdvancedFilterSheet> {
+    extends ConsumerState<_DiscoveryAdvancedFilterSheet> {
   late _AniListDiscoveryFilter _draft;
   final TextEditingController _tagSearch = TextEditingController();
 
@@ -1531,8 +1562,12 @@ class _DiscoveryAdvancedFilterSheetState
       ..._draft.tagIn,
       ..._draft.tagNotIn,
     };
+    final includeAdult = ref
+        .watch(metadataContentPolicyProvider)
+        .allowsAniListAdult;
     final List<AniListMediaTagInfo> tags = widget.tags
         .where((AniListMediaTagInfo tag) {
+          if (tag.isAdult && !includeAdult) return false;
           if (selectedTags.contains(tag.name)) return true;
           if (query.isEmpty) return true;
           return tag.name.toLowerCase().contains(query) ||
@@ -1832,16 +1867,18 @@ class _DiscoveryAdvancedFilterSheetState
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.xs,
               children: <Widget>[
-                IncludeExcludeFilterChip(
-                  label: context.t('Adult'),
-                  state: _boolState(_draft.isAdult),
-                  onInclude: () =>
-                      setState(() => _draft = _draft.copyWith(isAdult: true)),
-                  onExclude: () =>
-                      setState(() => _draft = _draft.copyWith(isAdult: false)),
-                  onClear: () =>
-                      setState(() => _draft = _draft.copyWith(isAdult: null)),
-                ),
+                if (ref.watch(metadataContentPolicyProvider).allowsAniListAdult)
+                  IncludeExcludeFilterChip(
+                    label: context.t('Adult'),
+                    state: _boolState(_draft.isAdult),
+                    onInclude: () =>
+                        setState(() => _draft = _draft.copyWith(isAdult: true)),
+                    onExclude: () => setState(
+                      () => _draft = _draft.copyWith(isAdult: false),
+                    ),
+                    onClear: () =>
+                        setState(() => _draft = _draft.copyWith(isAdult: null)),
+                  ),
                 IncludeExcludeFilterChip(
                   label: context.t('Licensed'),
                   state: _boolState(_draft.isLicensed),
@@ -2044,14 +2081,6 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
     _draft = widget.initial;
   }
 
-  IncludeExcludeState _adultState() {
-    return switch (_draft.includeAdult) {
-      true => IncludeExcludeState.included,
-      false => IncludeExcludeState.excluded,
-      null => IncludeExcludeState.neutral,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final List<({int id, String label})> genres = _genresForType(
@@ -2102,19 +2131,6 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
                   );
                 });
               },
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            CatalogFilterSectionHeader(context.t('Age restriction')),
-            IncludeExcludeFilterChip(
-              label: context.t('Adult'),
-              state: _adultState(),
-              onInclude: () =>
-                  setState(() => _draft = _draft.copyWith(includeAdult: true)),
-              onExclude: () =>
-                  setState(() => _draft = _draft.copyWith(includeAdult: false)),
-              onClear: () =>
-                  setState(() => _draft = _draft.copyWith(includeAdult: null)),
             ),
             const SizedBox(height: AppSpacing.lg),
 

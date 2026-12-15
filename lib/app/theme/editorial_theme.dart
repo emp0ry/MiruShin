@@ -193,7 +193,7 @@ abstract final class EditorialTheme {
           foregroundColor: onAccent,
           minimumSize: const Size(44, 40),
           shape: shape,
-          textStyle: const TextStyle(fontWeight: FontWeight.bold),
+          textStyle: type.labelLarge?.copyWith(fontWeight: FontWeight.bold),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -204,7 +204,7 @@ abstract final class EditorialTheme {
               minimumSize: const Size(44, 40),
               side: BorderSide.none,
               shape: shape,
-              textStyle: const TextStyle(fontWeight: FontWeight.w600),
+              textStyle: type.labelLarge?.copyWith(fontWeight: FontWeight.w600),
             ).copyWith(
               side: WidgetStateProperty.resolveWith<BorderSide>(
                 (Set<WidgetState> states) =>

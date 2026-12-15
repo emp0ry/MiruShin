@@ -6,9 +6,29 @@ This Privacy Policy applies to **MiruShin**, published by **emp0ry**, and to the
 
 ## Summary
 
-MiruShin does not operate its own user account system or hosted streaming service. The app primarily stores settings and tokens on your device, then connects to third-party services you choose to use, such as TMDB, AniList, MyAnimeList, Shikimori, and user-installed addons.
+MiruShin offers local guest use. The experimental MiruShin ID integration adds an optional hosted account for settings synchronization. Public enrollment is closed. MiruShin provides a media player and discovery interface. The app primarily stores settings and tokens on your device, then connects to third-party services you choose to use, such as TMDB, AniList, MyAnimeList, Shikimori, and user-installed addons.
 
 Default MyAnimeList and Shikimori login uses a small Cloudflare Worker at `auth.emp0ry.com` to keep shared OAuth app credentials out of the public app binary. Watch with Friends also uses that Worker for short-lived room pairing. Optional Google Drive Sync stores app-private cross-device data in the signed-in user's Google Drive `appDataFolder`.
+
+## Experimental MiruShin ID
+
+The optional account uses Supabase Auth and PostgreSQL. The official preview project is in Frankfurt, Germany. Supabase manages email addresses, account and session identifiers, authentication records, verification and access tokens. If you set a username or declare an age group, the service stores that value with the relevant account. The age record includes a method, policy version and time of declaration. It needs no date of birth or identity document.
+
+If you enable cloud settings, the application sends changes to the theme, accent, startup page and layout options. Supabase retains current values and one revision while the account is active. Your full library, event history, download files, addon credentials and tracker tokens stay separate from MiruShin ID. Google Drive remains a separate optional service, described below.
+
+On compatible preview servers you can separately enable Resume across devices. This sends language, player and reading preferences, up to 100 current positions on version 2 servers (16 on older servers) and up to 12 addon identity hashes with protocol, order and enabled state. Media identifiers and positions can reveal viewing or reading interests. Addon hashes can identify common installations. A separate Save reference action lets you designate up to 24 public root manifests. This stores the domain, protocol, installation identity digest, priority and enabled state so another device can reconstruct the address. A domain may reveal your interests. Never approve a personal or private address. Preview contacts that host before installation. You can remove the cloud reference without uninstalling the addon. Configure private sources and approve installations locally. Turning sync off leaves the last cloud copy in place. Account export and deletion cover these records.
+
+You can export supported cloud account data as JSON or permanently delete the live cloud account and its associated settings and age record from MiruShin ID settings. Sign in again before export or deletion. Local files and external accounts are managed independently. Supabase may retain operational logs or backups under its service settings. The operator must confirm the applicable retention schedule before opening public signup. Account protection uses aggregate admission totals and per-account write counters. [Account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html) · [Contact MiruShin support](mailto:support@emp0ry.com)
+
+Cloudflare Turnstile processes browser and connection information during account security checks to help prevent automated abuse. MiruShin sends the short-lived result to Supabase Auth for verification. Resend processes the recipient address, message content and delivery status for account confirmation, password recovery and account security notices. Open and click tracking are disabled. On eligible staging builds, Google sign-in requests basic identity, email and profile information. Google processes the authentication request and Supabase uses the returned identity for your MiruShin ID account. The optional Google Drive integration has its own permissions and sign-in.
+
+The Universal Addon Engine contacts Stremio-compatible and MiruShin Extended servers you choose. These services can receive your network address and the media or catalog IDs you request. Configured manifest URLs may contain account credentials for the addon. Native Full builds also support opt-in Legacy Sora modules, which may make their own network requests. If you enable BitTorrent, peers and tracker operators may see your connection’s IP address and the requested info hash. The bundled desktop engine contacts tracker.opentrackr.org and open.stealth.si.
+
+## Device age ranges
+
+Experimental App Store and Google Play profiles can receive an age band and its source from Apple or Google. MiruShin uses that device-local result for age-appropriate presentation and keeps it separate from the optional MiruShin ID declaration. The app sends no platform age response, parental permission, installation identifier or proof document to MiruShin Cloud, Drive, trackers or addons. The device's platform handles any age-sharing prompt.
+
+The mature-content and artwork blur choices are stored on the device. The separate guest age declaration and opt-in are held in memory only on supported builds. They expire on restart or identity change. A signed-in eligible account on independent builds or official Web can remember its choice locally under an account-specific key. Eligibility is checked again. Provider requests may reveal the effective filter to the selected service. Private QA diagnostics record aggregate catalog counts and filter state without queries, titles or identity details. MiruShin uses provider labels and local presentation rules for artwork. MiruShin Cloud does not receive image files for classification.
 
 ## Data Stored on Your Device
 
@@ -27,18 +47,15 @@ Sensitive tokens are intended to be stored using platform-secure storage where s
 
 If you explicitly connect Google Drive Sync, MiruShin uses the limited `drive.appdata` permission to store data in the private `appDataFolder` of the Google account you select. This data is not placed in the user's normal visible Drive files.
 
-Synced data can include:
+Depending on the selected options, Drive can store the following data.
 
 - Separate anime and manga Local Library workspaces for each AniList account, including complete checksummed Library checkpoints, operations, tombstones, provider bindings, tracker delivery state, and conflicts
 - Render and filter metadata cached from connected catalog providers, such as titles, descriptions, artwork URLs, genres, studios, relations, episode/chapter totals, scores, popularity, favourites, and airing information
 - Episode playback positions, completion state, watch cycles, and stream/source/server/voiceover/quality preferences
-- Online and offline addon configuration and content, addon ordering, and user-added addon catalog sources
-- Saved AniList account profiles and the MyAnimeList and Shikimori connections assigned to each profile
-- AniList, MyAnimeList, and Shikimori access/refresh tokens required to restore those connections on another device
-- User-provided tracker OAuth client identifiers and a user-provided Shikimori client secret when custom tracker credentials are enabled
-- User-provided API connection settings and credentials, including Fanart.tv, TMDB, TVDB, addon web proxy, and AniList client configuration
-- Persistent Watch with Friends connection preferences, including a self-hosted relay URL and trusted relay origins
-- Per-account Library and app preferences, including language, title display, notifications, automatic progress tracking, default Library page, and per-page view/sort/filter choices
+
+In the 3.2 preview, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
+
+Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. A restore may reinstate a saved session. Disconnecting leaves these backups in place.
 
 Google Drive OAuth access/refresh tokens remain on the device and are not uploaded into Drive. MiruShin's own shared OAuth client secrets remain in the Cloudflare Worker and are not included in the app or Drive data. Active Watch with Friends rooms, room IDs, invite/join tokens, participants, source cookies, downloaded media files, and temporary caches are not synced.
 
@@ -103,3 +120,7 @@ No software can guarantee absolute security. You are responsible for securing yo
 ## Changes to This Policy
 
 This Privacy Policy may be updated as MiruShin changes. When the policy is updated in the repository, the updated version becomes the current version.
+
+### Public title cache in the 3.2 preview
+
+The browser keeps a limited index of public Russian catalog text in IndexedDB, shared between tabs on the same origin. Older public title buckets migrate from local storage on first use. The native app keeps this index in a separate local SQLite database. Entries use provider identifiers and may indicate titles you browsed. The index is excluded from cloud synchronization. Clearing the metadata cache removes the index. A later online lookup can populate it again.

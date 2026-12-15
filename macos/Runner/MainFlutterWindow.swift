@@ -1,17 +1,20 @@
 import Cocoa
+import AuthenticationServices
 import FlutterMacOS
 import MediaPlayer
 import AVKit
 import WebKit
 import webview_flutter_wkwebview
 
-class MainFlutterWindow: NSWindow, NSWindowDelegate {
+class MainFlutterWindow: NSWindow, NSWindowDelegate, ASWebAuthenticationPresentationContextProviding {
   private static let frameAutosaveName = NSWindow.FrameAutosaveName(
     "MiruShin.MainWindow"
   )
   private var windowChannel: FlutterMethodChannel?
   private var mediaChannel: FlutterMethodChannel?
   private var webViewChannel: FlutterMethodChannel?
+  private var accountChallengeChannel: FlutterMethodChannel?
+  private var accountChallenge: (id: UUID, session: ASWebAuthenticationSession, timeout: Timer, cancel: () -> Void)?
   private var nativeMacPlayerCoordinator: NativeMacPlayerCoordinator?
   private var commandsRegistered = false
   private var lastArtworkUrl = ""
@@ -35,6 +38,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     RegisterGeneratedPlugins(registry: flutterViewController)
     let messenger = flutterViewController.engine.binaryMessenger
     (NSApp.delegate as? AppDelegate)?.installExitHandshake(messenger: messenger)
+    installAccountChallenge(messenger)
 
     // Window channel (fullscreen management)
     let wch = FlutterMethodChannel(name: "mirushin/window", binaryMessenger: messenger)
@@ -145,6 +149,122 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     )
 
     super.awakeFromNib()
+  }
+
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    self
+  }
+
+  private func installAccountChallenge(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "mirushin/id_challenge", binaryMessenger: messenger)
+    accountChallengeChannel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "cancel" {
+        if let active = self?.accountChallenge, let state = call.arguments as? String,
+           UUID(uuidString: state) == active.id {
+          active.cancel()
+        }
+        return result(nil)
+      }
+      guard call.method == "open" || call.method == "google" else {
+        return result(FlutterMethodNotImplemented)
+      }
+      guard let self else {
+        return result(FlutterError(code: "challenge_unavailable", message: nil, details: nil))
+      }
+      self.openAccountChallenge(call.arguments, google: call.method == "google", result: result)
+    }
+  }
+
+  private func openAccountChallenge(_ argument: Any?, google: Bool, result: @escaping FlutterResult) {
+    guard accountChallenge == nil else {
+      return result(FlutterError(code: "challenge_already_open", message: nil, details: nil))
+    }
+    guard let rawURL = argument as? String, let url = URL(string: rawURL),
+          url.scheme == "https", let host = url.host, !host.isEmpty,
+          url.user == nil, url.password == nil else {
+      return result(FlutterError(code: "challenge_invalid_url", message: nil, details: nil))
+    }
+    let attempt: UUID
+    if google {
+      guard url.path == "/auth/v1/authorize", url.fragment == nil,
+            let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+            fields.filter({ $0.name == "provider" }).map(\.value) == ["google"],
+            fields.filter({ $0.name == "redirect_to" }).count == 1,
+            let target = fields.first(where: { $0.name == "redirect_to" })?.value,
+            let redirect = URLComponents(string: target),
+            redirect.scheme == "mirushin", redirect.host == "id-auth",
+            redirect.path == "/callback", redirect.user == nil, redirect.password == nil,
+            redirect.fragment == nil, redirect.port == nil,
+            let items = redirect.queryItems, items.count == 1, items[0].name == "attempt",
+            let value = items[0].value, let id = UUID(uuidString: value) else {
+        return result(FlutterError(code: "challenge_invalid_url", message: nil, details: nil))
+      }
+      attempt = id
+    } else {
+      guard url.query == nil, let state = url.fragment, let id = UUID(uuidString: state) else {
+        return result(FlutterError(code: "challenge_invalid_url", message: nil, details: nil))
+      }
+      attempt = id
+    }
+
+    let complete: (URL?, String) -> Void = { [weak self] callback, errorCode in
+      guard let self, let current = self.accountChallenge, current.id == attempt else { return }
+      current.timeout.invalidate()
+      self.accountChallenge = nil
+      if let callback {
+        // Pass only a fixed reason to Flutter. Never attach a URL or query value.
+        func reject(_ reason: String) {
+          result(FlutterError(code: "challenge_rejected", message: nil, details: reason))
+        }
+        guard callback.scheme == "mirushin", callback.host == "id-auth",
+              callback.path == (google ? "/callback" : "/challenge"),
+              let parts = URLComponents(url: callback, resolvingAgainstBaseURL: false) else {
+          return reject("route")
+        }
+        guard callback.user == nil, callback.password == nil, callback.port == nil else {
+          return reject("authority")
+        }
+        let values = (parts.queryItems ?? []).filter { $0.name == (google ? "attempt" : "state") }
+        guard !values.isEmpty else { return reject("missing") }
+        guard values.count == 1 else { return reject("duplicate") }
+        guard let value = values[0].value, UUID(uuidString: value) == attempt else {
+          return reject("attempt")
+        }
+        self.makeKeyAndOrderFront(nil)
+        if #available(macOS 14.0, *) { NSApp.activate() }
+        else { NSApp.activate(ignoringOtherApps: true) }
+        result(callback.absoluteString)
+      } else {
+        result(FlutterError(code: errorCode, message: nil, details: nil))
+      }
+    }
+    let handler: ASWebAuthenticationSession.CompletionHandler = { callback, error in
+      let canceled = (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
+      DispatchQueue.main.async {
+        complete(callback, canceled ? "challenge_canceled" : "challenge_unavailable")
+      }
+    }
+    let session: ASWebAuthenticationSession
+    if #available(macOS 14.4, *) {
+      session = ASWebAuthenticationSession(url: url, callback: .customScheme("mirushin"), completionHandler: handler)
+    } else {
+      session = ASWebAuthenticationSession(url: url, callbackURLScheme: "mirushin", completionHandler: handler)
+    }
+    session.presentationContextProvider = self
+    let timeout = Timer(timeInterval: google ? 300 : 240, repeats: false) { [weak session] _ in
+      guard let session else { return }
+      complete(nil, "challenge_timeout")
+      session.cancel()
+    }
+    accountChallenge = (attempt, session, timeout, { [weak session] in
+      complete(nil, "challenge_canceled")
+      session?.cancel()
+    })
+    RunLoop.main.add(timeout, forMode: .common)
+    if !session.start() {
+      complete(nil, "challenge_unavailable")
+    }
   }
 
   private func toggleNativeFullscreen() { super.toggleFullScreen(nil) }

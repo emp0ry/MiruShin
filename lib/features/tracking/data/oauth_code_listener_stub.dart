@@ -8,6 +8,10 @@ class OAuthCodeListener {
   Future<void> cancel() async {}
 }
 
-Future<OAuthCodeListener> startOAuthCodeListener({required int port}) {
+Future<OAuthCodeListener> startOAuthCodeListener({
+  required int port,
+  String? expectedState,
+  String? expectedPath,
+}) {
   throw UnsupportedError('Localhost OAuth listener is not available here.');
 }

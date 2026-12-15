@@ -12,10 +12,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/platform/browser_oauth_popup.dart';
+import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../tracking/data/oauth_code_listener.dart';
 import '../../tracking/data/oauth_token_bundle.dart';
 import '../application/google_drive_sync_controller.dart';
+import '../data/drive_projection.dart';
+import '../data/google_drive_cloud_replica.dart';
 import '../data/google_drive_native_auth.dart';
 import '../data/google_drive_oauth_service.dart';
 
@@ -36,7 +39,12 @@ Future<void> loginGoogleDrive(BuildContext context, WidgetRef ref) async {
   final GoogleDriveLoginRoute route = chooseGoogleDriveLoginRoute(
     isAndroidTv: TvPlatform.isAndroidTv,
     nativeSupported: GoogleDriveNativeAuthService.isSupported,
-    isWeb: kIsWeb,
+    // Device-code authorization does not redirect to production app schemes.
+    isWeb:
+        kIsWeb ||
+        (PrivateQa.isolated &&
+            (defaultTargetPlatform == TargetPlatform.iOS ||
+                defaultTargetPlatform == TargetPlatform.android)),
   );
   if (route == GoogleDriveLoginRoute.device) {
     await _loginGoogleDriveDevice(context, ref);
@@ -54,10 +62,7 @@ Future<void> loginGoogleDrive(BuildContext context, WidgetRef ref) async {
         refreshToken: '',
         expiresAt: DateTime.now().toUtc().add(const Duration(minutes: 50)),
       );
-      await ref
-          .read(googleDriveSyncControllerProvider.notifier)
-          .connect(tokens);
-      await ref.read(googleDriveSyncControllerProvider.notifier).syncNow();
+      if (context.mounted) await _finishDriveLogin(context, ref, tokens);
       return;
     } on GoogleSignInException catch (error) {
       if (error.code == GoogleSignInExceptionCode.canceled) rethrow;
@@ -100,6 +105,7 @@ Future<void> loginGoogleDrive(BuildContext context, WidgetRef ref) async {
     context,
     uri: uri,
     redirectUri: redirectUri,
+    expectedState: state,
   );
   if (result == null) return;
   if (result.state != state) {
@@ -110,8 +116,90 @@ Future<void> loginGoogleDrive(BuildContext context, WidgetRef ref) async {
     code: result.code,
     codeVerifier: verifier,
   );
-  await ref.read(googleDriveSyncControllerProvider.notifier).connect(tokens);
-  await ref.read(googleDriveSyncControllerProvider.notifier).syncNow();
+  if (context.mounted) await _finishDriveLogin(context, ref, tokens);
+}
+
+/// Keep the new grant transient until the user chooses an operation. A
+/// foreign permission id can inspect its own backup metadata but cannot
+/// attach to a previous owner's writable journal or receive a local upload.
+Future<void> _finishDriveLogin(
+  BuildContext context,
+  WidgetRef ref,
+  GoogleDriveTokenBundle tokens,
+) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(context.t('Google Drive')),
+      content: Text(
+        context.t(
+          'Merge eligible changes with the linked account or inspect backup sizes without changing this device. A different account can only be inspected.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.t('Cancel')),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(context.t('Inspect backup')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(context.t('Connect and merge')),
+        ),
+      ],
+    ),
+  );
+  if (result == null || !context.mounted) return;
+  var mismatch = false;
+  if (result) {
+    final controller = ref.read(googleDriveSyncControllerProvider.notifier);
+    try {
+      await controller.connect(tokens);
+    } on DriveOwnerMismatch {
+      mismatch = true;
+    }
+    if (!mismatch) {
+      await controller.syncNow();
+      return;
+    }
+  }
+  if (!context.mounted) return;
+  final preview = await GoogleDriveCloudReplica(
+    accessToken: tokens.accessToken,
+  ).inspectBackup();
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(context.t('Inspect backup')),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (mismatch)
+            Text(
+              context.t('This library belongs to a different Drive account.'),
+            ),
+          Text(context.tf('Backup files: {count}', {'count': preview.files})),
+          Text('${(preview.bytes / 1048576).toStringAsFixed(2)} MiB'),
+          Text(
+            context.t(
+              'Read only. Your library and connected account have not changed.',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.t('Close')),
+        ),
+      ],
+    ),
+  );
 }
 
 Future<void> _loginGoogleDriveDevice(
@@ -146,8 +234,7 @@ Future<void> _loginGoogleDriveDevice(
         ),
       );
   if (tokens == null) return;
-  await ref.read(googleDriveSyncControllerProvider.notifier).connect(tokens);
-  await ref.read(googleDriveSyncControllerProvider.notifier).syncNow();
+  if (context.mounted) await _finishDriveLogin(context, ref, tokens);
 }
 
 class _GoogleDriveDeviceDialog extends StatefulWidget {
@@ -309,10 +396,13 @@ Future<OAuthCodeResult?> _obtainCode(
   BuildContext context, {
   required Uri uri,
   required String redirectUri,
+  required String expectedState,
 }) async {
   if (kIsWeb) return _manualCode(context, uri);
   final OAuthCodeListener listener = await startOAuthCodeListener(
     port: AppConstants.googleOAuthDesktopCallbackPort,
+    expectedPath: Uri.parse(redirectUri).path,
+    expectedState: expectedState,
   );
   try {
     final bool opened = await launchUrl(

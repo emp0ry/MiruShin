@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/features/metadata/data/shikimori_client.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
 
@@ -295,7 +296,10 @@ void main() {
     'adult preference is respected and missing AniList data is retryable',
     () async {
       final client = AniListApiClient(
-        showAdultContent: true,
+        policy: const ContentSafetyPolicy(
+          adultEligible: true,
+          aniListAdultOptIn: true,
+        ),
         dio: fakeDio((options) {
           expect(options.data['query'], isNot(contains('isAdult: false')));
           return {
@@ -326,7 +330,9 @@ void main() {
         return {
           'data': {
             'Page': {
-              'media': <Map<String, dynamic>>[anime(5114)],
+              'media': <Map<String, dynamic>>[
+                {...anime(5114), 'isAdult': false},
+              ],
             },
           },
         };

@@ -10,6 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
+import 'package:mirushin/core/platform/tv_platform.dart';
+import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/application/player_settings.dart';
 import 'package:mirushin/features/player/data/pip_controller.dart';
@@ -57,6 +60,156 @@ void main() {
       null,
     );
   });
+
+  testWidgets('long source and recovery fit landscape, D-pad OK can retry', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    tester.view.physicalSize = const Size(650, 360);
+    tester.view.devicePixelRatio = 1;
+    final engine = _FullscreenTestEngine();
+    final controller = _FullscreenTestPlaybackController(_item, engine);
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            isAndroidTvProvider.overrideWithValue(true),
+            playbackControllerProvider.overrideWith(() => controller),
+            watchPartyProvider.overrideWith(_IdleWatchPartyController.new),
+            pipControllerProvider.overrideWithValue(
+              const UnsupportedPipController(),
+            ),
+          ],
+          child: const MaterialApp(
+            locale: Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: PlayerPage(item: _item),
+          ),
+        ),
+      );
+      await tester.pump();
+      final longSource = MediaServer(
+        id: 'long',
+        name: 'Long source name ' * 30,
+        sourceName: 'Archive',
+        url: 'https://example.invalid/video.mp4',
+      );
+      final state = PlaybackState(
+        item: MediaPlaybackItem(
+          id: 'multi',
+          title: 'Fixture',
+          mediaType: MediaType.movie,
+          servers: [longSource, _item.servers.first],
+        ),
+        server: longSource,
+        loading: true,
+        phase: PlaybackPhase.startingDecoder,
+        desiredPlaying: true,
+      );
+      controller.debugSetPlaybackState(state);
+      await tester.pump();
+      expect(find.text('Starting decoder…'), findsOneWidget);
+      controller.debugSetPlaybackState(
+        state.copyWith(
+          loading: false,
+          error: const PlayerError(
+            title: 'Playback unavailable',
+            message:
+                'This video could not be played. Retry or choose another source.',
+            diagnostics: 'MPV / codec',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('Try next source'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(controller.retryCalls, 1);
+      expect(controller.lastSeek, isNull);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+      debugDefaultTargetPlatformOverride = null;
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      engine.disposeNotifier();
+    }
+  });
+
+  testWidgets(
+    'active playback stops once when mature sources become restricted',
+    (tester) async {
+      final engine = _FullscreenTestEngine();
+      addTearDown(engine.disposeNotifier);
+      const item = MediaPlaybackItem(
+        id: 'synthetic',
+        title: 'Generated clip',
+        mediaType: MediaType.movie,
+        servers: [
+          MediaServer(
+            id: 'fixture',
+            name: 'Fixture',
+            sourceName: 'Fixture',
+            url: 'https://fixture.test/pattern.mp4',
+          ),
+        ],
+        sourceRatings: {ContentRating.mature},
+      );
+      final controller = _FullscreenTestPlaybackController(item, engine);
+      final access = NotifierProvider<_PlaybackContentAccess, bool>(
+        _PlaybackContentAccess.new,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            metadataContentPolicyProvider.overrideWith(
+              (ref) => ContentSafetyPolicy(showMature: ref.watch(access)),
+            ),
+            playbackControllerProvider.overrideWith(() => controller),
+            watchPartyProvider.overrideWith(_IdleWatchPartyController.new),
+            pipControllerProvider.overrideWithValue(
+              const UnsupportedPipController(),
+            ),
+          ],
+          child: const MaterialApp(
+            locale: Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: PlayerPage(item: item),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(controller.loadCalls, 1);
+      expect(find.byType(PlayerVideoSurface), findsWidgets);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlayerPage)),
+      );
+      container.read(access.notifier).restrict();
+      await tester.pump();
+      expect(find.byType(PlayerVideoSurface), findsNothing);
+      expect(
+        find.text('Playback stopped due to content settings.'),
+        findsOneWidget,
+      );
+      expect(controller.stopCalls, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+      expect(controller.stopCalls, 1);
+    },
+  );
 
   test('desktop continuation inherits the last actual fullscreen state', () {
     for (final ({bool routeStart, bool current}) scenario
@@ -743,11 +896,24 @@ class _IdleWatchPartyController extends WatchPartyController {
   WatchPartyRoomState build() => WatchPartyRoomState.idle;
 }
 
+class _PlaybackContentAccess extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void restrict() => state = false;
+}
+
 class _FullscreenTestPlaybackController extends PlaybackController {
   _FullscreenTestPlaybackController(this.item, this.engine);
 
   final MediaPlaybackItem item;
   final PlayerEngine engine;
+  int retryCalls = 0;
+  @override
+  Future<void> retry() async {
+    retryCalls++;
+  }
+
   int stopCalls = 0;
   int loadCalls = 0;
   int? lastNativePosition;

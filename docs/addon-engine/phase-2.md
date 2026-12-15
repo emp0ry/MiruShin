@@ -77,8 +77,8 @@ MIRUSHIN_TORRENT_TRACKERS=http://127.0.0.1:6969/announce npm start
 
 Paste the private URL printed by the companion into **Addons → Local torrent
 companion** on the same device. A remote companion is unsupported. The
-feature is off until configured and is excluded by `MIRUSHIN_EDITION=store`
-or `MIRUSHIN_TORRENT_COMPANION=false`.
+feature is off until configured. Availability follows the named distribution's
+torrent capability and the `MIRUSHIN_TORRENT_COMPANION=false` build override.
 
 ## Reproduce platform checks
 
@@ -119,7 +119,8 @@ or `MIRUSHIN_TORRENT_COMPANION=false`.
    files and the copied app the same way. Install the copy in a disposable
    simulator. The local test needed individual signatures for bundled media
    libraries such as `Ass.framework`.
-6. Serve `flutter build web` output from localhost or HTTPS. Install a
+6. Serve `flutter build web --dart-define=MIRUSHIN_DISTRIBUTION=official-web`
+   output from localhost or HTTPS. Install a
    fixture on a distinct origin with CORS. Verify positive and negative CORS,
    redirects, credential omission, and local network denial without consent.
    Allow the browser to surface its own permission prompt if applicable.

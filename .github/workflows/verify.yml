@@ -12,17 +12,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/install-gitleaks
+      - run: bash tool/security/scan-secrets.sh tree
+      - run: python3 -m unittest discover -s tool/security
+      - run: node --test tool/tests/google_id_callback.test.mjs
       - uses: subosito/flutter-action@v2
         with:
           # Match the Dart SDK that resolved the committed pubspec.lock.
           flutter-version: '3.41.6'
           channel: stable
-          cache: true
+          cache: false
       - run: flutter pub get --enforce-lockfile
       - name: Generate test settings
         shell: bash
         run: |
-          printf '%s\n' 'TMDB_READ_ACCESS_TOKEN=test' 'MODULE_LIBRARY_URL=https://example.invalid/modules' > .env
+          printf '%s\n' 'TMDB_PUBLIC_READ_ACCESS_TOKEN=' 'MODULE_LIBRARY_URL=https://example.invalid/modules' > .env
           dart run build_runner build
       - name: Precache locked Linux SQLite library
         run: dart --disable-dart-dev tool/precache_sqlite_assets.dart libsqlite3.x64.linux.so

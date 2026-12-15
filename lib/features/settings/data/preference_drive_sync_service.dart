@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/security/app_secure_storage.dart';
 import '../../../core/utils/settings_preferences.dart';
+import '../../downloads/domain/download_inventory.dart';
 import '../domain/preference_sync_models.dart';
 import 'workspace_preferences_store.dart';
 
@@ -41,10 +42,59 @@ class PreferenceDriveSyncService {
   static const String tvdbKeyField = 'secure.tvdb.apiKey';
   static const String tvdbPinField = 'secure.tvdb.subscriberPin';
 
-  static const Set<String> globalPreferenceKeys = <String>{
-    SettingsPreferences.tmdbUseCustomKeyKey,
+  static const _portable = {
+    SettingsPreferences.metadataLanguageKey,
+    SettingsPreferences.themeModeKey,
+    SettingsPreferences.accentColorKey,
+    SettingsPreferences.startupPageKey,
+    SettingsPreferences.compactModeKey,
+    SettingsPreferences.compactCardsKey,
     SettingsPreferences.tmdbLanguageKey,
     SettingsPreferences.tmdbRegionKey,
+    'addons.reader.direction.v1',
+    'sora.sourceLanguages',
+  };
+  static const playerKey = 'mirushin.player.settings';
+  static const playerFields = {
+    'showSkipOpeningButton',
+    'showSkipEndingButton',
+    'showNextEpisodeButton',
+    'seekPreviewsEnabled',
+    'seekPreviewMode',
+    'playerBackend',
+    'useAniSkip',
+    'showSkipButtons',
+    'playbackSpeed',
+    'seekInterval',
+    'preferredQuality',
+    'preferredVoiceover',
+    'preferredSubtitleLanguage',
+    'subtitlesEnabled',
+    'subtitleFontSize',
+    'subtitleTextColor',
+    'subtitleHasBackground',
+    'subtitleBackgroundOpacity',
+    'autoSkipOpening',
+    'autoSkipEnding',
+    'autoplayNext',
+  };
+  static bool portableKey(String key) =>
+      DownloadInventory.isKey(key) ||
+      _portable.contains(key) ||
+      (key.startsWith('player.v2.') &&
+          playerFields.contains(key.substring(10)));
+  Map<String, dynamic> _player() {
+    try {
+      return jsonDecode(_preferences.getString(playerKey) ?? '{}')
+          as Map<String, dynamic>;
+    } on Object {
+      return {};
+    }
+  }
+
+  static const Set<String> globalPreferenceKeys = <String>{
+    ..._portable,
+    SettingsPreferences.tmdbUseCustomKeyKey,
     SettingsPreferences.tmdbShowAdultContentKey,
     SettingsPreferences.tvdbEnabledKey,
     SettingsPreferences.soraWebProxyUrlKey,
@@ -97,6 +147,9 @@ class PreferenceDriveSyncService {
       createdAt: localStateChanged ? _now().toUtc() : local.createdAt,
     );
 
+    if (pending && !await _preferences.setBool(pendingKey, true)) {
+      throw StateError('Could not queue settings for Drive.');
+    }
     await _secureStorage.writePreferencesDriveSnapshot(local.encode());
     processed.addAll(
       incoming.map((PreferenceReplicaSegment value) => value.fileName),
@@ -152,7 +205,8 @@ class PreferenceDriveSyncService {
   Future<Map<String, Object?>> _readCurrentValues() async {
     final Map<String, Object?> result = <String, Object?>{};
     for (final String key in _preferences.getKeys()) {
-      if (globalPreferenceKeys.contains(key) ||
+      if (DownloadInventory.isKey(key) ||
+          globalPreferenceKeys.contains(key) ||
           key.startsWith(workspacePreferencePrefix)) {
         final Object? value = _preferences.get(key);
         if (_isSupported(value)) {
@@ -160,6 +214,11 @@ class PreferenceDriveSyncService {
               ? value.cast<String>().toList(growable: false)
               : value;
         }
+      }
+    }
+    for (final e in _player().entries) {
+      if (playerFields.contains(e.key) && _isSupported(e.value)) {
+        result['player.v2.${e.key}'] = e.value;
       }
     }
     final Map<String, String?> secrets = <String, String?>{
@@ -279,19 +338,61 @@ class PreferenceDriveSyncService {
     final Set<String> changed = <String>{};
     for (final MapEntry<String, PreferenceSyncValue> entry
         in merged.values.entries) {
+      if (_ownedById(entry.key) || !_knownKey(entry.key)) continue;
       if (_sameJson(current[entry.key], entry.value.value)) continue;
       await _writeValue(entry.key, entry.value.value);
       changed.add(entry.key);
     }
     for (final String key in merged.tombstones.keys) {
-      if (!current.containsKey(key)) continue;
+      if (_ownedById(key) || !_knownKey(key) || !current.containsKey(key)) {
+        continue;
+      }
       await _removeValue(key);
       changed.add(key);
     }
     return changed;
   }
 
+  bool _ownedById(String key) {
+    if (!_preferences.containsKey('mirushinId.sync.v1')) return false;
+    if (const {
+      SettingsPreferences.metadataLanguageKey,
+      SettingsPreferences.themeModeKey,
+      SettingsPreferences.accentColorKey,
+      SettingsPreferences.startupPageKey,
+      SettingsPreferences.compactModeKey,
+      SettingsPreferences.compactCardsKey,
+    }.contains(key)) {
+      return true;
+    }
+    return _preferences.getKeys().any(
+          (k) => k.startsWith('mirushinId.portable.v1.'),
+        ) &&
+        (key.startsWith('player.v2.') ||
+            key == 'addons.reader.direction.v1' ||
+            key.endsWith(SettingsPreferences.anilistTitleLanguageKey) ||
+            key.endsWith(SettingsPreferences.anilistLibraryDefaultPageKey) ||
+            key.endsWith(SettingsPreferences.appLanguageKey));
+  }
+
+  bool _knownKey(String key) =>
+      globalPreferenceKeys.contains(key) ||
+      portableKey(key) ||
+      key.startsWith(workspacePreferencePrefix) ||
+      const {
+        tmdbTokenField,
+        fanartKeyField,
+        tvdbKeyField,
+        tvdbPinField,
+      }.contains(key);
+
   Future<void> _writeValue(String key, Object? value) async {
+    if (DownloadInventory.isKey(key) && !DownloadInventory.valid(value)) return;
+    if (key.startsWith('player.v2.') && portableKey(key)) {
+      final data = _player()..[key.substring(10)] = value;
+      await _preferences.setString(playerKey, jsonEncode(data));
+      return;
+    }
     if (key == tmdbTokenField) {
       return _secureStorage.writeTmdbReadAccessToken('$value');
     }
@@ -331,6 +432,11 @@ class PreferenceDriveSyncService {
   }
 
   Future<void> _removeValue(String key) async {
+    if (key.startsWith('player.v2.') && portableKey(key)) {
+      final data = _player()..remove(key.substring(10));
+      await _preferences.setString(playerKey, jsonEncode(data));
+      return;
+    }
     if (key == tmdbTokenField) {
       return _secureStorage.writeTmdbReadAccessToken('');
     }

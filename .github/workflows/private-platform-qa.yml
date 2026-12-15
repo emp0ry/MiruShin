@@ -1,0 +1,101 @@
+name: Private platform QA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  MIRUSHIN_ID_ENVIRONMENT: staging
+jobs:
+  linux:
+    if: github.event.repository.private
+    uses: ./.github/workflows/build-linux.yml
+    with:
+      private_qa: true
+  windows:
+    if: github.event.repository.private
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      private_qa: true
+  platform:
+    if: github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: web, runner: ubuntu-latest}
+          - {target: apk, runner: ubuntu-latest}
+          - {target: ios, runner: macos-latest}
+          - {target: macos, runner: macos-latest}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'apk'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.6'
+          cache: false
+      - if: matrix.target != 'web'
+        run: python3 tool/stage_private_qa.py "${{ matrix.target == 'apk' && 'android' || matrix.target }}"
+      - run: flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/generate-env
+        with:
+          module-library-url: https://example.invalid/modules
+          tmdb-public-read-access-token: ${{ vars.MIRUSHIN_TMDB_AUTHORIZED == 'true' && vars.TMDB_PUBLIC_READ_ACCESS_TOKEN || '' }}
+          fanart-tv-public-api-key: ${{ vars.FANART_TV_PUBLIC_API_KEY }}
+          mirushin-id-url: ${{ vars.QA_MIRUSHIN_ID_URL }}
+          mirushin-id-publishable-key: ${{ vars.QA_MIRUSHIN_ID_PUBLISHABLE_KEY }}
+          mirushin-id-captcha-url: ${{ vars.QA_MIRUSHIN_ID_CAPTCHA_URL }}
+          mirushin-id-google: ${{ vars.QA_MIRUSHIN_ID_GOOGLE }}
+      - if: matrix.target == 'web'
+        shell: bash
+        run: |
+          python3 tool/stage_store_addon_build.py "$RUNNER_TEMP/web" --profile official-web
+          cp .env "$RUNNER_TEMP/web/"
+          cd "$RUNNER_TEMP/web"
+          flutter pub get
+          cp "$GITHUB_WORKSPACE/.dart_tool/mirushin-id-defines.json" .dart_tool/
+          cp "$GITHUB_WORKSPACE/lib/core/env/env.g.dart" lib/core/env/
+          flutter build web --release --no-pub --base-href=/app/ --csp --no-web-resources-cdn --pwa-strategy=none --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=official-web
+          python3 tool/security/verify_web_release.py build/web
+          cd build
+          zip -qr "$GITHUB_WORKSPACE/private-qa.zip" web -x 'web/.last_build_id'
+      - if: matrix.target == 'apk'
+        run: |
+          test ! -e android/key.properties
+          flutter build apk --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=android-independent
+          zip -j private-qa.zip build/app/outputs/flutter-apk/app-release.apk
+      - if: matrix.target == 'ios'
+        run: |
+          flutter build ios --release --no-codesign --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=ios-independent
+          python3 tool/security/check_apple_preview_symbols.py build/ios/iphoneos/Runner.app/Runner
+          ditto -c -k --keepParent --norsrc build/ios/iphoneos/Runner.app private-qa.zip
+      - if: matrix.target == 'macos'
+        run: flutter build macos --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=desktop
+      - if: matrix.target == 'macos'
+        run: python3 tool/security/check_apple_preview_symbols.py build/macos/Build/Products/Release/MiruShin.app/Contents/MacOS/MiruShin
+      - if: matrix.target == 'macos'
+        uses: ./.github/actions/stage-torrent-engine
+        with:
+          bundle: build/macos/Build/Products/Release/MiruShin.app
+      - if: matrix.target == 'macos'
+        run: |
+          app=build/macos/Build/Products/Release/MiruShin.app
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent --norsrc "$app" private-qa.zip
+      - run: shasum -a 256 private-qa.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-${{ matrix.target }}-${{ github.sha }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            private-qa.zip
+            SHA256SUMS

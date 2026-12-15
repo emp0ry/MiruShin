@@ -15,7 +15,10 @@ import '../../../core/utils/app_wakelock.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/tv_focusable.dart';
+import '../../../shared/models/media_item.dart' show MediaType;
+import '../../addons/presentation/stream_ready_sheet.dart';
 import '../../downloads/application/downloads_provider.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../../watch_party/application/watch_party_controller.dart';
 import '../../watch_party/domain/watch_party_models.dart';
 import '../application/playback_controller.dart';
@@ -238,6 +241,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   bool _stoppedPlayback = false;
   bool _exitingPlayer = false;
   bool _allowRoutePop = false;
+  bool _contentStopped = false;
   bool _isFullscreen = false;
   PlayerFullscreenLayout _fullscreenLayout = const PlayerFullscreenLayout(
     fullscreen: false,
@@ -290,13 +294,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
-    _isTv = TvPlatform.isAndroidTv;
+    _isTv = ref.read(isAndroidTvProvider);
     _nativePipSupported =
         NativePlayerService.isSupported &&
+        !widget.item.hasRevocableContent &&
         !widget.item.servers.any((server) => server.addonMedia != null);
     _windowPipSupported =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
     _playbackNotifier = ref.read(playbackControllerProvider.notifier);
+    ref.listenManual(metadataContentPolicyProvider, (_, policy) {
+      if (!widget.item.allowedBy(policy)) _stopForContentPolicy();
+    });
     _timelineInteractions = TimelineInteractionTracker(
       _handleTimelineInteractionChanged,
     );
@@ -337,6 +345,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _inPipMode = ref.read(pipControllerProvider).isInPipMode;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!widget.item.allowedBy(ref.read(metadataContentPolicyProvider))) {
+        _stopForContentPolicy();
+        return;
+      }
       unawaited(_prepareMacFullscreen());
       unawaited(_syncFullscreenState());
       if (_shouldStartFullscreen) {
@@ -690,6 +703,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   void _requestPlayerFocus() {
+    if (ref.read(playbackControllerProvider).error != null) return;
     if (!_playerFocusNode.hasFocus && _playerFocusNode.canRequestFocus) {
       _playerFocusNode.requestFocus();
     }
@@ -930,6 +944,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   void _hideControls({bool clearTransientChrome = true}) {
     _hideTimer?.cancel();
+    if (ref.read(playbackControllerProvider).error != null) return;
     ref
         .read(playbackControllerProvider.notifier)
         .hideControls(clearTransientChrome: clearTransientChrome);
@@ -954,6 +969,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     } catch (_) {
       // Native players can reject teardown while the window is already closing.
     }
+  }
+
+  void _stopForContentPolicy() {
+    if (_contentStopped || !mounted) return;
+    setState(() => _contentStopped = true);
+    _autoNextTimer?.cancel();
+    _hideTimer?.cancel();
+    unawaited(Future.microtask(_stopPlayback));
   }
 
   Future<void> _exitPlayer({
@@ -1410,6 +1433,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
 
     final LogicalKeyboardKey key = event.logicalKey;
+    // On the recovery overlay, leave D-pad, space and OK to its buttons.
+    // A global seek must never consume navigation or start a failed engine.
+    if (state.error != null && key != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
     if (key == LogicalKeyboardKey.keyD) {
       return handlePlayerDiagnosticKeyEvent(
         event,
@@ -1656,6 +1684,23 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   @override
   Widget build(BuildContext context) {
+    if (_contentStopped ||
+        !widget.item.allowedBy(ref.watch(metadataContentPolicyProvider))) {
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(context.t('Playback stopped due to content settings.')),
+              TextButton(
+                onPressed: () => unawaited(_exitPlayer()),
+                child: Text(context.t('Back')),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final PlaybackState state = ref.watch(playbackControllerProvider);
     _syncTvPlaybackObserver(state.engine);
     final PlayerSettings settings =
@@ -1757,7 +1802,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     };
 
     return Shortcuts(
-      shortcuts: isYoutubeTrailer
+      shortcuts: state.error != null
+          ? const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.escape): _BackIntent(),
+            }
+          : isYoutubeTrailer
           ? const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.keyF): _FullscreenIntent(),
               SingleActivator(LogicalKeyboardKey.escape): _BackIntent(),
@@ -2001,12 +2050,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                   state: state,
                                   settings: settings,
                                 ),
-                                if (forceChromeForLoading &&
-                                    !state.controlsVisible &&
-                                    state.error == null)
-                                  const Center(
-                                    child: _PlayerLoadingIndicator(),
-                                  ),
                                 if (state.error == null)
                                   AnimatedOpacity(
                                     // Keep the chrome (incl. the back button)
@@ -2530,17 +2573,52 @@ class _AutoSkipWorkerState extends ConsumerState<_AutoSkipWorker> {
 }
 
 class _PlayerLoadingIndicator extends StatelessWidget {
-  const _PlayerLoadingIndicator();
+  const _PlayerLoadingIndicator({
+    this.label = 'Preparing playback…',
+    this.detail,
+  });
+  final String? detail;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox(
-      width: 36,
-      height: 36,
-      child: CircularProgressIndicator(
-        strokeWidth: 4,
-        color: Colors.white,
-        backgroundColor: Colors.transparent,
+    return Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: .7),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: Colors.white,
+                    backgroundColor: Colors.transparent,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    detail == null
+                        ? context.t(label)
+                        : '${context.t(label)}\n$detail',
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2699,6 +2777,7 @@ class _PlayerChrome extends ConsumerWidget {
                   child: Row(
                     children: <Widget>[
                       IconButton(
+                        tooltip: context.t('Back'),
                         onPressed: onExit,
                         icon: const Icon(
                           Icons.arrow_back_rounded,
@@ -2723,9 +2802,11 @@ class _PlayerChrome extends ConsumerWidget {
                                     height: 1.2,
                                   ),
                             ),
-                            if (item != null)
+                            if (item != null &&
+                                (item.mediaType != MediaType.movie ||
+                                    item.subtitle.isNotEmpty))
                               Text(
-                                _episodeLabel(item),
+                                _episodeLabel(context, item),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -2736,9 +2817,25 @@ class _PlayerChrome extends ConsumerWidget {
                         ),
                       ),
                       if (MediaQuery.sizeOf(context).width >= 480) ...<Widget>[
-                        _TopChip(label: state.server?.name ?? 'Server'),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.sizeOf(context).width * .23,
+                          ),
+                          child: _TopChip(
+                            label: state.server?.name ?? 'Server',
+                          ),
+                        ),
                         const SizedBox(width: 8),
-                        _TopChip(label: state.quality?.label ?? 'Auto'),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.sizeOf(context).width * .12,
+                          ),
+                          child: _TopChip(
+                            label: state.quality?.isAuto != false
+                                ? context.t('Auto')
+                                : state.quality!.label,
+                          ),
+                        ),
                       ],
                       if (onEnterNativePip != null)
                         IconButton(
@@ -2783,7 +2880,7 @@ class _PlayerChrome extends ConsumerWidget {
                         ),
                       _WatchPartyButton(party: ref.watch(watchPartyProvider)),
                       IconButton(
-                        tooltip: 'Settings',
+                        tooltip: context.t('Settings'),
                         onPressed: () => _showSettings(
                           context,
                           ref,
@@ -2804,7 +2901,26 @@ class _PlayerChrome extends ConsumerWidget {
                 // stream that was already playing until the user toggled
                 // play/pause or fullscreen.
                 if (controller == null)
-                  const _PlayerLoadingIndicator()
+                  _PlayerLoadingIndicator(
+                    label: switch (state.phase) {
+                      PlaybackPhase.preparing =>
+                        state.server?.addonMedia != null
+                            ? 'Resolving source…'
+                            : 'Preparing playback…',
+                      PlaybackPhase.connectingTorrent =>
+                        state.torrentProgress?.stage ??
+                            'Connecting to peers and checking media…',
+                      PlaybackPhase.startingDecoder => 'Starting decoder…',
+                      PlaybackPhase.recovering => 'Recovering playback…',
+                    },
+                    detail: switch (state.torrentProgress) {
+                      final sample?
+                          when state.phase == PlaybackPhase.connectingTorrent =>
+                        '${context.tf('Peers: {count}', {'count': sample.peers})} · ${(sample.bytesPerSecond / 1024).toStringAsFixed(1)} KiB/s · ${sample.seconds}s'
+                            '${sample.piecePercent == null ? "" : " · ${sample.piecePercent}%"}',
+                      _ => null,
+                    },
+                  )
                 else
                   ValueListenableBuilder<PlayerEngineState>(
                     valueListenable: controller.state,
@@ -2828,7 +2944,13 @@ class _PlayerChrome extends ConsumerWidget {
                                   engineState.isBuffering &&
                                   !seekPreviewBuffered);
                           if (showLoading) {
-                            return const _PlayerLoadingIndicator();
+                            return _PlayerLoadingIndicator(
+                              label: resuming
+                                  ? 'Resuming playback…'
+                                  : !engineState.isInitialized
+                                  ? 'Starting decoder…'
+                                  : 'Buffering…',
+                            );
                           }
                           if (isMobile) {
                             return _CenterPlayPauseButton(
@@ -3038,11 +3160,16 @@ class _TvChromeFocusTheme extends StatelessWidget {
   }
 }
 
-String _episodeLabel(MediaPlaybackItem item) {
-  final int ep = item.episodeNumber.round();
+String _episodeLabel(BuildContext context, MediaPlaybackItem item) {
+  final ep = item.episodeNumber;
   final String title = item.subtitle;
-  if (ep <= 0) return title;
-  final String prefix = 'Ep. $ep';
+  if (item.mediaType == MediaType.movie || ep <= 0 || !ep.isFinite) {
+    return title;
+  }
+  final number = ep == ep.truncateToDouble()
+      ? ep.toInt().toString()
+      : ep.toString();
+  final prefix = "${context.t('Episode')} $number";
   if (title.isEmpty) return prefix;
   return '$prefix · $title';
 }
@@ -4367,81 +4494,140 @@ class _PlayerErrorOverlay extends ConsumerWidget {
         ),
         SafeArea(
           child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(12),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: .88),
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: Colors.white24),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      const Icon(
-                        Icons.error_outline_rounded,
-                        color: Colors.white,
-                        size: 42,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        error.title,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        error.message,
-                        maxLines: 6,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white70),
-                      ),
-                      const SizedBox(height: 16),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 12,
-                        runSpacing: 12,
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Material(
+                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(24),
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: FocusScope(
+                      autofocus: true,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          TextButton.icon(
-                            onPressed: onExit,
-                            icon: const Icon(Icons.arrow_back_rounded),
-                            label: Text(context.t('Back')),
+                          Icon(
+                            Icons.error_outline_rounded,
+                            color: Theme.of(context).colorScheme.primary,
+                            size: 36,
                           ),
-                          if (canTryNextServer)
-                            FilledButton.tonalIcon(
-                              onPressed: () {
-                                final List<MediaServer> servers = item.servers;
-                                final int current = servers.indexWhere(
-                                  (MediaServer s) => s.id == server.id,
-                                );
-                                final int next =
-                                    (current < 0 ? 0 : current + 1) %
-                                    servers.length;
-                                ref
-                                    .read(playbackControllerProvider.notifier)
-                                    .switchServer(servers[next]);
-                              },
-                              icon: const Icon(Icons.dns_rounded),
-                              label: Text(context.t('Try next source')),
-                            ),
-                          if (error.canRetry)
-                            FilledButton.icon(
-                              onPressed: ref
-                                  .read(playbackControllerProvider.notifier)
-                                  .retry,
-                              icon: const Icon(Icons.refresh_rounded),
-                              label: Text(context.t('Retry')),
-                            ),
+                          const SizedBox(height: 12),
+                          Text(
+                            context.t(error.title),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            context.t(error.message),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: <Widget>[
+                              TextButton.icon(
+                                autofocus: !error.canRetry,
+                                onPressed: onExit,
+                                icon: const Icon(Icons.arrow_back_rounded),
+                                label: Text(context.t('Back')),
+                              ),
+                              if (error.diagnostics case final String details)
+                                TextButton(
+                                  onPressed: () => showDialog<void>(
+                                    context: context,
+                                    builder: (dialog) => AlertDialog(
+                                      title: Text(
+                                        dialog.t('Technical details'),
+                                      ),
+                                      scrollable: true,
+                                      content: SelectableText(details),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () => Clipboard.setData(
+                                            ClipboardData(text: details),
+                                          ),
+                                          child: Text(
+                                            dialog.t('Copy diagnostics'),
+                                          ),
+                                        ),
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(dialog),
+                                          child: Text(dialog.t('Back')),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  child: Text(context.t('Technical details')),
+                                ),
+                              if (canTryNextServer && server.addonMedia != null)
+                                OutlinedButton.icon(
+                                  icon: const Icon(
+                                    Icons.play_circle_outline_rounded,
+                                  ),
+                                  label: Text(context.t('Choose Stream')),
+                                  onPressed: () async {
+                                    final picked = await chooseAddonStream(
+                                      context,
+                                      item.startingWith(server),
+                                    );
+                                    if (!context.mounted || picked == null) {
+                                      return;
+                                    }
+                                    final current = ref.read(
+                                      playbackControllerProvider,
+                                    );
+                                    if (!identical(item, current.item) ||
+                                        !identical(error, current.error)) {
+                                      return;
+                                    }
+                                    await ref
+                                        .read(
+                                          playbackControllerProvider.notifier,
+                                        )
+                                        .switchServer(picked.servers.first);
+                                  },
+                                ),
+                              if (canTryNextServer)
+                                FilledButton.tonalIcon(
+                                  onPressed: () {
+                                    final List<MediaServer> servers =
+                                        item.servers;
+                                    final int current = servers.indexWhere(
+                                      (MediaServer s) => s.id == server.id,
+                                    );
+                                    final int next =
+                                        (current < 0 ? 0 : current + 1) %
+                                        servers.length;
+                                    ref
+                                        .read(
+                                          playbackControllerProvider.notifier,
+                                        )
+                                        .switchServer(servers[next]);
+                                  },
+                                  icon: const Icon(Icons.dns_rounded),
+                                  label: Text(context.t('Try next source')),
+                                ),
+                              if (error.canRetry)
+                                FilledButton.icon(
+                                  autofocus: true,
+                                  onPressed: ref
+                                      .read(playbackControllerProvider.notifier)
+                                      .retry,
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  label: Text(context.t('Retry')),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -4556,10 +4742,11 @@ class _TopChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: .12),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white24),
       ),
       child: AppText(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           color: Colors.white,
           fontSize: 12,

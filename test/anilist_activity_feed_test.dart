@@ -216,6 +216,7 @@ class _ActivityFeedAdapter implements HttpClientAdapter {
                     <String, Object>{
                       'id': 43,
                       'type': 'ANIME_LIST',
+                      'media': {'id': 21, 'isAdult': false},
                       'replyCount': 0,
                       'status': 'watched episode',
                       'progress': '8',

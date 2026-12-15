@@ -255,11 +255,13 @@ class AniListCatalogRepository implements CatalogRepository {
       onOnline: onOnline,
       fetch: () => _withMalFallback<BoardRails>(() async {
         final head = await client.getBoardHead(perPage: _boardCacheItemLimit);
-        return _limitBoardRails(BoardRails(
-          recentMovies: head['Trending']!,
-          recentSeries: head['Popular']!,
-          topAnime: head['Top Rated']!,
-        ));
+        return _limitBoardRails(
+          BoardRails(
+            recentMovies: head['Trending']!,
+            recentSeries: head['Popular']!,
+            topAnime: head['Top Rated']!,
+          ),
+        );
       }, _malBoardRails),
     );
   }
@@ -333,6 +335,38 @@ class AniListCatalogRepository implements CatalogRepository {
           );
         },
         (MalApiClient mal) async {
+          // A single ranked Shikimori page and one MAL page, even for
+          // multi-season results. Never enrich an unrelated name match.
+          if (client.shikimori != null &&
+              RegExp(r'[а-яёА-ЯЁ]').hasMatch(normalizedSearch)) {
+            final links = await client.shikimori!.searchByQuery(
+              normalizedSearch,
+              isManga: manga,
+              limit: pageSize,
+              page: page,
+            );
+            CatalogRequestContext.current?.check();
+            if (links.isNotEmpty && links.first.name.isNotEmpty) {
+              final name = links.first.name;
+              final matches = manga
+                  ? await mal.searchManga(name, pageSize: pageSize)
+                  : await mal.searchAnime(name, pageSize: pageSize);
+              final verified = {
+                for (final item in _visibleMalItems(matches))
+                  if ((item.type == MediaType.manga) == manga)
+                    item.externalIds['mal']: item,
+              };
+              final linked = [
+                for (final link in links)
+                  if (verified['${link.malId}'] case final item?)
+                    link.applyTo(
+                      item,
+                      displayRussian: client.titleLanguage == 'RUSSIAN',
+                    ),
+              ];
+              if (linked.isNotEmpty) return linked;
+            }
+          }
           final items = normalizedSearch.isNotEmpty
               ? await (manga
                     ? mal.searchManga(
@@ -360,9 +394,8 @@ class AniListCatalogRepository implements CatalogRepository {
         },
         enabled: kind == 'anime' || manga,
       ),
-      decode: (json) => _mediaListFromJson(
-        json,
-      ).where((item) => !_isMalItem(item) || _malItemVisible(item)).toList(),
+      decode: (json) =>
+          _mediaListFromJson(json).where(client.policy.allowsMedia).toList(),
       encode: _mediaListToJson,
     );
   }
@@ -505,8 +538,7 @@ class AniListCatalogRepository implements CatalogRepository {
       items.where(_malItemVisible).toList(growable: false);
 
   bool _malItemVisible(MediaItem item) {
-    final nsfw = item.externalIds['mal_nsfw']?.toLowerCase();
-    return client.showAdultContent || (nsfw != 'gray' && nsfw != 'black');
+    return client.policy.allowsMedia(item);
   }
 
   Future<MediaItem?> _detailsWithFallback(String id) async {
@@ -735,6 +767,7 @@ Future<T> _cachedThenRefresh<T>({
                   (cached is List<MediaItem> && cached.any(_isMalItem)
                       ? _malRefreshInterval
                       : const Duration(minutes: 5))) {
+            CatalogRequestContext.current?.cacheHit = true;
             return cached;
           }
           return _networkFirst(

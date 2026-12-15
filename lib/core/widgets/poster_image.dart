@@ -6,6 +6,30 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'software_poster_stub.dart'
+    if (dart.library.js_interop) 'software_poster_web.dart';
+
+class SensitiveArtworkBlur extends StatelessWidget {
+  const SensitiveArtworkBlur({
+    required this.enabled,
+    required this.child,
+    super.key,
+  });
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => enabled
+      ? ClipRect(
+          child: ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: child,
+          ),
+        )
+      : child;
+}
+
 /// Uses physical paint bounds to select a CDN variant and a memory decode size.
 class PosterImage extends StatelessWidget {
   const PosterImage({
@@ -48,12 +72,14 @@ class PosterImage extends StatelessWidget {
       final source = _posterUrlForPixels(imageUrl, width, height, fit);
       Widget load(String url, Widget Function(Object error) onError) => Image(
         key: ValueKey(url),
-        image: _PosterDecode((
-          source: CachedNetworkImageProvider(url),
-          width: width,
-          height: height,
-          fit: fit,
-        )),
+        image:
+            softwarePoster(url, width, height, fit) ??
+            _PosterDecode((
+              source: CachedNetworkImageProvider(url),
+              width: width,
+              height: height,
+              fit: fit,
+            )),
         fit: fit,
         excludeFromSemantics: true,
         frameBuilder: (context, child, frame, synchronouslyLoaded) =>

@@ -2,6 +2,7 @@ name: Build iOS
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -17,22 +18,29 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+          flutter-version: "3.41.6"
+          cache: false
 
       - name: Flutter pub get
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
-      - name: Generate .env (TMDB key)
+      - name: Generate public build configuration
         uses: ./.github/actions/generate-env
         with:
-          tmdb-read-access-token: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+          tmdb-public-read-access-token: ${{ (vars.MIRUSHIN_TMDB_CLIENTS == 'native' || vars.MIRUSHIN_TMDB_CLIENTS == 'all') && secrets.TMDB_READ_ACCESS_TOKEN || vars.TMDB_PUBLIC_READ_ACCESS_TOKEN }}
           module-library-url: ${{ secrets.MODULE_LIBRARY_URL }}
-          fanart-tv-api-key: ${{ secrets.FANART_TV_API_KEY }}
+          fanart-tv-public-api-key: ${{ vars.FANART_TV_PUBLIC_API_KEY }}
+          mirushin-id-url: ${{ vars.MIRUSHIN_ID_URL }}
+          mirushin-id-publishable-key: ${{ vars.MIRUSHIN_ID_PUBLISHABLE_KEY }}
+          mirushin-id-captcha-url: ${{ vars.MIRUSHIN_ID_CAPTCHA_URL }}
+          mirushin-id-google: ${{ vars.MIRUSHIN_ID_GOOGLE }}
 
       - name: Prepare iOS no-codesign config
         shell: bash
@@ -46,7 +54,8 @@ jobs:
           } >> ios/Flutter/Release.xcconfig
 
       - name: Build iOS (release, no codesign)
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=ios-independent --no-codesign
+      - run: python3 tool/security/check_apple_preview_symbols.py build/ios/iphoneos/Runner.app/Runner
 
       - name: Read version from pubspec.yaml
         id: ver

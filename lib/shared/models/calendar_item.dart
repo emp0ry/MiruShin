@@ -32,6 +32,21 @@ class CalendarItem {
   final CalendarItemType type;
   final bool isFromLibrary;
 
+  CalendarItem withPresentation(MediaItem media, {bool neutral = false}) =>
+      identical(media, mediaItem)
+      ? this
+      : CalendarItem(
+          id: id,
+          mediaItem: media,
+          date: date,
+          type: type,
+          title: neutral ? media.title : title,
+          description: identical(media.overview, mediaItem.overview)
+              ? description
+              : '',
+          isFromLibrary: isFromLibrary,
+        );
+
   CalendarItem withLibraryMembership(bool saved) => saved == isFromLibrary
       ? this
       : CalendarItem(
