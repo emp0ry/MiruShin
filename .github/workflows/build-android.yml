@@ -47,6 +47,7 @@ jobs:
           mirushin-id-publishable-key: ${{ vars.MIRUSHIN_ID_PUBLISHABLE_KEY }}
           mirushin-id-captcha-url: ${{ vars.MIRUSHIN_ID_CAPTCHA_URL }}
           mirushin-id-google: ${{ vars.MIRUSHIN_ID_GOOGLE }}
+          mirushin-id-registration: ${{ vars.MIRUSHIN_ID_REGISTRATION }}
 
       - name: Verify TMDB application authentication
         if: vars.MIRUSHIN_TMDB_CLIENTS == 'all' || vars.MIRUSHIN_TMDB_CLIENTS == 'native'
@@ -105,10 +106,13 @@ jobs:
           apk="${{ steps.apk.outputs.apk_path }}"
           # Public signing certificate fingerprint of the v3.1.1 release APK.
           "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/signer"
-          grep -Fx "Signer #1 certificate SHA-256 digest: f09a3e1de4742ae892f1d15d065266ee984ca78f6d79dd681c438c6ba9bf7fbb" "$RUNNER_TEMP/signer" >/dev/null
+          actual=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/signer" | sort -u)
+          test "$actual" = "f09a3e1de4742ae892f1d15d065266ee984ca78f6d79dd681c438c6ba9bf7fbb"
           echo "Android signing certificate matches 3.1.1"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
           grep -F "package: name='com.emp0ry.mirushin'" "$RUNNER_TEMP/badging" | grep -F "versionName='${{ steps.ver.outputs.version }}'"
+          code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" "$RUNNER_TEMP/badging")
+          test "$code" -gt 29948940
       - name: Upload Android artifact
         uses: actions/upload-artifact@v6
         with:

@@ -27,8 +27,12 @@ inputs:
     description: Public HTTPS page hosting the MiruShin ID challenge.
     required: false
     default: ''
+  mirushin-id-registration:
+    description: Offer email signup for a configured MiruShin ID service.
+    required: false
+    default: ''
   mirushin-id-google:
-    description: Enable native Google sign-in for a configured MiruShin ID project.
+    description: Enable Google sign-in for a configured MiruShin ID project.
     required: false
     default: ''
 runs:
@@ -60,4 +64,5 @@ runs:
         MIRUSHIN_ID_PUBLISHABLE_KEY: ${{ inputs.mirushin-id-publishable-key }}
         MIRUSHIN_ID_CAPTCHA_URL: ${{ inputs.mirushin-id-captcha-url }}
         MIRUSHIN_ID_GOOGLE: ${{ inputs.mirushin-id-google }}
+        MIRUSHIN_ID_REGISTRATION: ${{ inputs.mirushin-id-registration }}
       run: dart run tool/write_mirushin_id_defines.dart

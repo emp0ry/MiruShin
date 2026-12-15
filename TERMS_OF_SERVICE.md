@@ -1,6 +1,6 @@
 # MiruShin ID preview terms
 
-These draft terms describe the optional MiruShin ID preview operated by the MiruShin project maintainer, emp0ry. The hosted service supports controlled preview testing. Public registration is closed. The application source remains available under GPL-3.0.
+These terms describe the optional MiruShin ID preview operated by the MiruShin project maintainer, emp0ry. Registration by verified email or Google is subject to service availability and capacity limits. The application source remains available under GPL-3.0.
 
 You may use MiruShin locally without a cloud account. If you use the optional account service, protect your sign-in details and use the service for its intended account and preference functions. Automated account creation, deliberate resource exhaustion, and attempts to access another person's data may result in suspension. Capacity limits may temporarily restrict new registrations or cloud writes.
 
@@ -14,4 +14,4 @@ Metadata classifications come from catalog services and may be incomplete. Chang
 
 Choose only addons and media sources you are authorized to access. Options differ by distribution channel. Reports of unsafe content, abuse or infringement can be sent to the public support address with a public page or addon origin, without a signed link or private account data. [Content policy](CONTENT_POLICY.md) · [Report a concern](mailto:support@emp0ry.com?subject=MiruShin%20content%20report)
 
-For account support, email [support@emp0ry.com](mailto:support@emp0ry.com). Before opening registration, the project must publish the effective terms and confirm applicable service locations and consumer, privacy and age-related requirements.
+For account support, email [support@emp0ry.com](mailto:support@emp0ry.com).

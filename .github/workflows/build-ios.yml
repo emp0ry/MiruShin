@@ -41,6 +41,7 @@ jobs:
           mirushin-id-publishable-key: ${{ vars.MIRUSHIN_ID_PUBLISHABLE_KEY }}
           mirushin-id-captcha-url: ${{ vars.MIRUSHIN_ID_CAPTCHA_URL }}
           mirushin-id-google: ${{ vars.MIRUSHIN_ID_GOOGLE }}
+          mirushin-id-registration: ${{ vars.MIRUSHIN_ID_REGISTRATION }}
 
       - name: Prepare iOS no-codesign config
         shell: bash
