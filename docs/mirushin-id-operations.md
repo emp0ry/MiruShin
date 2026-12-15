@@ -15,7 +15,7 @@ MiruShin ID is an opt-in preview. A new installation starts with registration cl
 - Create a Free project with a region approved for the intended user base. Keep grants to new tables disabled and automatic RLS enabled. Expose only the `public` API schema. Use `supabase link` and `supabase db push` for a fresh project. If the migration was first run via the Dashboard SQL Editor, verify it before registering its version with `supabase migration repair 20261211070000 --status applied`. Apply future changes as new migrations.
 - Bind the Before User Created hook to `pg-functions://postgres/mirushin_private/before_signup`. Keep anonymous sign-in and manual linking disabled. Enable confirmed email, refresh rotation, secure password change, and a 15-minute access-token lifetime. Configure a minimum password length of 12 with letters and numbers. The server checks a live session and verified email on every app RPC. Export and deletion also require a session created in the past five minutes.
 - Set an HTTPS site URL and allow only in-use callback URLs. The experimental native Google implementation uses `mirushin://id-auth/callback` and the SDK's PKCE exchange. Use a Google OAuth client with Supabase's exact callback and dedicated client credentials. Use separate callbacks for staging and production. Verify account linking and platform behavior with the intended client before rollout. The Web redirect is the exact app origin plus `/app/id-callback.html` and a fresh attempt parameter. Keep the returned code in the originating PKCE flow. Apple stays disabled pending approved credentials, account and token lifecycle support, and platform review.
-- Copy the confirmation and recovery HTML from `supabase/templates/`. The client reads one-time codes. Use verified custom SMTP or the Send Email Auth Hook before public launch, with a verified sender and monitored delivery. Supabase's built-in provider only sends to project team addresses and has a two-message hourly cap. Keep resend cooldown and email volume conservative.
+- Publish all configured HTML bodies using the [hosted template checklist](#hosted-template-checklist). Use verified custom SMTP or the Send Email Auth Hook before public launch, with a verified sender and monitored delivery. Supabase's built-in provider only sends to project team addresses and has a two-message hourly cap. Keep resend cooldown and email volume conservative.
 - Configure a Cloudflare Turnstile widget on the approved challenge origin, keep its secret in Supabase Auth Attack Protection, and set the public site key on the challenge page. Supabase validates the response. Turnstile expires tokens after five minutes and checks for reuse. Reuse detection is eventually consistent across Cloudflare regions, so the database admission guard must remain active. Web preview stores its session in memory and accepts a result only from the expected window and HTTPS challenge origin with matching state. Set the challenge page's opener allowlist to the exact HTTPS Web app origin. Verify Web CAPTCHA, native CAPTCHA and native Google independently with disposable accounts. [Cloudflare token validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
 - Apply the provider rate limits directly in Supabase. A proxy or official client cannot substitute for these controls. The database hook uses an atomic 20-admission daily limit and a 2,500-admission deployment budget. It tracks counters without IP history. Supabase provides perimeter, email and auth endpoint limits. Review those counters and egress before changing any cap.
 - Launch on disposable accounts first. Verify confirmation email, recovery, account linking, logout on other devices, export, deletion, concurrent writes, stale revisions and network interruption. Open the database admission switch and Auth signup only after the checklist passes.
@@ -25,6 +25,25 @@ MiruShin ID is an opt-in preview. A new installation starts with registration cl
 The official challenge page is available at `https://mirushin.emp0ry.com/account-challenge.html`. It uses a Free managed widget scoped to the website hostname. Supabase validates the response on its Auth endpoints. Supply the page as `MIRUSHIN_ID_CAPTCHA_URL` in experimental builds. Keep the server secret in Supabase Attack Protection. Confirm that HTML, JavaScript and CSS are served with `Cache-Control: no-store`. The separate assets-only Cloudflare deployment owns exactly those paths. To roll it back, remove its three exact routes after putting the account preview into maintenance. The website origin and feeds are independent of this deployment.
 
 The preview invitation migration allows up to eight operator-managed slots and keeps the default closed. A slot contains an email digest and an expiration, can be used once, and consumes a regular admission. In staging, insert the digest of a mailbox you control into a slot with a short expiry. The dashboard Auth switch must allow signups for that staging test. Leave the unrestricted admission flag false, and close the dashboard switch again when the test completes. Treat the digest as private operational data. Review the applicable service locations, consumer, privacy and age requirements and publish the terms before rollout.
+
+## Hosted template checklist
+
+The Web archive and desktop builds do not update the hosted Supabase email bodies. When a template changes, open **Authentication → Emails** in the intended project. Match each editor to its file in `supabase/templates/`. The subjects and local template paths live in `supabase/config.toml`.
+
+| Hosted editor | HTML file | Verification field |
+| --- | --- | --- |
+| Confirm sign up | `confirmation.html` | `{{ .Token }}` |
+| Reset password | `recovery.html` | `{{ .Token }}` |
+| Reauthentication | `reauthentication.html` | `{{ .Token }}` |
+| Change email address | `email-change.html` | `{{ .ConfirmationURL }}` |
+| Invite user | `invite.html` | `{{ .ConfirmationURL }}` |
+| Magic link or OTP | `magic-link.html` | `{{ .ConfirmationURL }}` |
+| Password changed | `password-changed.html` | None |
+| Email address changed | `email-changed.html` | None |
+
+1. Run `flutter test test/account_templates_test.dart`. Check the code length and expiry against the hosted email settings.
+2. Paste the HTML into **Source**. In **Preview**, check the MiruShin header, title, verification field and translations. Keep the notification switches unchanged when updating the design.
+3. Save the content, wait for confirmation, then reopen the editor and verify the saved preview. A successful preview only checks the template. Record any authorized inbox delivery test separately.
 
 ## Email setup and capacity
 
