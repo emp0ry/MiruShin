@@ -21,6 +21,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Test the isolated Sora browser runtime and personal Worker
+        run: |
+          npm ci --ignore-scripts --prefix tool/sora-web
+          npm test --prefix tool/sora-web
+          node --test sora-web-worker/test/*.test.mjs
+
       - name: Setup Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
@@ -55,6 +65,8 @@ jobs:
           python3 tool/stage_store_addon_build.py "$target" --profile official-web
           cp .env "$target/"
           cd "$target"
+          npm ci --ignore-scripts --prefix tool/sora-web
+          npm run build --prefix tool/sora-web
           flutter pub get
           cp "$GITHUB_WORKSPACE/.dart_tool/mirushin-id-defines.json" .dart_tool/
           cp "$GITHUB_WORKSPACE/lib/core/env/env.g.dart" lib/core/env/
@@ -62,6 +74,7 @@ jobs:
           python3 tool/security/verify_web_release.py build/web
           cd build/web
           test -f id-callback.html && test -f sqlite3.wasm
+          for asset in sora-client.js sora/sandbox.js sora/quickjs.wasm sora/LICENSE.txt; do test -s "$asset"; done
           zip -q -r "$GITHUB_WORKSPACE/MiruShin-web.zip" . -x '.*' '*.dart' 'flutter_service_worker.js'
       - uses: actions/upload-artifact@v6
         with:

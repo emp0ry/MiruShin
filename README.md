@@ -32,7 +32,7 @@
 <a href="https://mirushin.emp0ry.com/">Website</a>
 </p>
 
-The Universal Addon Engine supports user-installed Stremio-compatible manifests and MiruShin Extended resources. Independent native builds also support opt-in Legacy Sora modules. Available resources and playback capabilities depend on the addon, platform and edition. [Universal Addon Engine developer guide](docs/addon-engine/README.md)
+The Universal Addon Engine supports user-installed Stremio-compatible manifests and MiruShin Extended resources. Independent native builds support opt-in Legacy Sora modules. [Sora Web](sora-web-worker/) runs supported modules in an isolated browser environment with your own Cloudflare Worker. Available resources and playback capabilities depend on the addon, platform and edition. [Universal Addon Engine developer guide](docs/addon-engine/README.md)
 
 ## Screenshots
 
@@ -107,7 +107,17 @@ assumed MAL ID, and only fields supported by its importer (which has no date fie
 
 ## Download
 
-[Open MiruShin Web](https://mirushin.emp0ry.com/app/) to browse in your browser. The Web client is deployed separately. Browser addon playback requires a self-contained MP4 served with CORS, without custom headers, up to 64 MiB in 45 seconds. For Legacy Sora, offline playback or the bundled desktop BitTorrent engine, use a compatible native package.
+[Open MiruShin Web](https://mirushin.emp0ry.com/app/) to browse in your browser. The Web client is deployed separately. Browser addon playback requires a self-contained MP4 served with CORS, without custom headers, up to 64 MiB in 45 seconds. For offline playback or the bundled desktop BitTorrent engine, use a compatible native package.
+
+### Sora Web
+
+[Open Addons](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web** → **Deploy to Cloudflare**. The app copies a new pairing key. Confirm the deployment in your own Cloudflare account, paste the Worker address back into MiruShin and choose **Test and connect**. You can then add a trusted module by HTTPS link, clipboard or file picker. Your Worker reads public documents from domains you allow. Video plays directly from compatible sources. No Sora relay is operated by MiruShin.
+
+[Setup and test module](sora-web-worker/README.md) · [Инструкция на русском](sora-web-worker/README.ru.md) · [日本語ガイド](sora-web-worker/README.ja.md)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/emp0ry/MiruShin/tree/main/sora-web-worker)
+
+### Native apps
 
 The [GitHub release](https://github.com/emp0ry/MiruShin/releases/latest) contains nine files for five native platforms.
 
@@ -308,7 +318,7 @@ MiruShin ID is an optional account for a small set of portable preferences. Gues
 
 ## Distribution profiles
 
-MiruShin is a media client with optional tracker accounts and user-installed data sources. Structured Stremio-compatible and MiruShin Extended addons use fixed app capabilities. Legacy Sora executes downloaded scripts and is available with consent in supported independent builds. Marketplace build profiles are experimental and preserve standard playback, metadata and local library functions. See the channel-specific feature and review matrix. [Distribution readiness](docs/distribution-readiness.md)
+MiruShin is a media client with optional tracker accounts and user-installed data sources. Structured Stremio-compatible and MiruShin Extended addons use fixed app capabilities. Legacy Sora executes downloaded scripts with consent in supported independent builds. Official Web uses a separate QuickJS sandbox and a personal Worker. Marketplace build profiles are experimental and preserve standard playback, metadata and local library functions. See the channel-specific feature and review matrix. [Distribution readiness](docs/distribution-readiness.md)
 
 ## Website
 

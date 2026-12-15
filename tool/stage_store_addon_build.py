@@ -28,7 +28,9 @@ def stage(destination: Path, profile: str) -> None:
     destination.mkdir(parents=True)
     for path in sorted(set(paths) - {""}):
         source = ROOT / path
-        if (path in RUNTIME_FILES or path.startswith("android/vendor/android-js-runtimes/")
+        if ((path in RUNTIME_FILES and not (profile == "official-web" and path.endswith("_web.dart")))
+                or (profile != "official-web" and path.startswith("web/sora"))
+                or path.startswith("android/vendor/android-js-runtimes/")
                 or (profile != "microsoft-store" and path.startswith("tool/addon-torrent-companion/"))
                 or not source.is_file()):
             continue
@@ -37,7 +39,8 @@ def stage(destination: Path, profile: str) -> None:
         shutil.copy2(source, target)
 
     (destination / LEGACY_DATA / "sora_js_runtime.dart").write_text(
-        "export 'sora_js_runtime_disabled.dart';\n",
+        "export 'sora_js_runtime_web.dart';\n" if profile == "official-web"
+        else "export 'sora_js_runtime_disabled.dart';\n",
         encoding="utf-8",
     )
     manifest = destination / "pubspec.yaml"

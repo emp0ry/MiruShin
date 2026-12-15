@@ -38,11 +38,13 @@ import '../application/sora_addons_provider.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
 import '../data/sora_addon_clipboard.dart';
+import '../data/sora_bridge.dart';
 import '../domain/sora_models.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
 import 'legacy_warning.dart';
+import 'sora_web_setup.dart';
 
 class AddonsPage extends ConsumerStatefulWidget {
   const AddonsPage({super.key});
@@ -333,7 +335,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
           Row(
             children: [
               Expanded(child: PageHeading(context.t('Addons'))),
-              if (legacyAddonBuildAvailable ||
+              if ((legacyAddonBuildAvailable && !kIsWeb) ||
                   (torrentBuildIncluded && !kIsWeb))
                 IconButton(
                   tooltip: context.t('Addon settings'),
@@ -355,6 +357,16 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                 icon: const Icon(Icons.add_rounded),
                 label: Text(context.t('Add Addon')),
               ),
+              if (soraWebAvailable)
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => showSoraWebSetup(context),
+                  icon: Icon(
+                    legacyEnabled && soraConnection().isNotEmpty
+                        ? Icons.cloud_done_outlined
+                        : Icons.cloud_outlined,
+                  ),
+                  label: const Text('Sora Web'),
+                ),
               TextButton.icon(
                 onPressed: () => context.push(AppRoutes.addonsSources),
                 icon: const Icon(Icons.travel_explore_rounded),
@@ -1167,14 +1179,9 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
         document is! Map ||
         network == null ||
         (document['addons'] is List && (document['addons'] as List).isNotEmpty);
-    if (kIsWeb && legacy && (network is! List || network.isEmpty)) {
-      _showSnack(
-        context,
-        context.t(
-          'Web imports Stremio and MiruShin Extended addons. Legacy Sora files are unavailable.',
-        ),
-      );
-      return;
+    if (soraWebAvailable && legacy && soraConnection().isEmpty) {
+      await showSoraWebSetup(context);
+      if (!context.mounted || soraConnection().isEmpty) return;
     }
     var imported = 0;
     var failed = 0;
@@ -1225,12 +1232,7 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
             'count': imported,
             'failed': failed,
           });
-    _showSnack(
-      context,
-      kIsWeb && legacy
-          ? '$message. ${context.t('Legacy Sora addons were skipped on Web.')}'
-          : message,
-    );
+    _showSnack(context, message);
   } on Object catch (error) {
     if (context.mounted) {
       _showSnack(
@@ -1419,7 +1421,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
   }
 
   void _onWebPaste(ClipboardReadEvent event) {
-    if (_loading) return;
+    if (_loading || ModalRoute.of(context)?.isCurrent != true) return;
     final Future<ClipboardReader> reader = event.getClipboardReader();
     unawaited(
       _readPaste(
@@ -1449,6 +1451,10 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
       final SoraAddonClipboardContent content = await read();
       final SoraLocalAddonFiles? localFiles = content.localFiles;
       if (localFiles != null) {
+        if (!legacyAddonBuildAvailable) {
+          throw const SoraAddonException('Sora is unavailable in this build.');
+        }
+        if (!await _ensureConnection()) return;
         final SoraAddonPreview? result = await ref
             .read(soraAddonsProvider.notifier)
             .previewFromLocalFiles(localFiles);
@@ -1592,10 +1598,31 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                   ),
                 ),
               ),
+              if (soraWebAvailable && _preview == null && _network == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.file_open_outlined),
+                        onPressed: _loading ? null : _selectFiles,
+                        label: Text(context.t('Choose .json and .js')),
+                      ),
+                      TextButton.icon(
+                        icon: const Icon(Icons.cloud_outlined),
+                        onPressed: _loading
+                            ? null
+                            : () => showSoraWebSetup(context),
+                        label: const Text('Sora Web'),
+                      ),
+                    ],
+                  ),
+                ),
               if (legacyAddonBuildAvailable &&
                   _network == null &&
                   _preview == null &&
-                  isStremioInstallInput(_controller.text) &&
+                  (kIsWeb || isStremioInstallInput(_controller.text)) &&
                   !(_controller.text.trim().toLowerCase().startsWith(
                     'stremio://',
                   )))
@@ -1616,7 +1643,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
               if (_error != null) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 Text(
-                  _error!,
+                  context.t(_error!),
                   style: Theme.of(
                     context,
                   ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),
@@ -1696,6 +1723,28 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     }
   }
 
+  Future<bool> _ensureConnection() async {
+    if (!kIsWeb) return true;
+    if (!mounted) return false;
+    if (soraConnection().isEmpty) await showSoraWebSetup(context);
+    return mounted && soraConnection().isNotEmpty;
+  }
+
+  Future<void> _selectFiles() => _readPaste(() async {
+    final files = await soraRequest('files', {}) as List;
+    if (files.isEmpty) return const SoraAddonClipboardContent();
+    final selected = [
+      for (final file in files)
+        SoraAddonClipboardFile(
+          name: file['name'] as String,
+          bytes: utf8.encode(file['text'] as String),
+        ),
+    ];
+    return SoraAddonClipboardContent(
+      localFiles: SoraLocalAddonFiles.fromFiles(selected),
+    );
+  }, replaceText: true);
+
   Future<void> _previewUrl() => _run(() async {
     final input = _controller.text.trim();
     setState(_clearPreview);
@@ -1730,10 +1779,11 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     if (!legacyAddonBuildAvailable) {
       throw const AddonException(
         kIsWeb
-            ? 'Legacy Sora addons are unavailable on Web. Enter a Stremio or MiruShin Extended manifest URL.'
+            ? 'Sora is unavailable in this build.'
             : 'Enter the addon URL ending in /manifest.json.',
       );
     }
+    if (!await _ensureConnection()) return;
     final result = await ref
         .read(soraAddonsProvider.notifier)
         .previewFromUrl(input);
@@ -1761,7 +1811,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
       return;
     }
     final current = _preview;
-    if (kIsWeb ||
+    if (!legacyAddonBuildAvailable ||
         current == null ||
         !await confirmLegacyAddon(context, action: 'Install Legacy addon') ||
         !mounted) {

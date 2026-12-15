@@ -245,3 +245,6 @@ GoogleService-Info.plist
 # Other
 /docs/all
 .claude
+
+# Generated from the pinned tool/sora-web dependencies.
+/web/sora/

@@ -11,3 +11,7 @@ This notice supplements the notices included with bundled dependencies and asset
 ## Typography and controls
 
 The application bundles [Rubik](assets/fonts/licenses/Rubik-OFL.txt) under the SIL Open Font License. The regional, Japanese and emoji faces retain their own notices in [assets/fonts/licenses](assets/fonts/licenses).
+
+## Sora Web
+
+The browser sandbox bundles [QuickJS](https://bellard.org/quickjs/) and [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) under the MIT license. The build copies the complete engine and binding notices into [the Web distribution](https://mirushin.emp0ry.com/app/sora/LICENSE.txt).

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:super_clipboard/super_clipboard.dart';
@@ -69,7 +69,7 @@ class SoraAddonClipboardContent {
 class SoraAddonClipboardReader {
   const SoraAddonClipboardReader();
 
-  static const int _maximumFileBytes = 16 * 1024 * 1024;
+  static const int _maximumFileBytes = kIsWeb ? 512 * 1024 : 16 * 1024 * 1024;
 
   Future<SoraAddonClipboardContent> readSystemClipboard() async {
     final SystemClipboard? clipboard = SystemClipboard.instance;
@@ -96,11 +96,6 @@ class SoraAddonClipboardReader {
       }
     }
     if (namedReaders.isNotEmpty) {
-      if (kIsWeb) {
-        throw const SoraAddonException(
-          'Legacy Sora files are unavailable on Web.',
-        );
-      }
       if (namedReaders.length != 2) {
         throw const SoraAddonException(
           'Clipboard must contain exactly one .json file and one .js file.',

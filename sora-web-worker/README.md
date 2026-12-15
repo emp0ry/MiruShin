@@ -1,0 +1,49 @@
+# Sora Web on your own Cloudflare Worker
+
+**English** · [Русский](README.ru.md) · [日本語](README.ja.md)
+
+[Open MiruShin Web → Addons](https://mirushin.emp0ry.com/app/#/addons), choose **Sora Web** and press **Deploy to Cloudflare**. This generates and copies a random key and opens Cloudflare setup. Keep the MiruShin tab open.
+
+## First connection
+
+1. Sign in to your Cloudflare account. Connect your GitHub account for your own project copy if prompted. First-time Workers users may need to choose a workers.dev subdomain.
+2. Paste the 64-character key into **PAIRING_KEY**. If clipboard access is blocked, return to MiruShin and use the copy icon next to the key. Never give MiruShin your Cloudflare API token.
+3. Keep **ALLOWED_HOSTS** set to `raw.githubusercontent.com` for the demo. For real modules, list the exact public hostnames for the JSON, script and APIs you trust, separated by commas. Example `raw.githubusercontent.com,api.example.org`. Omit schemes, paths, ports and wildcards.
+4. Confirm **Deploy**. If a field was missing, open **Workers & Pages → your Worker → Settings → Variables and Secrets**. Save `PAIRING_KEY` as a **Secret** and `ALLOWED_HOSTS` as **Text**. Deploy the changes.
+5. Copy the address, such as `https://mirushin-sora.your-name.workers.dev`. Paste it into **Worker address** in MiruShin and press **Test and connect**. You should see your allowed domains. Use the origin only, without a path, credentials or query.
+
+If the setup tab was blocked, use this button after generating the key in MiruShin.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/emp0ry/MiruShin/tree/main/sora-web-worker)
+
+## Test the installation
+
+Choose **Add Addon** and paste this public manifest. Press **Preview**.
+
+```text
+https://raw.githubusercontent.com/emp0ry/MiruShin/main/sora-web-worker/example/demo.json
+```
+
+Seeing **Sora Web Demo** confirms the Worker fetched both the manifest and script. You can cancel or press **Add**, review the warning and confirm. The demo provides no search results or video.
+
+## Install your own module
+
+- **Link** — paste the direct HTTPS JSON link or a GitHub file link. Select **Use Legacy Sora format** if the file is named `manifest.json` and would otherwise be detected as Stremio.
+- **Clipboard** — copy one `.json` and one `.js` together. Press ⌘V or Ctrl+V in **Add Addon**. If the browser exposes only text, use **Choose .json and .js** and select both UTF-8 files at once. Local files are read in your browser.
+- **New domains** — edit `ALLOWED_HOSTS` in Cloudflare, deploy and press **Test connection**. For future Git deploys, keep the same hostnames in your copy of `wrangler.jsonc`. Keep the secret out of Git.
+
+## Privacy and compatibility
+
+The module runs in a fresh QuickJS environment inside a browser worker. Sora document requests travel from **your browser → your Worker → allowed website**. There is no fallback through a MiruShin relay. The app itself loads from MiruShin. Account and catalog features use their normal connections.
+
+Your Worker can see requested URLs and search terms. A module can share title data with allowed domains. Only install trusted modules and use public URLs free of credentials. Your Cloudflare account owns the usage and any charges. The browser stores the key locally, outside MiruShin backups. Requests use short-lived HMAC signatures. The Worker has no database and disables application logs by default.
+
+Public UTF-8 documents over HTTPS GET are supported, up to 2 MiB per response and 12 requests per operation. Native modules that require cookies, custom headers, POST, interactive challenges, redirects or browser DOM access need changes. Use final URLs. Video travels directly from the source and must satisfy the browser player’s format and CORS requirements. A successful preview verifies document access only.
+
+**Connection failed** — check the address, matching secret, device clock and at least one valid allowed domain. The root URL is intentionally unavailable. Use the in-app connection test.
+
+**Disconnect or rotate** — **Disconnect** clears the browser connection and retains installed modules. Other devices need the same address and key entered manually. If the key is lost, generate a new one in the app, close the deployment tab, change the existing Worker secret and reconnect each browser. Delete the Worker in Cloudflare to remove the deployment.
+
+## Developer checks
+
+From this directory with Node.js 22 or later, run `npm ci`, `npm test` and `npx wrangler deploy --dry-run`. The Worker has no external runtime dependencies. For local development, copy `.dev.vars.example` to `.dev.vars`, use a disposable random key and run `npm run dev`. The production Web client accepts only HTTPS workers.dev deployments. [Cloudflare deployment guide](https://developers.cloudflare.com/workers/platform/deploy-buttons/)

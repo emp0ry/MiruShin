@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../settings/application/settings_state.dart';
 import '../data/sora_addon_clipboard.dart';
 import '../data/sora_addon_store.dart';
 import '../data/sora_js_runtime.dart';
@@ -10,11 +10,7 @@ import '../domain/sora_models.dart';
 import 'legacy_addon_access.dart';
 
 final soraAddonStoreProvider = Provider<SoraAddonStore>((Ref ref) {
-  return SoraAddonStore(
-    webProxyUrl: ref.watch(
-      settingsProvider.select((SettingsState s) => s.soraWebProxyUrl),
-    ),
-  );
+  return SoraAddonStore();
 });
 
 final soraAddonClipboardProvider = Provider<SoraAddonClipboardReader>((
@@ -29,9 +25,6 @@ final soraJsRuntimeProvider = Provider<SoraJsRuntime>((Ref ref) {
     canExecute: (String addonId) =>
         ref.read(legacyAddonAccessProvider).value?.allows(addonId) == true &&
         ref.read(soraAddonsProvider).byId(addonId)?.enabled == true,
-    webProxyUrl: ref.watch(
-      settingsProvider.select((SettingsState s) => s.soraWebProxyUrl),
-    ),
   );
   ref.listen(legacyAddonAccessProvider, (previous, next) {
     if (previous?.value?.enabled == true && next.value?.enabled != true) {
@@ -127,7 +120,7 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
       final SoraAddonStore store = ref.read(soraAddonStoreProvider);
       final List<SoraInstalledAddon> installed = await store.loadInstalled();
       state = state.copyWith(installed: installed, loading: false);
-      if (autoUpdate && installed.isNotEmpty && _legacyEnabled) {
+      if (!kIsWeb && autoUpdate && installed.isNotEmpty && _legacyEnabled) {
         unawaited(autoUpdateStale());
       }
     } on Object catch (error) {

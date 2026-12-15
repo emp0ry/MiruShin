@@ -7,11 +7,18 @@ import '../../../core/utils/serial_async_executor.dart';
 
 const bool legacyRuntimeIncluded = true;
 
+const bool soraWebAvailable =
+    kIsWeb && DistributionProfile.current == DistributionProfile.officialWeb;
+
 final bool legacyAddonBuildAvailable =
+    soraWebAvailable ||
     legacyRuntimeIncluded &&
-    !kIsWeb &&
-    const bool.fromEnvironment('MIRUSHIN_LEGACY_ADDONS', defaultValue: true) &&
-    DistributionProfile.current.allowsExecutableAddons;
+        !kIsWeb &&
+        const bool.fromEnvironment(
+          'MIRUSHIN_LEGACY_ADDONS',
+          defaultValue: true,
+        ) &&
+        DistributionProfile.current.allowsExecutableAddons;
 
 final legacyAddonAccessProvider =
     AsyncNotifierProvider<LegacyAddonAccess, LegacyAddonConsent>(

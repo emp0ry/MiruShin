@@ -9,6 +9,7 @@ import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
 import '../domain/addon_source_models.dart';
 import '../domain/sora_models.dart';
 import 'sora_addon_clipboard.dart';
+import 'sora_bridge.dart';
 
 class SoraAddonImportResult {
   const SoraAddonImportResult({
@@ -46,7 +47,6 @@ class SoraAddonStore {
   SoraAddonStore({
     Dio? dio,
     Future<dynamic> Function()? supportDirectoryProvider,
-    String? webProxyUrl,
   }) : _dio =
            dio ??
            Dio(
@@ -60,10 +60,7 @@ class SoraAddonStore {
                },
              ),
            ),
-       _supportDirectoryProvider = supportDirectoryProvider,
-       _webProxyUrl =
-           (webProxyUrl ?? const String.fromEnvironment('MIRUSHIN_WEB_PROXY'))
-               .trim();
+       _supportDirectoryProvider = supportDirectoryProvider;
 
   static const String _defaultUserAgent =
       'MiruShin/1.0 SoraAddonRuntime (+https://github.com/emp0ry)';
@@ -76,7 +73,6 @@ class SoraAddonStore {
 
   final Dio _dio;
   final Future<dynamic> Function()? _supportDirectoryProvider;
-  final String _webProxyUrl;
 
   Future<List<SoraInstalledAddon>> loadInstalled() async {
     final File registry = await _registryFile();
@@ -297,6 +293,11 @@ class SoraAddonStore {
   Future<SoraInstalledAddon> installFromPreview(
     SoraAddonPreview preview,
   ) async {
+    if (kIsWeb &&
+        (preview.scriptCode.length > 512 * 1024 ||
+            jsonEncode(preview.manifestJson).length > 128 * 1024)) {
+      throw const SoraAddonException('Sora module exceeds the Web size limit.');
+    }
     final List<SoraInstalledAddon> installed = await loadInstalled();
     final String id = _addonId(preview.manifestUrl, preview.manifest);
     final DateTime now = DateTime.now();
@@ -854,11 +855,13 @@ class SoraAddonStore {
   }
 
   Future<String> _fetchText(Uri uri, {Uri? referer}) async {
-    final Uri requestUri = _proxiedUri(uri);
+    if (kIsWeb) {
+      return await soraRequest('get', {'url': uri.toString()}) as String;
+    }
     final Response<String> response;
     try {
       response = await _dio.getUri<String>(
-        requestUri,
+        uri,
         options: Options(
           responseType: ResponseType.plain,
           headers: <String, String>{
@@ -878,19 +881,6 @@ class SoraAddonStore {
     return response.data ?? '';
   }
 
-  Uri _proxiedUri(Uri uri) {
-    if (!kIsWeb || _webProxyUrl.isEmpty) return uri;
-    final String target = uri.toString();
-    final String proxy = _webProxyUrl;
-    if (proxy.contains('{rawUrl}')) {
-      return Uri.parse(proxy.replaceAll('{rawUrl}', target));
-    }
-    if (proxy.contains('{url}')) {
-      return Uri.parse(proxy.replaceAll('{url}', Uri.encodeComponent(target)));
-    }
-    return Uri.parse('$proxy${Uri.encodeComponent(target)}');
-  }
-
   Uri _parseUri(String value, String error) {
     final Uri? uri = Uri.tryParse(value.trim());
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
@@ -905,6 +895,21 @@ class SoraAddonStore {
   Future<Uri> _resolveManifestUri(String input) async {
     final String trimmed = input.trim();
     final Uri? uri = Uri.tryParse(trimmed);
+    if (kIsWeb &&
+        uri?.host == 'github.com' &&
+        uri?.scheme == 'https' &&
+        uri!.pathSegments.length >= 5 &&
+        uri.pathSegments[2] == 'blob' &&
+        uri.userInfo.isEmpty &&
+        !uri.hasQuery &&
+        !uri.hasFragment &&
+        !uri.hasPort) {
+      return Uri(
+        scheme: 'https',
+        host: 'raw.githubusercontent.com',
+        pathSegments: uri.pathSegments.toList()..removeAt(2),
+      );
+    }
     if (uri != null && uri.hasScheme && uri.host.isNotEmpty) {
       return uri;
     }

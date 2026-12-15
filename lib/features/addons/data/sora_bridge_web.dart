@@ -1,0 +1,52 @@
+import 'dart:convert';
+import 'dart:js_interop';
+
+import '../domain/sora_models.dart';
+
+@JS('miruSora.call')
+external JSPromise<JSString> _request(JSString op, JSString data);
+@JS('miruSora.status')
+external JSString _status();
+@JS('miruSora.cancel')
+external void _cancel(JSString id, JSBoolean searches);
+
+Map<String, dynamic> soraConnection() {
+  try {
+    return jsonDecode(_status().toDart) as Map<String, dynamic>;
+  } on Object {
+    return const {};
+  }
+}
+
+void cancelSoraRequests(String id, bool searches) =>
+    _cancel(id.toJS, searches.toJS);
+
+Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
+  final String raw;
+  try {
+    raw = (await _request(op.toJS, jsonEncode(data).toJS).toDart).toDart;
+  } on Object {
+    throw const SoraAddonException(
+      'Sora Web could not start. Reload the page.',
+    );
+  }
+  final result = jsonDecode(raw) as Map<String, dynamic>;
+  final error = result['error'];
+  if (error == null) return result['value'];
+  throw SoraAddonException(switch (error) {
+    'files' => 'Select one UTF-8 .json file and one .js file.',
+    'fileSize' => 'Sora module exceeds the Web size limit.',
+    'pairing' || 'setup' => 'Check the pairing key and the Worker secret.',
+    'endpoint' => 'Enter your HTTPS workers.dev address without a path.',
+    'host' => 'Add the source hostname to ALLOWED_HOSTS and reconnect.',
+    'clock' => 'Check the clock on your device.',
+    'offline' => 'Connect your Worker in Addons → Sora Web first.',
+    'cancel' => 'Sora request cancelled.',
+    'limit' || 'busy' || 'timeout' => 'Sora request exceeded its limit.',
+    'sandbox' || 'module' => 'This module could not run in Sora Web.',
+    'redirect' => 'Use the final HTTPS link without redirects.',
+    'type' => 'The source returned an unsupported document type.',
+    'upstream' => 'The Worker could not read the source.',
+    _ => 'Could not reach your Worker. Check the address and deployment.',
+  });
+}

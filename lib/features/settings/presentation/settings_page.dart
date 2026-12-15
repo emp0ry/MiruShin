@@ -31,6 +31,7 @@ import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../addons/application/addon_sources_provider.dart';
 import '../../addons/application/sora_addons_provider.dart';
+import '../../addons/presentation/sora_web_setup.dart';
 import '../../calendar/application/calendar_items_provider.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../downloads/application/download_settings.dart';
@@ -1272,14 +1273,14 @@ class _ApiConnectionsSection extends ConsumerWidget {
         if (kIsWeb) ...<Widget>[
           if (showTmdb) const SizedBox(height: AppSpacing.xxl),
           SettingsRow(
-            title: context.t('Addon web proxy URL'),
+            title: 'Sora Web',
             subtitle: context.t(
-              'Optional CORS proxy for addon manifests, scripts, source searches, and stream requests. Use {url} for the encoded target URL.',
+              'Connect a personal Cloudflare Worker for Sora addons.',
             ),
-            trailing: _TextSettingField(
-              initialValue: settings.soraWebProxyUrl,
-              hintText: 'https://proxy.example.com/?url={url}',
-              onChanged: controller.setSoraWebProxyUrl,
+            trailing: OutlinedButton.icon(
+              icon: const Icon(Icons.cloud_outlined),
+              onPressed: () => showSoraWebSetup(context),
+              label: const Text('Sora Web'),
             ),
           ),
         ],
