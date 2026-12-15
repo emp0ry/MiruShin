@@ -15,7 +15,7 @@ jobs:
       - uses: ./.github/actions/install-gitleaks
       - run: bash tool/security/scan-secrets.sh tree
       - run: python3 -m unittest discover -s tool/security
-      - run: node --test tool/tests/google_id_callback.test.mjs
+      - run: node --test tool/tests/*.test.mjs
       - uses: subosito/flutter-action@v2
         with:
           # Match the Dart SDK that resolved the committed pubspec.lock.

@@ -134,7 +134,6 @@ jobs:
     needs: [prepare-release, verify, build-all]
     runs-on: ubuntu-latest
     permissions:
-      actions: write
       contents: write
     steps:
       - uses: actions/checkout@v5
@@ -184,7 +183,7 @@ jobs:
           printf '%s\n' "${assets[@]}"
           echo "count=${#assets[@]}" >> "$GITHUB_OUTPUT"
 
-      - name: Create draft, upload every build, and publish
+      - name: Upload and verify the draft, publish only from main
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -208,7 +207,9 @@ jobs:
           gh release upload "$RELEASE_TAG" "${assets[@]}"
           gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/assets.json"
           python3 tool/security/verify_native_release.py dist "$RUNNER_TEMP/assets.json"
-          gh release edit "$RELEASE_TAG" --draft=false --latest
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --latest
+          fi
 
       - name: Write release summary
         shell: bash
@@ -217,14 +218,14 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
         run: |
           {
-            echo "### Release published"
+            echo "### Release packages verified"
             echo
-            echo "Published \`$RELEASE_TAG\` with $ASSET_COUNT artifacts."
-            echo "Triggered the AltStore source refresh."
+            echo "Verified \`$RELEASE_TAG\` with $ASSET_COUNT artifacts."
+            echo "Runs outside main leave a verified draft for review."
           } >> "$GITHUB_STEP_SUMMARY"
 
   notify-website:
-    if: inputs.notify_website
+    if: inputs.notify_website && github.ref == 'refs/heads/main'
     needs: publish-release
     permissions: {}
     uses: ./.github/workflows/notify-website.yml

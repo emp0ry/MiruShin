@@ -42,6 +42,10 @@ jobs:
           mirushin-id-captcha-url: ${{ vars.MIRUSHIN_ID_CAPTCHA_URL }}
           mirushin-id-google: ${{ vars.MIRUSHIN_ID_GOOGLE }}
 
+      - name: Verify TMDB application authentication
+        if: vars.MIRUSHIN_TMDB_CLIENTS == 'all'
+        run: python3 tool/security/check_tmdb.py
+
       - name: Build standalone static app
         shell: bash
         run: |
