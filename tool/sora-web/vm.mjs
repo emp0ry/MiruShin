@@ -4,6 +4,38 @@ function bootstrap(base, search) {
   globalThis.__miruSoraSearchBaseUrl = search;
   globalThis.console = {log(){}, warn(){}, error(){}, info(){}, debug(){}};
   globalThis.window = globalThis;
+  // QuickJS lacks the URL helpers used by modules to select their next
+  // document. This class only edits strings. The browser and Worker each
+  // independently parse the resulting URL and validate its destination.
+  globalThis.URL = class {
+    constructor(input) {
+      const match=/^(https?:)\/\/([^\s/?#@]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(String(input).trim());
+      if (!match) throw TypeError('Expected an absolute HTTP(S) URL');
+      const [,protocol,host,path,search,hash]=match;
+      this.protocol=protocol;
+      this.host=host;
+      this.pathname=path||'/';
+      this.search=search||'';
+      this.hash=hash||'';
+      const split=()=>this.search.slice(1).split('&').filter(Boolean);
+      const decode=value=>decodeURIComponent(value.replace(/\+/g,' '));
+      const key=pair=>decode(pair.split('=',1)[0]);
+      this.searchParams={
+        get:name=>{
+          const pair=split().find(p=>key(p)===name);
+          return pair==null?null:decode(pair.split('=').slice(1).join('='));
+        },
+        delete:name=>{
+          const kept=split().filter(p=>key(p)!==name);
+          this.search=kept.length?'?'+kept.join('&'):'';
+        },
+      };
+    }
+    get hostname(){return this.host.replace(/:\d+$/,'');}
+    get origin(){return this.protocol+'//'+this.host;}
+    get href(){return this.origin+this.pathname+this.search+this.hash;}
+    toString(){return this.href;}
+  };
   const pending = new Map();
   let serial = 0;
   const state = {queue:[], done:false};
@@ -17,18 +49,21 @@ function bootstrap(base, search) {
   globalThis.__failure = () => {state.done=true;state.failed=true;};
   globalThis.fetchv2 = async (target, options, method, body) => {
     if (typeof target === 'object') {options=target;target=target.url;}
-    if (String(method || options?.method || 'GET').toUpperCase() !== 'GET' || body || options?.body) {
+    method = String(method || options?.method || 'GET').toUpperCase();
+    body = body ?? options?.body;
+    if (method==='POST' ? typeof body!=='string' || !body || body.length>4096 :
+        method!=='GET' || !!body) {
       // Some modules catch this rejection and return [] as if search succeeded.
       state.unsupportedMethod=true;
-      throw Error('Only public GET requests are available');
+      throw Error('Unsupported public document request');
     }
     const url=String(target);
     const id=++serial;
     const response=await new Promise(resolve=>{
       pending.set(id,resolve);
-      state.queue.push({url,id});
+      state.queue.push({url,id,method,...(method==='POST'?{body}:{})});
     });
-    return {ok:true,status:response.status,headers:{},url,body:response.body,
+    return {ok:response.status>=200 && response.status<300,status:response.status,headers:{},url,body:response.body,
       text:async()=>response.body,json:async()=>JSON.parse(response.body),
       toString:()=>response.body,valueOf:()=>response.body};
   };
@@ -84,7 +119,9 @@ export async function run(module, command, get) {
       if (data.done) return data.value;
       if (i===12 || typeof data.url!=='string'||data.url.length>4096||!Number.isSafeInteger(data.id))throw Error('request');
       const url=base ? new URL(data.url,base) : new URL(data.url);
-      const result=await get(url.href);
+      if (data.method!=='GET' && data.method!=='POST') throw Error('method');
+      if (data.method==='POST' && (typeof data.body!=='string'||!data.body||data.body.length>4096)) throw Error('method');
+      const result=await get(url.href,data.method,data.body);
       deadline=Date.now()+850;
       evaluate('__resolve('+data.id+','+JSON.stringify(result)+')');
     }

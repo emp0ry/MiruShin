@@ -27,12 +27,43 @@ test('module exceptions and unsupported methods stop execution',async()=>{
 test('infinite scripts are interrupted',async()=>{
   await assert.rejects(invoke('function search(){while(true){}}'));
 });
-test('unsupported POST caught inside an addon is distinct from a genuine empty result',async()=>{
+test('unsupported method caught inside an addon is distinct from a genuine empty result',async()=>{
   await assert.rejects(invoke(`async function search(){
-    try {await fetchv2('/search',{},'POST','q=A');}catch {return JSON.stringify([])}
+    try {await fetchv2('/search',{},'PUT','q=A');}catch {return JSON.stringify([])}
   }`),/method/);
   assert.deepEqual(await invoke('function search(){return []}'),[]);
   assert.deepEqual(await invoke(`async function search(){
     try {await fetchv2('/search',{method:'POST'});}catch {return [1]}
   }`),[1]);
+});
+test('Sora positional and options POST send only the body and method',async()=>{
+  const calls=[];
+  const result=await invoke(`async function search() {
+    const a=await fetchv2('/index',{Cookie:'private'},'POST','story=A');
+    const b=await fetchv2({url:'/graphql',method:'post',headers:{Authorization:'private'},body:'{}'});
+    return [await a.text(),b.status];
+  }`,async (...args)=>{calls.push(args);return {body:'test',status:200}});
+  assert.deepEqual(result,['test',200]);
+  assert.deepEqual(calls,[['https://api.example.org/index','POST','story=A'],
+    ['https://api.example.org/graphql','POST','{}']]);
+});
+test('a missing document allows the module to try its next playlist',async()=>{
+  assert.equal(await invoke(`async function search(){
+    const a=await fetchv2('/first');
+    if(!a.ok && a.status===404)return (await fetchv2('/second')).text();
+  }`,async url=>url.endsWith('first')?{status:404,body:''}:{status:200,body:'ok'}),'ok');
+});
+test('a module can choose its declared secondary host after an upstream failure',async()=>{
+  const attempts=[];
+  const result=await invoke(`async function search(){
+    const u=new URL('https://api.example.org/media?a=1&b=2');
+    if((await fetchv2(u.href)).ok) return 'unexpected';
+    u.host=new URL('https://backup.example.org/').host;
+    u.searchParams.delete('a');
+    return [u.hostname,u.searchParams.get('b'),(await fetchv2(u.toString())).status];
+  }`,async url=>{
+    attempts.push(url);return {body:'',status:attempts.length===1?520:200};
+  });
+  assert.deepEqual(attempts,['https://api.example.org/media?a=1&b=2','https://backup.example.org/media?b=2']);
+  assert.deepEqual(result,['backup.example.org','2',200]);
 });

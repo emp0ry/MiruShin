@@ -64,11 +64,41 @@
     if (!hosts.includes(u.hostname)) throw Object.assign(new Error('host'),{host:u.hostname});
     return u.href;
   }
-  async function request(conf, url, signal) {
+  // Refresh a previously paired browser on its first missing hostname. An
+  // in-flight ping must never reinstall a disconnected or changed pairing.
+  let refresh, refreshAt=0;
+  async function checkedTarget(conf,url,signal) {
+    try { return checkedUrl(url,conf.hosts); }
+    catch (error) {
+      if (error.message!=='host') throw error;
+      const saved=current();
+      if (saved.origin!==conf.origin || saved.key!==conf.key) failure('cancel');
+      if (saved.hosts.includes(error.host)) return checkedUrl(url,saved.hosts);
+      if (!refresh && Date.now()>=refreshAt) {
+        refreshAt=Date.now()+30000;
+        refresh=documentRequest(conf,null).then(hosts=>{
+          const latest=current();
+          if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
+          if (JSON.stringify(latest.hosts)!==JSON.stringify(hosts))
+            localStorage.setItem(storage,JSON.stringify({...latest,hosts}));
+        }).finally(()=>{refresh=null;});
+      }
+      if (refresh) await refresh;
+      if (signal.aborted) failure('cancel');
+      const latest=current();
+      if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
+      return checkedUrl(url,latest.hosts);
+    }
+  }
+  async function request(conf, url, signal, method='GET', payload, moduleRequest=false) {
+    if (method!=='GET' && method!=='POST') failure('method');
+    if (method==='POST' && (typeof payload!=='string'||!payload||payload.length>4096)) failure('limit');
+    const destination=url===null ? null : await checkedTarget(conf,url,signal);
     const address = conf.origin+'/v1/sora';
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
     const body = JSON.stringify({time:Date.now(),nonce,...(url===null ? {action:'ping'} :
-      {action:'get',url:checkedUrl(url,conf.hosts)})});
+      {action:method==='POST'?'post':'get',url:destination,...(method==='POST'?{body:payload}:{})})});
+    if (enc.encode(body).byteLength>8192) failure('limit');
     const signature = await sign(conf.key,address+'\n'+body);
     const response = await fetch(address,{
       method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
@@ -89,6 +119,13 @@
     const data=JSON.parse(text+decoder.decode());
     if(!response.ok) {
       if(data?.error==='host' && url!==null) checkedUrl(url,[]);
+      // Modules may try an alternative document on 404 or upstream failure.
+      // Do not leak upstream error pages, client credentials or policy errors.
+      if (moduleRequest && data?.error==='upstream' && Number.isInteger(data.status) &&
+          (data.status===404 || (data.status>=500 && data.status<600))) {
+        return {body:'',status:data.status};
+      }
+      if (method==='POST' && data?.error==='format') failure('update');
       failure(data?.error || 'network');
     }
     if(url===null) {
@@ -117,7 +154,10 @@
     for (const job of active.values()) {
       if ((!id || job.id===id) && (!searchOnly || job.search)) job.stop('cancel');
     }
-    if(!id&&!searchOnly) for(const doc of documents) doc.abort();
+    if(!id&&!searchOnly) {
+      refreshAt=0;
+      for(const doc of documents) doc.abort();
+    }
   }
   // Keep a bounded FIFO. Queued searches have no VM, timer or copy of the key.
   function pump() {
@@ -143,13 +183,21 @@
         const timer=setTimeout(()=>stop('timeout'),30000);
         active.set(worker,{stop,id:cmd.id,search:cmd.action==='search',timer});
         worker.onerror=()=>stop('sandbox');
-        let calls=0, busy=false;
+        let calls=0, busy=false, lastFailure=0;
         worker.onmessage=async ({data})=>{
-          if (data.type==='done') return resolve(data.value);
+          if (data.type==='done') {
+            if (lastFailure && (data.value==null || data.value==='[]' || data.value==='' ||
+                (Array.isArray(data.value) && !data.value.length))) return stop(lastFailure===520?'upstream520':'upstream');
+            return resolve(data.value);
+          }
           if (data.type==='error') return stop(data.code==='method'?'method':'module');
           if (data.type!=='get' || busy || ++calls>12 || typeof data.url!=='string') return stop('module');
           busy=true;
-          try {worker.postMessage(await request(conf,data.url,abort.signal));}
+          try {
+            const result=await request(conf,data.url,abort.signal,data.method,data.body,true);
+            lastFailure=result.status>=400?result.status:0;
+            worker.postMessage(result);
+          }
           catch (e) {reject(e);}
           finally {busy=false;}
         };
@@ -164,7 +212,7 @@
     }
   }
   const errors = new Set(['files','fileSize','endpoint','host','pairing','clock','setup','offline','cancel','limit',
-    'network','upstream','module','method','url','busy','timeout','sandbox','redirect','type']);
+    'network','upstream','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
     cancel,
     status() {

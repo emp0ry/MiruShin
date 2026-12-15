@@ -10,13 +10,13 @@ self.onmessage = async ({data}) => {
     const module = await newQuickJSWASMModuleFromVariant(newVariant(variant, {
       wasmLocation:new URL('quickjs.wasm',import.meta.url).href,
     }));
-    const get = url => new Promise((resolve,reject) => {
+    const get = (url,method,body) => new Promise((resolve,reject) => {
       self.onmessage = ({data}) => {
         self.onmessage = null;
         if (data.error) reject(new Error('request'));
         else resolve(data);
       };
-      self.postMessage({type:'get',url});
+      self.postMessage({type:'get',url,method,body});
     });
     self.postMessage({type:'done',value:await run(module,data,get)});
   } catch (error) {

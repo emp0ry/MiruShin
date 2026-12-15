@@ -38,7 +38,7 @@ The module runs in a fresh QuickJS environment inside a browser worker. Sora doc
 
 Your Worker can see requested URLs and search terms. A module can share title data with allowed domains. Only install trusted modules and use public URLs free of credentials. Your Cloudflare account owns the usage and any charges. The browser stores the key locally, outside MiruShin backups. Requests use short-lived HMAC signatures. The Worker has no database and disables application logs by default.
 
-Public UTF-8 documents over HTTPS GET are supported, up to 2 MiB per response and 12 requests per operation. Native modules that require cookies, custom headers, POST, interactive challenges, redirects or browser DOM access need changes. Use final URLs. Video travels directly from the source and must satisfy the browser player’s format and CORS requirements. A successful preview verifies document access only.
+Public UTF-8 documents over HTTPS GET are supported, up to 2 MiB per response and 12 requests per operation. Native modules that require cookies, custom headers, interactive challenges, redirects or browser DOM access need changes. Use final URLs. Video travels directly from the source and must satisfy the browser player’s format and CORS requirements. A successful preview verifies document access only.
 
 **Connection failed** — check the address, matching secret, device clock and at least one valid allowed domain. The root URL is intentionally unavailable. Use the in-app connection test.
 
@@ -52,4 +52,14 @@ From this directory with Node.js 22 or later, run `npm ci`, `npm test` and `npx 
 
 Up to six modules run at once. Further requests wait in a queue. The 30-second timeout starts when the module starts running. If the queue fills up, wait for the current search to finish before retrying.
 
-If an error names a domain, check that you trust it before adding its exact hostname to `ALLOWED_HOSTS`. Deploy the change in Cloudflare and press **Test connection**. Adding a domain does not enable POST. If a module requires POST for search, use a compatible version that supports GET.
+If an error names a domain, check that you trust it before adding its exact hostname to `ALLOWED_HOSTS`. Deploy the change in Cloudflare and press **Test connection**.
+
+## Catalog POST
+
+POST is opt-in for each endpoint. Update your Worker before updating its settings. In Cloudflare, add the domain to `ALLOWED_HOSTS` and set the text variable `POST_RULES` to a JSON object. Deploy, then choose **Test and connect**. For example, a form accepting only a search term named `name` uses this setting.
+
+```json
+{"https://api.example.org/v1/search":"name"}
+```
+
+The entire URL must match, including the path and query string. Select `search` for the form fields `story`, `do=search`, `subaction=search`, `playlist` for a numeric `id`, or `series` for catalog episode and stream lookups. GraphQL endpoints take an object mapping `search` and/or `releaseAllSafe` to the lowercase SHA-256 hashes of explicitly reviewed query documents (trimmed UTF-8 with LF line endings). Only the expected variables are accepted. Never allow account or write operations. Removing the variable disables POST. The Worker limits bodies to 4096 characters and the signed envelope to 8192 bytes. Include these settings in your private deployment configuration if you redeploy from Git.

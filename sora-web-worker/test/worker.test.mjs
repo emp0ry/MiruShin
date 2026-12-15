@@ -61,3 +61,58 @@ test('returns bounded documents with fresh headers, never cookies, redirects or 
   mock.mock.mockImplementation(async()=>new Response('x'.repeat(2*1024*1024+1)));
   assert.equal((await get(target)).status,413);
 });
+
+test('public POST requires an exact route, expected fields and an allowed host',async t=>{
+  const url='https://api.example.org/index.php?do=search';
+  const rules={[url]:'search'};
+  const send=(endpoint,body,config=rules)=>worker.fetch(make({action:'post',url:endpoint,body},
+    {Authorization:'Bearer example',Cookie:'abc=example'}),{...env,POST_RULES:JSON.stringify(config)});
+  const network=t.mock.method(globalThis,'fetch',async(target,init)=>{
+    assert.equal(target,url);
+    assert.equal(init.method,'POST');
+    assert.equal(init.redirect,'manual');
+    assert.deepEqual(Object.keys(init.headers).sort(),['Accept','Content-Type']);
+    assert.match(init.headers['Content-Type'],/^application\/x-www-form-urlencoded/);
+    assert.equal(new URLSearchParams(init.body).get('story'),'Тест 1');
+    return new Response('ok');
+  });
+  const body='do=search&subaction=search&story='+encodeURIComponent('Тест 1');
+  assert.equal((await send(url,body)).status,200);
+  for(const args of [[url,body,{}],[url+'/other',body],[url,body+'&extra=x'],[url,body+'&story=x'],
+      [url,body.replace('do=search','do=edit')],[url,{}],[url,'x'.repeat(4097)],
+      ['https://other.example.org/',body,{'https://other.example.org/':'search'}]]){
+    assert.equal((await send(...args)).status,403);
+  }
+  assert.equal(network.mock.callCount(),1);
+});
+test('POST catalog query is pinned by its document hash and variables',async t=>{
+  const {createHash}=await import('node:crypto');
+  const url='https://api.example.org/graphql';
+  const query='query search($query: String!) { search(query:$query){ name } }';
+  const hash=createHash('sha256').update(query).digest('hex');
+  const config={...env,POST_RULES:{[url]:{search:hash}}};
+  const post=changes=>worker.fetch(make({action:'post',url,body:JSON.stringify({
+    operationName:'search',query,variables:{query:'Demo',type:'RELEASE'},...changes})}),config);
+  const network=t.mock.method(globalThis,'fetch',async(_,init)=>{
+    assert.equal(init.headers['Content-Type'],'application/json');
+    return Response.json({data:{}});
+  });
+  assert.equal((await post({})).status,200);
+  for(const change of [{query:query+' ' + 'query other { name }'},{variables:{other:'A'}},
+    {query:'mutation change { edit }'},{operationName:'other'},{extensions:{}}]) {
+    assert.equal((await post(change)).status,403);
+  }
+  assert.equal(network.mock.callCount(),1);
+});
+test('lookup forms require the exact catalog action',async()=>{
+  const {catalogPost}=await import('../src/catalog-post.mjs');
+  const url='https://api.example.org/data';
+  for(const [rule,valid,invalid] of [
+    ['name','name=Test','name='],['playlist','id=345','id=xyz'],
+    ['series','id=1&translator_id=2&action=get_episodes','id=1&translator_id=2&action=delete'],
+    ['series','id=1&translator_id=2&action=get_stream&episode=1&season=1','id=1&translator_id=2&action=get_stream'],
+  ]) {
+    assert.ok(await catalogPost({[url]:rule},url,valid));
+    assert.equal(await catalogPost({[url]:rule},url,invalid),undefined);
+  }
+});

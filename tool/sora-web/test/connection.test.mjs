@@ -54,7 +54,7 @@ test('client pairs with its own Worker, survives reload, and fails closed',async
   assert.deepEqual(JSON.parse(load().status()),paired.value);
   assert.equal((await load().call('get',{url:target})).value,'ok');
   assert.equal((await call('get',{url:'https://unlisted.example.org'})).error,'host');
-  assert.equal(requests.length,3);
+  assert.equal(requests.length,4);
   assert.equal(upstream.mock.callCount(),1);
   await call('disconnect');
   assert.equal(load().status(),'{}');
@@ -148,4 +148,33 @@ test('a full queue is bounded and cancelled jobs never start',async()=>{
   cancel();
   for(const result of await Promise.all(batch))assert.equal(result.error,'cancel');
   assert.equal(started.length,6);
+});
+
+test('stale host list refreshes once for concurrent searches and POST is owner-approved',async t=>{
+  const destination='https://api.example.org/search';
+  const settings={...env};
+  const network=t.mock.method(globalThis,'fetch',async(url,init)=>{
+    assert.equal(url,destination);assert.equal(init.method,'POST');
+    assert.equal(init.body,'name=Test');return new Response('ok');
+  });
+  let pings=0;
+  class Sandbox {
+    postMessage(data){
+      if(data.status) this.onmessage({data:{type:'done',value:data.body}});
+      else this.onmessage({data:{type:'get',url:destination,method:'POST',body:'name=Test'}});
+    }
+    terminate(){}
+  }
+  const {call}=browser(async(url,init)=>{
+    if(JSON.parse(init.body).action==='ping')pings++;
+    return worker.fetch(new Request(url,{...init,headers:{...init.headers,Origin:'https://mirushin.emp0ry.com'}}),settings);
+  },Sandbox)();
+  await call('connect',{origin,key});
+  settings.ALLOWED_HOSTS+=',api.example.org';
+  const run=()=>call('run',{action:'search'});
+  assert.equal((await run()).error,'post');
+  settings.POST_RULES={[destination]:'name'};
+  assert.deepEqual(await Promise.all([run(),run()]),[{value:'ok'},{value:'ok'}]);
+  assert.equal(network.mock.callCount(),2);
+  assert.equal(pings,2);
 });

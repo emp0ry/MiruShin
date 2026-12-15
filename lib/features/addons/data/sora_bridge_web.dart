@@ -43,8 +43,10 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
       'Add the source hostname to ALLOWED_HOSTS and reconnect. ($host)',
     'host' => 'Add the source hostname to ALLOWED_HOSTS and reconnect.',
     'url' => 'Sora Web requires a public HTTPS address.',
-    'method' =>
-      'This addon needs a request method other than GET. Sora Web supports GET only.',
+    'method' => 'This request method is not supported in Sora Web.',
+    'post' =>
+      'This POST request is not allowed by your Worker. Check POST_RULES.',
+    'update' => 'Update your Sora Worker to use POST requests.',
     'clock' => 'Check the clock on your device.',
     'offline' => 'Connect your Worker in Addons → Sora Web first.',
     'cancel' => 'Sora request cancelled.',
@@ -54,6 +56,8 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
     'sandbox' || 'module' => 'This module could not run in Sora Web.',
     'redirect' => 'Use the final HTTPS link without redirects.',
     'type' => 'The source returned an unsupported document type.',
+    'upstream520' =>
+      'The source returned HTTP 520 to your Worker. Try again later.',
     'upstream' => 'The Worker could not read the source.',
     _ => 'Could not reach your Worker. Check the address and deployment.',
   };
@@ -63,6 +67,9 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
       'host',
       'url',
       'method',
+      'upstream520',
+      'post',
+      'update',
       'offline',
       'setup',
       'pairing',

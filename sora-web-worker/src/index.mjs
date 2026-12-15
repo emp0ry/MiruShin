@@ -1,3 +1,5 @@
+import {catalogPost} from './catalog-post.mjs';
+
 // Stateless, owner-authenticated bridge for public Sora documents. No user
 // script, playback credentials or MiruShin account data belong on this server.
 const origin = 'https://mirushin.emp0ry.com';
@@ -74,19 +76,22 @@ async function handle(request, env) {
     const proof = hex(await crypto.subtle.sign('HMAC',key,utf8.encode('paired\n' + signature)));
     return reply({version:1,proof,hosts:[...hosts].filter(h=>permitted(h,hosts))});
   }
-  if (data.action !== 'get' || typeof data.url !== 'string' || data.url.length > 4096) return fail('format',400);
+  if (!['get','post'].includes(data.action) || typeof data.url !== 'string' || data.url.length > 4096) return fail('format',400);
   let url;
   try { url = new URL(data.url); } catch { return fail('url',400); }
   if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash ||
       !permitted(url.hostname,hosts)) return fail('host',403);
+  const post = data.action==='post' ? await catalogPost(env.POST_RULES,url.href,data.body) : null;
+  if (data.action==='post' && !post) return fail('post',403);
   // Never forward client headers, credentials or redirects. Restrict responses
   // to bounded UTF-8 documents. Requests for video or byte ranges are unsupported.
   const controller = new AbortController();
   const timer = setTimeout(()=>controller.abort(),15000);
   try {
     const upstream = await fetch(url.href,{
-      method:'GET', redirect:'manual', signal:controller.signal,
-      headers:{Accept:'application/json, text/html, text/plain, application/javascript, application/xml'},
+      method:post?'POST':'GET', redirect:'manual', signal:controller.signal,
+      ...(post ? {body:post.body} : {}),
+      headers:{...(post ? {'Content-Type':post.type} : {}),Accept:'application/json, text/html, text/plain, application/javascript, application/xml'},
     });
     if (upstream.status >= 300 && upstream.status < 400) return fail('redirect',422);
     if (!upstream.ok) return reply({error:'upstream',status:upstream.status},502);
