@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +29,7 @@ import '../application/sora_addons_provider.dart';
 import '../application/universal_addons.dart';
 import '../domain/addon_source_models.dart';
 import '../domain/sora_models.dart';
+import 'addon_artwork.dart';
 import 'addons_page.dart';
 import 'sora_message.dart';
 
@@ -979,7 +979,12 @@ class _ModuleCard extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    _SourceNetworkIcon(url: entry.iconUrl, size: 44),
+                    AddonIcon(
+                      url: entry.iconUrl,
+                      manifestUrl: entry.manifestUrl,
+                      name: entry.sourceName,
+                      size: 44,
+                    ),
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Column(
@@ -995,8 +1000,10 @@ class _ModuleCard extends StatelessWidget {
                             const SizedBox(height: AppSpacing.xs),
                             Row(
                               children: <Widget>[
-                                _SourceNetworkIcon(
+                                AddonIcon(
                                   url: entry.author.iconUrl,
+                                  manifestUrl: entry.manifestUrl,
+                                  name: entry.author.name,
                                   size: 18,
                                 ),
                                 const SizedBox(width: AppSpacing.xs),
@@ -1094,41 +1101,6 @@ class _ModuleInstallButton extends StatelessWidget {
       onPressed: installable ? onInstall : null,
       icon: const Icon(Icons.add_rounded, size: 18),
       label: Text(context.t('Add')),
-    );
-  }
-}
-
-class _SourceNetworkIcon extends StatelessWidget {
-  const _SourceNetworkIcon({required this.url, required this.size});
-
-  final String url;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final Widget fallback = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
-        borderRadius: AppRadius.all(AppRadius.md),
-      ),
-      child: Icon(Icons.extension_rounded, size: size * 0.48),
-    );
-    if (url.trim().isEmpty) {
-      return fallback;
-    }
-    return ClipRRect(
-      borderRadius: AppRadius.all(AppRadius.md),
-      child: CachedNetworkImage(
-        imageUrl: url,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        placeholder: (BuildContext context, String url) => fallback,
-        errorWidget: (BuildContext context, String url, Object error) =>
-            fallback,
-      ),
     );
   }
 }

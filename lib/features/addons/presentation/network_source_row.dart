@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,6 +18,7 @@ import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/media_identity.dart';
+import 'addon_artwork.dart';
 import 'source_selection_widgets.dart';
 
 typedef NetworkTitle = ({NetworkAddon addon, AddonMedia media, bool extended});
@@ -265,7 +267,12 @@ class _NetworkSourceRowState extends ConsumerState<NetworkSourceRow> {
       children: [
         AddonSearchHeader(
           name: addon.manifest.name,
-          iconUrl: '',
+          iconUrl: kIsWeb && !addon.allowLocal
+              ? webAddonIconUrl(
+                  addon.rawManifest['logo'],
+                  manifestUrl: addon.url.toString(),
+                )
+              : '',
           status: _query,
           onSearch: !canSearch
               ? null

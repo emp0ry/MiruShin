@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -42,6 +41,7 @@ import '../data/sora_bridge.dart';
 import '../domain/sora_models.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
+import 'addon_artwork.dart';
 import 'addon_catalog_page.dart';
 import 'legacy_warning.dart';
 import 'sora_message.dart';
@@ -92,7 +92,6 @@ class _InstalledAddon {
   String get description =>
       network?.manifest.description ?? legacy!.manifest.description;
   String get version => network?.manifest.version ?? legacy!.manifest.version;
-  String get icon => legacy?.manifest.iconUrl ?? '';
   String get author => network == null
       ? legacy!.manifest.author.name
       : (network!.rawManifest['author'] is String
@@ -579,10 +578,20 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
           children: [
             Row(
               children: [
-                if (network != null)
+                if (network != null && (!kIsWeb || network.allowLocal))
                   _GuardedAddonIcon(addon: network)
                 else
-                  _NetworkIcon(url: entry.icon, size: 40),
+                  AddonIcon(
+                    url: network == null
+                        ? entry.legacy!.manifest.iconUrl
+                        : webAddonIconUrl(
+                            network.rawManifest['logo'],
+                            manifestUrl: network.url.toString(),
+                          ),
+                    manifestUrl: entry.legacy?.manifestUrl,
+                    name: entry.name,
+                    size: 40,
+                  ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Semantics(
@@ -968,48 +977,13 @@ class _GuardedAddonIconState extends ConsumerState<_GuardedAddonIcon> {
     future: _image,
     builder: (context, snapshot) {
       final bytes = snapshot.data;
-      if (bytes == null) return const _NetworkIcon(url: '', size: 40);
+      if (bytes == null) return const AddonIcon(url: '', size: 40);
       return ClipRRect(
         borderRadius: AppRadius.all(AppRadius.md),
         child: Image.memory(bytes, width: 40, height: 40, fit: BoxFit.cover),
       );
     },
   );
-}
-
-class _NetworkIcon extends StatelessWidget {
-  const _NetworkIcon({required this.url, required this.size});
-
-  final String url;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final Widget fallback = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
-        borderRadius: AppRadius.all(AppRadius.md),
-      ),
-      child: Icon(Icons.extension_rounded, size: size * 0.48),
-    );
-    if (url.trim().isEmpty) {
-      return fallback;
-    }
-    return ClipRRect(
-      borderRadius: AppRadius.all(AppRadius.md),
-      child: CachedNetworkImage(
-        imageUrl: url,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        placeholder: (BuildContext context, String url) => fallback,
-        errorWidget: (BuildContext context, String url, Object error) =>
-            fallback,
-      ),
-    );
-  }
 }
 
 Future<bool> _confirmRemove(BuildContext context, String name) async {
@@ -1932,7 +1906,12 @@ class _PreviewCard extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              _NetworkIcon(url: manifest.iconUrl, size: 56),
+              AddonIcon(
+                url: manifest.iconUrl,
+                manifestUrl: preview.manifestUrl,
+                name: manifest.sourceName,
+                size: 56,
+              ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -1946,7 +1925,12 @@ class _PreviewCard extends StatelessWidget {
                     if (manifest.author.name.isNotEmpty)
                       Row(
                         children: <Widget>[
-                          _NetworkIcon(url: manifest.author.iconUrl, size: 22),
+                          AddonIcon(
+                            url: manifest.author.iconUrl,
+                            manifestUrl: preview.manifestUrl,
+                            name: manifest.author.name,
+                            size: 22,
+                          ),
                           const SizedBox(width: AppSpacing.xs),
                           Expanded(
                             child: Text(
