@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 
 import '../domain/player_models.dart';
 import 'player_engine.dart';
+import 'web_hls_session.dart';
 
 class VideoPlayerEngine extends PlayerEngine {
   VideoPlayerEngine({double? initialAspectRatio})
@@ -17,6 +18,8 @@ class VideoPlayerEngine extends PlayerEngine {
   final double? _initialAspectRatio;
   final ValueNotifier<PlayerEngineState> _state;
   VideoPlayerController? _controller;
+  WebHlsSession? _hls;
+  int _generation = 0;
   VoidCallback? _controllerListener;
   double _volume = 1;
   double _playbackSpeed = 1;
@@ -33,6 +36,8 @@ class VideoPlayerEngine extends PlayerEngine {
 
   @override
   Widget buildVideoSurface(BuildContext context) {
+    final hls = _hls;
+    if (hls != null) return hls.surface();
     final VideoPlayerController? controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
       return const SizedBox.shrink();
@@ -50,8 +55,9 @@ class VideoPlayerEngine extends PlayerEngine {
     bool autoplay = true,
   }) async {
     if (_disposed) return;
+    final generation = ++_generation;
     await _disposeControllerOnly();
-    if (_disposed) return;
+    if (_disposed || generation != _generation) return;
 
     _volume = _state.value.volume;
     _playbackSpeed = _state.value.playbackSpeed;
@@ -64,6 +70,22 @@ class VideoPlayerEngine extends PlayerEngine {
     );
 
     final Uri uri = Uri.parse(source.url);
+    if (uri.scheme == 'https' &&
+        _formatHint(source) == VideoFormat.hls &&
+        source.headers.isEmpty &&
+        await WebHlsSession.supported()) {
+      if (_disposed || generation != _generation) return;
+      final session = _hls = WebHlsSession(_applyValue);
+      await session.open(
+        source.url,
+        startAt: startAt,
+        autoplay: autoplay,
+        volume: _volume,
+        speed: _playbackSpeed,
+      );
+      return;
+    }
+    if (_disposed || generation != _generation) return;
     final VideoPlayerController controller = VideoPlayerController.networkUrl(
       uri,
       formatHint: _formatHint(source),
@@ -103,6 +125,9 @@ class VideoPlayerEngine extends PlayerEngine {
   @override
   Future<void> play() async {
     if (_disposed) return;
+    if (_hls != null) {
+      return _hls!.play();
+    }
     final VideoPlayerController? controller = _controller;
     if (controller == null) return;
     await controller.play();
@@ -112,6 +137,10 @@ class VideoPlayerEngine extends PlayerEngine {
   @override
   Future<void> pause() async {
     if (_disposed) return;
+    if (_hls != null) {
+      _hls!.video.pause();
+      return;
+    }
     final VideoPlayerController? controller = _controller;
     if (controller == null) return;
     await controller.pause();
@@ -121,6 +150,10 @@ class VideoPlayerEngine extends PlayerEngine {
   @override
   Future<void> seekTo(Duration position) async {
     if (_disposed) return;
+    if (_hls != null) {
+      _hls!.video.currentTime = position.inMilliseconds / 1000;
+      return;
+    }
     final VideoPlayerController? controller = _controller;
     if (controller == null) return;
     _setState(_state.value.copyWith(position: position));
@@ -132,6 +165,7 @@ class VideoPlayerEngine extends PlayerEngine {
   Future<void> setPlaybackSpeed(double speed) async {
     if (_disposed) return;
     _playbackSpeed = speed;
+    _hls?.video.playbackRate = speed;
     final VideoPlayerController? controller = _controller;
     if (controller != null && controller.value.isInitialized) {
       await controller.setPlaybackSpeed(speed);
@@ -143,6 +177,7 @@ class VideoPlayerEngine extends PlayerEngine {
   Future<void> setVolume(double volume) async {
     if (_disposed) return;
     _volume = volume.clamp(0.0, 1.0).toDouble();
+    _hls?.video.volume = _volume;
     final VideoPlayerController? controller = _controller;
     if (controller != null && controller.value.isInitialized) {
       await controller.setVolume(_volume);
@@ -163,7 +198,11 @@ class VideoPlayerEngine extends PlayerEngine {
     if (_disposed) return;
     final VideoPlayerController? controller = _controller;
     if (controller == null) return;
-    final VideoPlayerValue value = controller.value;
+    _applyValue(controller.value);
+  }
+
+  void _applyValue(VideoPlayerValue value) {
+    if (_disposed) return;
     final Size videoSize = value.size;
     final double aspectRatio = _effectiveAspectRatio(value.aspectRatio);
     final List<PlayerBufferedRange> buffered = value.buffered
@@ -184,6 +223,7 @@ class VideoPlayerEngine extends PlayerEngine {
         buffered: buffered,
         isInitialized: value.isInitialized,
         isPlaying: value.isPlaying,
+        isCompleted: value.isCompleted,
         isBuffering: value.isBuffering,
         hasVideoSurface: value.isInitialized,
         hasError: value.hasError,
@@ -198,6 +238,8 @@ class VideoPlayerEngine extends PlayerEngine {
   }
 
   Future<void> _disposeControllerOnly() async {
+    _hls?.dispose();
+    _hls = null;
     final VideoPlayerController? controller = _controller;
     final VoidCallback? listener = _controllerListener;
     _controller = null;
@@ -253,7 +295,7 @@ class VideoPlayerEngine extends PlayerEngine {
     if (source.streamType == StreamType.hls ||
         source.url.toLowerCase().contains('.m3u8')) {
       details.add(
-        'HLS support depends on the browser unless a separate HLS/MSE web player is added.',
+        'This browser could not play the HLS stream. Try a different quality or source.',
       );
     }
     return details.join('\n');

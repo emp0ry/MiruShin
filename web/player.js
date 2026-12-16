@@ -61,7 +61,49 @@
       return true;
     } catch (_) { return false; }
   }
+  // Chromium can advertise native HLS yet fail while parsing the first
+  // transport segments. Prefer MSE there. Keep native HLS on Apple devices.
+  let library;
+  async function prepareHls() {
+    const native=doc.createElement('video').canPlayType('application/vnd.apple.mpegurl');
+    if ((native && navigator.vendor.startsWith('Apple')) || !window.MediaSource) return false;
+    if (!library) {
+      library=new Promise(resolve=>{
+        const script=doc.createElement('script');
+        const timer=setTimeout(()=>resolve(false),5000);
+        const finish=ok=>{clearTimeout(timer);resolve(ok);};
+        script.onload=()=>finish(!!window.Hls?.isSupported());
+        script.onerror=()=>finish(false);
+        // The pinned media_kit package ships this asset in the app bundle.
+        script.src=new URL('assets/packages/media_kit/assets/web/hls1.4.10.js',doc.baseURI).href;
+        doc.head.appendChild(script);
+      });
+    }
+    const supported=await library;
+    if (!supported) library=null;
+    return supported;
+  }
+  function attachHls(element,src,failed) {
+    const hls=new window.Hls({enableWorker:false,maxBufferLength:20,maxMaxBufferLength:45});
+    let ready=false;
+    hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{ready=true;});
+    hls.on(window.Hls.Events.ERROR,(_,error)=>{
+      if (!error.fatal) return;
+      // A native video element can sometimes load a non-CORS playlist.
+      if (!ready && error.details==='manifestLoadError' &&
+          !error.response?.code && element.canPlayType('application/vnd.apple.mpegurl')) {
+        hls.destroy();
+        element.src=src;
+        return;
+      }
+      failed();
+    });
+    hls.attachMedia(element);
+    hls.loadSource(src);
+    return hls;
+  }
   window.miruPlayer = Object.freeze({
+    prepareHls, attachHls,
     active, setFullscreen, supportsPip, togglePip,
     subscribe(listener) { listeners.add(listener); },
     unsubscribe(listener) { listeners.delete(listener); },

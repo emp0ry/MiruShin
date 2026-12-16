@@ -87,3 +87,26 @@ test('stream resolution reuses a shared playlist and preserves earlier results a
     assert.equal(result.length,11);
   }
 });
+
+test('only verified repeat player POSTs get a separate bounded stream budget',async()=>{
+  const cmd={action:'streams',args:[],base:'https://api.example.org/',search:'',
+    script:`async function extractStreamUrl(){
+      let count=0;
+      for(let i=0;i<13;i++){
+        await fetchv2('/video/'+i);
+        const r=await fetchv2('/lookup',{method:'POST',body:'value='+i});
+        if(r.ok)count++;
+      }
+      const other=await fetchv2('/different',{method:'POST',body:'value=0'});
+      return [count,other.status];
+    }`};
+  for(const verified of [true,false]){
+    let requests=0;
+    const result=await run(wasm,cmd,async(url,method)=>{
+      requests++;
+      return {body:'{}',status:200,player:verified && method==='POST'};
+    });
+    assert.deepEqual(result,[verified?12:6,429]);
+    assert.equal(requests,verified?24:12);
+  }
+});

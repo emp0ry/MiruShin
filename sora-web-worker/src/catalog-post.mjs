@@ -8,7 +8,7 @@ const id = value => typeof value === 'string' && /^[0-9]{1,12}$/.test(value);
 const exact = (obj,keys) => plain(obj) && Object.keys(obj).length===keys.length &&
   keys.every(k=>Object.hasOwn(obj,k));
 
-function form(rule,raw) {
+function form(rule,raw,url) {
   const params = new URLSearchParams(raw);
   const fields = Object.fromEntries(params);
   if ([...params].length!==Object.keys(fields).length) return false;
@@ -18,6 +18,19 @@ function form(rule,raw) {
         fields.subaction==='search' && text(fields.story);
     case 'name':
       return exact(fields,['name']) && text(fields.name);
+    case 'signedPlayer': {
+      // Read-only player lookup. Only the host that issued the public form
+      // can receive it. No referring URL, custom metadata or extra fields.
+      const names=['d','d_sign','pd','pd_sign','ref','ref_sign','bad_user',
+        'cdn_is_working','type','hash','id','info'];
+      if (!exact(fields,names)) return false;
+      const host=new URL(url).hostname;
+      return fields.d===host && fields.pd===host && fields.ref==='' &&
+        ['d_sign','pd_sign','ref_sign'].every(k=>/^[a-f0-9]{64}:[0-9]{10}$/.test(fields[k])) &&
+        fields.bad_user==='false' && fields.cdn_is_working==='true' &&
+        ['seria','video'].includes(fields.type) && /^[a-f0-9]{32}$/.test(fields.hash) &&
+        id(fields.id) && fields.info==='{}';
+    }
     case 'playlist':
       return exact(fields,['id']) && id(fields.id);
     case 'series': {
@@ -57,7 +70,9 @@ export async function catalogPost(rules,url,raw) {
     if (!plain(routes) || !Object.hasOwn(routes,url)) return;
     const rule=routes[url];
     if (plain(rule)) return await catalogQuery(rule,raw);
-    if (form(rule,raw)) return {type:formType,body:new URLSearchParams(raw).toString()};
+    if (form(rule,raw,url)) return {
+      type:formType,body:new URLSearchParams(raw).toString(),player:rule==='signedPlayer',
+    };
   } catch {
     // Invalid payload or configuration. No network request is made.
   }

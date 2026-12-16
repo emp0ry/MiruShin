@@ -130,13 +130,53 @@
     } finally { await reader.cancel().catch(()=>{}); }
     let data;
     try {data=JSON.parse(body);} catch {failure('direct');}
-    // Only media explicitly supplied by this response may drop native-only
-    // User-Agent / Referer hints. Do not trust an arbitrary module's output.
-    for (const value of Object.values(data?.sources || {})) {
-      if (typeof value==='string' && /^https:\/\//.test(value) &&
-          value.length<=4096 && stream.media.size<128) stream.media.add(value);
-    }
+    collectMedia(stream,data);
     return {body,status:res.status};
+  }
+  // Only response-backed URLs may discard native Referer and User-Agent
+  // hints. A module cannot grant that permission in its own result.
+  function collectMedia(stream,doc) {
+    for (const group of [doc?.sources,doc?.qualities]) {
+      if (!group || typeof group!=='object') continue;
+      for (const value of Object.values(group).slice(0,128)) {
+        if (typeof value==='string' && /^https:\/\//.test(value) &&
+            value.length<=4096 && stream.media.size<128) stream.media.add(value);
+      }
+    }
+  }
+  function collectPlayerLinks(stream,doc) {
+    if (!doc?.links || typeof doc.links!=='object') return;
+    for (const group of Object.values(doc.links).slice(0,128)) {
+      const src=Array.isArray(group) && group[0]?.src;
+      if (typeof src==='string' && src.length<=5500 && stream.links.size<128)
+        stream.links.add(src.replace(/=+$/,''));
+    }
+  }
+  // Match a module's proposed HLS URL to the exact wire representation in
+  // this operation's signed form response. Never invent or fetch a media URL.
+  function confirmPlayerMedia(stream,result) {
+    if (!stream?.links.size) return;
+    if (typeof result==='string') {
+      try {result=JSON.parse(result);} catch {return;}
+    }
+    const entries=result?.streams ?? result;
+    if (!Array.isArray(entries)) return;
+    for (const item of entries.slice(0,128)) {
+      for (const key of ['streamUrl','url4k','url2k','url1080','url720','url480','url360','url240','url144']) {
+        const value=item?.[key];
+        if (typeof value!=='string' || value.length>4096 ||
+            !/^https:\/\/[!-~]+\.m3u8$/.test(value) || value.includes('?')) continue;
+        try {
+          if (checkedUrl(value,[new URL(value).hostname])!==value) continue;
+        } catch {continue;}
+        // The player rotates letters in the base64 alphabet by eight.
+        const wire=btoa(value).replace(/=+$/,'').replace(/[A-Za-z]/g,c=>{
+          const n=c.charCodeAt(0), base=n>90?97:65;
+          return String.fromCharCode(base+(n-base+8)%26);
+        });
+        if (stream.links.has(wire) && stream.media.size<128) stream.media.add(value);
+      }
+    }
   }
   async function request(conf, url, signal, method='GET', payload, moduleRequest=false, stream) {
     if (method!=='GET' && method!=='POST') failure('method');
@@ -189,6 +229,18 @@
       return data.hosts;
     }
     if(typeof data.body!=='string'||data.body.length>2097152) failure('response');
+    if (stream && data.status===200) {
+      const player=method==='POST' && data.player===true;
+      if (method==='GET' || player) {
+        let doc;
+        try {doc=JSON.parse(data.body);} catch { /* An HTML document has no media fields. */ }
+        if (player) {
+          collectPlayerLinks(stream,doc);
+          return {body:data.body,status:data.status,player:true};
+        }
+        collectMedia(stream,doc);
+      }
+    }
     return {body:data.body,status:data.status};
   }
   async function documentRequest(conf,url) {
@@ -258,13 +310,14 @@
         const timer=setTimeout(()=>stop('timeout'),remaining);
         active.set(worker,{stop,id:cmd.id,search:cmd.action==='search',timer});
         worker.onerror=()=>stop('sandbox');
-        const stream=cmd.action==='streams'?{id:cmd.id,media:new Set()}:null;
+        const stream=cmd.action==='streams'?{id:cmd.id,media:new Set(),links:new Set()}:null;
         const deniedPosts=new Set();
-        let calls=0, busy=false, lastFailure=0;
+        let calls=0, playerUrl, lookups=0, busy=false, lastFailure=0;
         worker.onmessage=async ({data})=>{
           if (data.type==='done') {
             if (lastFailure && (data.value==null || data.value==='[]' || data.value==='' ||
                 (Array.isArray(data.value) && !data.value.length))) return stop(lastFailure===520?'upstream520':'upstream');
+            confirmPlayerMedia(stream,data.value);
             return resolve({value:data.value,media:stream?.media.size?[...stream.media]:undefined});
           }
           if (data.type==='error') return stop(data.code==='method'?'method':'module');
@@ -273,10 +326,21 @@
             worker.postMessage({body:'',status:403});
             return;
           }
-          if (++calls>12) return stop('module');
+          // Only repeat POSTs to an endpoint already confirmed by our
+          // paired Worker qualify for the separate player budget.
+          const lookup=stream && data.method==='POST' && data.url===playerUrl;
+          if (lookup ? ++lookups>12 : ++calls>12) {
+            worker.postMessage({body:'',status:429});
+            return;
+          }
           busy=true;
           try {
             const result=await request(conf,data.url,abort.signal,data.method,data.body,true,stream);
+            if (!playerUrl && stream && result.player===true) {
+              playerUrl=data.url;
+              calls--;
+              lookups++;
+            }
             lastFailure=result.status>=400?result.status:0;
             worker.postMessage(result);
           }

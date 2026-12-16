@@ -116,3 +116,33 @@ test('lookup forms require the exact catalog action',async()=>{
     assert.equal(await catalogPost({[url]:rule},url,invalid),undefined);
   }
 });
+
+test('signed player forms are opt-in, origin-bound and have no extensible fields',async t=>{
+  const url='https://api.example.org/lookup';
+  const sig='a'.repeat(64)+':1800000000';
+  const data={d:'api.example.org',d_sign:sig,pd:'api.example.org',pd_sign:sig,
+    ref:'',ref_sign:sig,bad_user:'false',cdn_is_working:'true',type:'seria',
+    hash:'b'.repeat(32),id:'789',info:'{}'};
+  const send=(changes={},dest=url,rule='signedPlayer',extra='')=>worker.fetch(
+    make({action:'post',url:dest,body:new URLSearchParams({...data,...changes}).toString()+extra}),
+    {...env,POST_RULES:{[url]:rule}});
+  const network=t.mock.method(globalThis,'fetch',async(target,init)=>{
+    assert.equal(target,url);
+    assert.equal(init.method,'POST');
+    assert.equal(init.redirect,'manual');
+    assert.deepEqual(Object.keys(init.headers).sort(),['Accept','Content-Type']);
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(init.body)),data);
+    return Response.json({links:{}});
+  });
+  for(const changes of [{d:'other.example.org'},{pd:'localhost'},{ref:'https://example.org'},
+    {ref_sign:'junk'},{info:'{"x":1}'},{id:'1&x=1'},{type:'write'},{hash:'x'},
+    {action:'get'},{bad_user:'true'},{cdn_is_working:'0'}]){
+    assert.equal((await send(changes)).status,403);
+  }
+  assert.equal((await send({},url+'?test')).status,403);
+  assert.equal((await send({},url,'search')).status,403);
+  assert.equal((await send({},url,'signedPlayer','&id=789')).status,403);
+  assert.equal(network.mock.callCount(),0);
+  assert.equal((await (await send()).json()).player,true);
+  assert.equal(network.mock.callCount(),1);
+});

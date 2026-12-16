@@ -111,7 +111,7 @@ export async function run(module, command, get) {
     // Several voices can share one playlist. Reuse successful GETs only
     // inside a single stream resolution, with separate CPU and I/O bounds.
     const cache=new Map();
-    let requests=0, cachedBytes=0;
+    let requests=0, cachedBytes=0, playerUrl, lookups=0;
     const steps=action==='streams'?48:12;
     for(let i=0;i<=steps;i++){
       const jobs=rt.executePendingJobs(8192);
@@ -131,7 +131,14 @@ export async function run(module, command, get) {
       if (!result) {
         // A stream module may still return the choices it already collected.
         // Refuse further I/O, but let its optional player loop finish.
-        result=++requests>12 ? {status:429,body:''} : await get(url.href,data.method,data.body);
+        const playerPost=action==='streams' && data.method==='POST';
+        const limited=playerPost && url.href===playerUrl ? ++lookups>12 : ++requests>12;
+        result=limited ? {status:429,body:''} : await get(url.href,data.method,data.body);
+        if (!playerUrl && playerPost && result.player===true) {
+          playerUrl=url.href;
+          requests--;
+          lookups++;
+        }
         if (reuse && result.status===200 && typeof result.body==='string' &&
             cachedBytes+result.body.length<=2097152) {
           cachedBytes+=result.body.length;
@@ -139,7 +146,7 @@ export async function run(module, command, get) {
         }
       }
       deadline=Date.now()+850;
-      evaluate('__resolve('+data.id+','+JSON.stringify(result)+')');
+      evaluate('__resolve('+data.id+','+JSON.stringify({body:result.body,status:result.status})+')');
     }
   } finally { vm.dispose(); }
 }

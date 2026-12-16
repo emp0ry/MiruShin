@@ -94,3 +94,57 @@ test('picture in picture can only toggle a ready and eligible video', async () =
   assert.equal(await player.togglePip(), true);
   assert.equal(document.pictureInPictureElement, null);
 });
+
+function hlsFixture(vendor) {
+  const scripts=[];
+  const document=Object.assign(new EventTarget(),{
+    baseURI:'https://mirushin.emp0ry.com/app/',
+    head:{appendChild:s=>scripts.push(s)},
+    createElement:kind=>kind==='video'?{canPlayType:()=>'maybe'}:{},
+  });
+  class Hls {
+    static isSupported(){return true;}
+    static Events={MANIFEST_PARSED:'parsed',ERROR:'error'};
+    listeners={};
+    on(type,listener){this.listeners[type]=listener;}
+    attachMedia(video){this.video=video;}
+    loadSource(url){this.url=url;}
+    destroy(){this.destroyed=true;}
+  }
+  const window={MediaSource:class {},Hls};
+  vm.runInNewContext(script,{window,document,navigator:{vendor},URL,setTimeout,clearTimeout});
+  return {scripts,player:window.miruPlayer};
+}
+
+test('WebKit keeps native HLS, other MSE browsers lazy-load one local script',async()=>{
+  const apple=hlsFixture('Apple Computer, Inc.');
+  assert.equal(await apple.player.prepareHls(),false);
+  assert.equal(apple.scripts.length,0);
+  const {player,scripts}=hlsFixture('Google Inc.');
+  const first=player.prepareHls();
+  const second=player.prepareHls();
+  assert.equal(scripts.length,1);
+  assert.equal(scripts[0].src,'https://mirushin.emp0ry.com/app/assets/packages/media_kit/assets/web/hls1.4.10.js');
+  scripts[0].onload();
+  assert.equal(await first,true);
+  assert.equal(await second,true);
+});
+
+test('only a failed manifest network read can fall back to native HLS',()=>{
+  const {player}=hlsFixture('Google Inc.');
+  const url='https://media.example.org/playlist.m3u8';
+  let failures=0;
+  for(const parsed of [false,true]){
+    const video={canPlayType:()=>'maybe'};
+    const hls=player.attachHls(video,url,()=>failures++);
+    assert.equal(hls.video,video);
+    assert.equal(hls.url,url);
+    if(parsed) hls.listeners.parsed();
+    hls.listeners.error(null,{fatal:false});
+    assert.equal(video.src,undefined);
+    hls.listeners.error(null,{fatal:true,details:'manifestLoadError',response:{code:0}});
+    assert.equal(video.src,parsed?undefined:url);
+    assert.equal(!!hls.destroyed,!parsed);
+  }
+  assert.equal(failures,1);
+});

@@ -99,7 +99,8 @@ async function handle(request, env) {
     if (!/^(?:text\/(?:plain|html|javascript|xml|json)|application\/(?:json|javascript|xml|[a-z0-9.-]+\+json))$/.test(type)) {
       return fail('type',415);
     }
-    try { return reply({body:await limited(upstream,maxBytes),status:upstream.status}); }
+    try { return reply({body:await limited(upstream,maxBytes),status:upstream.status,
+      ...(post?.player ? {player:true} : {})}); }
     catch { return fail('limit',413); }
   } catch { return fail('upstream',502); }
   finally { clearTimeout(timer);controller.abort(); }

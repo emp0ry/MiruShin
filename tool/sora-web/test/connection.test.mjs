@@ -18,7 +18,7 @@ function browser(network,Worker) {
     runInNewContext(client,{
       window,Worker,document:{baseURI:"https://mirushin.emp0ry.com/app/"},localStorage:{
         getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k),
-      },URL,Date,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
+      },URL,Date,btoa,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
     });
     const call=async (op,cmd={})=>JSON.parse(await window.miruSora.call(op,JSON.stringify(cmd)));
     return {call,cancel:window.miruSora.cancel,status:()=>window.miruSora.status()};
@@ -66,7 +66,7 @@ test('unsigned success response never establishes a connection',async()=>{
   assert.equal(status(),'{}');
 });
 
-async function pool(direct) {
+async function pool(direct,settings=env) {
   const started=[],running=new Set();
   class Sandbox {
     postMessage(cmd) {
@@ -81,7 +81,7 @@ async function pool(direct) {
   }
   const page=browser(async(url,init)=>direct && url!==origin+'/v1/sora'?direct(url,init):worker.fetch(new Request(url,{
     ...init,headers:{...init.headers,Origin:'https://mirushin.emp0ry.com'},
-  }),env),Sandbox)();
+  }),settings),Sandbox)();
   assert.ok((await page.call('connect',{origin,key})).value);
   const run=(id,action='search')=>page.call('run',{id:String(id),action});
   return {...page,started,running,run};
@@ -273,4 +273,52 @@ test('direct stream lookup rejects opaque, HTML and oversized browser responses'
     assert.equal((await call('allowDirect',{id:'video',host:first.directHost})).value,true);
     assert.deepEqual(await lookup(),{error});
   }
+});
+
+test('only signed response matches can relax native media hints, scoped to one playback',async t=>{
+  const url='https://api.example.org/lookup';
+  const settings={...env,ALLOWED_HOSTS:'api.example.org',POST_RULES:{[url]:'signedPlayer'}};
+  const sig='a'.repeat(64)+':1800000000';
+  const form=new URLSearchParams({d:'api.example.org',d_sign:sig,pd:'api.example.org',pd_sign:sig,
+    ref:'',ref_sign:sig,bad_user:'false',cdn_is_working:'true',type:'seria',
+    hash:'b'.repeat(32),id:'789',info:'{}'}).toString();
+  const media='https://video.example.org/a.m3u8';
+  const value=JSON.stringify({streams:[{url720:media,url480:media.replace('a.m3u8','b.m3u8')}]});
+  const network=t.mock.method(globalThis,'fetch',async()=>Response.json({
+    links:{720:[{src:'iPZ0kPU6Tg92iEZtjg5tmONbkOftTu9gHg9pTu0hlBo='}]},player:true,
+  }));
+  const {run,running}=await pool(null,settings);
+  const result=run('one','streams');
+  const vm=[...running][0];
+  for(let i=0;i<12;i++){
+    await vm.onmessage({data:{type:'get',url:url+'/'+i,method:'GET'}});
+    await vm.onmessage({data:{type:'get',url,method:'POST',body:form}});
+    assert.equal(vm.cmd.status,200);
+  }
+  for(const path of [url,url+'/other']){
+    await vm.onmessage({data:{type:'get',url:path,method:'POST',body:form}});
+    assert.equal(vm.cmd.status,429);
+  }
+  assert.equal(network.mock.callCount(),24);
+  await vm.onmessage({data:{type:'done',value}});
+  assert.deepEqual(await result,{value,media:[media]});
+  const next=run('one','streams');
+  const second=[...running][0];
+  await second.onmessage({data:{type:'get',url,method:'GET'}});
+  await second.onmessage({data:{type:'done',value}});
+  assert.deepEqual(await next,{value});
+});
+
+test('a denied optional POST preserves prior HTTPS playlist choices',async t=>{
+  const media='https://video.example.org/episode.mp4';
+  const network=t.mock.method(globalThis,'fetch',async()=>Response.json({qualities:{high:media}}));
+  const {run,running}=await pool();
+  const result=run('one','streams');
+  const vm=[...running][0];
+  await vm.onmessage({data:{type:'get',url:target,method:'GET'}});
+  await vm.onmessage({data:{type:'get',url:target,method:'POST',body:'foo=1'}});
+  assert.equal(vm.cmd.status,403);
+  await vm.onmessage({data:{type:'done',value:'ok'}});
+  assert.deepEqual(await result,{value:'ok',media:[media]});
+  assert.equal(network.mock.callCount(),1);
 });
