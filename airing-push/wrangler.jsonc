@@ -1,0 +1,15 @@
+{
+  "name": "mirushin-airing-push",
+  "main": "index.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "durable_objects": {
+    "bindings": [{ "name": "SCHEDULE", "class_name": "AiringSchedule" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AiringSchedule"] }],
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "42017", "simple": { "limit": 30, "period": 60 } }
+  ]
+}

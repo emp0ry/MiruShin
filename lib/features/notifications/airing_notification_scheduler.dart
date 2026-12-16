@@ -9,7 +9,6 @@ import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../app/app_routes.dart';
-import '../../core/content/content_safety_policy.dart';
 import '../../core/utils/serial_async_executor.dart';
 import '../../shared/models/anilist_models.dart';
 import 'airing_notification_scope.dart';
@@ -55,19 +54,7 @@ class AiringNotificationScheduler {
         };
         final desired = <int>{};
         var failed = false;
-        final entries =
-            folders
-                .expand((folder) => folder.entries)
-                // A notification may outlive the account, session and age
-                // signal. Never put opt-in metadata on the lock screen.
-                .where(
-                  (entry) => const ContentSafetyPolicy(
-                    showMature: false,
-                  ).allowsRecommendation(entry.mediaItem),
-                )
-                .where((entry) => _shouldSchedule(entry, now, scope: scope))
-                .toList()
-              ..sort((a, b) => a.airingAt!.compareTo(b.airingAt!));
+        final entries = upcomingAirings(folders, now, scope);
         // iOS retains a limited number of pending requests. Keep the soonest ones.
         final upcoming = Platform.isIOS ? entries.take(60) : entries;
         for (final entry in upcoming) {
@@ -108,18 +95,6 @@ class AiringNotificationScheduler {
     } on Object catch (error) {
       debugPrint('Unable to clear airing notifications: $error');
     }
-  }
-
-  static bool _shouldSchedule(
-    AniListAnimeListEntry entry,
-    DateTime now, {
-    required AiringNotificationScope scope,
-  }) {
-    final DateTime? airingAt = entry.airingAt;
-    final int? nextEpisode = entry.nextEpisode;
-    if (airingAt == null || nextEpisode == null) return false;
-    if (!airingAt.isAfter(now.add(const Duration(minutes: 1)))) return false;
-    return scope.includesStatus(entry.status);
   }
 
   static Future<void> _scheduleEntry(

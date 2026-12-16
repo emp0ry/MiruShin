@@ -38,6 +38,7 @@ import '../../metadata/application/metadata_cache_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../notifications/airing_notification_scope.dart';
+import '../../notifications/web_airing.dart';
 import '../../player/application/player_settings.dart';
 import '../../player/domain/player_models.dart';
 import '../../settings/application/settings_state.dart';
@@ -982,9 +983,9 @@ class _ProfileAniListSettingsPageState
 
   AniListUserSettings? _draft;
   Timer? _saveDebounce;
-  bool _hydrated = false;
-  bool _autoTrackProgress = false;
-  AniListLibraryDefaultPage _defaultPage = AniListLibraryDefaultPage.all;
+  AniListUserSettings? _hydrated;
+  int? _viewer;
+  int _savesInFlight = 0;
 
   @override
   void dispose() {
@@ -1008,12 +1009,19 @@ class _ProfileAniListSettingsPageState
     final PlayerSettings playerSettings =
         ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
 
-    if (!_hydrated && asyncSettings.hasValue) {
-      _hydrate(
-        asyncSettings.requireValue,
-        playerSettings,
-        settings.anilistLibraryDefaultPage,
-      );
+    if (_viewer != settings.anilistViewerId) {
+      _saveDebounce?.cancel();
+      _viewer = settings.anilistViewerId;
+      _hydrated = _draft = null;
+    }
+    // Follow changes restored by MiruShin ID without overwriting edits
+    // that are still being typed or saved.
+    final current = asyncSettings.asData?.value;
+    if (current != null &&
+        !identical(_hydrated, current) &&
+        _saveDebounce?.isActive != true &&
+        _savesInFlight == 0) {
+      _hydrate(current);
     }
 
     return _ProfileSubpage(
@@ -1142,6 +1150,9 @@ class _ProfileAniListSettingsPageState
                         );
                       },
                     ),
+                  ),
+                  webAiringSetting(
+                    draft.airingNotifications && value.airingNotifications,
                   ),
                   SettingsRow(
                     title: 'Airing Notification Scope',
@@ -1342,9 +1353,8 @@ class _ProfileAniListSettingsPageState
                       'Mark an episode watched at 85% and sync it to your connected trackers.',
                     ),
                     trailing: CompactSwitch(
-                      value: _autoTrackProgress,
+                      value: playerSettings.autoAnilistSync,
                       onChanged: (bool value) {
-                        setState(() => _autoTrackProgress = value);
                         unawaited(
                           ref
                               .read(playerSettingsProvider.notifier)
@@ -1359,7 +1369,7 @@ class _ProfileAniListSettingsPageState
                       'Opened first when that AniList folder has entries.',
                     ),
                     trailing: DropdownButton<AniListLibraryDefaultPage>(
-                      value: _defaultPage,
+                      value: settings.anilistLibraryDefaultPage,
                       items: AniListLibraryDefaultPage.values
                           .map(
                             (AniListLibraryDefaultPage page) =>
@@ -1371,7 +1381,6 @@ class _ProfileAniListSettingsPageState
                           .toList(growable: false),
                       onChanged: (AniListLibraryDefaultPage? value) {
                         if (value == null) return;
-                        setState(() => _defaultPage = value);
                         ref
                             .read(settingsProvider.notifier)
                             .setAniListLibraryDefaultPage(value);
@@ -1390,15 +1399,8 @@ class _ProfileAniListSettingsPageState
     );
   }
 
-  void _hydrate(
-    AniListUserSettings settings,
-    PlayerSettings playerSettings,
-    AniListLibraryDefaultPage defaultPage,
-  ) {
-    _hydrated = true;
-    _draft = settings;
-    _autoTrackProgress = playerSettings.autoAnilistSync;
-    _defaultPage = defaultPage;
+  void _hydrate(AniListUserSettings settings) {
+    _hydrated = _draft = settings;
     final List<String> scores = settings.advancedScores;
     for (int index = 0; index < _advancedScoreControllers.length; index += 1) {
       _advancedScoreControllers[index].text = index < scores.length
@@ -1469,16 +1471,20 @@ class _ProfileAniListSettingsPageState
       previous,
       draft,
     );
+    final viewer = _viewer;
+    _savesInFlight++;
     try {
       final AniListUserSettings saved = await ref
           .read(aniListUserSettingsProvider.notifier)
           .save(draft);
-      _draft = saved;
+      if (!mounted || _viewer != viewer) return;
+      if (identical(_draft, draft)) _draft = saved;
       await _invalidateAniListScope(ref);
       if (notificationScheduleChanged) {
         await _resyncAiringNotifications(saved);
       }
     } catch (_) {
+      if (!mounted || _viewer != viewer) return;
       if (notificationScheduleChanged) {
         invalidateAniListLibraryProviders(ref.invalidate);
         try {
@@ -1487,6 +1493,9 @@ class _ProfileAniListSettingsPageState
           // The next library refresh will retry notification scheduling.
         }
       }
+    } finally {
+      _savesInFlight--;
+      if (mounted) setState(() {});
     }
   }
 

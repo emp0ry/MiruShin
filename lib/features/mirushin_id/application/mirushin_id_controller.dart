@@ -81,6 +81,7 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
         previous?.anilistTitleLanguage != next.anilistTitleLanguage ||
         previous?.anilistLibraryDefaultPage != next.anilistLibraryDefaultPage) {
       controller.portableChanged();
+      controller.viewsChanged();
     }
     if (previous != null &&
         !portableSettingsEqual(
@@ -536,7 +537,11 @@ class MirushinIdController extends ChangeNotifier {
     }
   }
 
-  Future<void> _syncPortable(String owner, int epoch) async {
+  Future<void> _syncPortable(
+    String owner,
+    int epoch, {
+    required bool hasScopedAniList,
+  }) async {
     final j = _journal;
     final prefs = _preferences;
     bool valid() =>
@@ -624,6 +629,11 @@ class MirushinIdController extends ChangeNotifier {
             !before.containsKey(k) ||
             current[k] != before[k] ||
             current[k] == e.value) {
+          continue;
+        }
+        // The legacy portable document is shared across trackers. Never
+        // let its copy overwrite a per-account value during the same sync.
+        if (hasScopedAniList && (k == 'titleLanguage' || k == 'libraryPage')) {
           continue;
         }
         if (k == 'language') {
@@ -795,7 +805,13 @@ class MirushinIdController extends ChangeNotifier {
     final prefs = _preferences;
     final scope = workspace?.call();
     final views = viewsEnabled && prefs != null && scope != null
-        ? LibraryViewSettings(prefs, owner, scope, openTabs?.call() ?? {})
+        ? LibraryViewSettings(
+            prefs,
+            owner,
+            scope,
+            openTabs?.call() ?? {},
+            includeAniList: true,
+          )
         : null;
     ViewValues initial = {};
     if (views != null) {
@@ -818,7 +834,14 @@ class MirushinIdController extends ChangeNotifier {
     if (!syncEnabled || snapshot['settings_enabled'] != true) return;
 
     if (portableEnabled && snapshot['portable_enabled'] == true) {
-      await _syncPortable(owner, epoch);
+      await _syncPortable(
+        owner,
+        epoch,
+        hasScopedAniList:
+            views != null &&
+            snapshot['anilist_views'] == 1 &&
+            scope!.startsWith('anilist:'),
+      );
       if (_disposed || user?.id != owner || epoch != _syncEpoch) return;
     }
     var remote = Map<String, Object?>.from(snapshot['settings'] as Map);
@@ -840,6 +863,9 @@ class MirushinIdController extends ChangeNotifier {
     final savedViews = cache?['viewBaseline'];
     final viewBaseline = savedViews is Map ? ViewValues.from(savedViews) : null;
     var cloud = snapshot['view_settings'];
+    if (snapshot['anilist_views'] != 1 && views != null) {
+      initial.removeWhere((k, _) => views.aniField(k) != null);
+    }
     if (views != null &&
         viewBaseline != null &&
         cloud is Map &&
@@ -888,6 +914,17 @@ class MirushinIdController extends ChangeNotifier {
           // A user edit while the request was in flight wins on the next pass.
           if (views.readField(key) != initial[key]) continue;
           await views.apply(key, next[key]);
+          if (!valid() || workspace?.call() != scope) return;
+          final field = views.aniField(key);
+          if (field == 'aniLanguage' && next[key] is String) {
+            _settings.setAniListTitleLanguage(next[key] as String);
+          } else if (field == 'aniPage' && next[key] is String) {
+            _settings.setAniListLibraryDefaultPage(
+              AniListLibraryDefaultPage.values.byName(next[key] as String),
+            );
+          } else if (field == 'aniProgress') {
+            invalidatePlayer?.call();
+          }
           if (key == 'searchLanguages') {
             languagesChanged = true;
           } else {

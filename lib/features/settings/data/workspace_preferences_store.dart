@@ -28,6 +28,8 @@ class WorkspacePreferencesStore {
   static const String migrationKey =
       'mirushin.workspace_preferences.migration.v1';
   static const String playerAutoTrackKey = 'player.autoAnilistSync';
+  static const String syncedAiringKey = 'anilist.syncedAiring';
+  static const String syncedTitleKey = 'anilist.syncedTitle';
   static const String airingScopeKey = 'anilist.airingNotificationScope';
   static const String userSettingsCacheKey = 'anilist.userSettingsCache';
 

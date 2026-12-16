@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/utils/settings_preferences.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../addons/application/sora_source_providers.dart';
 import '../../addons/domain/sora_models.dart';
@@ -54,8 +55,21 @@ class LibraryViewSettings {
     this.prefs,
     String owner,
     this.workspace,
-    Set<String> opened,
-  ) {
+    Set<String> opened, {
+    bool includeAniList = false,
+  }) {
+    if (includeAniList &&
+        RegExp(r'^anilist:[1-9][0-9]*$').hasMatch(workspace)) {
+      final id = sha256
+          .convert(
+            utf8.encode(jsonEncode([owner, workspace, 'anilistSettings'])),
+          )
+          .toString()
+          .substring(0, 32);
+      for (final name in _allowed.keys) {
+        _aniFields['view.$id.$name'] = name;
+      }
+    }
     final scope = workspacePreferenceKey(workspace, '');
     final tabs = {
       'library.local',
@@ -92,7 +106,80 @@ class LibraryViewSettings {
   final SharedPreferences prefs;
   final String workspace;
   final _tabs = <String, String>{};
-  bool handles(String key) => key == _languages || _tabs.containsKey(key);
+  final _aniFields = <String, String>{};
+  static const _allowed = <String, Set<String>>{
+    'aniLanguage': {'ENGLISH', 'ROMAJI', 'NATIVE', 'RUSSIAN'},
+    'aniPage': {
+      'all',
+      'current',
+      'planning',
+      'completed',
+      'dropped',
+      'paused',
+      'repeating',
+    },
+    'aniScope': {'all', 'watchingAndRewatching'},
+    'aniAiring': {'on', 'off'},
+    'aniProgress': {'on', 'off'},
+  };
+  String? aniField(String key) => _aniFields[key];
+  bool handles(String key) =>
+      key == _languages ||
+      _tabs.containsKey(key) ||
+      _aniFields.containsKey(key);
+
+  String? _readAni(String field) {
+    final store = WorkspacePreferencesStore(prefs);
+    Object? get(String name) => store.read(workspace, name);
+    Object? setting;
+    switch (field) {
+      case 'aniLanguage':
+        setting = get(SettingsPreferences.anilistTitleLanguageKey);
+      case 'aniPage':
+        setting = get(SettingsPreferences.anilistLibraryDefaultPageKey);
+      case 'aniScope':
+        setting = get(WorkspacePreferencesStore.airingScopeKey);
+      case 'aniProgress':
+        setting = get(WorkspacePreferencesStore.playerAutoTrackKey);
+      case 'aniAiring':
+        setting = get(WorkspacePreferencesStore.syncedAiringKey);
+        final raw = get(WorkspacePreferencesStore.userSettingsCacheKey);
+        if (setting == null && raw is String) {
+          try {
+            final value = jsonDecode(raw);
+            if (value is Map) setting = value['airingNotifications'];
+          } on FormatException {
+            return null;
+          }
+        }
+    }
+    if (setting is bool) setting = setting ? 'on' : 'off';
+    return setting is String && _allowed[field]!.contains(setting)
+        ? setting
+        : null;
+  }
+
+  Future<void> _applyAni(String field, Object? value) async {
+    if (value == null) return;
+    if (!_allowed[field]!.contains(value)) {
+      throw const FormatException('Invalid AniList setting');
+    }
+    final store = WorkspacePreferencesStore(prefs);
+    Future<void> set(String key, Object? v) => store.write(workspace, key, v);
+    switch (field) {
+      case 'aniLanguage':
+        await set(SettingsPreferences.anilistTitleLanguageKey, value);
+        await set(WorkspacePreferencesStore.syncedTitleKey, value);
+      case 'aniPage':
+        await set(SettingsPreferences.anilistLibraryDefaultPageKey, value);
+      case 'aniScope':
+        await set(WorkspacePreferencesStore.airingScopeKey, value);
+      case 'aniAiring':
+        await set(WorkspacePreferencesStore.syncedAiringKey, value == 'on');
+      case 'aniProgress':
+        await set(WorkspacePreferencesStore.playerAutoTrackKey, value == 'on');
+    }
+  }
 
   static List<String>? _priority(List<String> list) {
     if (list.isEmpty ||
@@ -113,6 +200,7 @@ class LibraryViewSettings {
   static String _defaultSort(bool local) => local ? 'addedNewest' : 'titleAZ';
 
   Object? readField(String key) {
+    if (_aniFields[key] case final String field) return _readAni(field);
     if (key == _languages) {
       final order = _priority(prefs.getStringList(_languageKey) ?? []);
       return order == null ||
@@ -164,7 +252,7 @@ class LibraryViewSettings {
   }
 
   ViewValues read() => {
-    for (final key in [_languages, ..._tabs.keys])
+    for (final key in [_languages, ..._tabs.keys, ..._aniFields.keys])
       if (readField(key) case final String value) key: value,
   };
 
@@ -177,12 +265,14 @@ class LibraryViewSettings {
   ) => {
     for (final key in {...baseline.keys, ...local.keys})
       if (handles(key) &&
+          (!_aniFields.containsKey(key) || local[key] != null) &&
           local[key] != baseline[key] &&
           baseline[key] == remote[key])
         key: local[key],
   };
 
   Future<void> apply(String key, Object? value) async {
+    if (_aniFields[key] case final String field) return _applyAni(field, value);
     if (key == _languages) {
       final languages = value == null
           ? SoraSearchLanguage.defaultPriority

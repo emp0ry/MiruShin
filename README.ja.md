@@ -282,7 +282,15 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 - [Shikimori](https://shikimori.io/) — トラッカー同期とロシア語の作品名
 - [AniSkip](https://aniskip.com/) — オープニングとエンディングのマーカー
 
+## ウェブ版の放送通知
+
+AniList にログインし、**プロフィール → AniList設定** で **放送中アニメの通知** と **この端末で新着エピソードを通知** を順にオンにして通知を許可してください。iOS と iPadOS 16.4 以降では MiruShin をホーム画面に追加して、そこから開きます。最大 64 作品の次回放送を登録できます。定期的にアプリを開くと予定が更新されます。
+
+セルフホストする場合は `airing-push/index.mjs` にサイトのオリジンを、`web/airing-client.js` に Worker の URL と VAPID 公開鍵を設定します。対応する P-256 秘密鍵は JWK 形式で Worker のシークレット `VAPID_KEY` にのみ保存し、`wrangler deploy --config airing-push/wrangler.jsonc` で別途デプロイしてください。
+
 ## 試験提供中の MiruShin ID
+
+**検索とライブラリの同期** を有効にすると、検索言語、タブごとの絞り込みと並び順、AniList のタイトル言語、初期タブ、放送通知、進捗の自動更新設定が同期されます。検索語とブラウザの許可はこの端末に残ります。
 
 サイトのストレージが利用できる場合、Web 版はこのブラウザに MiruShin ID のログイン状態を保存します。共有端末では利用後に **設定 → 連携 → MiruShin ID → アカウント管理 → サインアウト** を選んでください。プライベートウィンドウやサイトデータの消去によりログイン状態が失われる場合があります。
 

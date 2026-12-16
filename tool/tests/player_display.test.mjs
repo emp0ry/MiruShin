@@ -15,7 +15,7 @@ function fixture() {
     documentElement: root,
     querySelector: () => video,
   });
-  const context = {document, window: {}, HTMLVideoElement};
+  const context = {document, window: {}, HTMLVideoElement, setTimeout, clearTimeout};
   vm.runInNewContext(script, context);
   return {document, root, video, player: context.window.miruPlayer};
 }
@@ -147,4 +147,36 @@ test('only a failed manifest network read can fall back to native HLS',()=>{
     assert.equal(!!hls.destroyed,!parsed);
   }
   assert.equal(failures,1);
+});
+
+test('seek preview cancels stale work, scales a detached frame and releases the decoder', async () => {
+  const {document, video, player} = fixture();
+  const decoder = {
+    readyState: 0, currentTime: 0, duration: 30, videoWidth: 1920, videoHeight: 1080,
+    removeAttribute(name) { delete this[name]; },
+    load() { this.released = true; },
+  };
+  const canvas = {
+    getContext: () => ({drawImage(source) { assert.equal(source, decoder); }}),
+    toBlob: cb => cb(new Blob([new Uint8Array([1,2,3])])),
+  };
+  document.createElement = name => name === 'video' ? decoder : canvas;
+  const preview = player.createPreview();
+  const first = preview.frame('https://example.org/a.mp4', false, 1);
+  const second = preview.frame('https://example.org/a.mp4', false, 12);
+  assert.equal(await first, null);
+  assert.equal(decoder.crossOrigin, 'anonymous');
+  assert.equal(decoder.muted, true);
+  decoder.readyState = 2;
+  decoder.onloadedmetadata();
+  const frame = await second;
+  assert.equal(decoder.currentTime, 12);
+  assert.equal(video.currentTime, undefined);
+  assert.deepEqual([frame.width, frame.height], [320,180]);
+  assert.deepEqual(Array.from(frame.bytes), [1,2,3]);
+  canvas.getContext = () => { throw new Error('protected video'); };
+  assert.equal(await preview.frame('https://example.org/a.mp4', false, 18), null);
+  preview.dispose();
+  assert.equal(decoder.released, true);
+  assert.equal(decoder.src, undefined);
 });

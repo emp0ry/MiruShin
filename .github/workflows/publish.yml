@@ -320,6 +320,11 @@ jobs:
 
   check-live:
     needs: [publish-web, notify-website]
+    # Release Web intentionally skips native jobs upstream. Do not inherit
+    # their implicit success() gate, but require both web jobs to succeed.
+    if: >-
+      !cancelled() && inputs.web && needs.publish-web.result == 'success' &&
+      needs.notify-website.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

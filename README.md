@@ -315,7 +315,15 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 - [Shikimori](https://shikimori.io/) for tracker sync and Russian-title enrichment flows
 - [AniSkip](https://aniskip.com/) for OP/ED marker support
 
+## Episode alerts on the web
+
+After signing in to AniList, open **Profile → AniList Settings**. Enable **Airing Anime Notifications**, then **Episode alerts on this device** and allow notifications. On iOS or iPadOS 16.4 or later, add MiruShin to the Home Screen and launch it there. The browser schedules the next episode for up to 64 titles. Reopen MiruShin regularly to refresh the schedule.
+
+If you self-host, set your origin in `airing-push/index.mjs` and the Worker URL and public VAPID key in `web/airing-client.js`. Store the corresponding private P-256 JWK only in the Worker secret `VAPID_KEY`. Deploy the Worker separately with `wrangler deploy --config airing-push/wrangler.jsonc`.
+
 ## Experimental MiruShin ID
+
+Enable **Sync search and library** to carry over search languages, tab filters and sorting, AniList title language, default library page, airing preferences and automatic progress tracking. Searches and browser permissions stay on this device.
 
 Web remembers your MiruShin ID in this browser when site storage is available. On a shared device, choose **Settings → Connections → MiruShin ID → Manage account → Sign out** before leaving. Private windows and clearing site data can remove the saved sign-in.
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show SynchronousFuture, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,7 +21,22 @@ import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _Labels extends LocalizationsDelegate<AppLocalizations> {
+  const _Labels();
+  @override
+  bool isSupported(Locale locale) => locale.languageCode == 'en';
+  @override
+  Future<AppLocalizations> load(Locale locale) =>
+      SynchronousFuture(AppLocalizations(locale, const {}, const {}));
+  @override
+  bool shouldReload(_Labels old) => false;
+}
+
 class AuditSettings extends SettingsController {
+  final restored = Completer<void>();
+  @override
+  Future<void> get ready => restored.future;
+
   @override
   SettingsState build() => SettingsState(
     anilistViewerId: 7,
@@ -69,7 +85,6 @@ void main() {
       'catalog.mode': 'anilist',
       'settings.appLanguage': 'en',
     });
-    await tester.runAsync(() => AppLocalizations.load(const Locale('en')));
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -108,13 +123,14 @@ void main() {
         ),
       ),
     ];
+    final refreshes = <String>[];
     final container = ProviderContainer(
       overrides: [
         libraryRefreshControllerProvider.overrideWithValue(
-          LibraryRefreshController(
-            (_, _, _) async =>
-                const TrackerLibrarySnapshot(folders: [], fromCache: false),
-          ),
+          LibraryRefreshController((kind, force, _) async {
+            refreshes.add(kind);
+            return const TrackerLibrarySnapshot(folders: [], fromCache: false);
+          }),
         ),
         settingsProvider.overrideWith(AuditSettings.new),
         aniListUserSettingsProvider.overrideWith(AuditUserSettings.new),
@@ -124,7 +140,7 @@ void main() {
           final value = ref.watch(revision);
           if (value > 0) await gate.future;
           return TrackerLocalAnimeLibrary(
-            folders: folders,
+            folders: kIsWeb && !refreshes.contains('anime') ? [] : folders,
             pendingMutations: const [],
             canonical: true,
           );
@@ -144,7 +160,7 @@ void main() {
           theme: AppTheme.dark().copyWith(platform: TargetPlatform.macOS),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: const [
-            AppLocalizations.delegate,
+            _Labels(),
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
@@ -154,6 +170,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(refreshes, isEmpty);
+    (container.read(settingsProvider.notifier) as AuditSettings).restored
+        .complete();
+    await tester.pumpAndSettle();
+    if (kIsWeb) {
+      expect(refreshes, unorderedEquals(['anime', 'manga']));
+    }
     await tester.tap(find.text('Watching  40'));
     await tester.pumpAndSettle();
     await tester.drag(

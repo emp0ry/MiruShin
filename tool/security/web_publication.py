@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 from verify_web_release import inspect_release
 
 REQUIRED = {
+    'airing-client.js', 'airing-store.js', 'airing-worker.js',
     'app-links.js', 'app-viewport.js', 'drift_worker.js', 'favicon.png', 'flutter.js',
     'flutter_bootstrap.js', 'id-callback.css', 'id-callback.html', 'id-callback.js',
     'index.html', 'main.dart.js', 'manifest.json', 'player.js', 'sora-client.js',

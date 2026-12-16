@@ -684,7 +684,7 @@ class _AccountFormState extends State<_AccountForm> {
         SettingsRow(
           title: 'Sync search and library',
           subtitle:
-              'Sync search language priority, filters (including tags) and sort order for each tab. Search text stays on this device.',
+              'Sync search languages, tab filters and sorting, AniList title language, start page, airing preferences and progress tracking. Searches and browser permissions stay on this device.',
           trailing: Switch.adaptive(
             value: model.viewsEnabled,
             onChanged: _busy

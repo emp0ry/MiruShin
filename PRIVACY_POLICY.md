@@ -20,7 +20,7 @@ When you sign in on Web, MiruShin saves an encrypted session in this browser’s
 
 If you enable cloud settings, the application sends changes to the theme, accent, startup page and layout options. Supabase retains current values and one revision while the account is active. Full libraries, event histories and downloaded files stay separate from MiruShin ID. Settings sync excludes credentials. Google Drive remains a separate optional service, described below.
 
-You can separately turn on **Sync search and library**. Supabase then stores the order of your enabled search languages and each tab’s sort order and filters, including selected and excluded tags. These preferences can reveal your interests. They use ordinary account settings storage, outside the encrypted connections copy. Tab identifiers are hashed on the device. Search text and custom list names are excluded. Turning this off stops updates on this device and leaves the last cloud copy in place.
+You can separately turn on **Sync search and library**. Supabase then stores the order of your enabled search languages and each tab’s sort order and filters, including selected and excluded tags. These preferences can reveal your interests. They use ordinary account settings storage, outside the encrypted connections copy. Tab identifiers are hashed on the device. Search text and custom list names are excluded. Turning this off stops updates on this device and leaves the last cloud copy in place. For AniList, this also saves your title language, default library page, episode alert setting and scope, and automatic progress tracking preference. Browser notification permission stays on each device.
 
 **Encrypted connections (optional)**
 
@@ -122,6 +122,12 @@ The [hosted web app](https://mirushin.emp0ry.com/app/) asks once per browser or 
 If you allow analytics, cookies configured for 90 days help estimate visitors. The tag receives a fixed app address and records a browser or installed web app launch. Google also receives technical details about your device and connection. We exclude account IDs, private links, titles, searches, library contents and playback history. Advertising features are disabled for these events.
 
 [Change your choice](https://mirushin.emp0ry.com/privacy#no-first-party-analytics-service) in the same browser to stop future collection. An installed web app may use separate storage. Clearing its site data resets this choice along with other local settings. The app respects Global Privacy Control and Do Not Track.
+
+## Episode alerts on the web
+
+If you enable alerts on this device, MiruShin sends your browser’s push endpoint and scheduled times to a Cloudflare Worker. The Worker sends an empty signal through your browser’s push service. Your browser adds the title and episode number locally. Anyone who can see your lock screen may see them.
+
+Turning off alerts or signing out of AniList clears local reminders and requests cancellation. If offline, the server queue expires after the last scheduled alert or when the push service rejects an expired subscription. Schedules cover up to 31 days.
 
 ## User-Installed Modules
 

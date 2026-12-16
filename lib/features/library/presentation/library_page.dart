@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -249,6 +250,36 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   late final AppLifecycleListener _driveLifecycle;
   bool _foreground = true;
   final _manualRefreshes = <String, LibraryRefreshRequest>{};
+  LibraryRefreshController? _openedWorkspace;
+
+  // A restored browser session can finish signing in after the initial
+  // reconciliation ran. Join any running refresh and re-read each tab as
+  // soon as it finishes, without waiting for the other trackers or Drive.
+  void _refreshOnFirstOpen(LibraryRefreshController controller) {
+    if (identical(controller, _openedWorkspace)) return;
+    _openedWorkspace = controller;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await ref.read(settingsProvider.notifier).ready;
+      bool current() =>
+          mounted &&
+          identical(_openedWorkspace, controller) &&
+          identical(ref.read(libraryRefreshControllerProvider), controller) &&
+          ref.read(catalogModeProvider) == CatalogMode.anilist;
+      if (!current()) return;
+      await Future.wait([
+        for (final kind in ['anime', 'manga'])
+          controller.refreshInBackground(kind, force: false).then((_) {
+            if (!current()) return;
+            ref.invalidate(
+              kind == 'anime'
+                  ? trackerLocalAnimeLibraryProvider
+                  : trackerLocalMangaLibraryProvider,
+            );
+          }),
+      ]);
+    });
+  }
 
   @override
   void initState() {
@@ -408,6 +439,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           ),
         ],
       );
+    }
+
+    if (kIsWeb &&
+        (settings.hasAniListSession ||
+            settings.hasMalSession ||
+            settings.hasShikimoriSession)) {
+      _refreshOnFirstOpen(ref.watch(libraryRefreshControllerProvider));
+    } else {
+      _openedWorkspace = null;
     }
 
     // The visible Library is always the reactive canonical SQLite view.

@@ -20,6 +20,70 @@ void main() {
   }
 
   test(
+    'AniList view preferences stay with one viewer and exclude credentials and device permission',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        key(
+          WorkspacePreferencesStore.userSettingsCacheKey,
+        ): '{"airingNotifications":true,"displayAdultContent":true,"token":"private"}',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final settings = LibraryViewSettings(
+        prefs,
+        'owner',
+        workspace,
+        {},
+        includeAniList: true,
+      );
+      final cloud = settings.read();
+      final airing = cloud.keys.singleWhere((k) => k.endsWith('.aniAiring'));
+      expect(cloud[airing], 'on');
+      expect(cloud.toString(), isNot(contains('private')));
+      expect(cloud.toString(), isNot(contains('12345')));
+      final prefix = airing.substring(0, airing.lastIndexOf('.'));
+      final values = {
+        airing: 'off',
+        '$prefix.aniLanguage': 'RUSSIAN',
+        '$prefix.aniPage': 'current',
+        '$prefix.aniScope': 'watchingAndRewatching',
+        '$prefix.aniProgress': 'off',
+      };
+      for (final e in values.entries) {
+        await settings.apply(e.key, e.value);
+      }
+      expect(settings.read(), values);
+      expect(settings.handles('$prefix.browserPermission'), isFalse);
+      expect(settings.handles('$prefix.aniToken'), isFalse);
+      expect(
+        LibraryViewSettings(
+          prefs,
+          'owner',
+          'anilist:27',
+          {},
+          includeAniList: true,
+        ).handles(airing),
+        isFalse,
+      );
+      expect(
+        LibraryViewSettings(
+          prefs,
+          'other',
+          workspace,
+          {},
+          includeAniList: true,
+        ).handles(airing),
+        isFalse,
+      );
+      expect(
+        LibraryViewSettings(prefs, 'owner', workspace, {}).handles(airing),
+        isFalse,
+      );
+      await expectLater(settings.apply(airing, 'yes'), throwsFormatException);
+      expect(settings.read()[airing], 'off');
+    },
+  );
+
+  test(
     'search priority and separate tab settings round trip without query or account data',
     () async {
       const anime = 'library.anilist.ANIME.current';

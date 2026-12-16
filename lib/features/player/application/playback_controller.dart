@@ -376,14 +376,15 @@ class PlaybackController extends Notifier<PlaybackState> {
       SeekThumbnailRequestTracker();
   final SeekThumbnailService _seekThumbnailService = SeekThumbnailService(
     extractorFactory: createSeekThumbnailExtractor,
-    // Opening an online source through MDK can narrowly exceed the shared
-    // 1.3-second decoder budget on Apple platforms.
-    extractionTimeout:
-        !kIsWeb &&
-            (defaultTargetPlatform == TargetPlatform.iOS ||
-                defaultTargetPlatform == TargetPlatform.macOS)
-        ? const Duration(milliseconds: 1600)
-        : const Duration(milliseconds: 1300),
+    // Browsers seek through a separate media element. Slow hardware and
+    // cold HLS manifests also need room for the first native decode.
+    extractionTimeout: kIsWeb
+        ? const Duration(seconds: 5)
+        : const Duration(milliseconds: 2400),
+    onlineRequestTimeout: kIsWeb
+        ? const Duration(seconds: 6)
+        : const Duration(seconds: 4),
+    offlineRequestTimeout: const Duration(milliseconds: 1800),
     // A typical episode needs roughly 240 entries at five-to-six-second
     // coverage. Keep enough room for long movies without making the cache
     // unbounded for unusually long streams.
@@ -1363,7 +1364,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     final PlayerBackend engineBackend = resolvePlayerEngineBackend(backend);
     final bool disableProxy =
         addonMedia != null || (attempt?.disableProxy ?? false);
-    final SeekThumbnailPlan? thumbnailPlan = addonMedia == null
+    SeekThumbnailPlan? thumbnailPlan = addonMedia == null && !youtubeEmbed
         ? buildSeekThumbnailPlan(
             item: item,
             server: server,
@@ -1450,6 +1451,36 @@ class PlaybackController extends Notifier<PlaybackState> {
         }
         _addonMediaSessions[engine] = session;
         engineUrl = session.uri.toString();
+        // Stay inside the authorized playback session. Never fetch the
+        // original addon URL separately, or open another torrent session.
+        if (!addonMedia.isTorrent &&
+            (session.uri.scheme == 'blob' ||
+                (!kIsWeb && session.uri.host == '127.0.0.1'))) {
+          final preview = PlayerSource(
+            url: engineUrl,
+            streamType: streamType,
+            protectedAddonMedia: true,
+            allowDirectFallback: false,
+          );
+          final key = seekThumbnailSourceFingerprint(preview);
+          thumbnailPlan = SeekThumbnailPlan(
+            sessionKey: key,
+            isOffline: false,
+            candidates: [
+              SeekThumbnailSource(
+                source: preview,
+                sourceKey: key,
+                decoderKey: seekThumbnailDecoderFingerprint(preview),
+                isOffline: false,
+                label: 'playback session',
+                kind: streamType == StreamType.hls
+                    ? SeekThumbnailSourceKind.networkHls
+                    : SeekThumbnailSourceKind.networkDirect,
+              ),
+            ],
+          );
+          _seekThumbnailPlan = thumbnailPlan;
+        }
       }
       if (engine.managesStartupPlaybackSpeed) {
         // FVP and MediaKit intentionally open native HLS/TS at 1x, then apply
@@ -1837,6 +1868,11 @@ class PlaybackController extends Notifier<PlaybackState> {
     SeekThumbnailPlan plan, {
     PlayerSettings? settings,
   }) {
+    // A hidden video or guarded relay should only fetch on demand.
+    if (kIsWeb ||
+        plan.candidates.any((source) => source.source.protectedAddonMedia)) {
+      return false;
+    }
     final PlayerSettings effectiveSettings =
         settings ??
         ref.read(playerSettingsProvider).value ??

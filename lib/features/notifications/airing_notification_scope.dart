@@ -1,3 +1,4 @@
+import '../../core/content/content_safety_policy.dart';
 import '../../shared/models/anilist_models.dart';
 
 enum AiringNotificationScope {
@@ -29,4 +30,26 @@ enum AiringNotificationScope {
             status == AniListListStatus.repeating,
     };
   }
+}
+
+/// Notifications may outlive the account, session and age signal. Keep
+/// opt-in metadata off the lock screen on every platform.
+List<AniListAnimeListEntry> upcomingAirings(
+  List<AniListAnimeListFolder> folders,
+  DateTime now,
+  AiringNotificationScope scope,
+) {
+  final cutoff = now.add(const Duration(minutes: 1));
+  const policy = ContentSafetyPolicy(showMature: false);
+  return folders
+      .expand((folder) => folder.entries)
+      .where(
+        (entry) =>
+            entry.nextEpisode != null &&
+            (entry.airingAt?.isAfter(cutoff) ?? false) &&
+            scope.includesStatus(entry.status) &&
+            policy.allowsRecommendation(entry.mediaItem),
+      )
+      .toList()
+    ..sort((a, b) => a.airingAt!.compareTo(b.airingAt!));
 }

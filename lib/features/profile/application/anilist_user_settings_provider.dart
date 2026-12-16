@@ -8,6 +8,7 @@ import '../../../core/network/request_cancellation_scope.dart';
 import '../../../core/utils/settings_preferences.dart';
 import '../../mirushin_id/application/content_eligibility_provider.dart';
 import '../../notifications/airing_notification_scheduler.dart';
+import '../../notifications/airing_notification_scope.dart';
 import '../../settings/application/content_safety_preferences.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
@@ -155,6 +156,19 @@ class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
           prefs.readAniListUserSettingsCache(),
     );
 
+    Object? scoped(String key) =>
+        workspaceStore.read(_workspaceId(settings), key);
+    final scope = scoped(WorkspacePreferencesStore.airingScopeKey);
+    final syncedTitle = scoped(WorkspacePreferencesStore.syncedTitleKey);
+    final syncedAiring = scoped(WorkspacePreferencesStore.syncedAiringKey);
+    AniListUserSettings withSyncedFields(AniListUserSettings value) =>
+        value.copyWith(
+          titleLanguage: syncedTitle is String ? syncedTitle : null,
+          airingNotifications: syncedAiring is bool ? syncedAiring : null,
+          airingNotificationScope: scope is String
+              ? AiringNotificationScope.fromCacheValue(scope)
+              : null,
+        );
     if (!settings.hasAniListSession) {
       return (cached ?? fallback).copyWith(
         titleLanguage: fallback.titleLanguage,
@@ -164,10 +178,12 @@ class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
     try {
       final AniListUserSettings remote = await remoteSettings!;
       if (!ref.mounted) return cached ?? fallback;
-      final AniListUserSettings local = _withLocalOverrides(
-        remote,
-        settings,
-        localPreferences: cached ?? fallback,
+      final AniListUserSettings local = withSyncedFields(
+        _withLocalOverrides(
+          remote,
+          settings,
+          localPreferences: cached ?? fallback,
+        ),
       );
       await prefs.saveAniListUserSettingsCache(jsonEncode(local.toCacheJson()));
       await _saveWorkspaceCache(workspaceStore, settings, local);
@@ -176,7 +192,7 @@ class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
       settingsController.setAniListScoreFormat(local.scoreFormat);
       return local;
     } catch (_) {
-      return cached ?? fallback;
+      return withSyncedFields(cached ?? fallback);
     }
   }
 
@@ -212,6 +228,22 @@ class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
       return draft;
     }
 
+    // An explicit edit in this workspace supersedes a restored preference.
+    if (previous?.airingNotifications != draft.airingNotifications) {
+      await workspaceStore.write(
+        _workspaceId(settings),
+        WorkspacePreferencesStore.syncedAiringKey,
+        null,
+      );
+    }
+    if (previous?.titleLanguage != draft.titleLanguage) {
+      await workspaceStore.write(
+        _workspaceId(settings),
+        WorkspacePreferencesStore.syncedTitleKey,
+        null,
+      );
+    }
+    if (!_isCurrentAccount(settings)) return draft;
     final AniListUserSettings localPreferences =
         (_decodeCache(
                   workspaceStore.read(

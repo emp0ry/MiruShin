@@ -102,7 +102,103 @@
     hls.loadSource(src);
     return hls;
   }
+  // Keep scrubbing separate from playback. Reuse one muted, detached video
+  // for adjacent seeks. Never read a canvas without CORS approval.
+  function createPreview() {
+    let preview, hls, current, cancelPending, idle;
+    const cancel = () => cancelPending?.();
+    function dispose() {
+      cancel();
+      clearTimeout(idle);
+      hls?.destroy();
+      hls = current = undefined;
+      if (preview) {
+        preview.removeAttribute('src');
+        preview.load();
+        preview = undefined;
+      }
+    }
+    async function frame(url, playlist, seconds) {
+      cancel();
+      clearTimeout(idle);
+      if (current !== url || preview?.error) dispose();
+      if (!preview) {
+        preview = doc.createElement('video');
+        preview.muted = true;
+        preview.playsInline = true;
+        preview.preload = 'auto';
+        preview.crossOrigin = 'anonymous';
+        preview.disablePictureInPicture = true;
+        preview.disableRemotePlayback = true;
+        current = url;
+      }
+      const v = preview;
+      return new Promise(resolve => {
+        let finished = false, seeking = false, encoding = false;
+        function finish(result) {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timeout);
+          cancelPending = null;
+          v.onloadedmetadata = v.onseeked = v.onloadeddata = v.onerror = null;
+          idle = setTimeout(dispose,15000);
+          resolve(result);
+        }
+        const fail = () => finish(null);
+        const timeout = setTimeout(fail,4500);
+        cancelPending = fail;
+        v.onerror = fail;
+        const capture = () => {
+          if (finished || !seeking || encoding || v.seeking || v.readyState<2 || !v.videoWidth || !v.videoHeight) return;
+          encoding = true;
+          try {
+            const canvas = doc.createElement('canvas');
+            const scale = Math.min(320/v.videoWidth,180/v.videoHeight,1);
+            const width = canvas.width = Math.max(1,Math.round(v.videoWidth*scale));
+            const height = canvas.height = Math.max(1,Math.round(v.videoHeight*scale));
+            canvas.getContext('2d').drawImage(v,0,0,width,height);
+            canvas.toBlob(async blob => {
+              try {
+                const bytes = new Uint8Array(await blob.arrayBuffer());
+                finish({bytes,width,height});
+              } catch { fail(); }
+            },'image/jpeg',0.76);
+          } catch { fail(); }
+        };
+        const seek = () => {
+          if (seeking || finished || v.readyState<1) return;
+          const target = Math.max(0,Math.min(seconds,v.duration-0.1));
+          seeking = true;
+          try {
+            if (Math.abs(v.currentTime-target)>0.01) v.currentTime = target;
+            capture();
+          } catch { fail(); }
+        };
+        v.onloadedmetadata = seek;
+        v.onloadeddata = v.onseeked = capture;
+        if (v.readyState>=1) return seek();
+        if (v.src || hls) return;
+        if (!playlist) { v.src=url; return; }
+        prepareHls().then(useMse => {
+          if (finished || preview!==v) return;
+          if (!useMse) { v.src=url; return; }
+          hls = new window.Hls({enableWorker:false,startPosition:seconds,
+            startLevel:0,maxBufferLength:2,maxMaxBufferLength:8,backBufferLength:0});
+          hls.on(window.Hls.Events.ERROR,(_,err)=>{
+            if (err.fatal && preview===v) {
+              v.onerror?.();
+              dispose();
+            }
+          });
+          hls.attachMedia(v);
+          hls.loadSource(url);
+        }).catch(fail);
+      });
+    }
+    return {frame,cancel,dispose};
+  }
   window.miruPlayer = Object.freeze({
+    createPreview,
     prepareHls, attachHls,
     active, setFullscreen, supportsPip, togglePip,
     subscribe(listener) { listeners.add(listener); },

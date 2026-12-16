@@ -26,6 +26,7 @@ import '../features/library/application/canonical_library_repository.dart';
 import '../features/library/application/google_drive_sync_controller.dart';
 import '../features/metadata/application/metadata_cache_provider.dart';
 import '../features/mirushin_id/application/mirushin_id_controller.dart';
+import '../features/notifications/web_airing.dart';
 import '../features/player/application/playback_controller.dart';
 import '../features/settings/application/settings_state.dart';
 import '../features/tracking/application/tracker_library_provider.dart';
@@ -246,6 +247,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
             children: <Widget>[
               child ?? const SizedBox.shrink(),
               const _AniListLibraryWarmup(),
+              if (kIsWeb) webAiringListener(),
             ],
           ),
         );

@@ -4,6 +4,15 @@ import unittest
 
 
 class ReleaseDistributionTest(unittest.TestCase):
+    def test_live_check_runs_for_web_only_and_all(self):
+        publish = Path(__file__).resolve().parents[2] / '.github/workflows/publish.yml'
+        check = publish.read_text().split('  check-live:')[1].split('    runs-on:')[0]
+        self.assertIn('!cancelled() && inputs.web', check)
+        self.assertIn("needs.publish-web.result == 'success'", check)
+        self.assertIn("needs.notify-website.result == 'success'", check)
+        self.assertNotIn('inputs.native', check)
+
+
     def test_flutter_release_workflows_select_one_matching_profile(self):
         workflows = Path(__file__).resolve().parents[2] / '.github' / 'workflows'
         expected = {
