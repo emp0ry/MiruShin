@@ -41,7 +41,10 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.invite != null) {
+    if (kIsWeb && widget.invite != null) {
+      // Opening a shared URL should never initiate a peer connection by itself.
+      _controller.text = widget.invite!.roomId;
+    } else if (widget.invite != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _joinInvite(widget.invite!);
       });
@@ -251,7 +254,8 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
                     const SizedBox(height: 24),
                     TextField(
                       controller: _controller,
-                      autofocus: true,
+                      autofocus: widget.invite == null,
+                      readOnly: kIsWeb && widget.invite?.isRelay == true,
                       textAlign: TextAlign.center,
                       textCapitalization: TextCapitalization.characters,
                       maxLength: 2048,
@@ -275,7 +279,11 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
                   if (_submitted) WatchPartyStatusText(party: party),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: joining ? null : () => _join(_controller.text),
+                    onPressed: joining
+                        ? null
+                        : kIsWeb && widget.invite?.isRelay == true
+                        ? () => _joinInvite(widget.invite!)
+                        : () => _join(_controller.text),
                     icon: const Icon(Icons.login_rounded),
                     label: Text(context.t('Join')),
                   ),

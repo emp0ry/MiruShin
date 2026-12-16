@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
+import '../../../app/deep_links/mirushin_deep_link_service.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/tv_platform.dart';
@@ -408,7 +410,15 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
 
   List<MediaItem> _visibleItems() => List<MediaItem>.of(_items);
 
+  bool _sharedUrl(String value) =>
+      value.trim().startsWith(AppConstants.appWebsiteUrl);
+
   void _setQuery(String value) {
+    // Keep shared links, including private room codes, out of catalog requests.
+    if (_sharedUrl(value)) {
+      _searchDebounce?.cancel();
+      return;
+    }
     _cancelRequest();
     setState(() => _query = value);
     _searchDebounce?.cancel();
@@ -873,8 +883,20 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       controller: _searchController,
       focusNode: _searchFocus,
       onChanged: _setQuery,
-      onSubmitted: (_) {
+      onSubmitted: (value) {
         _searchDebounce?.cancel();
+        if (_sharedUrl(value)) {
+          if (MiruShinDeepLinkService.instance.openSharedLink(value)) {
+            if (!mounted) return;
+            _searchController.clear();
+            _searchFocus.unfocus();
+          } else {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(context.t('Invalid MiruShin link.'))),
+            );
+          }
+          return;
+        }
         unawaited(_reload());
       },
     );

@@ -95,6 +95,8 @@ manually. Before connecting to an untrusted origin, MiruShin shows the exact
 origin and a third-party relay warning. Optional trust is scoped to that exact
 scheme, host, and port.
 
+Choosing **Open on the web** passes the guest invite to MiruShin Web in the URL fragment. Review the relay address before joining.
+
 Treat an invite as a bearer secret for that ephemeral room. Send it only to the
 people you want in the party.
 

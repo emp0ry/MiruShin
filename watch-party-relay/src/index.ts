@@ -142,6 +142,9 @@ function inviteLandingPage(url: URL): Response {
   const appLink = new URL("mirushin://watch-party/join");
   appLink.searchParams.set("invite", invite.toString());
   const safeAppLink = escapeHtml(appLink.toString());
+  const safeWebLink = escapeHtml(
+    "https://mirushin.emp0ry.com/app/#open=" + encodeURIComponent(appLink.toString()),
+  );
 
   const html = `<!doctype html>
 <html lang="en">
@@ -156,9 +159,10 @@ function inviteLandingPage(url: URL): Response {
 <body>
   <main class="card">
     <h1>Watch together in MiruShin</h1>
-    <p>This invite opens the room directly in the MiruShin app.</p>
+    <p>Choose how to join the room.</p>
     <a class="button" href="${safeAppLink}">Open in MiruShin</a>
-    <p class="note">If nothing happens, install or update MiruShin and open this link again.</p>
+    <a class="button" href="${safeWebLink}" target="_blank" rel="noreferrer noopener">Open on the web</a>
+    <p class="note">Choosing the web version shares your guest invite with the MiruShin web app. Confirm the relay address before joining.</p>
   </main>
 </body>
 </html>`;

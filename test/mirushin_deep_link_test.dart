@@ -160,6 +160,27 @@ void main() {
     });
   });
 
+  test('shared room links require a trusted origin and a single code', () {
+    const base = 'https://mirushin.emp0ry.com/watch-party/join';
+    final link = MiruShinDeepLink.tryParse('$base?code=abc123');
+    expect((link! as MiruShinWatchPartyDeepLink).invite.roomId, 'ABC123');
+    for (final value in [
+      '$base?code=ABC123&code=DEF123',
+      '$base?code=ABC123&token=other',
+      '$base?code=ABC123#other',
+      '$base?code=ABC',
+      'https://example.org/watch-party/join?code=ABC123',
+    ]) {
+      expect(MiruShinDeepLink.tryParse(value), isNull);
+    }
+    expect(
+      MiruShinDeepLinkService.instance.openSharedLink(
+        'mirushin://addons/install?url=https%3A%2F%2Fexample.org%2Fmanifest.json',
+      ),
+      isFalse,
+    );
+  });
+
   test('watch-party links become typed activations', () {
     final MiruShinDeepLink? defaultParty = MiruShinDeepLink.tryParse(
       'mirushin://watch-party/join?code=ABC123',

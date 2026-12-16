@@ -37,14 +37,26 @@ Uri mirushinWebOpenUri(Uri target) {
   );
 }
 
-/// Returns the internal target only for the canonical MiruShin HTTPS opener.
+/// Returns the internal target only for known MiruShin HTTPS opener routes.
 Uri? tryUnwrapMirushinWebOpenUri(Uri uri) {
-  if (!isMirushinWebsiteUri(uri) ||
-      uri.path != _mirushinWebOpener.path ||
-      uri.hasFragment) {
+  if (!isMirushinWebsiteUri(uri) || uri.hasFragment) return null;
+  final Map<String, List<String>> parameters = uri.queryParametersAll;
+  if (uri.path == '/watch-party/join') {
+    if (parameters.length != 1 || parameters['code']?.length != 1) return null;
+    final code = parameters['code']!.single;
+    if (!RegExp(r'^[a-zA-Z0-9]{6}$').hasMatch(code)) return null;
+    return Uri(
+      scheme: 'mirushin',
+      host: 'watch-party',
+      path: '/join',
+      queryParameters: {'code': code.toUpperCase()},
+    );
+  }
+  if (uri.path != _mirushinWebOpener.path &&
+      uri.path != '/open' &&
+      uri.path != '/open/') {
     return null;
   }
-  final Map<String, List<String>> parameters = uri.queryParametersAll;
   if (parameters.length != 1 || parameters['target']?.length != 1) return null;
   final Uri? target = Uri.tryParse(parameters['target']!.single);
   return target?.scheme.toLowerCase() == 'mirushin' ? target : null;

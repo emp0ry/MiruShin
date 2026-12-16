@@ -24,7 +24,11 @@ class MiruShinDeepLinkQueue {
 
   void accept(String raw) {
     final MiruShinDeepLink? link = MiruShinDeepLink.tryParse(raw);
-    if (link == null || _isDuplicate(link)) return;
+    if (link != null) acceptLink(link);
+  }
+
+  void acceptLink(MiruShinDeepLink link) {
+    if (_isDuplicate(link)) return;
     if (_ready) {
       _dispatch(link);
       return;

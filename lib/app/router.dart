@@ -65,6 +65,7 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
       pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
         state,
         JoinRoomScreen(
+          key: ValueKey(state.uri.queryParameters['activation']),
           invite: state.extra is WatchPartyInvite
               ? state.extra! as WatchPartyInvite
               : WatchPartyInvite.tryParse(state.uri.toString()),

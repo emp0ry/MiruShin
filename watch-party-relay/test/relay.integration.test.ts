@@ -135,6 +135,12 @@ describe("reference relay", () => {
     expect(body).toContain(
       encodeURIComponent(invite).replaceAll("%20", "+"),
     );
+    const web = new URL(body.match(/href="(https:[^"]+)"/)![1]!);
+    expect(web.origin + web.pathname).toBe("https://mirushin.emp0ry.com/app/");
+    expect(web.search).toBe("");
+    expect(web.hash.startsWith("#open=")).toBe(true);
+    const target = new URL(decodeURIComponent(web.hash.slice(6)));
+    expect(target.searchParams.get("invite")).toBe(invite);
     expect(body).not.toContain("hostToken");
     expect(body).not.toMatch(/<script|https:\/\/[^&\"]+\.(js|css)/i);
   });

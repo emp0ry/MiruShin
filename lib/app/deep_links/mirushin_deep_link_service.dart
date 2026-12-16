@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/catalog/application/catalog_mode.dart';
 import '../app_routes.dart';
+import 'browser_links_stub.dart'
+    if (dart.library.js_interop) 'browser_links_web.dart';
 import 'mirushin_deep_link.dart';
 import 'mirushin_deep_link_queue.dart';
 
@@ -31,12 +33,26 @@ class MiruShinDeepLinkService {
   final ValueNotifier<Uri?> pendingAddonInstall = ValueNotifier<Uri?>(null);
 
   void initialize() {
+    if (kIsWeb) {
+      registerBrowserLinks((raw) {
+        openSharedLink(raw);
+      });
+      return;
+    }
     _subscription ??= AppLinks().stringLinkStream.listen(
       accept,
       onError: (Object error, StackTrace stackTrace) {
         debugPrint('A platform deep-link activation could not be read.');
       },
     );
+  }
+
+  // Neither pasted URLs nor the public launcher can trigger addon installs.
+  bool openSharedLink(String raw) {
+    final link = MiruShinDeepLink.tryParse(raw);
+    if (link == null || link is MiruShinAddonDeepLink) return false;
+    _queue.acceptLink(link);
+    return true;
   }
 
   @visibleForTesting
