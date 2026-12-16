@@ -179,11 +179,13 @@ class AddonSearchHeader extends StatefulWidget {
     required this.iconUrl,
     super.key,
     this.onSearch,
+    this.onRetry,
     this.status,
   });
   final String name;
   final String iconUrl;
   final ValueChanged<String>? onSearch;
+  final VoidCallback? onRetry;
   final String? status;
 
   @override
@@ -259,7 +261,21 @@ class _AddonSearchHeaderState extends State<AddonSearchHeader> {
               ],
             ),
           ),
-          if (widget.onSearch != null)
+          if (widget.onRetry != null)
+            IconButton(
+              tooltip: context.t('Retry'),
+              icon: const Icon(Icons.refresh_rounded, size: 20),
+              onPressed: widget.onRetry,
+            ),
+          if (widget.onSearch != null &&
+              widget.onRetry != null &&
+              MediaQuery.sizeOf(context).width < 600)
+            IconButton(
+              tooltip: context.t('Custom Search'),
+              icon: const Icon(Icons.manage_search_rounded, size: 20),
+              onPressed: () => setState(() => _editing = true),
+            )
+          else if (widget.onSearch != null)
             TextButton.icon(
               onPressed: () => setState(() => _editing = true),
               icon: const Icon(Icons.manage_search_rounded, size: 18),

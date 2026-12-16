@@ -385,12 +385,12 @@
           if (data.type==='done') {
             if (pendingError && emptyStreams(data.value)) return reportFailure();
             if (episodes) rememberEpisodes(cmd.id,episodes);
-            if (lastFailure && (data.value==null || data.value==='[]' || data.value==='' ||
-                (Array.isArray(data.value) && !data.value.length))) return stop(lastFailure===520?'upstream520':'upstream');
+            if (lastFailure && emptyStreams(data.value)) return stop(lastFailure===520?'upstream520':'upstream');
             const value=confirmPlayerMedia(stream,data.value);
             return resolve({value,media:stream?.media.size?[...stream.media]:undefined});
           }
           if (data.type==='error' && pendingError) return reportFailure();
+          if (data.type==='error' && lastFailure===520 && data.code!=='method') return stop('upstream520');
           if (data.type==='error') return stop(data.code==='method'?'method':'module');
           if (data.type!=='get' || busy || typeof data.url!=='string') return stop('module');
           if (data.method==='POST' && deniedPosts.has(data.url)) {

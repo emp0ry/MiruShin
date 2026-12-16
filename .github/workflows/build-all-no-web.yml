@@ -2,6 +2,13 @@ name: Build All No Web (bundle)
 
 on:
   workflow_call:
+    secrets:
+      MODULE_LIBRARY_URL:
+        required: true
+      TMDB_READ_ACCESS_TOKEN:
+        required: false
+      ANDROID_KEYSTORE_BASE64:
+        required: false
   workflow_dispatch:
 
 permissions:

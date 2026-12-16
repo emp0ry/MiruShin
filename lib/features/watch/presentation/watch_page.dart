@@ -218,7 +218,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   TmdbEpisodeMetadata? _continueTmdbEpisodeMeta;
   int _continueDisplayNum = 0;
   bool _episodeDownloadMode = false;
-  SoraSourceRequest? _sourceEpisodesRequest;
   Future<List<SoraEpisode>>? _sourceEpisodesFuture;
   List<SoraEpisode>? _sourceEpisodes;
 
@@ -232,7 +231,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _networkSource = null;
     _lastItem = null;
     _lastWatchDebugSignature = null;
-    _sourceEpisodesRequest = null;
     _sourceEpisodesFuture = null;
     _sourceEpisodes = null;
     _continueEpisode = null;
@@ -396,7 +394,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       _continueTmdbEpisodeMeta = null;
       _continueDisplayNum = 0;
       _episodeDownloadMode = false;
-      _sourceEpisodesRequest = request;
       _sourceEpisodesFuture = episodesFuture;
       _sourceEpisodes = null;
       _streamResolutionState.clear();
@@ -416,7 +413,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         clearError: true,
       );
     });
-    _watchSourceEpisodeLoad(request, episodesFuture, sourceSeasonFlow);
+    _watchSourceEpisodeLoad(episodesFuture, sourceSeasonFlow);
     _scrollToKey(sourceSeasonFlow ? _episodeKey : _sourceKey);
   }
 
@@ -457,14 +454,13 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   }
 
   void _watchSourceEpisodeLoad(
-    SoraSourceRequest request,
     Future<List<SoraEpisode>> future,
     bool sourceSeasonFlow,
   ) {
     unawaited(
       future
           .then((List<SoraEpisode> episodes) {
-            if (!mounted || !_isCurrentSourceEpisodeRequest(request)) return;
+            if (!mounted || !identical(_sourceEpisodesFuture, future)) return;
             final List<SoraSeasonGroup> groups = groupSoraEpisodesIntoSeasons(
               episodes,
             );
@@ -489,7 +485,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
             }
           })
           .catchError((Object _) {
-            if (!mounted || !_isCurrentSourceEpisodeRequest(request)) return;
+            if (!mounted || !identical(_sourceEpisodesFuture, future)) return;
             setState(() {
               _sourceEpisodes = const <SoraEpisode>[];
             });
@@ -497,11 +493,20 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     );
   }
 
-  bool _isCurrentSourceEpisodeRequest(SoraSourceRequest request) {
-    final SoraSourceRequest? current = _sourceEpisodesRequest;
-    return current != null &&
-        current.addonId == request.addonId &&
-        current.result.href == request.result.href;
+  void _returnToSourceSearch() {
+    setState(() {
+      _sourceEpisodesFuture = null;
+      _sourceEpisodes = null;
+      _visibleTab = 0;
+      _session = _session!.copyWith(
+        step: WatchStep.pickSource,
+        clearSource: true,
+        clearEpisode: true,
+        clearCandidate: true,
+        clearError: true,
+      );
+    });
+    _scrollToKey(_sourceKey);
   }
 
   void _pickSourceSeason(int seasonNumber) {
@@ -2006,6 +2011,8 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                           selectedSeason: session.seasonNumber,
                           episodesFuture: _sourceEpisodesFuture,
                           onSeasonPicked: _pickSourceSeason,
+                          onRetry: () => _pickSource(session.source!),
+                          onFindSources: _returnToSourceSearch,
                         ),
                       ),
 
@@ -2364,6 +2371,8 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
     required this.selectedSeason,
     required this.episodesFuture,
     required this.onSeasonPicked,
+    required this.onRetry,
+    required this.onFindSources,
   });
 
   final MediaItem item;
@@ -2371,6 +2380,8 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
   final int selectedSeason;
   final Future<List<SoraEpisode>>? episodesFuture;
   final ValueChanged<int> onSeasonPicked;
+  final VoidCallback onRetry;
+  final VoidCallback onFindSources;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2401,11 +2412,23 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
                       );
                     }
                     if (snapshot.hasError) {
-                      return Text(
-                        snapshot.error.toString(),
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.danger,
-                        ),
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _ErrorBanner(
+                            message: soraMessage(
+                              context,
+                              snapshot.error.toString(),
+                            ),
+                            onRetry: onRetry,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          OutlinedButton.icon(
+                            onPressed: onFindSources,
+                            icon: const Icon(Icons.search_rounded),
+                            label: Text(context.t('Find Sources')),
+                          ),
+                        ],
                       );
                     }
 
@@ -2879,7 +2902,10 @@ class _AddonSearchRow extends ConsumerWidget {
     final AsyncValue<SoraSourceSearchBundle> async = ref.watch(
       soraSourceSearchProvider(request),
     );
+    void retry() => ref.invalidate(soraSourceSearchProvider(request));
+
     return async.when(
+      skipLoadingOnRefresh: false,
       loading: () => Row(
         children: <Widget>[
           AddonLogo(url: addon.manifest.iconUrl),
@@ -2903,6 +2929,7 @@ class _AddonSearchRow extends ConsumerWidget {
         addonName: addon.manifest.sourceName,
         iconUrl: addon.manifest.iconUrl,
         error: error.toString(),
+        onRetry: retry,
         onCustomSearch: onCustomSearch,
       ),
       data: (SoraSourceSearchBundle bundle) {
@@ -2911,6 +2938,7 @@ class _AddonSearchRow extends ConsumerWidget {
             addonName: addon.manifest.sourceName,
             iconUrl: addon.manifest.iconUrl,
             error: bundle.errors.first.message,
+            onRetry: retry,
             onCustomSearch: onCustomSearch,
           );
         }
@@ -2943,10 +2971,12 @@ class _AddonEmptyRow extends StatelessWidget {
     required this.iconUrl,
     required this.onCustomSearch,
     this.error,
+    this.onRetry,
   });
   final String addonName;
   final String iconUrl;
   final String? error;
+  final VoidCallback? onRetry;
   final ValueChanged<String> onCustomSearch;
 
   @override
@@ -2954,6 +2984,7 @@ class _AddonEmptyRow extends StatelessWidget {
     name: addonName,
     iconUrl: iconUrl,
     onSearch: onCustomSearch,
+    onRetry: onRetry,
     status: error == null
         ? context.t('No results')
         : soraMessage(context, error!),

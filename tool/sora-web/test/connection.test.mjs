@@ -203,6 +203,29 @@ test('stream deadline includes time spent waiting for a VM',async t=>{
   assert.equal(running.size,0);
 });
 
+test('preserves a 520 on empty or failed module results and clears it on recovery',async t=>{
+  t.mock.method(globalThis,'fetch',async url=>url===target?
+    new Response('unavailable',{status:520}):new Response('ok'));
+  const {run,running}=await pool();
+  for(const [action,reply] of [
+    ['search',{type:'done',value:'[]'}],
+    ['episodes',{type:'error',code:'module'}],
+    ['streams',{type:'done',value:'{"streams":[]}'}],
+  ]){
+    const result=run(action,action);
+    const [sandbox]=running;
+    await sandbox.onmessage({data:{type:'get',url:target}});
+    await sandbox.onmessage({data:reply});
+    assert.deepEqual(await result,{error:'upstream520'});
+  }
+  const result=run('recovered');
+  const [sandbox]=running;
+  await sandbox.onmessage({data:{type:'get',url:target}});
+  await sandbox.onmessage({data:{type:'get',url:target+'?fallback=1'}});
+  await sandbox.onmessage({data:{type:'done',value:'recovered'}});
+  assert.deepEqual(await result,{value:'recovered'});
+});
+
 test('upstream 403 is distinct from Worker policy, without replay or response data',async t=>{
   const upstream=t.mock.method(globalThis,'fetch',async()=>new Response('private denial',{status:403}));
   const {run,running,call}=await pool();

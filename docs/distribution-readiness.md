@@ -79,3 +79,17 @@ For the local demo, run `python3 tool/fixtures/distribution_demo_addon.py` with 
 Flutter analysis passed. The Flutter suite passed 1,187 tests with eight skips. The official Web build passed the release environment check. The macOS desktop debug build compiled, and the App Store candidate displayed Board on an isolated iOS 27.2 simulator with a local ad hoc signature. Website checks passed for 19 output variants, including canonical and compatibility routes. Scans covered the Web and simulator artifacts, the application tree, and the staged website changes. Android and Windows packaging and signed storefront age flows remain outstanding. Tests and builds are engineering evidence. Marketplace approval and territorial legal review remain separate release requirements.
 
 The official application checks classifications at catalog presentation and source selection. The player and in-app readers stop known restricted sessions on policy changes. Separate external players and sources that mislabel content remain outside continuous verification. Keep territorial approval, approval revocation and required age-control verification on the release checklist. [Content safety verification](content-safety-verification.md)
+
+## GitHub releases
+
+Run these workflows manually from the latest commit on `main`. Set `version` in `pubspec.yaml` first. Increase the build number for every web update. A native release also needs a new version tag.
+
+| Action | GitHub Releases | Website |
+| --- | --- | --- |
+| Release No Web | Nine native packages and release notes | Optional refresh of download links |
+| Release Web | Unchanged | Update `/app/` |
+| Release All | Nine native packages and release notes | Update `/app/` and download links together |
+
+Release Web can reuse the current native version. Release All waits for both builds and verification, publishes the verified native draft, then updates the site. If only the website step fails, retry failed jobs or run Release Web on the same commit.
+
+The `web-production` branch contains the public browser files and their hashes. Anything included in the browser is public. Use only client-approved configuration. Keep signing keys, private API tokens and the Cloudflare hook out of browser assets. The site reads the branch without write access. The release checks the live version and the SHA-256 of `main.dart.js`. Build Web remains a separate preview.

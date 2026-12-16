@@ -1,0 +1,27 @@
+name: Release All
+
+on:
+  workflow_dispatch:
+    inputs:
+      whats_new:
+        description: Paste only the new Markdown bullets. Newlines or literal \n are accepted.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      native: true
+      web: true
+      whats_new: ${{ inputs.whats_new }}
+    secrets:
+      MODULE_LIBRARY_URL: ${{ secrets.MODULE_LIBRARY_URL }}
+      TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      EMP0RY_WEB_DEPLOY_HOOK: ${{ secrets.EMP0RY_WEB_DEPLOY_HOOK }}

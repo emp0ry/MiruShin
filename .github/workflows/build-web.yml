@@ -3,6 +3,15 @@ name: Build Web
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      MODULE_LIBRARY_URL:
+        required: true
+      TMDB_READ_ACCESS_TOKEN:
+        required: false
+    inputs:
+      for_release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -75,9 +84,32 @@ jobs:
           cd build/web
           test -f id-callback.html && test -f sqlite3.wasm
           for asset in sora-client.js sora/sandbox.js sora/quickjs.wasm sora/LICENSE.txt; do test -s "$asset"; done
-          zip -q -r "$GITHUB_WORKSPACE/MiruShin-web.zip" . -x '.*' '*.dart' 'flutter_service_worker.js'
+          python3 "$GITHUB_WORKSPACE/tool/security/web_publication.py" stage . "$RUNNER_TEMP/public-client"
+
+      - uses: ./.github/actions/install-gitleaks
+      - name: Scan the exact browser payload with redacted findings
+        run: bash tool/security/scan-secrets.sh release "$RUNNER_TEMP/public-client"
+
+      - name: Stage only public assets for the isolated publishing job
+        if: inputs.for_release
+        uses: actions/upload-artifact@v6
+        with:
+          name: MiruShin-public-client
+          path: ${{ runner.temp }}/public-client
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Package standalone preview
+        if: "!inputs.for_release"
+        run: |
+          cd "$RUNNER_TEMP/public-client"
+          cp "$RUNNER_TEMP/mirushin-web/build/web/_headers" .
+          zip -q -r "$GITHUB_WORKSPACE/MiruShin-web.zip" .
+
       - uses: actions/upload-artifact@v6
+        if: "!inputs.for_release"
         with:
           name: MiruShin-web
+          retention-days: 1
           path: MiruShin-web.zip
           if-no-files-found: error

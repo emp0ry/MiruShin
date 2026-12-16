@@ -8,6 +8,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_DATA = "lib/features/addons/data"
 RUNTIME_FILES = {
+    f"{LEGACY_DATA}/sora_title_page.dart",
     f"{LEGACY_DATA}/sora_js_runtime_io.dart",
     f"{LEGACY_DATA}/sora_js_runtime_web.dart",
 }

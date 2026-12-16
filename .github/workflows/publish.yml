@@ -1,0 +1,333 @@
+name: Publish MiruShin
+
+on:
+  workflow_call:
+    inputs:
+      native:
+        type: boolean
+        required: true
+      web:
+        type: boolean
+        required: true
+      whats_new:
+        type: string
+      notify_website:
+        type: boolean
+        default: true
+    secrets:
+      MODULE_LIBRARY_URL:
+        required: true
+      TMDB_READ_ACCESS_TOKEN:
+        required: false
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      EMP0RY_WEB_DEPLOY_HOOK:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirushin-release
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a manual release from the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          WITH_WEB: ${{ inputs.web }}
+          WITH_NATIVE: ${{ inputs.native }}
+          HAS_HOOK: ${{ secrets.EMP0RY_WEB_DEPLOY_HOOK != '' }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$REPOSITORY" = emp0ry/MiruShin
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(gh api "repos/$REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          [[ "$WITH_NATIVE" == true || "$WITH_WEB" == true ]]
+          if [[ "$WITH_WEB" == true && "$HAS_HOOK" != true ]]; then
+            echo "::error::Website deployment hook is missing."
+            exit 1
+          fi
+
+  prepare-release:
+    needs: guard
+    if: inputs.native
+    runs-on: ubuntu-latest
+    outputs:
+      previous_tag: ${{ steps.metadata.outputs.previous_tag }}
+      tag: ${{ steps.version.outputs.tag }}
+      title: ${{ steps.version.outputs.title }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Read and validate pubspec version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version_line="$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)"
+          version="${version_line%%+*}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid or missing pubspec version: $version_line"
+            exit 1
+          fi
+
+          tag="v$version"
+          title="MiruShin $tag"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch latest published release notes
+        id: metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists. Bump pubspec.yaml before releasing."
+            exit 1
+          fi
+
+          gh api "repos/$GH_REPO/releases/latest" > latest-release.json
+          previous_tag="$(jq -r '.tag_name // empty' latest-release.json)"
+          if [[ -z "$previous_tag" ]]; then
+            echo "The latest published release has no tag."
+            exit 1
+          fi
+          jq -r '.body // ""' latest-release.json > latest-release.md
+          if [[ ! -s latest-release.md ]]; then
+            echo "The latest published release has no Markdown body."
+            exit 1
+          fi
+
+          echo "previous_tag=$previous_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release Markdown
+        shell: bash
+        env:
+          PREVIOUS_TAG: ${{ steps.metadata.outputs.previous_tag }}
+          WHATS_NEW: ${{ inputs.whats_new }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/prepare-release-notes.py \
+            --latest-body latest-release.md \
+            --previous-tag "$PREVIOUS_TAG" \
+            --whats-new "$WHATS_NEW" \
+            --output release-body.md
+
+      - name: Show release summary
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          PREVIOUS_TAG: ${{ steps.metadata.outputs.previous_tag }}
+        run: |
+          {
+            echo "### Release prepared"
+            echo
+            echo "- New release: \`$RELEASE_TAG\`"
+            echo "- Previous release moved into changelog: \`$PREVIOUS_TAG\`"
+            echo
+            sed -n '1,40p' release-body.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release metadata
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: MiruShin-release-metadata
+          path: release-body.md
+          if-no-files-found: error
+          retention-days: 1
+
+  verify:
+    needs: guard
+    uses: ./.github/workflows/verify.yml
+
+  build-all:
+    needs: prepare-release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-all-no-web.yml
+    secrets:
+      MODULE_LIBRARY_URL: ${{ secrets.MODULE_LIBRARY_URL }}
+      TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+
+  build-web:
+    needs: guard
+    if: inputs.web
+    uses: ./.github/workflows/build-web.yml
+    with:
+      for_release: true
+    secrets:
+      MODULE_LIBRARY_URL: ${{ secrets.MODULE_LIBRARY_URL }}
+      TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+
+  publish-release:
+    needs: [prepare-release, verify, build-all, build-web]
+    if: >-
+      !cancelled() && inputs.native &&
+      needs.prepare-release.result == 'success' && needs.verify.result == 'success' &&
+      needs.build-all.result == 'success' && (!inputs.web || needs.build-web.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Download bundled builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: MiruShin-all
+          path: dist
+
+      - name: Download release Markdown
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: MiruShin-release-metadata
+          path: release-metadata
+
+      - name: Verify release inputs
+        id: assets
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          notes="release-metadata/release-body.md"
+          if [[ ! -s "$notes" ]]; then
+            echo "Generated release body is missing."
+            exit 1
+          fi
+
+          mapfile -t assets < <(find dist -maxdepth 1 -type f -print | sort)
+          if (( ${#assets[@]} == 0 )); then
+            echo "No release artifacts were downloaded."
+            exit 1
+          fi
+
+          for asset in "${assets[@]}"; do
+            if [[ "$(basename "$asset")" != *"v$RELEASE_VERSION"* ]]; then
+              echo "Artifact version does not match pubspec: $asset"
+              exit 1
+            fi
+          done
+
+          python3 tool/security/verify_native_release.py dist
+          sha256sum dist/*
+          printf '%s\n' "${assets[@]}"
+          echo "count=${#assets[@]}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload, verify and publish the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+          RELEASE_TITLE: ${{ needs.prepare-release.outputs.title }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$SOURCE_SHA"
+          notes="release-metadata/release-body.md"
+          mapfile -t assets < <(find dist -maxdepth 1 -type f -print | sort)
+
+          # The release remains a recoverable draft if any upload fails. It is
+          # published only after every platform artifact is present.
+          gh release create "$RELEASE_TAG" \
+            --draft \
+            --target "$SOURCE_SHA" \
+            --title "$RELEASE_TITLE" \
+            --notes-file "$notes"
+          gh release upload "$RELEASE_TAG" "${assets[@]}"
+          gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/assets.json"
+          python3 tool/security/verify_native_release.py dist "$RUNNER_TEMP/assets.json"
+          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --latest
+          fi
+
+      - name: Write release summary
+        shell: bash
+        env:
+          ASSET_COUNT: ${{ steps.assets.outputs.count }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          {
+            echo "### Release packages verified"
+            echo
+            echo "Verified \`$RELEASE_TAG\` with $ASSET_COUNT artifacts."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+
+  publish-web:
+    needs: [verify, build-web, publish-release]
+    if: >-
+      !cancelled() && inputs.web && needs.verify.result == 'success' &&
+      needs.build-web.result == 'success' && (!inputs.native || needs.publish-release.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      digest: ${{ steps.prepare.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: MiruShin-public-client
+          path: ${{ runner.temp }}/publication/app
+      - name: Validate public files in a clean job
+        id: prepare
+        run: python3 tool/security/web_publication.py prepare "$RUNNER_TEMP/publication"
+      - name: Update only the static website branch
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish-web.sh
+
+  notify-website:
+    needs: [publish-release, publish-web]
+    if: >-
+      !cancelled() && (inputs.web || inputs.notify_website) &&
+      (!inputs.native || needs.publish-release.result == 'success') &&
+      (!inputs.web || needs.publish-web.result == 'success')
+    permissions: {}
+    uses: ./.github/workflows/notify-website.yml
+    secrets:
+      EMP0RY_WEB_DEPLOY_HOOK: ${{ secrets.EMP0RY_WEB_DEPLOY_HOOK }}
+
+  check-live:
+    needs: [publish-web, notify-website]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Confirm the deployed client version and SHA-256
+        env:
+          EXPECTED_VERSION: ${{ needs.publish-web.outputs.version }}
+          EXPECTED_DIGEST: ${{ needs.publish-web.outputs.digest }}
+        run: python3 tool/security/web_publication.py live

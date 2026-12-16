@@ -13,6 +13,7 @@ import '../domain/sora_models.dart';
 import '../domain/sora_parsers.dart';
 import 'cloudflare_challenge.dart';
 import 'sora_addon_store.dart';
+import 'sora_title_page.dart';
 
 class SoraJsRuntime {
   SoraJsRuntime({
@@ -74,6 +75,20 @@ class SoraJsRuntime {
   // Host authority comes from the serialized Dart call, never a script's
   // mutable global or claimed addon id. Discard results after the call ends.
   _LoadedSoraModule? _activeModule;
+  SoraTitlePage? _titlePage;
+  (_LoadedSoraModule, SoraTitlePage)? _pendingTitle;
+  Timer? _titleExpiry;
+
+  // Hold at most one private document between listing and selecting an
+  // episode. Only the same loaded module and title can claim it, once.
+  SoraTitlePage? _takePendingTitle() {
+    _titleExpiry?.cancel();
+    _titleExpiry = null;
+    final page = _pendingTitle?.$2;
+    _pendingTitle = null;
+    return page;
+  }
+
   int _epoch = 0;
   bool _current(String id, int epoch) =>
       _activeModule != null &&
@@ -314,6 +329,8 @@ class SoraJsRuntime {
   /// This intentionally does not queue behind an addon call, which may itself
   /// be waiting for a browser request during application shutdown.
   Future<void> shutdown() async {
+    await _takePendingTitle()?.dispose();
+    await _titlePage?.dispose();
     for (final module in _loaded.values) {
       module.cancelPendingFetches();
       module.cancelPendingDelays();
@@ -361,6 +378,9 @@ class SoraJsRuntime {
   // Module lifecycle
 
   void _removeModule(String addonId) {
+    if (_pendingTitle?.$1.addon.id == addonId) {
+      unawaited(_takePendingTitle()?.dispose());
+    }
     _loadOrder.remove(addonId);
     final _LoadedSoraModule? module = _loaded.remove(addonId);
     module?.cancelPendingDelays();
@@ -376,6 +396,7 @@ class SoraJsRuntime {
   }
 
   void _removeAllModules() {
+    unawaited(_takePendingTitle()?.dispose());
     for (final _LoadedSoraModule module in _loaded.values) {
       module.cancelPendingDelays();
       module.cancelPendingFetches();
@@ -405,7 +426,30 @@ class SoraJsRuntime {
 
     _epoch++;
     _activeModule = module;
+    var listedEpisodes = false;
     try {
+      if (_usesAppleWebKit &&
+          args.isNotEmpty &&
+          (functionNames.first == 'extractEpisodes' ||
+              functionNames.first == 'extractStreamUrl')) {
+        final selection = SoraTitlePage.forSelection(
+          addon.manifest.baseUrl,
+          args.first,
+          addon.manifest.raw['renderedTitle'],
+        );
+        final sameModule = identical(_pendingTitle?.$1, module);
+        final previous = _takePendingTitle();
+        if (functionNames.first == 'extractStreamUrl' &&
+            sameModule &&
+            previous != null &&
+            previous.ready &&
+            previous.matches(selection)) {
+          _titlePage = previous;
+        } else {
+          await previous?.dispose();
+          _titlePage = selection;
+        }
+      }
       // Set per-call addon context so message-bridge handlers know which addon
       // is active. Safe because all JS calls are serialized.
       rt.evaluate(
@@ -429,6 +473,8 @@ class SoraJsRuntime {
           if (_isMissingFunction(decoded)) {
             continue;
           }
+          listedEpisodes =
+              functionNames.first == 'extractEpisodes' && decoded != null;
           return decoded;
         }
         if (!required) {
@@ -450,6 +496,16 @@ class SoraJsRuntime {
     } finally {
       _activeModule = null;
       _epoch++;
+      final page = _titlePage;
+      _titlePage = null;
+      if (listedEpisodes && page != null && page.ready && !module._disposed) {
+        _pendingTitle = (module, page);
+        _titleExpiry = Timer(const Duration(seconds: 30), () {
+          unawaited(_takePendingTitle()?.dispose());
+        });
+      } else {
+        await page?.dispose();
+      }
     }
   }
 
@@ -1209,6 +1265,10 @@ class SoraJsRuntime {
         payload['method'],
         fallback: 'GET',
       ).toUpperCase();
+      final page = _titlePage;
+      if (page != null && page.handles(uri, method)) {
+        return await page.request(uri, method, payload['body']);
+      }
       final Object? rawBody = payload['body'];
       final Object? body = rawBody is Map || rawBody is List
           ? jsonEncode(rawBody)

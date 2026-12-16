@@ -129,6 +129,30 @@ class _EpisodeRuntime extends SoraJsRuntime {
   ];
 }
 
+class _SeasonRuntime extends _EpisodeRuntime {
+  int loads = 0;
+
+  @override
+  Future<List<SoraEpisode>> extractEpisodes({
+    required SoraInstalledAddon addon,
+    required SoraSearchResult result,
+  }) async {
+    if (++loads < 3) throw const SoraAddonException('Source unavailable');
+    return [
+      for (final season in [1, 2])
+        SoraEpisode(
+          number: 1,
+          href: '${result.href}/$season/1',
+          title: 'S${season}E1',
+          image: '',
+          description: '',
+          duration: '',
+          raw: {'season': season},
+        ),
+    ];
+  }
+}
+
 class _Downloads extends DownloadController {
   @override
   List<DownloadedEpisode> build() => [];
@@ -166,6 +190,94 @@ void main() {
       'legacyAddons.enabled.v1': true,
       'legacyAddons.acknowledgedIds.v1': <String>['fixture'],
     });
+  });
+
+  testWidgets('retry one failed search and recover from a failed season list', (
+    tester,
+  ) async {
+    const series = MediaItem(
+      id: 'tmdb:tv:101',
+      title: 'Demo series',
+      originalTitle: 'Demo series',
+      overview: '',
+      type: MediaType.series,
+      year: 2020,
+      posterUrl: '',
+      backdropUrl: '',
+      rating: 8,
+      genres: [],
+      sourceProvider: 'TMDB',
+      statusLabel: 'Returning Series',
+      externalIds: {
+        'tmdb': '101',
+        'tmdb_adult': 'false',
+        'tmdb_certification': 'TV-PG',
+      },
+    );
+    final runtime = _SeasonRuntime();
+    var searches = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mediaDetailsProvider.overrideWith((ref, id) async => series),
+          soraAddonsProvider.overrideWith(_InstalledAddon.new),
+          soraSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
+          localLibraryProvider.overrideWith(_LocalLibrary.new),
+          streamSelectionPreferenceStoreProvider.overrideWithValue(
+            _Preferences(),
+          ),
+          soraJsRuntimeProvider.overrideWith((ref) => runtime),
+          soraSourceSearchProvider.overrideWith((ref, request) async {
+            searches++;
+            if (searches == 1) {
+              return const SoraSourceSearchBundle(
+                variants: [],
+                results: [],
+                errors: [
+                  SoraSourceError(
+                    addonId: 'fixture',
+                    addonName: 'Demo Source',
+                    message: 'HTTP 520',
+                  ),
+                ],
+              );
+            }
+            return const SoraSourceSearchBundle(
+              variants: [],
+              results: [_result],
+              errors: [],
+            );
+          }),
+        ],
+        child: MaterialApp(
+          theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+          locale: const Locale('en'),
+          localizationsDelegates: const [AppLocalizations.delegate],
+          home: const Scaffold(
+            body: WatchPage(id: 'tmdb:tv:101', initialItem: series),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('HTTP 520'), findsOneWidget);
+    await tester.tap(find.byTooltip('Retry'));
+    await tester.pumpAndSettle();
+    expect(searches, 2);
+    await tester.tap(find.text(_result.title));
+    await tester.pumpAndSettle();
+    expect(find.text('Source unavailable'), findsOneWidget);
+    await tester.tap(find.text('Find Sources'));
+    await tester.pumpAndSettle();
+    expect(find.text('Source unavailable'), findsNothing);
+    await tester.tap(find.text(_result.title));
+    await tester.pumpAndSettle();
+    expect(find.text('Source unavailable'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(runtime.loads, 3);
+    expect(find.text('Source unavailable'), findsNothing);
+    expect(find.textContaining('Season 2'), findsOneWidget);
   });
 
   for (final (size, trackerProgress, localProgress) in [

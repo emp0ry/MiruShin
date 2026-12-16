@@ -5,15 +5,21 @@ import sys
 
 
 FORBIDDEN_CONTENT = {
+    'private key': re.compile(rb'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----'),
+    'GitHub credential': re.compile(rb'(?:gh[pousr]_[a-zA-Z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})'),
+    'deployment hook': re.compile(rb'/workers/builds/deploy_hooks/[A-Za-z0-9_-]{8,}'),
     'Turnstile test credential': re.compile(rb'[123]x0{16,}[A-Z]{2}(?![A-Za-z0-9_-])'),
     'MiruShin QA fixture': re.compile(rb'MIRUSHIN_QA_|qa-fixture|qa_account_main|preview-(one|two|three)@example\.test'),
     'private Supabase credential': re.compile(rb'sb_secret_[A-Za-z0-9_-]{16,}|\bsbp_[0-9a-fA-F]{40}\b'),
 }
 
 
-def inspect_release(root: Path) -> list[str]:
+def inspect_release(root: Path, *, require_headers: bool = True) -> list[str]:
     issues = []
-    for required in ('index.html', 'main.dart.js', '_headers'):
+    required_files = ['index.html', 'main.dart.js']
+    if require_headers:
+        required_files.append('_headers')
+    for required in required_files:
         if not (root / required).is_file():
             issues.append(f'Missing release artifact: {required}')
     headers = root / '_headers'
@@ -31,7 +37,7 @@ def inspect_release(root: Path) -> list[str]:
                 issues.append(f'Symbolic link in release artifact: {relative}')
             elif name.startswith(('.env', 'qa-')) or name.endswith(('.map', '.ddc.js')) or name == 'dart_sdk.js':
                 issues.append(f'Development file in release artifact: {relative}')
-            elif item.is_file() and item.suffix in {'.js', '.html', '.json', '.wasm'}:
+            elif item.is_file():
                 content = item.read_bytes()
                 for category, pattern in FORBIDDEN_CONTENT.items():
                     if pattern.search(content):
