@@ -53,6 +53,7 @@ import '../application/canonical_library_repository.dart';
 import '../application/google_drive_sync_controller.dart';
 import '../application/library_refresh_controller.dart';
 import '../application/local_library_provider.dart';
+import 'library_import_flow.dart';
 import 'local_library_editor.dart';
 
 // Constants
@@ -457,7 +458,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       key: const ValueKey<String>('library-page-scroll-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _LibraryHeading(fromProfile: widget.initialManga != null),
+        _LibraryHeading(
+          fromProfile: widget.initialManga != null,
+          showImport: true,
+        ),
         CatalogOfflineBanner(
           horizontalInset: AppSpacing.lg,
           noticeProvider: libraryOfflineNoticeProvider,
@@ -540,12 +544,24 @@ class _LibraryAccountReviewBanner extends ConsumerWidget {
 }
 
 class _LibraryHeading extends StatelessWidget {
-  const _LibraryHeading({this.fromProfile = false});
+  const _LibraryHeading({this.fromProfile = false, this.showImport = false});
+
+  final bool showImport;
 
   final bool fromProfile;
 
   @override
   Widget build(BuildContext context) {
+    final heading = PageHeading(
+      context.t('Library'),
+      action: showImport
+          ? IconButton(
+              tooltip: context.t('Import list from file'),
+              icon: const Icon(Icons.file_upload_outlined),
+              onPressed: () => showLibraryImportDialog(context),
+            )
+          : null,
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
       child: fromProfile
@@ -555,10 +571,10 @@ class _LibraryHeading extends StatelessWidget {
                   onPressed: () => goBackOrGo(context, AppRoutes.profile),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Expanded(child: PageHeading(context.t('Library'))),
+                Expanded(child: heading),
               ],
             )
-          : PageHeading(context.t('Library')),
+          : heading,
     );
   }
 }

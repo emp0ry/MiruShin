@@ -25,6 +25,7 @@ import '../domain/library_export_snapshot.dart';
 import '../domain/playback_sync_models.dart';
 import 'tracking_state_decoder.dart';
 
+part 'library_import_repository.dart';
 part 'playback_library_repository.dart';
 
 String _driveSegmentChecksum(DriveReplicaSegment segment) => segment.checksum;

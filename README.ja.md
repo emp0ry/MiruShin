@@ -87,6 +87,7 @@ Universal Addon Engine は利用者がインストールした Stremio 互換マ
 - 🖥️ **macOS の全画面表示**。プレーヤーの設定でカメラの切り欠きの左右まで使うことができます。[動作と検証方法](docs/macos-fullscreen.ja.md)
 - 🔄 **トラッカー同期** は AniList、MyAnimeList、Shikimori に対応しています。
 - 🔐 **アカウント別のワークスペース**。AniList アカウントを切り替えると、ローカルライブラリと MAL、Shikimori の連携先も切り替わります。
+- 📥 **他サイトのリストを読み込む**には、「ライブラリ → ファイルからリストを読み込む」で MyAnimeList XML（.xml、.xml.gz）または Shikimori JSON（.json）を選びます。作品 ID を AniList で照合し、Shikimori 形式の場合は Shikimori でも確認します。各サービスへのログインは不要です。プレビューで確認した新しい作品だけを追加します。照合できない作品はスキップし、登録済みの進捗は変更しません。
 - 📤 **エクスポート** は MyAnimeList XML と Shikimori JSON に対応しています。
 - 🧩 **アドオン** をマニフェスト URL から追加して配信元を検索できます。
 - **コンテンツと安全性**。成熟したテーマの作品、任意の成人向け基本情報、対応画面での要配慮画像の表示を設定できます。[コンテンツポリシー](CONTENT_POLICY.ja.md)

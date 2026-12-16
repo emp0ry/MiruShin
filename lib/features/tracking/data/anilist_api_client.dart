@@ -909,10 +909,7 @@ class AniListApiClient {
     if (byId.isEmpty) {
       return _mediaSearchPage(mediaType, query, page, perPage: perPage);
     }
-    final items = await _fetchByMalIds(
-      byId.keys.toList(),
-      mediaType: mediaType,
-    );
+    final items = await fetchByMalIds(byId.keys.toList(), mediaType: mediaType);
     final byMalId = <int, MediaItem>{};
     final ambiguous = <int>{};
     for (final item in items) {
@@ -935,7 +932,7 @@ class AniListApiClient {
     ];
   }
 
-  Future<List<MediaItem>> _fetchByMalIds(
+  Future<List<MediaItem>> fetchByMalIds(
     List<int> malIds, {
     String mediaType = 'ANIME',
   }) {
@@ -959,7 +956,7 @@ class AniListApiClient {
   /// unavailable and can be delivered once this lookup succeeds.
   Future<MediaItem?> resolveAnimeByMalId(int malId) async {
     if (malId <= 0) return null;
-    final List<MediaItem> items = await _fetchByMalIds(<int>[malId]);
+    final List<MediaItem> items = await fetchByMalIds(<int>[malId]);
     for (final MediaItem item in items) {
       if (int.tryParse(item.externalIds['mal'] ?? '') == malId) return item;
     }

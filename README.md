@@ -103,6 +103,7 @@ assumed MAL ID, and only fields supported by its importer (which has no date fie
 - 🖥️ **Full-display fullscreen on macOS**, including the space beside the camera housing, with an optional switch in Player settings. [Behavior and validation](docs/macos-fullscreen.md).
 - 🔄 **Tracker sync** for AniList, MyAnimeList, and Shikimori account workflows.
 - 🔐 **Per-account workspaces** so switching AniList accounts also switches that account's Local Library and MAL/Shikimori connections.
+- 📥 **Import a list** from another site via Library → Import list from file. Choose MyAnimeList XML (.xml or .xml.gz) or Shikimori JSON (.json). MiruShin checks title IDs online with AniList and, for Shikimori exports, Shikimori. Review the matches before adding new titles. No tracker login is required. Existing entries keep their progress. Unmatched titles are skipped.
 - 📤 **Exports** to MyAnimeList XML and Shikimori JSON.
 - 🧩 **Addons** for source search, installable from a manifest URL.
 - **Content & Safety** for mature content, optional neutral adult metadata, and supported sensitive-artwork controls. [Content policy](CONTENT_POLICY.md)

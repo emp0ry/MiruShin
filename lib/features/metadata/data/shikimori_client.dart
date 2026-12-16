@@ -483,7 +483,22 @@ class ShikimoriClient {
   }) => _russian.titles(ids, isManga, _fetchRussianTitleBatch);
 
   // A Shikimori node id is not proof of a MyAnimeList identity.
-  Future<Map<int, Map>> _linkedRows(List<int> ids, bool manga) async {
+  Future<Map<int, int>> malIdsForShikimoriIds(
+    List<int> ids, {
+    required bool manga,
+  }) async {
+    final rows = await _linkedRows(ids, manga, byNode: true);
+    return {
+      for (final entry in rows.entries)
+        entry.key: _parseInt(entry.value['malId'])!,
+    };
+  }
+
+  Future<Map<int, Map>> _linkedRows(
+    List<int> ids,
+    bool manga, {
+    bool byNode = false,
+  }) async {
     final field = manga ? 'mangas' : 'animes';
     final response = await catalogPost<dynamic>(
       _dio,
@@ -512,11 +527,13 @@ class ShikimoriClient {
       if (row is! Map) continue;
       final mal = _parseInt(row['malId']);
       final node = _parseInt(row['id']);
-      if (mal != null && node != null && node > 0 && ids.contains(mal)) {
-        if (linked.containsKey(mal)) {
+      if (mal == null || mal <= 0 || node == null || node <= 0) continue;
+      final key = byNode ? node : mal;
+      if (ids.contains(key)) {
+        if (linked.containsKey(key)) {
           throw const FormatException('Ambiguous provider identity');
         }
-        linked[mal] = row;
+        linked[key] = row;
       }
     }
     return linked;

@@ -42,6 +42,7 @@ import '../../library/application/google_drive_sync_controller.dart';
 import '../../library/application/local_library_provider.dart';
 import '../../library/data/google_drive_account_client.dart';
 import '../../library/presentation/google_drive_login_flow.dart';
+import '../../library/presentation/library_import_flow.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/data/russian_catalog_cache.dart';
@@ -675,6 +676,15 @@ class _LibrarySyncSection extends ConsumerWidget {
       icon: Icons.sync,
       children: <Widget>[
         const LibrarySyncSourceRow(),
+        SettingsRow(
+          title: context.t('Import list from file'),
+          subtitle: context.t('MyAnimeList XML or Shikimori JSON'),
+          trailing: OutlinedButton.icon(
+            onPressed: () => showLibraryImportDialog(context),
+            icon: const Icon(Icons.file_upload_outlined),
+            label: Text(context.t('Import')),
+          ),
+        ),
         if (hasPendingImports)
           SettingsRow(
             title: context.t('New tracker account needs review'),
