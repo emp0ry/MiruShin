@@ -301,7 +301,7 @@ jobs:
       - name: Validate public files in a clean job
         id: prepare
         run: python3 tool/security/web_publication.py prepare "$RUNNER_TEMP/publication"
-      - name: Update only the static website branch
+      - name: Update only the public web deployment reference
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}

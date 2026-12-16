@@ -77,3 +77,11 @@ class PublicClientTest(unittest.TestCase):
         self.assertIn('verify_native_release.py dist', publish)
         self.assertNotIn('MiruShin-public-client', publish)
         self.assertNotIn('MiruShin-web.zip', workflow)
+
+    def test_publication_uses_a_deployment_ref_outside_branches_and_tags(self):
+        script = Path(__file__).resolve().parents[2] / '.github/scripts/publish-web.sh'
+        text = script.read_text()
+        self.assertIn('web_ref=refs/mirushin/web-production', text)
+        self.assertIn('git push origin "HEAD:$web_ref"', text)
+        self.assertNotIn('refs/heads/web-production', text)
+        self.assertNotIn('refs/tags/', text)
