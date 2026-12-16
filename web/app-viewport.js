@@ -10,6 +10,70 @@
   }
   fit();
   new MutationObserver(fit).observe(document.head, {childList: true});
+  // In a full-page Flutter view only the canvas scrolls. WebKit can leave
+  // the document scrolled after an input, rotation or native video fullscreen.
+  // Keep IME, browser zoom and native text editing under the browser's control.
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios) {
+    const viewport = window.visualViewport;
+    const zoomed = () => viewport && Math.abs(viewport.scale - 1) > 0.01;
+    let frame = 0, settle = 0;
+    function align() {
+      frame = 0;
+      if (zoomed() || !document.querySelector('flutter-view')) return;
+      const editor = document.activeElement;
+      if (editor?.matches('input,textarea,[contenteditable=true]') &&
+          (!viewport || viewport.height < root.clientHeight - 64)) return;
+      if (window.scrollY || window.scrollX || viewport?.offsetTop || viewport?.offsetLeft) {
+        window.scrollTo(0, 0);
+      }
+    }
+    function queue() {
+      if (!frame) frame = requestAnimationFrame(align);
+    }
+    function afterTransition() {
+      queue();
+      clearTimeout(settle);
+      settle = setTimeout(queue, 350);
+    }
+    for (const name of ['pageshow', 'orientationchange', 'resize', 'focusout',
+                        'fullscreenchange', 'webkitfullscreenchange', 'webkitendfullscreen']) {
+      window.addEventListener(name, afterTransition, {capture: true, passive: true});
+    }
+    viewport?.addEventListener('resize', afterTransition, {passive: true});
+    viewport?.addEventListener('scroll', queue, {passive: true});
+    window.addEventListener('scroll', queue, {passive: true});
+
+    // Flutter uses offsetX/Y on the view itself. If WebKit reports a stale
+    // offset, use the view's current origin. No synthetic or duplicate taps.
+    const shifted = new Set();
+    function checkOffset(event) {
+      if (event.pointerType !== 'touch' || event.target?.localName !== 'flutter-view' ||
+          zoomed()) return;
+      const rect = event.target.getBoundingClientRect();
+      const x = event.clientX - rect.left, y = event.clientY - rect.top;
+      if (Math.abs(event.offsetY - y) < 2 && Math.abs(event.offsetX - x) < 2) return;
+      if (event.type === 'pointerdown') shifted.add(event.pointerId);
+      if (!Object.isExtensible(event) ||
+          Object.getOwnPropertyDescriptor(event, 'offsetX')?.configurable === false ||
+          Object.getOwnPropertyDescriptor(event, 'offsetY')?.configurable === false) return;
+      Object.defineProperties(event, {
+        offsetX: {configurable: true, value: x},
+        offsetY: {configurable: true, value: y},
+      });
+    }
+    const passive = {capture: true, passive: true};
+    window.addEventListener('pointerdown', checkOffset, passive);
+    window.addEventListener('pointermove', event => {
+      if (shifted.has(event.pointerId)) checkOffset(event);
+    }, passive);
+    window.addEventListener('pointerup', event => {
+      shifted.delete(event.pointerId);
+      checkOffset(event);
+    }, passive);
+    window.addEventListener('pointercancel', event => shifted.delete(event.pointerId), passive);
+  }
   // The sensor has zero content size. ResizeObserver sees changes in padding
   // even when rotating or returning from fullscreen without a window resize.
   const sensor = document.createElement('div');

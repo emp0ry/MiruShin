@@ -2047,8 +2047,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         cursor: state.controlsVisible && !state.locked
                             ? SystemMouseCursors.basic
                             : SystemMouseCursors.none,
-                        onHover: (_) => _showControls(),
+                        // Mobile WebKit can send hover before touch-down and
+                        // again on release. Only the gesture overlay should
+                        // toggle chrome for a tap (after the double-tap delay).
+                        onHover: kIsWeb && _isMobile
+                            ? null
+                            : (_) => _showControls(),
                         onExit: (_) {
+                          if (kIsWeb && _isMobile) return;
                           // Leaving the whole player proves that no nested
                           // timeline hover can still be valid, even if Flutter
                           // removed/rebuilt that MouseRegion without its exit.
@@ -3711,7 +3717,10 @@ class _PositionBarState extends ConsumerState<_PositionBar> {
             duration > Duration.zero,
           )),
           interactions: widget.interactions,
-          enabled: !TvPlatform.isAndroidTv && duration > Duration.zero,
+          enabled:
+              !browserTouch &&
+              !TvPlatform.isAndroidTv &&
+              duration > Duration.zero,
           // Entering the timeline should keep the chrome visible immediately,
           // but do NOT start seek preview yet. Starting preview before the first
           // hover coordinate is known would flash the current playback time.

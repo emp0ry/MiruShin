@@ -34,6 +34,9 @@
   <title>MiruShin</title>
   <link rel="manifest" href="manifest.json">
   <style>
+    /* Flutter scrolls lists internally. Do not also scroll the document. */
+    html, body { overscroll-behavior: none; }
+    html { overflow: hidden; }
     flutter-view video[id^="videoElement-"] { pointer-events: none; }
   </style>
   <style id="splash-screen-style">
