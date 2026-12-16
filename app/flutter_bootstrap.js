@@ -46,7 +46,7 @@ if (appBase.pathname === '/app/' && location.pathname.startsWith('/app/')) {
   }
 }
 
-// No application service worker. Revalidate entry points on each visit and
+// The push worker does not cache requests. Revalidate entry points and
 // resolve Flutter engine resources against the base, including on deep links.
 // Flutter 3.41.6 reads this option once, before creating any surfaces.
 // All Apple devices retain the CPU fallback when WebGL 2 cannot draw and read a pixel.
