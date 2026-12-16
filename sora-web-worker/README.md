@@ -48,7 +48,9 @@ Your Worker can see requested URLs and search terms. A module can share title da
 
 Public UTF-8 documents over HTTPS GET are supported, up to 2 MiB per response and 12 requests per operation. Native modules that require cookies, custom headers, interactive challenges, redirects or browser DOM access need changes. Use final URLs. Video travels directly from the source and must satisfy the browser player’s format and CORS requirements. A successful preview verifies document access only.
 
-If a service refuses the Worker lookup and the addon returns no alternatives, **Allow in this tab** lets the displayed addon request video links from that host directly. The service sees your IP address. The browser only reads public JSON through HTTPS GET with normal CORS checks. It sends no pairing key, cookies, referrer or addon headers. POST requests stay on the Worker. Reload the tab to revoke permission or press **Cancel** to skip this option.
+If a service refuses the Worker lookup and the addon returns no alternatives, **Allow in this tab** lets the displayed addon request video links from that host directly. The service sees your IP address. The browser only reads public JSON through HTTPS GET with normal CORS checks. It sends no pairing key, cookies, referrer or addon headers. POST requests stay on the Worker. By default, permission ends when you reload the tab. Choose **Cancel** to decline.
+
+Choose **Always allow in all tabs** to remember this addon and domain in this browser, even after a reload. Revoke it in **Addons → Sora Web → Direct playback permissions**. The saved permission includes the addon ID, a fingerprint of its code and settings, and the domain. It stays out of MiruShin ID sync. A change to the addon code requires new consent.
 
 MiruShin tries the alternatives supplied by the addon. For up to 30 minutes, this tab can match a stream to an original media address from that addon's episode list. If no stream works, press **Retry** or **Find Sources** to choose another source inside MiruShin.
 

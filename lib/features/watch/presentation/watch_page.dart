@@ -59,6 +59,7 @@ import '../../settings/application/settings_state.dart';
 import '../application/stream_selection_preferences.dart';
 import '../application/watch_session.dart';
 import '../domain/normalized_models.dart';
+import 'direct_playback_dialog.dart';
 import 'watch_episode_tile.dart';
 
 // Title-based fallback provider
@@ -701,28 +702,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     final retry = _retryPendingAdvance;
     final addon = ref.read(soraAddonsProvider).byId(source.addonId);
     if (retry == null || addon == null || !addon.enabled) return;
-    final allowed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.play_circle_outline),
-        title: Text(context.t('Connect directly for playback?')),
-        content: Text(
-          context.tf(
-            'The video service declined your Worker request. Let {addon} request video links directly from {host} until you reload this tab? The site will see your IP address. No cookies or pairing key are sent.',
-            {'addon': addon.manifest.sourceName, 'host': host},
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.t('Allow in this tab')),
-          ),
-        ],
-      ),
+    final permission = await showDirectPlaybackDialog(
+      context,
+      addon: addon.manifest.sourceName,
+      host: host,
     );
     bool current() =>
         mounted &&
@@ -736,18 +719,23 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         _lastItem != null &&
         ref.read(metadataContentPolicyProvider).allowsSources(_lastItem!);
     if (!current()) return;
-    if (allowed == true) {
+    if (permission != null) {
       try {
         final ok = await soraRequest('allowDirect', {
           'id': source.addonId,
           'host': host,
+          'remember': permission == DirectPlaybackPermission.always,
         });
         if (ok == true && current()) {
           retry();
           return;
         }
-      } on SoraAddonException {
-        // Re-pairing or disabling the module revokes the offer.
+      } on SoraAddonException catch (error) {
+        if (mounted && current()) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(soraMessage(context, error.message))),
+          );
+        }
       }
     }
     if (current()) _scrollToKey(_streamErrorKey);

@@ -8,6 +8,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../application/legacy_addon_access.dart';
+import '../application/sora_addons_provider.dart';
 import '../data/sora_bridge.dart';
 import '../domain/sora_models.dart';
 
@@ -126,8 +127,28 @@ class _SetupState extends ConsumerState<_Setup> {
     }
   }
 
+  Future<void> revoke(String id, String host) async {
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    try {
+      await soraRequest('revokeDirect', {'id': id, 'host': host});
+      if (mounted) info = soraConnection();
+    } on SoraAddonException catch (e) {
+      notify(e.message, error: true);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final grants = [
+      for (final item in info['direct'] as List? ?? const [])
+        if (item case {'id': final String id, 'host': final String host})
+          (id: id, host: host),
+    ];
     final colors = Theme.of(context).colorScheme;
     final locale = Localizations.localeOf(context).languageCode;
     final missing =
@@ -235,6 +256,33 @@ class _SetupState extends ConsumerState<_Setup> {
                 style: Theme.of(context).textTheme.titleSmall,
               ),
               SelectableText((info['hosts'] as List).join(', ')),
+              if (grants.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  context.t('Direct playback permissions'),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                for (final grant in grants)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      ref
+                              .watch(soraAddonsProvider)
+                              .byId(grant.id)
+                              ?.manifest
+                              .sourceName ??
+                          grant.id,
+                    ),
+                    subtitle: Text(grant.host),
+                    trailing: IconButton(
+                      tooltip: context.t('Revoke permission'),
+                      onPressed: busy
+                          ? null
+                          : () => revoke(grant.id, grant.host),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ),
+              ],
               if (missing.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text(

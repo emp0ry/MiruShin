@@ -8,7 +8,7 @@
   const pending = [];
   const maxActive = 6, maxWaiting = 64;
   const documents = new Set();
-  // Scoped to an enabled module in this tab. Never persisted or passed to QuickJS.
+  // Offers and tab grants stay in memory. Only an explicit "always" choice is saved.
   const offers = new Map(), approvals = new Map();
   const episodeMedia = new Map();
   const missingHosts = new Set();
@@ -58,7 +58,7 @@
           const latest=current();
           if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
           if (JSON.stringify(latest.hosts)!==JSON.stringify(hosts))
-            localStorage.setItem(storage,JSON.stringify({...latest,hosts}));
+            saveGrants({...latest,hosts},grants(latest).filter(g=>hosts.includes(g.host)));
         }).finally(()=>{refresh=null;});
       }
       if (refresh) await refresh;
@@ -68,16 +68,47 @@
       return checkedUrl(url,latest.hosts);
     }
   }
+  // Keep browser grants with the local pairing. The ID export reads only
+  // origin and key. The sandbox never receives this record or the grant.
+  function grants(conf) {
+    if (!Array.isArray(conf.direct)) return [];
+    return conf.direct.filter(g => typeof g?.id==='string' && g.id &&
+      conf.hosts.includes(g.host) && typeof g.code==='string' && /^[a-f0-9]{64}$/.test(g.code));
+  }
+  function connectionInfo(conf,missing) {
+    const direct=grants(conf).map(({id,host})=>({id,host}));
+    return {origin:conf.origin,hosts:conf.hosts,...(missing.length?{missing}:{}),
+      ...(direct.length?{direct}:{})};
+  }
+  function saveGrants(conf,direct) {
+    if (direct.length) conf.direct=direct;
+    else delete conf.direct;
+    try { localStorage.setItem(storage,JSON.stringify(conf)); }
+    catch { failure('storage'); }
+  }
+  function revokeDirect(id,host) {
+    if (!id) failure('cancel');
+    const conf=current(), saved=grants(conf);
+    const next=saved.filter(g=>g.id!==id || (host && g.host!==host));
+    if (next.length!==saved.length) saveGrants(conf,next);
+    if (!host) approvals.delete(id);
+    else approvals.get(id)?.delete(host);
+    if (!host || offers.get(id)?.host===host) offers.delete(id);
+  }
   async function directStreamDocument(conf, destination, signal, stream) {
     const url = new URL(destination);
     const host = url.hostname;
     if (url.search || !stream?.id || signal.aborted) failure('upstream403');
-    const latest = current();
-    if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
+    // A replacement script must ask again, even if the addon ID is reused.
+    const {id,script,base,search}=stream.cmd;
+    stream.code ??= hex(await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify([script,base,search]))));
+    const code=stream.code;
+    const latest=current();
+    if (signal.aborted || latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
     checkedUrl(destination, latest.hosts);
-    const id = stream.id;
-    if (!approvals.get(id)?.has(host)) {
-      throw Object.assign(new Error('upstream403'), {directHost:host});
+    if (approvals.get(id)?.get(host)!==code &&
+        !grants(latest).some(g=>g.id===id && g.host===host && g.code===code)) {
+      throw Object.assign(new Error('upstream403'), {directHost:host,code});
     }
     // Use only an anonymous CORS response. No addon headers, credentials, redirects
     // or opaque responses. Keep source URLs inside this operation.
@@ -371,12 +402,12 @@
         const timer=setTimeout(()=>stop('timeout'),remaining);
         active.set(worker,{stop,id:cmd.id,search:cmd.action==='search',timer});
         worker.onerror=()=>stop('sandbox');
-        const stream=cmd.action==='streams'?{id:cmd.id,media:new Set(),links:new Set()}:null;
+        const stream=cmd.action==='streams'?{id:cmd.id,cmd,media:new Set(),links:new Set()}:null;
         const episodes=cmd.action==='episodes' && cmd.id ? new Set():null;
         const deniedPosts=new Set();
         let pendingError;
         const reportFailure=()=>{
-          if (pendingError.directHost) offers.set(cmd.id,pendingError.directHost);
+          if (pendingError.directHost) offers.set(cmd.id,{host:pendingError.directHost,code:pendingError.code,conf});
           reject(pendingError);
         };
         let calls=0, playerUrl, lookups=0, busy=false, lastFailure=0;
@@ -441,15 +472,22 @@
       pump();
     }
   }
-  const errors = new Set(['endpoint','host','pairing','clock','setup','offline','cancel','limit',
+  const errors = new Set(['endpoint','storage','host','pairing','clock','setup','offline','cancel','limit',
     'network','direct','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
-    cancel,
+    cancel(id,searchOnly=false) {
+      cancel(id,searchOnly);
+      // Explicit disable, removal or replacement of an individual addon.
+      // Global runtime teardown also runs on startup and must not erase consent.
+      if (id && !searchOnly) {
+        try { revokeDirect(id); } catch { /* No accessible pairing to update. */ }
+      }
+    },
     status() {
       try {
-        const {origin,hosts}=current();
-        const missing=[...missingHosts].filter(h=>!hosts.includes(h));
-        return JSON.stringify({origin,hosts,...(missing.length?{missing}:{})});
+        const conf=current();
+        const missing=[...missingHosts].filter(h=>!conf.hosts.includes(h));
+        return JSON.stringify(connectionInfo(conf,missing));
       }
       catch { return '{}'; }
     },
@@ -471,21 +509,37 @@
             const missing=!cmd.key?[...missingHosts].filter(h=>!hosts.includes(h)):[];
             cancel();
             for (const host of missing) missingHosts.add(host);
-            localStorage.setItem(storage,JSON.stringify({origin,key,hosts}));
-            value={origin,hosts,...(missing.length?{missing}:{})};
+            const conf={origin,key,hosts};
+            let previous;
+            try { previous=current(); } catch { /* New pairing. */ }
+            const same=previous?.origin===origin && previous.key===key;
+            saveGrants(conf,same?grants(previous).filter(g=>hosts.includes(g.host)):[]);
+            value=connectionInfo(conf,missing);
             break;
           }
           case 'disconnect': cancel();localStorage.removeItem(storage);break;
           case 'get': value=(await documentRequest(current(),cmd.url)).body;break;
           case 'allowDirect': {
-            if (!cmd.id || !cmd.host || offers.get(cmd.id)!==cmd.host ||
-                !current().hosts.includes(cmd.host)) failure('cancel');
-            offers.delete(cmd.id);
-            if(!approvals.has(cmd.id)) approvals.set(cmd.id,new Set());
-            approvals.get(cmd.id).add(cmd.host);
+            const {id,host}=cmd, offer=offers.get(id), conf=current();
+            if (!id || !host || offer?.host!==host || !conf.hosts.includes(host) ||
+                offer.conf.origin!==conf.origin || offer.conf.key!==conf.key) failure('cancel');
+            offers.delete(id);
+            if (cmd.remember===true) {
+              const next=grants(conf).filter(g=>g.id!==id || g.host!==host);
+              next.push({id,host,code:offer.code});
+              saveGrants(conf,next);
+            } else {
+              if (!approvals.has(id)) approvals.set(id,new Map());
+              approvals.get(id).set(host,offer.code);
+            }
             value=true;
             break;
           }
+          case 'revokeDirect':
+            if (!cmd.host) failure('cancel');
+            revokeDirect(cmd.id,cmd.host);
+            value=true;
+            break;
           case 'run': return JSON.stringify(await run(cmd));
           default: failure('module');
         }
@@ -497,5 +551,24 @@
       }
     },
   });
-  window.addEventListener('storage',event=>{if(event.key===storage||event.key===null)cancel();});
+  window.addEventListener('storage',event=>{
+    if (event.key!==storage && event.key!==null) return;
+    try {
+      const before=JSON.parse(event.oldValue), after=JSON.parse(event.newValue);
+      if (before && after && before.origin===after.origin && before.key===after.key &&
+          JSON.stringify(before.hosts)===JSON.stringify(after.hosts)) {
+        // Other tabs consult local storage at each denial. Invalidate revoked
+        // offers without interrupting unrelated searches or playback.
+        const saved=grants(after);
+        for (const {id,host} of grants(before)) {
+          if (!saved.some(g=>g.id===id && g.host===host)) {
+            approvals.get(id)?.delete(host);
+            if (offers.get(id)?.host===host) offers.delete(id);
+          }
+        }
+        return;
+      }
+    } catch { /* Changed or cleared pairing. */ }
+    cancel();
+  });
 })();

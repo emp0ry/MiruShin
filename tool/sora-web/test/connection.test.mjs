@@ -79,12 +79,13 @@ async function pool(direct,settings=env) {
     finish(){this.onmessage({data:{type:'done',value:this.cmd.id}});}
     terminate(){running.delete(this);}
   }
-  const page=browser(async(url,init)=>direct && url!==origin+'/v1/sora'?direct(url,init):worker.fetch(new Request(url,{
+  const load=browser(async(url,init)=>direct && url!==origin+'/v1/sora'?direct(url,init):worker.fetch(new Request(url,{
     ...init,headers:{...init.headers,Origin:'https://mirushin.emp0ry.com'},
-  }),settings),Sandbox)();
+  }),settings),Sandbox);
+  const page=load();
   assert.ok((await page.call('connect',{origin,key})).value);
   const run=(id,action='search')=>page.call('run',{id:String(id),action});
-  return {...page,started,running,run};
+  return {...page,load,started,running,run};
 }
 
 test('eight searches drain in order without busy errors or leaked workers',async()=>{
@@ -282,6 +283,75 @@ test('direct playback needs consent and a Worker denial for this host and module
   cancel('addon',false);
   assert.equal((await (await start('addon')).result).error,'upstream403');
   assert.equal(direct.mock.callCount(),1);
+});
+
+async function playbackTabs(t) {
+  const host=new URL(target).hostname;
+  t.mock.method(globalThis,'fetch',async()=>new Response('denied',{status:403}));
+  const direct=t.mock.fn(async()=>Object.defineProperty(Response.json({}), 'type',{value:'cors'}));
+  const settings={...env,ALLOWED_HOSTS:host+',other.example.org'};
+  const page=await pool(direct,settings);
+  const grant={id:'one',host,remember:true};
+  async function attempt(client,{url=target,...cmd}={}) {
+    const result=client.call('run',{id:'one',script:'v1',action:'streams',...cmd});
+    const vm=[...page.running][0];
+    await vm.onmessage({data:{type:'get',url,method:'GET'}});
+    await vm.onmessage({data:{type:'done',value:vm.cmd.status===403?[]:'ok'}});
+    return result;
+  }
+  return {page,tab:page.load(),host,grant,attempt,direct,settings};
+}
+
+test('direct access is tab-only unless the user confirms always for an offered host',async t=>{
+  const {page,tab,host,grant,attempt,direct}=await playbackTabs(t);
+  assert.equal((await page.call('allowDirect',grant)).error,'cancel');
+  assert.equal((await attempt(page)).directHost,host);
+  assert.equal((await page.call('allowDirect',{...grant,remember:false})).value,true);
+  assert.equal((await attempt(page)).value,'ok');
+  assert.equal((await attempt(tab)).directHost,host);
+  assert.equal((await attempt(page.load())).directHost,host);
+  assert.equal(JSON.parse(page.status()).direct,undefined);
+  assert.equal(direct.mock.callCount(),1);
+});
+
+test('always applies in existing and new tabs only to the agreed module and host',async t=>{
+  const {page,tab,host,grant,attempt,direct}=await playbackTabs(t);
+  assert.equal((await attempt(page)).directHost,host);
+  assert.equal((await page.call('allowDirect',grant)).value,true);
+  assert.deepEqual(JSON.parse(tab.status()).direct,[{id:'one',host}]);
+  page.cancel('',false);
+  assert.equal((await attempt(tab)).value,'ok');
+  assert.equal((await attempt(page.load())).value,'ok');
+  assert.equal((await attempt(tab,{id:'two'})).directHost,host);
+  assert.equal((await attempt(tab,{script:'v2'})).directHost,host);
+  assert.equal((await attempt(tab,{url:'https://other.example.org/video'})).directHost,'other.example.org');
+  assert.equal((await attempt(tab,{url:target+'?private=1'})).error,'upstream403');
+  assert.equal((await attempt(tab,{action:'search'})).error,'upstream403');
+  assert.equal((await tab.call('revokeDirect',{id:'one',host})).value,true);
+  assert.equal((await attempt(page)).directHost,host);
+  assert.equal((await attempt(page.load())).directHost,host);
+  assert.equal(direct.mock.callCount(),2);
+});
+
+test('testing the Worker keeps a grant, disabling the addon, unlisting the host or disconnecting clears it',async t=>{
+  const {page,tab,host,grant,attempt,settings}=await playbackTabs(t);
+  async function approve(){
+    assert.equal((await attempt(page)).directHost,host);
+    assert.equal((await page.call('allowDirect',grant)).value,true);
+  }
+  await approve();
+  await page.call('connect',{origin,key:''});
+  assert.equal((await attempt(tab)).value,'ok');
+  page.cancel(grant.id,false);
+  await approve();
+  settings.ALLOWED_HOSTS='other.example.org';
+  await page.call('connect',{origin,key:''});
+  settings.ALLOWED_HOSTS=host;
+  await page.call('connect',{origin,key:''});
+  await approve();
+  await page.call('disconnect');
+  await page.call('connect',{origin,key});
+  assert.equal((await attempt(tab)).directHost,host);
 });
 
 test('direct stream lookup rejects opaque, HTML and oversized browser responses',async t=>{
