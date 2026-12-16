@@ -37,6 +37,9 @@ jobs:
       - name: Flutter pub get
         run: flutter pub get --enforce-lockfile
 
+      - name: Pre-cache verified Android MDK SDK
+        run: bash .github/scripts/precache-android-mdk.sh
+
       - name: Generate public build configuration
         uses: ./.github/actions/generate-env
         with:
