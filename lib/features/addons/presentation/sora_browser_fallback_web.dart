@@ -1,3 +1,5 @@
+import 'dart:js_interop';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:web/web.dart' as web;
@@ -47,41 +49,19 @@ Widget soraBrowserFallback(
           ref.read(soraAddonsProvider).byId(source.addonId) == addon &&
           ref.read(metadataContentPolicyProvider).allowsSources(item);
 
-      final first = links.first;
-      return Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: FilledButton.icon(
-          icon: Icon(
-            first.player ? Icons.play_circle_outline : Icons.web,
-            size: 20,
-          ),
-          label: Text(
-            context.tf(
-              first.player
-                  ? 'Open player on {host}'
-                  : 'Open title page on {host}',
-              {'host': first.uri.host},
-            ),
-          ),
-          onPressed: () {
-            if (!permitted(first)) return;
-            showDialog<void>(
-              context: context,
-              builder: (context) => _SourceDialog(
-                links: links,
-                episode: episode.displayNumber,
-                permitted: permitted,
-              ),
-            );
-          },
-        ),
+      return _SourceButton(
+        key: ValueKey((source.addonId, episode.href)),
+        links: links,
+        episode: episode.displayNumber,
+        permitted: permitted,
       );
     },
   );
 }
 
-class _SourceDialog extends StatefulWidget {
-  const _SourceDialog({
+class _SourceButton extends StatefulWidget {
+  const _SourceButton({
+    super.key,
     required this.links,
     required this.episode,
     required this.permitted,
@@ -91,112 +71,156 @@ class _SourceDialog extends StatefulWidget {
   final bool Function(SoraBrowserLink link) permitted;
 
   @override
-  State<_SourceDialog> createState() => _SourceDialogState();
+  State<_SourceButton> createState() => _SourceButtonState();
 }
 
-class _SourceDialogState extends State<_SourceDialog> {
-  int index = 0;
+class _SourceButtonState extends State<_SourceButton> {
+  web.HTMLDialogElement? _dialog;
+
+  @override
+  void dispose() {
+    _dialog?.remove();
+    _dialog = null;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final link = widget.links[index];
-    final host = link.uri.host;
-    return Dialog(
-      insetPadding: const EdgeInsets.all(12),
-      constraints: const BoxConstraints(maxWidth: 1120, maxHeight: 820),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    host,
-                    style: Theme.of(context).textTheme.titleMedium,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                IconButton(
-                  tooltip: context.t('Open in new tab'),
-                  icon: const Icon(Icons.open_in_new),
-                  onPressed: () {
-                    if (widget.permitted(link)) {
-                      web.window.open(
-                        link.uri.toString(),
-                        '_blank',
-                        'noopener,noreferrer',
-                      );
-                    }
-                  },
-                ),
-                IconButton(
-                  tooltip: context.t('Close'),
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
+    final first = widget.links.first;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: FilledButton.icon(
+        icon: Icon(
+          first.player ? Icons.play_circle_outline : Icons.web,
+          size: 20,
+        ),
+        label: Text(
+          context.tf(
+            first.player
+                ? 'Open player on {host}'
+                : 'Open title page on {host}',
+            {'host': first.uri.host},
           ),
-          if (widget.links.length > 1)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: DropdownButton<int>(
-                value: index,
-                isExpanded: true,
-                items: [
-                  for (final (i, choice) in widget.links.indexed)
-                    DropdownMenuItem(
-                      value: i,
-                      child: Text(
-                        [
-                          if (choice.label.isNotEmpty) choice.label,
-                          choice.uri.host,
-                          '#${i + 1}',
-                        ].join(' · '),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (i) {
-                  if (i != null && widget.permitted(widget.links[i])) {
-                    setState(() => index = i);
-                  }
-                },
-              ),
-            ),
-          if (!link.player)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Text(
-                context.tf('Select episode {number} on the source page.', {
-                  'number': widget.episode,
-                }),
-              ),
-            ),
-          Expanded(
-            child: HtmlElementView.fromTagName(
-              key: ValueKey(link.uri),
-              tagName: 'iframe',
-              onElementCreated: (element) {
-                if (!mounted || !widget.permitted(link)) return;
-                final frame = element as web.HTMLIFrameElement;
-                frame
-                  ..title = host
-                  ..referrerPolicy = 'no-referrer'
-                  ..setAttribute('sandbox', 'allow-scripts allow-presentation')
-                  ..setAttribute('allow', 'fullscreen; picture-in-picture')
-                  ..setAttribute('allowfullscreen', '')
-                  ..style.border = '0'
-                  ..style.width = '100%'
-                  ..style.height = '100%'
-                  ..src = link.uri.toString();
-              },
-            ),
-          ),
-        ],
+        ),
+        onPressed: _open,
       ),
     );
+  }
+
+  // Keep the controls and the frame in the same browser layer. Flutter's
+  // canvas and accessibility overlays otherwise intercept each other's taps.
+  void _open() {
+    final links = widget.links;
+    var current = links.first;
+    if (_dialog != null || !widget.permitted(current)) return;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final dialog = web.HTMLDialogElement()
+      ..style.cssText =
+          '''
+        margin:auto;padding:0;border:0;border-radius:16px;overflow:hidden;
+        width:min(1120px,calc(100% - 24px));height:min(820px,calc(100% - 24px));
+        max-width:none;max-height:none;box-shadow:0 0 0 100vmax #0008;
+        color-scheme:${dark ? 'dark' : 'light'};font:600 15px system-ui,sans-serif;
+        background:${dark ? '#1b1c1e' : '#fff'};color:${dark ? '#f5f5f6' : '#1b1c1e'};
+      ''';
+    final content = web.HTMLDivElement()
+      ..style.cssText = 'height:100%;display:flex;flex-direction:column;';
+    final toolbar = web.HTMLDivElement()
+      ..style.cssText =
+          'display:flex;align-items:center;gap:6px;padding:6px 12px;';
+    final host = web.HTMLSpanElement()
+      ..style.cssText =
+          'flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    toolbar.append(host);
+    void button(String icon, String label, VoidCallback click) {
+      final el = web.HTMLButtonElement()
+        ..type = 'button'
+        ..title = label
+        ..setAttribute('aria-label', label)
+        ..style.cssText =
+            'width:40px;height:40px;cursor:pointer;border:0;border-radius:12px;color:inherit;background:#8882;font-size:24px;'
+        ..textContent = icon;
+      el.addEventListener('click', ((web.Event e) => click()).toJS);
+      toolbar.append(el);
+    }
+
+    button('↗', context.t('Open in new tab'), () {
+      if (mounted && widget.permitted(current)) {
+        web.window.open(
+          current.uri.toString(),
+          '_blank',
+          'noopener,noreferrer',
+        );
+      }
+    });
+    button('×', context.t('Close'), () => dialog.close());
+    content.append(toolbar);
+    final frame = web.HTMLIFrameElement()
+      ..referrerPolicy = 'no-referrer'
+      ..setAttribute('sandbox', 'allow-scripts')
+      ..setAttribute('allow', 'fullscreen; picture-in-picture')
+      ..setAttribute('allowfullscreen', '')
+      ..style.cssText = 'flex:1;min-height:0;width:100%;border:none;';
+    void select(SoraBrowserLink next) {
+      if (!mounted || !widget.permitted(next)) {
+        dialog.close();
+        return;
+      }
+      current = next;
+      final name = next.uri.host;
+      host.textContent = name;
+      dialog.setAttribute('aria-label', name);
+      frame.title = name;
+      frame.src = next.uri.toString();
+    }
+
+    if (links.length > 1) {
+      final voices = web.HTMLSelectElement()
+        ..setAttribute('aria-label', context.t('Player'))
+        ..style.cssText =
+            'margin:0 12px 10px;padding:8px;font:inherit;border-radius:8px;border:1px solid #8887;cursor:pointer;';
+      for (final (i, link) in links.indexed) {
+        voices.append(
+          web.HTMLOptionElement()
+            ..textContent = [
+              if (link.label.isNotEmpty) link.label,
+              link.uri.host,
+              '#${i + 1}',
+            ].join(' · '),
+        );
+      }
+      voices.addEventListener(
+        'change',
+        ((web.Event e) {
+          final i = voices.selectedIndex;
+          if (i >= 0 && i < links.length) select(links[i]);
+        }).toJS,
+      );
+      content.append(voices);
+    }
+    if (!current.player) {
+      content.append(
+        web.HTMLDivElement()
+          ..style.cssText =
+              'text-align:center;padding:0 16px 10px;font-size:14px;'
+          ..textContent = context.tf(
+            'Select episode {number} on the source page.',
+            {'number': widget.episode},
+          ),
+      );
+    }
+    content.append(frame);
+    dialog.append(content);
+    dialog.addEventListener(
+      'close',
+      ((web.Event e) {
+        dialog.remove();
+        _dialog = null;
+      }).toJS,
+    );
+    web.document.body!.append(dialog);
+    _dialog = dialog;
+    dialog.showModal();
+    select(current);
   }
 }
