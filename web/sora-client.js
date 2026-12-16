@@ -10,6 +10,8 @@
   const documents = new Set();
   // Scoped to an enabled module in this tab. Never persisted or passed to QuickJS.
   const offers = new Map(), approvals = new Map();
+  const episodeMedia = new Map();
+  const missingHosts = new Set();
   const failure = code => { throw new Error(code); };
   function endpoint(input) {
     const url = new URL(input);
@@ -101,7 +103,6 @@
     checkedUrl(destination, latest.hosts);
     const id = stream.id;
     if (!approvals.get(id)?.has(host)) {
-      offers.set(id,host);
       throw Object.assign(new Error('upstream403'), {directHost:host});
     }
     // Use only an anonymous CORS response. No addon headers, credentials, redirects
@@ -144,6 +145,62 @@
       }
     }
   }
+  // Some addons return media in the episode list and perform no further
+  // fetch when a user selects an episode. Retain exact URLs from the paired
+  // Worker's JSON only, never from the addon's opaque episode payload.
+  function collectEpisodeMedia(urls,body,source) {
+    if (!/^\s*[\[{]/.test(body)) return;
+    let doc;
+    try {doc=JSON.parse(body);} catch {return;}
+    let left=40000;
+    function record(raw) {
+      if (raw.length>4096 || urls.size>=512) return;
+      try {
+        const url=new URL(raw,source);
+        if (url.href.length<=4096 && /\.(?:m3u8|mp4|webm)$/i.test(url.pathname) &&
+            checkedUrl(url.href,[url.hostname])===url.href) urls.add(url.href);
+      } catch { /* Ignore unrelated fields. */ }
+    }
+    function visit(node,depth,field) {
+      if (--left<0 || depth>16 || urls.size>=512) return;
+      if (typeof node==='string') {
+        if (node.startsWith('https://')) record(node);
+        // A playlist file field can bundle several labelled, relative paths.
+        else if (field==='file' && node.length<=16384 && node.startsWith('[')) {
+          for (const part of node.split(',',16)) {
+            const entry=part.trim().match(/^\[[^\]]{1,32}\]\s*((?:https:\/\/|\/)[^\r\n]+)$/);
+            if (entry) record(entry[1]);
+          }
+        }
+      } else if (node && typeof node==='object') {
+        for (const key in node) {
+          if (left<=0 || urls.size>=512) break;
+          if (Object.hasOwn(node,key)) visit(node[key],depth+1,key);
+        }
+      }
+    }
+    visit(doc,0);
+  }
+  function forgetEpisodes(id) {
+    clearTimeout(episodeMedia.get(id)?.timer);
+    episodeMedia.delete(id);
+  }
+  function rememberEpisodes(id,urls) {
+    forgetEpisodes(id);
+    if (!urls.size) return;
+    if (episodeMedia.size>=12) forgetEpisodes(episodeMedia.keys().next().value);
+    const ttl=30*60*1000;
+    const timer=setTimeout(()=>forgetEpisodes(id),ttl);
+    episodeMedia.set(id,{urls,expires:Date.now()+ttl,timer});
+  }
+  function emptyStreams(value) {
+    if (typeof value==='string') {
+      if (!value.trim()) return true;
+      try {value=JSON.parse(value);} catch {return false;}
+    }
+    const items=value?.streams ?? value?.sources ?? value;
+    return items==null || (Array.isArray(items) && !items.length);
+  }
   function collectPlayerLinks(stream,doc) {
     if (!doc?.links || typeof doc.links!=='object') return;
     for (const group of Object.values(doc.links).slice(0,128)) {
@@ -154,17 +211,41 @@
   }
   // Match a module's proposed HLS URL to the exact wire representation in
   // this operation's signed form response. Never invent or fetch a media URL.
-  function confirmPlayerMedia(stream,result) {
-    if (!stream?.links.size) return;
-    if (typeof result==='string') {
-      try {result=JSON.parse(result);} catch {return;}
+  function confirmPlayerMedia(stream,input) {
+    if (!stream) return input;
+    const previous=episodeMedia.get(stream.id);
+    const known=previous?.expires>Date.now()?previous.urls:null;
+    if (!stream.links.size && !known) return input;
+    let result=input, restored=false;
+    const originals=new Map();
+    if (known) {
+      for (const raw of known) {
+        const path=raw.split('?',1)[0];
+        if (!originals.has(path)) originals.set(path,[]);
+        originals.get(path).push(raw);
+      }
     }
-    const entries=result?.streams ?? result;
-    if (!Array.isArray(entries)) return;
-    for (const item of entries.slice(0,128)) {
-      for (const key of ['streamUrl','url4k','url2k','url1080','url720','url480','url360','url240','url144']) {
-        const value=item?.[key];
-        if (typeof value!=='string' || value.length>4096 ||
+    if (typeof result==='string') {
+      try {result=JSON.parse(result);} catch {return input;}
+    }
+    const entries=result?.streams ?? result?.sources ?? result;
+    for (const item of (Array.isArray(entries)?entries:[entries]).slice(0,128)) {
+      for (const key of ['streamUrl','url','file','src','url4k','url2k','url1080','url720','url480','url360','url240','url144']) {
+        let value=item?.[key];
+        if (typeof value!=='string' || value.length>4096) continue;
+        // A module may have dropped trailing query fields. Use only a
+        // unique complete URL supplied by the episode document itself.
+        const query=value.indexOf('?');
+        if (known && !known.has(value) && query>0 && query<value.length-1) {
+          const variants=originals.get(value.slice(0,query));
+          const matches=variants?.filter(raw=>raw.startsWith(value+'&'));
+          if (matches?.length===1) {
+            value=item[key]=matches[0];
+            restored=true;
+          }
+        }
+        if (known?.has(value) && stream.media.size<128) stream.media.add(value);
+        if (!stream.links.size ||
             !/^https:\/\/[!-~]+\.m3u8$/.test(value) || value.includes('?')) continue;
         try {
           if (checkedUrl(value,[new URL(value).hostname])!==value) continue;
@@ -177,6 +258,7 @@
         if (stream.links.has(wire) && stream.media.size<128) stream.media.add(value);
       }
     }
+    return restored && typeof input==='string' ? JSON.stringify(result) : input;
   }
   async function request(conf, url, signal, method='GET', payload, moduleRequest=false, stream) {
     if (method!=='GET' && method!=='POST') failure('method');
@@ -263,8 +345,13 @@
       if ((!id || job.id===id) && (!searchOnly || job.search)) job.stop('cancel');
     }
     if(!searchOnly) {
-      if(id) {offers.delete(id);approvals.delete(id);}
-      else {offers.clear();approvals.clear();}
+      if(id) {offers.delete(id);approvals.delete(id);forgetEpisodes(id);}
+      else {
+        offers.clear();
+        approvals.clear();
+        for (const key of episodeMedia.keys()) forgetEpisodes(key);
+        missingHosts.clear();
+      }
     }
     if(!id&&!searchOnly) {
       refreshAt=0;
@@ -311,15 +398,25 @@
         active.set(worker,{stop,id:cmd.id,search:cmd.action==='search',timer});
         worker.onerror=()=>stop('sandbox');
         const stream=cmd.action==='streams'?{id:cmd.id,media:new Set(),links:new Set()}:null;
+        const episodes=cmd.action==='episodes' && cmd.id ? new Set():null;
         const deniedPosts=new Set();
+        let pendingError;
+        const reportFailure=()=>{
+          if (pendingError.directHost) offers.set(cmd.id,pendingError.directHost);
+          reject(pendingError);
+        };
         let calls=0, playerUrl, lookups=0, busy=false, lastFailure=0;
         worker.onmessage=async ({data})=>{
+          if (abort.signal.aborted) return;
           if (data.type==='done') {
+            if (pendingError && emptyStreams(data.value)) return reportFailure();
+            if (episodes) rememberEpisodes(cmd.id,episodes);
             if (lastFailure && (data.value==null || data.value==='[]' || data.value==='' ||
                 (Array.isArray(data.value) && !data.value.length))) return stop(lastFailure===520?'upstream520':'upstream');
-            confirmPlayerMedia(stream,data.value);
-            return resolve({value:data.value,media:stream?.media.size?[...stream.media]:undefined});
+            const value=confirmPlayerMedia(stream,data.value);
+            return resolve({value,media:stream?.media.size?[...stream.media]:undefined});
           }
+          if (data.type==='error' && pendingError) return reportFailure();
           if (data.type==='error') return stop(data.code==='method'?'method':'module');
           if (data.type!=='get' || busy || typeof data.url!=='string') return stop('module');
           if (data.method==='POST' && deniedPosts.has(data.url)) {
@@ -336,6 +433,7 @@
           busy=true;
           try {
             const result=await request(conf,data.url,abort.signal,data.method,data.body,true,stream);
+            if (episodes && result.status===200) collectEpisodeMedia(episodes,result.body,data.url);
             if (!playerUrl && stream && result.player===true) {
               playerUrl=data.url;
               calls--;
@@ -345,12 +443,17 @@
             worker.postMessage(result);
           }
           catch (e) {
-            // A later, optional player must not erase already resolved voices.
-            // The denied request stays denied. Never send its body directly.
-            if (stream?.media.size && data.method==='POST' && e.message==='post') {
-              deniedPosts.add(data.url);
-              worker.postMessage({body:'',status:403});
-            } else reject(e);
+            // Let the module finish trying alternatives. A failed document
+            // never grants access, nor triggers an automatic direct fetch.
+            if (abort.signal.aborted) return;
+            if (e.message==='host' && e.host && missingHosts.size<16) missingHosts.add(e.host);
+            if (!stream || !['upstream403','direct','host','post','redirect','type','upstream'].includes(e.message)) {
+              return reject(e);
+            }
+            if (!pendingError || (e.directHost && !pendingError.directHost)) pendingError=e;
+            if (e.message==='post') deniedPosts.add(data.url);
+            worker.postMessage({body:'',status:403,
+              blockedRead:!!e.directHost || e.message==='host'});
           }
           finally {busy=false;}
         };
@@ -369,7 +472,11 @@
   window.miruSora = Object.freeze({
     cancel,
     status() {
-      try { const {origin,hosts}=current();return JSON.stringify({origin,hosts}); }
+      try {
+        const {origin,hosts}=current();
+        const missing=[...missingHosts].filter(h=>!hosts.includes(h));
+        return JSON.stringify({origin,hosts,...(missing.length?{missing}:{})});
+      }
       catch { return '{}'; }
     },
     async call(operation, json) {
@@ -388,9 +495,11 @@
             }
             if (!/^[a-f0-9]{64}$/.test(key)) failure('pairing');
             const hosts=await documentRequest({origin,key},null);
+            const missing=!cmd.key?[...missingHosts].filter(h=>!hosts.includes(h)):[];
             cancel();
+            for (const host of missing) missingHosts.add(host);
             localStorage.setItem(storage,JSON.stringify({origin,key,hosts}));
-            value={origin,hosts};
+            value={origin,hosts,...(missing.length?{missing}:{})};
             break;
           }
           case 'disconnect': cancel();localStorage.removeItem(storage);break;
@@ -410,6 +519,7 @@
         return JSON.stringify({value});
       } catch(e) {
         const error=errors.has(e?.message)?e.message:'network';
+        if (error==='host' && e.host && missingHosts.size<16) missingHosts.add(e.host);
         return JSON.stringify({error,host:error==='host'?e.host:undefined,directHost:error==='upstream403'?e.directHost:undefined});
       }
     },

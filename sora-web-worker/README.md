@@ -30,7 +30,15 @@ Seeing **Sora Web Demo** confirms the Worker fetched both the manifest and scrip
 
 - **Link** — paste the direct HTTPS JSON link or a GitHub file link. Select **Use Legacy Sora format** if the file is named `manifest.json` and would otherwise be detected as Stremio.
 - **Clipboard** — copy one `.json` and one `.js` together. Press ⌘V or Ctrl+V in **Add Addon**. If the browser exposes only text, use **Choose .json and .js** and select both UTF-8 files at once. Local files are read in your browser.
-- **New domains** — edit `ALLOWED_HOSTS` in Cloudflare, deploy and press **Test connection**. For future Git deploys, keep the same hostnames in your copy of `wrangler.jsonc`. Keep the secret out of Git.
+
+## Allow a domain requested by an addon
+
+1. After a failed request, open **Addons → Sora Web → Domains requested by addons** in the same tab. The list shows up to 16 unapproved hostnames, even if another stream worked. It clears on reload. A request is not a recommendation to trust a site.
+2. Check the domain against the addon author's documentation. Copy only the hosts you need. Any enabled addon can request documents from a host you allow.
+3. In Cloudflare open **Workers & Pages → your Worker → Settings → Variables and Secrets**. Edit the **Text** variable `ALLOWED_HOSTS`. Append the exact hostname after a comma, keeping the existing entries. For example, `api.example.org,player.example.org` represents two separate hosts. Omit schemes, paths, ports, wildcards and tokens.
+4. Deploy the change. In **Sora Web**, press **Test connection**, check the allowed list and retry. Keep the same pairing key. For Git deployments, keep the host list in your own `wrangler.jsonc` too. Never commit the key.
+
+For POST requests, see **Catalog POST** below. The addon author must identify the exact read-only endpoint and supported form type. MiruShin never adds permissions automatically. An HTTP 403 from the source can still occur on an allowed domain.
 
 ## Privacy and compatibility
 
@@ -40,9 +48,9 @@ Your Worker can see requested URLs and search terms. A module can share title da
 
 Public UTF-8 documents over HTTPS GET are supported, up to 2 MiB per response and 12 requests per operation. Native modules that require cookies, custom headers, interactive challenges, redirects or browser DOM access need changes. Use final URLs. Video travels directly from the source and must satisfy the browser player’s format and CORS requirements. A successful preview verifies document access only.
 
-If a video service refuses the Worker lookup, **Allow in this tab** lets the displayed addon request video links from that host directly. The service sees your IP address. The browser only reads public JSON through HTTPS GET with normal CORS checks. It sends no pairing key, cookies, referrer or addon headers. POST requests stay on the Worker. Reload the tab to revoke permission or press **Cancel** to skip this option.
+If a service refuses the Worker lookup and the addon returns no alternatives, **Allow in this tab** lets the displayed addon request video links from that host directly. The service sees your IP address. The browser only reads public JSON through HTTPS GET with normal CORS checks. It sends no pairing key, cookies, referrer or addon headers. POST requests stay on the Worker. Reload the tab to revoke permission or press **Cancel** to skip this option.
 
-If a source refuses a Worker request (HTTP 403), you may see **Open player** or **Open title page** below the episode list. The module must provide a supported HTTPS link on an approved host. The button opens the site directly in a sandboxed frame. If the site limits embedding, use **Open in new tab**. On a title page, select the episode yourself. The site sees your IP address. MiruShin does not track playback progress there.
+MiruShin tries the alternatives supplied by the addon. For up to 30 minutes, this tab can match a stream to an original media address from that addon's episode list. If no stream works, press **Retry** or **Find Sources** to choose another source inside MiruShin.
 
 **Connection failed** — check the address, matching secret, device clock and at least one valid allowed domain. The root URL is intentionally unavailable. Use the in-app connection test.
 
@@ -56,11 +64,9 @@ From this directory with Node.js 22 or later, run `npm ci`, `npm test` and `npx 
 
 Up to six modules run at once. Further requests wait in a queue. The 30-second timeout starts when the module starts running. If the queue fills up, wait for the current search to finish before retrying.
 
-If an error names a domain, check that you trust it before adding its exact hostname to `ALLOWED_HOSTS`. Deploy the change in Cloudflare and press **Test connection**.
-
 ## Catalog POST
 
-POST is opt-in for each endpoint. Update your Worker before updating its settings. In Cloudflare, add the domain to `ALLOWED_HOSTS` and set the text variable `POST_RULES` to a JSON object. Deploy, then choose **Test and connect**. For example, a form accepting only a search term named `name` uses this setting.
+POST is opt-in for each endpoint. Update your Worker before updating its settings. In Cloudflare, add the domain to `ALLOWED_HOSTS` and set the text variable `POST_RULES` to a JSON object. Deploy, then choose **Test connection**. For example, a form accepting only a search term named `name` uses this setting.
 
 ```json
 {"https://api.example.org/v1/search":"name"}

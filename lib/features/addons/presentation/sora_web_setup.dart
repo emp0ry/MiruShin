@@ -127,6 +127,8 @@ class _SetupState extends ConsumerState<_Setup> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final locale = Localizations.localeOf(context).languageCode;
+    final missing =
+        (info['missing'] as List?)?.whereType<String>() ?? const <String>[];
     final guide = switch (locale) {
       'ru' => 'README.ru.md',
       'ja' => 'README.ja.md',
@@ -229,7 +231,41 @@ class _SetupState extends ConsumerState<_Setup> {
                 context.t('Allowed domains'),
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-              Text((info['hosts'] as List).join(', ')),
+              SelectableText((info['hosts'] as List).join(', ')),
+              if (missing.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  context.t('Domains requested by addons'),
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  context.t(
+                    'Check each domain before adding it to ALLOWED_HOSTS in your Worker. Deploy the change, then test the connection.',
+                  ),
+                ),
+                for (final host in missing)
+                  Row(
+                    children: [
+                      Expanded(child: SelectableText(host)),
+                      IconButton(
+                        tooltip: context.t('Copy domain'),
+                        icon: const Icon(Icons.copy_rounded),
+                        onPressed: () async {
+                          try {
+                            await Clipboard.setData(ClipboardData(text: host));
+                            notify('Domain copied.');
+                          } on Object {
+                            notify(
+                              'Select the domain and copy it manually.',
+                              error: true,
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+              ],
             ],
             const SizedBox(height: 12),
             Text(

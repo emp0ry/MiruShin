@@ -64,7 +64,7 @@ function bootstrap(base, search) {
       state.queue.push({url,id,method,...(method==='POST'?{body}:{})});
     });
     return {ok:response.status>=200 && response.status<300,status:response.status,headers:{},url,body:response.body,
-      text:async()=>response.body,json:async()=>JSON.parse(response.body),
+      text:async()=>response.body,json:async()=>response.status>=400 && !response.body ? {} : JSON.parse(response.body),
       toString:()=>response.body,valueOf:()=>response.body};
   };
   globalThis.fetch = async (...args) => (await globalThis.fetchv2(...args)).text();
@@ -112,7 +112,10 @@ export async function run(module, command, get) {
     // inside a single stream resolution, with separate CPU and I/O bounds.
     const cache=new Map();
     let requests=0, cachedBytes=0, playerUrl, lookups=0;
-    const steps=action==='streams'?48:12;
+    // Loops over voices also consume steps for cached and denied entries.
+    // Bound those separately from network traffic and the overall deadline.
+    const steps=action==='streams'?128:12;
+    const blockedReads=new Set();
     for(let i=0;i<=steps;i++){
       const jobs=rt.executePendingJobs(8192);
       if (jobs.error) {jobs.error.dispose();throw Error('module');}
@@ -128,12 +131,14 @@ export async function run(module, command, get) {
       if (data.method==='POST' && (typeof data.body!=='string'||!data.body||data.body.length>4096)) throw Error('method');
       const reuse=action==='streams' && data.method==='GET';
       let result=reuse?cache.get(url.href):undefined;
+      if (reuse && blockedReads.has(url.hostname)) result={status:403,body:''};
       if (!result) {
         // A stream module may still return the choices it already collected.
         // Refuse further I/O, but let its optional player loop finish.
         const playerPost=action==='streams' && data.method==='POST';
         const limited=playerPost && url.href===playerUrl ? ++lookups>12 : ++requests>12;
         result=limited ? {status:429,body:''} : await get(url.href,data.method,data.body);
+        if (reuse && result.blockedRead===true) blockedReads.add(url.hostname);
         if (!playerUrl && playerPost && result.player===true) {
           playerUrl=url.href;
           requests--;

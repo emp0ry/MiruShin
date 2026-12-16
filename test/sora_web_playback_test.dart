@@ -28,6 +28,22 @@ void main() {
       );
     },
   );
+  test('a native origin hint must match the referring site', () {
+    for (final origin in ['https://example.org', 'https://other.example.org']) {
+      final candidate = {
+        ...direct,
+        'headers': {...nativeHints, 'Origin': origin},
+      };
+      List<SoraStreamCandidate> parse() =>
+          parseSoraWebStreams([candidate], directMedia: {media});
+      if (origin == 'https://example.org') {
+        expect(parse().single.headers, isEmpty);
+      } else {
+        expect(parse, throwsA(isA<SoraAddonException>()));
+      }
+    }
+  });
+
   test(
     'the browser never forwards or silently discards authentication requirements',
     () {

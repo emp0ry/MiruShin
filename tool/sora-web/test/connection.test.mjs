@@ -208,6 +208,7 @@ test('upstream 403 is distinct from Worker policy, without replay or response da
   const {run,running,call}=await pool();
   const result=run('video','streams');
   await [...running][0].onmessage({data:{type:'get',url:target}});
+  await [...running][0].onmessage({data:{type:'done',value:'{"streams":[]}'}});
   assert.deepEqual(await result,{error:'upstream403',directHost:'raw.githubusercontent.com'});
   assert.equal(running.size,0);
   assert.equal((await call('get',{url:'https://unlisted.example.org/movie'})).error,'host');
@@ -237,6 +238,7 @@ test('direct playback needs consent and a Worker denial for this host and module
     const result=run(id,action);
     const vm=[...running][0];
     await vm.onmessage({data:{type:'get',url,method:'GET'}});
+    if (vm.cmd.status===403) await vm.onmessage({data:{type:'done',value:[]}});
     return {result,vm};
   }
   assert.deepEqual(await (await start('addon','search')).result,{error:'upstream403'});
@@ -266,7 +268,9 @@ test('direct stream lookup rejects opaque, HTML and oversized browser responses'
     const {run,call,running}=await pool(async()=>Object.defineProperty(body,'type',{value:type}));
     async function lookup(){
       const outcome=run('video','streams');
-      await [...running][0].onmessage({data:{type:'get',url:target}});
+      const active=[...running][0];
+      await active.onmessage({data:{type:'get',url:target}});
+      if (active.cmd.status===403) await active.onmessage({data:{type:'done',value:[]}});
       return outcome;
     }
     const first=await lookup();
@@ -321,4 +325,78 @@ test('a denied optional POST preserves prior HTTPS playlist choices',async t=>{
   await vm.onmessage({data:{type:'done',value:'ok'}});
   assert.deepEqual(await result,{value:'ok',media:[media]});
   assert.equal(network.mock.callCount(),1);
+});
+
+test('unavailable voices never force a direct connection if another source works',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response('no',{status:403}));
+  const {call,run,running,status}=await pool();
+  const result=run('episode','streams');
+  const vm=[...running][0];
+  for (const url of [target,'https://unlisted.example.org/path?private=hidden']) {
+    await vm.onmessage({data:{type:'get',url,method:'GET'}});
+    assert.equal(vm.cmd.status,403);
+  }
+  const value={streams:[{streamUrl:'https://video.example.org/one.mp4'}]};
+  await vm.onmessage({data:{type:'done',value}});
+  assert.deepEqual(await result,{value});
+  assert.deepEqual(JSON.parse(status()).missing,['unlisted.example.org']);
+  assert.equal((await call('allowDirect',{id:'episode',host:new URL(target).hostname})).error,'cancel');
+});
+
+test('episode document links are scoped to their module and discarded on cancellation',async t=>{
+  const url='https://video.example.org/one.m3u8?quality=hd';
+  t.mock.method(globalThis,'fetch',async()=>Response.json({episodes:[{hls:url}]}));
+  const {run,running,cancel}=await pool();
+  const list=run('one','episodes');
+  const vm=[...running][0];
+  await vm.onmessage({data:{type:'get',url:target,method:'GET'}});
+  await vm.onmessage({data:{type:'done',value:[]}});
+  await list;
+  async function check(id) {
+    const result=run(id,'streams');
+    const value={streams:[{url720:url,url480:url+'x'}]};
+    await [...running][0].onmessage({data:{type:'done',value}});
+    return (await result).media;
+  }
+  assert.equal(await check('other'),undefined);
+  assert.deepEqual(await check('one'),[url]);
+  cancel('one');
+  assert.equal(await check('one'),undefined);
+});
+
+test('use only unambiguous original query fields and labelled document paths',async t=>{
+  const url='https://video.example.org/one.m3u8?quality=hd';
+  const original=url+'&extra=1', other=url.replace('one','two');
+  t.mock.method(globalThis,'fetch',async()=>Response.json([
+    {file:'[720p]/episode one.m3u8,[360p]http://insecure.example.org/no.mp4'},
+    {hls:original}, {hls:other+'&extra=a'}, {hls:other+'&extra=b'},
+  ]));
+  const {run,running,cancel}=await pool();
+  t.after(()=>cancel());
+  const list=run('one','episodes');
+  const vm=[...running][0];
+  await vm.onmessage({data:{type:'get',url:target,method:'GET'}});
+  await vm.onmessage({data:{type:'done',value:[]}});
+  await list;
+  const result=run('one','streams');
+  const file=new URL('/episode%20one.m3u8',target).href;
+  const entries={url720:url,url480:other,url360:url+'x',streamUrl:file};
+  await [...running][0].onmessage({data:{type:'done',value:JSON.stringify({streams:[entries]})}});
+  const resolved=await result;
+  assert.deepEqual(JSON.parse(resolved.value).streams,[{...entries,url720:original}]);
+  assert.deepEqual(resolved.media,[file,original]);
+});
+
+test('testing the same connection keeps only outstanding hostnames',async()=>{
+  const settings={...env};
+  const {call,status}=await pool(null,settings);
+  for (const host of ['one.example.org','two.example.org']) {
+    assert.equal((await call('get',{url:'https://'+host+'/item?hidden=1'})).error,'host');
+  }
+  settings.ALLOWED_HOSTS+=',one.example.org';
+  const result=await call('connect',{origin});
+  assert.deepEqual(result.value.missing,['two.example.org']);
+  assert.deepEqual(JSON.parse(status()).missing,['two.example.org']);
+  await call('disconnect',{});
+  assert.deepEqual(JSON.parse(status()),{});
 });

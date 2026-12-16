@@ -39,8 +39,6 @@ import '../../addons/domain/sora_parsers.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../addons/presentation/network_source_row.dart';
-import '../../addons/presentation/sora_browser_fallback_stub.dart'
-    if (dart.library.js_interop) '../../addons/presentation/sora_browser_fallback_web.dart';
 import '../../addons/presentation/sora_message.dart';
 import '../../addons/presentation/source_selection_widgets.dart';
 import '../../addons/presentation/stream_ready_sheet.dart';
@@ -2132,10 +2130,26 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                               session.step == WatchStep.pickEpisode &&
                               session.source != null &&
                               session.episode != null)
-                            soraBrowserFallback(
-                              item,
-                              session.source!,
-                              session.episode!,
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: AppSpacing.md,
+                              ),
+                              child: OutlinedButton.icon(
+                                icon: const Icon(Icons.search),
+                                label: Text(context.t('Find Sources')),
+                                onPressed: () {
+                                  setState(() {
+                                    _visibleTab = 0;
+                                    _episodeDownloadMode = false;
+                                    _networkContinue = null;
+                                    _retryPendingAdvance = null;
+                                    _session = session.copyWith(
+                                      clearError: true,
+                                    );
+                                  });
+                                  _scrollToKey(_sourceKey);
+                                },
+                              ),
                             ),
                         ],
                       ),

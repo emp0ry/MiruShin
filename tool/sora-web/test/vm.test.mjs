@@ -110,3 +110,30 @@ test('only verified repeat player POSTs get a separate bounded stream budget',as
     assert.equal(requests,verified?24:12);
   }
 });
+
+test('long voice lists finish with usable choices despite denied and exhausted lookups',async()=>{
+  const cmd={action:'streams',args:[],base:'https://api.example.org/',search:'',
+    script:`async function extractStreamUrl(){
+      const streams=[];
+      for(let i=0;i<37;i++){
+        await fetchv2('/shared');
+        const r=await fetchv2('https://blocked.example.org/'+i);
+        if(r.ok) throw Error();
+        const data=await (await fetchv2('/voice/'+i)).json();
+        if(data.url)streams.push(data.url);
+      }
+      return streams;
+    }`};
+  let blocked=0,requests=0;
+  const result=await run(wasm,cmd,async url=>{
+    requests++;
+    if (url.includes('blocked.')){
+      blocked++;
+      return {status:403,body:'',blockedRead:true};
+    }
+    return {status:200,body:JSON.stringify({url})};
+  });
+  assert.equal(blocked,1);
+  assert.equal(requests,12);
+  assert.equal(result.length,10);
+});

@@ -200,6 +200,27 @@ List<SoraStreamCandidate> parseSoraStreamCandidates(Object? payload) {
       .toList(growable: false);
 }
 
+// An origin hint may only describe the public referring site. Browsers set
+// their own Origin. Never pass these hints or any credential to the player.
+bool _browserHints(Map<String, String> headers) {
+  final normalized = {
+    for (final e in headers.entries) e.key.toLowerCase(): e.value,
+  };
+  if (normalized.length != headers.length ||
+      normalized.keys.any(
+        (key) => !const {'referer', 'user-agent', 'origin'}.contains(key),
+      )) {
+    return false;
+  }
+  if (!normalized.containsKey('origin')) return true;
+  final ref = Uri.tryParse(normalized['referer'] ?? '');
+  return ref != null &&
+      ref.scheme == 'https' &&
+      ref.host.isNotEmpty &&
+      ref.userInfo.isEmpty &&
+      ref.origin == normalized['origin'];
+}
+
 /// The browser can play direct HTTPS URLs without addon-supplied headers.
 /// Explain why all options were rejected without exposing the original URLs.
 List<SoraStreamCandidate> parseSoraWebStreams(
@@ -216,10 +237,7 @@ List<SoraStreamCandidate> parseSoraWebStreams(
     if (uri.scheme != 'https') continue;
     if (candidate.headers.isNotEmpty) {
       if (directMedia.contains(candidate.url) &&
-          candidate.headers.keys.every(
-            (name) =>
-                const {'referer', 'user-agent'}.contains(name.toLowerCase()),
-          )) {
+          _browserHints(candidate.headers)) {
         playable.add(
           SoraStreamCandidate(
             title: candidate.title,
