@@ -37,6 +37,9 @@ import '../domain/download_models.dart';
 import 'download_episode_availability.dart';
 import 'download_stream_candidates.dart';
 
+/// Offline episodes and chapters require the native filesystem-backed store.
+const bool offlineDownloadsAvailable = !kIsWeb;
+
 final downloadStoreProvider = Provider<DownloadStore>((Ref ref) {
   return DownloadStore();
 });
@@ -101,7 +104,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   }
 
   Future<void> _init() async {
-    if (kIsWeb) return;
+    if (!offlineDownloadsAvailable) return;
     _rootPath = await _store.rootPath();
     final List<DownloadedEpisode> loaded = await _store.load();
     if (_closing || !ref.mounted) return;
@@ -208,7 +211,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     final target = server.addonDownload;
     if (!DistributionProfile.current.allowsAddonDownloads ||
         !playback.allowedBy(ref.read(metadataContentPolicyProvider)) ||
-        kIsWeb ||
+        !offlineDownloadsAvailable ||
         target == null ||
         playback.mediaType == MediaType.manga) {
       return false;
@@ -306,7 +309,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
           sourceAllows: sourceAllowsDownload == true,
           sourceDenies: sourceAllowsDownload == false,
         ) ||
-        kIsWeb ||
+        !offlineDownloadsAvailable ||
         !addon.canRead(title.type) ||
         !downloadableAddonId(title.id) ||
         !downloadableAddonId(chapterId)) {
@@ -398,7 +401,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     int? availableEpisodeLimit,
     DownloadStreamPreference streamPreference = DownloadStreamPreference.empty,
   }) async {
-    if (isReadingMedia(item)) return false;
+    if (!offlineDownloadsAvailable || isReadingMedia(item)) return false;
     await ensureLoaded();
     final String id = downloadEpisodeRecordId(
       mediaId: item.id,

@@ -150,7 +150,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ],
           _SettingsGroup.playback: const <Widget>[
             _PlayerEngineSection(),
-            _DownloadsSection(),
+            if (offlineDownloadsAvailable) _DownloadsSection(),
             _WatchPartySection(),
           ],
           _SettingsGroup.data: <Widget>[

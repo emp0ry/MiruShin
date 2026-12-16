@@ -1413,7 +1413,8 @@ class _AniListViewState extends ConsumerState<_AniListView>
   int _activeTabIndex = 0;
 
   // Downloads are videos, so the Downloaded tab is only meaningful for anime.
-  bool get _showDownloads => widget.mediaType != 'MANGA';
+  bool get _showDownloads =>
+      offlineDownloadsAvailable && widget.mediaType != 'MANGA';
   int get _extraTabCount => _showDownloads ? 1 : 0;
 
   List<AniListAnimeListFolder> get _viewFolders {
@@ -5252,11 +5253,14 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
     });
     final AppThemeExtension palette = AppThemeExtension.of(context);
 
-    ref.watch(downloadsProvider);
-    final int downloadCount = ref
-        .read(downloadsProvider.notifier)
-        .titlesForCatalog(CatalogMode.tmdb)
-        .length;
+    int downloadCount = 0;
+    if (offlineDownloadsAvailable) {
+      ref.watch(downloadsProvider);
+      downloadCount = ref
+          .read(downloadsProvider.notifier)
+          .titlesForCatalog(CatalogMode.tmdb)
+          .length;
+    }
     final bool hasDownloads = downloadCount > 0;
 
     if (widget.items.isEmpty && !hasDownloads) {

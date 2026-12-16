@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -273,6 +274,10 @@ void main() {
       expect(
         find.ancestor(of: find.text('Episode 2'), matching: filled),
         findsWidgets,
+      );
+      expect(
+        find.byTooltip('Download'),
+        kIsWeb ? findsNothing : findsOneWidget,
       );
       Finder episodeBadge(int number, String label) {
         final tile = tester

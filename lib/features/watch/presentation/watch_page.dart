@@ -3257,9 +3257,9 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
   Widget build(BuildContext context) {
     final Future<List<SoraEpisode>> episodesFuture = _episodesFuture;
     final Set<String> watchedSet = ref.watch(soraEpisodeProgressProvider);
-    final Map<String, DownloadStatus> downloadKeys = ref.watch(
-      downloadedKeysProvider,
-    );
+    final Map<String, DownloadStatus> downloadKeys = offlineDownloadsAvailable
+        ? ref.watch(downloadedKeysProvider)
+        : const <String, DownloadStatus>{};
     final SettingsState settings = ref.watch(settingsProvider);
     final bool useAniListProgress =
         ref.watch(catalogModeProvider) == CatalogMode.anilist;
@@ -3302,26 +3302,28 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
             subtitle: _downloadMode
                 ? context.t('Select episodes to download.')
                 : null,
-            trailing: IconButton(
-              tooltip: _downloadBusy
-                  ? context.t('Loading...')
-                  : _downloadMode
-                  ? context.t('Cancel')
-                  : context.t('Download'),
-              icon: _downloadBusy
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Icon(
-                      _downloadMode
-                          ? Icons.close_rounded
-                          : Icons.download_rounded,
-                    ),
-              onPressed: _downloadBusy
-                  ? null
-                  : () => _setDownloadMode(!_downloadMode),
-            ),
+            trailing: !offlineDownloadsAvailable
+                ? null
+                : IconButton(
+                    tooltip: _downloadBusy
+                        ? context.t('Loading...')
+                        : _downloadMode
+                        ? context.t('Cancel')
+                        : context.t('Download'),
+                    icon: _downloadBusy
+                        ? const SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            _downloadMode
+                                ? Icons.close_rounded
+                                : Icons.download_rounded,
+                          ),
+                    onPressed: _downloadBusy
+                        ? null
+                        : () => _setDownloadMode(!_downloadMode),
+                  ),
           ),
           FutureBuilder<List<SoraEpisode>>(
             future: episodesFuture,
@@ -3413,40 +3415,42 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                           label: Text(context.t('Play')),
                         ),
                       ),
-                      const SizedBox(width: AppSpacing.sm),
-                      OutlinedButton.icon(
-                        onPressed:
-                            _downloadBusy ||
-                                singleStatus == DownloadStatus.downloading ||
-                                singleStatus == DownloadStatus.queued
-                            ? null
-                            : () => unawaited(
-                                _enqueueDownloads(
-                                  <SoraEpisode>[singleEnriched],
-                                  availableEpisodes: <SoraEpisode>[
-                                    singleEnriched,
-                                  ],
+                      if (offlineDownloadsAvailable) ...<Widget>[
+                        const SizedBox(width: AppSpacing.sm),
+                        OutlinedButton.icon(
+                          onPressed:
+                              _downloadBusy ||
+                                  singleStatus == DownloadStatus.downloading ||
+                                  singleStatus == DownloadStatus.queued
+                              ? null
+                              : () => unawaited(
+                                  _enqueueDownloads(
+                                    <SoraEpisode>[singleEnriched],
+                                    availableEpisodes: <SoraEpisode>[
+                                      singleEnriched,
+                                    ],
+                                  ),
                                 ),
-                              ),
-                        icon: _downloadBusy
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
+                          icon: _downloadBusy
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Icon(
+                                  singleStatus == DownloadStatus.completed
+                                      ? Icons.download_done_rounded
+                                      : Icons.download_rounded,
+                                  size: 18,
                                 ),
-                              )
-                            : Icon(
-                                singleStatus == DownloadStatus.completed
-                                    ? Icons.download_done_rounded
-                                    : Icons.download_rounded,
-                                size: 18,
-                              ),
-                        label: Text(
-                          _downloadBusy
-                              ? context.t('Loading...')
-                              : context.t('Download'),
+                          label: Text(
+                            _downloadBusy
+                                ? context.t('Loading...')
+                                : context.t('Download'),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 );

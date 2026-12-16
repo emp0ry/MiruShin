@@ -1655,6 +1655,7 @@ class _ActionPanel extends ConsumerWidget {
     final bool readingMedia = isReadingMedia(item);
     final bool canRead = allowSources && readingMedia;
     final hasDownloadedChapters =
+        offlineDownloadsAvailable &&
         canRead &&
         ref
             .watch(downloadsProvider)

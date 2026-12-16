@@ -8,6 +8,7 @@ import '../features/addons/presentation/sources_page.dart';
 import '../features/board/presentation/board_page.dart';
 import '../features/calendar/presentation/calendar_page.dart';
 import '../features/discovery/presentation/discovery_page.dart';
+import '../features/downloads/application/downloads_provider.dart';
 import '../features/downloads/presentation/offline_title_page.dart';
 import '../features/library/presentation/library_page.dart';
 import '../features/library/presentation/library_sync_page.dart';
@@ -308,6 +309,8 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         ),
         GoRoute(
           path: AppRoutes.offlineTitle,
+          redirect: (context, state) =>
+              offlineDownloadsAvailable ? null : AppRoutes.library,
           pageBuilder: (BuildContext context, GoRouterState state) {
             final String id = Uri.decodeComponent(
               state.pathParameters['id'] ?? '',
