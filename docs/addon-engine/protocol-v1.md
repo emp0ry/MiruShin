@@ -1,5 +1,7 @@
 # MiruShin Extended Protocol v1
 
+**English** · [Русский](protocol-v1.ru.md) · [日本語](protocol-v1.ja.md) · [Documentation](../README.md)
+
 Expose a standard Stremio manifest and its base resources. Extension resources
 live under the same transport, after the configured path prefix and before any
 manifest query. Leave the base manifest and all base resource representations

@@ -1,5 +1,7 @@
 # MiruShin Auth Worker
 
+**English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../docs/README.md)
+
 Cloudflare Worker used by MiruShin for Google Drive, MyAnimeList, and Shikimori OAuth.
 
 The Worker keeps shared OAuth app credentials out of the Flutter repository,

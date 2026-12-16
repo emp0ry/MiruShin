@@ -1,5 +1,7 @@
 # MiruShin ID operations
 
+**English** · [Русский](mirushin-id-operations.ru.md) · [日本語](mirushin-id-operations.ja.md) · [Documentation](README.md)
+
 MiruShin ID is an opt-in preview. A new installation starts with registration closed. For public signup, enable email confirmation and the Google provider in Supabase Auth, configure the native and Web return URLs, and verify the before-user-created hook and email challenge. Open the singleton registration gate and allow new users in Auth. Keep the admission limits and anonymous signup restrictions in place. Set the public build variables `MIRUSHIN_ID_REGISTRATION=true` and `MIRUSHIN_ID_GOOGLE=true` for supported clients. The server can suspend new registrations independently of installed clients. Builds without a configured MiruShin ID backend continue as guests and retain their tracker and Google Drive integrations.
 
 ## Development and self-hosting

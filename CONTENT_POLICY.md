@@ -1,5 +1,7 @@
 # Content policy
 
+**English** · [Русский](CONTENT_POLICY.ru.md) · [日本語](CONTENT_POLICY.ja.md) · [Documentation](docs/README.md)
+
 MiruShin plays or discovers media from user-selected services and independent addons. The Universal Addon Engine can receive metadata and rating claims from Stremio-compatible and MiruShin Extended servers. Native Full builds also support opt-in Legacy Sora modules. Users must access content lawfully and with appropriate permissions.
 
 The built-in policy distinguishes general, teen, mature, adult-designated, explicit, unknown and prohibited metadata. Mature works include ordinary films, television, anime and manga with ratings such as TV-MA and R+. Explicit and prohibited classifications are hidden. Unknown entries stay out of automatic presentation until the app has a usable classification for the title.

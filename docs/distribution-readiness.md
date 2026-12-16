@@ -1,5 +1,7 @@
 # MiruShin distribution and age assurance
 
+**English** · [Русский](distribution-readiness.ru.md) · [日本語](distribution-readiness.ja.md) · [Documentation](README.md)
+
 Policy check dated December 11, 2026. These are experimental build profiles. Marketplace certification and territorial legal review remain open.
 
 ## Build profiles

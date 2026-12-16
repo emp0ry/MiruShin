@@ -1,5 +1,7 @@
 # Local examples
 
+**English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../../README.md)
+
 Run the Python 3 standard library server. Each service can be hosted separately.
 For video playback, first generate a short synthetic MP4 with FFmpeg, or supply
 your own authorized MP4 and update the example’s release ID and duration.

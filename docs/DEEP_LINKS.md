@@ -1,5 +1,7 @@
 # MiruShin deep-link contract
 
+**English** · [Русский](DEEP_LINKS.ru.md) · [日本語](DEEP_LINKS.ja.md) · [Documentation](README.md)
+
 `mirushin://` is MiruShin's permanent application URL scheme. Incoming links
 are parsed by one typed, length-bounded application service before navigation.
 Unknown routes, unsupported provider/type pairs, non-positive IDs, duplicate

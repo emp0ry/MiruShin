@@ -1,5 +1,7 @@
 # Rebuild design assets
 
+**English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../../docs/README.md)
+
 The release bundles contain the results of these tools. Flutter does not run
 these scripts and does not download design assets at runtime.
 

@@ -1,5 +1,7 @@
 # Phase 4 maintainer validation
 
+**English** · [Русский](phase-4.ru.md) · [日本語](phase-4.ja.md) · [Documentation](../README.md)
+
 The upgrade baseline is MiruShin v3.0.10 (build 123, `9695e23`). Use
 backed-up profiles and disposable test accounts. The
 [public release](https://github.com/emp0ry/MiruShin/releases/tag/v3.0.10)

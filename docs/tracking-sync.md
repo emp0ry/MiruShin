@@ -1,5 +1,7 @@
 # Local-first tracking sync
 
+**English** · [Русский](tracking-sync.ru.md) · [日本語](tracking-sync.ja.md) · [Documentation](README.md)
+
 MiruShin treats AniList, MyAnimeList, and Shikimori as independent adapters
 around one local model. Settings → Library Log → Library sync source selects
 the only catalog allowed to import anime/manga tracking changes; AniList is the

@@ -1,5 +1,7 @@
 # MiruShin ID preview terms
 
+**English** · [Русский](TERMS_OF_SERVICE.ru.md) · [日本語](TERMS_OF_SERVICE.ja.md) · [Documentation](docs/README.md)
+
 These terms describe the optional MiruShin ID preview operated by the MiruShin project maintainer, emp0ry. Registration by verified email or Google is subject to service availability and capacity limits. The application source remains available under GPL-3.0.
 
 You may use MiruShin locally without a cloud account. If you use the optional account service, protect your sign-in details and use the service for its intended account and preference functions. Automated account creation, deliberate resource exhaustion, and attempts to access another person's data may result in suspension. Capacity limits may temporarily restrict new registrations or cloud writes.

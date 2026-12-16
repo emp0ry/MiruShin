@@ -1,5 +1,7 @@
 # Reusable AI prompt for an authorized Sora addon migration
 
+**English** · [Русский](sora-migration-prompt.ru.md) · [日本語](sora-migration-prompt.ja.md) · [Documentation](../README.md)
+
 Copy the following prompt and attach the Sora manifest, module source, and any
 authorized test fixtures.
 

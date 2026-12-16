@@ -1,5 +1,7 @@
 # Universal Addon Engine implementation report
 
+**English** · [Русский](implementation.ru.md) · [日本語](implementation.ja.md) · [Documentation](../README.md)
+
 This report describes the Phase 1 baseline. See the [Phase 2 guide](phase-2.md)
 for current behavior and verification.
 

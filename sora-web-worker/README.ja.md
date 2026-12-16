@@ -1,6 +1,6 @@
 # 自分の Worker で Sora Web を使う
 
-[English](README.md) · [Русский](README.ru.md) · **日本語**
+[English](README.md) · [Русский](README.ru.md) · **日本語** · [ドキュメント](../docs/README.ja.md)
 
 [MiruShin Web のアドオン](https://mirushin.emp0ry.com/app/#/addons)で **Sora Web → Cloudflare にデプロイ** を選択します。キーが生成・コピーされ、Cloudflare の設定画面が開きます。MiruShin のタブも開いたままにしてください。
 

@@ -1,5 +1,7 @@
 # Sora to Stremio + MiruShin Extended Migration Guide
 
+**English** · [Русский](sora-migration.ru.md) · [日本語](sora-migration.ja.md) · [Documentation](../README.md)
+
 Migrate only modules, media, and upstream integrations you are authorized to
 operate and redistribute. Keep the old addon available during acceptance
 testing and record the authorized features and data sources it supports.

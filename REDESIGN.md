@@ -1,5 +1,7 @@
 # MiruShin redesign
 
+**English** · [Русский](REDESIGN.ru.md) · [日本語](REDESIGN.ja.md) · [Documentation](docs/README.md)
+
 ## Working copy
 
 The independent `redesign` branch starts at `ec3c3fb`, the newest local original revision available when the copy was made. The first redesign checkpoint was published on the redesign branch at 3a418ef. The original Projects/Flutter checkout is a read-only reference.

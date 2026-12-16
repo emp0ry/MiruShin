@@ -1,5 +1,7 @@
 # MiruShin Watch Party Relay Protocol v1
 
+**English** · [Русский](PROTOCOL.ru.md) · [日本語](PROTOCOL.ja.md) · [Documentation](../docs/README.md)
+
 The protocol is transport-neutral compact JSON over WebSockets. Cloudflare is
 only the reference host; compatible Node.js, Bun, Deno, Go, Rust, and other
 servers may implement the same HTTP and WebSocket contract.

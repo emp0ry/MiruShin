@@ -1,5 +1,7 @@
 # Privacy Policy
 
+**English** · [Русский](PRIVACY_POLICY.ru.md) · [日本語](PRIVACY_POLICY.ja.md) · [Documentation](docs/README.md)
+
 Effective date: September 24, 2026
 
 This Privacy Policy applies to **MiruShin**, published by **emp0ry**, and to the repository at **https://github.com/emp0ry/MiruShin**.

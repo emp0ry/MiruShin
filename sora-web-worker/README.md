@@ -1,6 +1,6 @@
 # Sora Web on your own Cloudflare Worker
 
-**English** · [Русский](README.ru.md) · [日本語](README.ja.md)
+**English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../docs/README.md)
 
 [Open MiruShin Web → Addons](https://mirushin.emp0ry.com/app/#/addons), choose **Sora Web** and press **Deploy to Cloudflare**. This generates and copies a random key and opens Cloudflare setup. Keep the MiruShin tab open.
 

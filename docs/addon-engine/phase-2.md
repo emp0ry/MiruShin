@@ -1,5 +1,7 @@
 # Universal Addon Engine Phase 2
 
+**English** · [Русский](phase-2.ru.md) · [日本語](phase-2.ja.md) · [Documentation](../README.md)
+
 The [Phase 3 guide](phase-3.md) describes the current download and Web playback behavior.
 
 ## Build and integration

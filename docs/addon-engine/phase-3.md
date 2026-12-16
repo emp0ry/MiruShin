@@ -1,5 +1,7 @@
 # Universal Addon Engine integration and verification
 
+**English** · [Русский](phase-3.ru.md) · [日本語](phase-3.ja.md) · [Documentation](../README.md)
+
 ## Library and tracker identity
 
 Watch queries installed addons with IDs already verified for the library title.

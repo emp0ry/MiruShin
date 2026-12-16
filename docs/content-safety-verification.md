@@ -1,5 +1,7 @@
 # Distribution and content checks · private preview
 
+**English** · [Русский](content-safety-verification.ru.md) · [日本語](content-safety-verification.ja.md) · [Documentation](README.md)
+
 All valid profiles support ordinary guest browsing. Show mature content applies to mainstream mature classifications, including age-rated films and TV. A known underage signal or mandatory platform verification restricts that category. Provider-designated adult entries need a separate opt-in. Neither label guarantees source rights.
 
 | Distribution | Eligible metadata routes | Adult-designated source behavior |

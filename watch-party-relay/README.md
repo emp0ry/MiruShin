@@ -1,5 +1,7 @@
 # MiruShin Watch with Friends relay
 
+**English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../docs/README.md)
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/emp0ry/MiruShin/tree/main/watch-party-relay)
 
 This is the official reference implementation of MiruShin's optional,

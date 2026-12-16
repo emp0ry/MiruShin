@@ -1,5 +1,7 @@
 # Catalog adapters
 
+**English** · [Русский](metadata-content-safety.ru.md) · [日本語](metadata-content-safety.ja.md) · [Documentation](README.md)
+
 ContentSafetyPolicy reads the raw labels saved in MediaItem.externalIds. Canonical provider, media kind and exact ID determine whose classification applies. Unowned legacy records retain restrictions. An unknown result remains unclassified. A missing poster never removes a record. Aliases and Russian translations are separate from canonical identity.
 
 - AniList uses isAdult. Ineligible queries request false. Mixed results omit the constraint. A positive advanced filter requires access. A signed-in viewer must have a current matching displayAdultContent preference. Anonymous queries have no viewer option.

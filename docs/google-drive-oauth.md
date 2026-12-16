@@ -1,5 +1,7 @@
 # Google Drive OAuth configuration
 
+**English** · [Русский](google-drive-oauth.ru.md) · [日本語](google-drive-oauth.ja.md) · [Documentation](README.md)
+
 MiruShin uses the private Drive `appDataFolder` scope only:
 
 ```text

@@ -1,5 +1,7 @@
 # macOS player fullscreen
 
+**English** · [Русский](macos-fullscreen.ru.md) · [日本語](macos-fullscreen.ja.md) · [Documentation](README.md)
+
 **Settings → Player → Use the entire display in fullscreen** is an opt-in macOS
 setting. The same switch is available in the player's Settings sheet. It is off
 by default and persists with the other player preferences.

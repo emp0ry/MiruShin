@@ -1,5 +1,7 @@
 # Universal Addon Engine beta checklist
 
+**English** · [Русский](final-beta.ru.md) · [日本語](final-beta.ja.md) · [Documentation](../README.md)
+
 Start with [MiruShin v3.0.10](https://github.com/emp0ry/MiruShin/releases/tag/v3.0.10)
 (build 123, commit `9695e23`). Use disposable profiles and authorized test
 content. The beta uses the existing Stremio and Extended protocols, profile

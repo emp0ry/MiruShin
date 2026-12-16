@@ -1,5 +1,7 @@
 # Legal Notice
 
+**English** · [Русский](LEGAL.ru.md) · [日本語](LEGAL.ja.md) · [Documentation](docs/README.md)
+
 MiruShin uses external catalog data, user-configured addons and local playback and reading engines. Each provider and distributor has its own terms. The client remains responsible for applicable obligations. Where available, the optional adult metadata setting exposes neutral catalog records. Artwork, descriptions and source actions follow separate content and distribution rules. [Content policy](CONTENT_POLICY.md)
 
 Effective date: September 24, 2026

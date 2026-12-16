@@ -1,5 +1,7 @@
 # Watch with Friends: local-first source resolution
 
+**English** · [Русский](watch_party_local_first.ru.md) · [日本語](watch_party_local_first.ja.md) · [Documentation](README.md)
+
 The host remains authoritative for the media, addon, episode, server and
 voiceover. Each guest resolves that identity on its own device. Quality is not
 part of the shared stream identity and remains device-local.
