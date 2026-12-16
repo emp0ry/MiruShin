@@ -1,0 +1,140 @@
+<!DOCTYPE html><html><head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data: blob:; font-src 'self' https: data:; connect-src 'self' https: http: wss: ws: blob: data:; media-src 'self' https: http: blob: data:; worker-src 'self' blob:; frame-src 'self' https:; manifest-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="/app/">
+
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="theme-color" content="#111214">
+  <meta name="description" content="A cross-platform media discovery and library command center.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MiruShin">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>MiruShin</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    /* Flutter scrolls lists internally. Do not also scroll the document. */
+    html, body { overscroll-behavior: none; }
+    html { overflow: hidden; }
+    /* Give WebKit an opaque top edge behind the Flutter canvas. It takes no
+       layout space, including on installations with a system status bar. */
+    @media (display-mode: standalone) {
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0 0 auto;
+        height: max(44px, env(safe-area-inset-top, 0px));
+        background-color: inherit;
+        pointer-events: none;
+      }
+      body > flutter-view { background-color: inherit; }
+    }
+    flutter-view video[id^="videoElement-"] { pointer-events: none; }
+  </style>
+  <style id="splash-screen-style">
+    html {
+      background-color: #111214;
+      height: 100%
+    }
+
+    body {
+      margin: 0;
+      min-height: 100%;
+      background-color: #111214;
+    }
+
+    @media (prefers-color-scheme: light) {
+      html, body { background-color: #f6f6f7; }
+    }
+
+    .center {
+      margin: 0;
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      -ms-transform: translate(-50%, -50%);
+      transform: translate(-50%, -50%);
+    }
+
+    .contain {
+      display:block;
+      width:100%; height:100%;
+      object-fit: contain;
+    }
+
+    .stretch {
+      display:block;
+      width:100%; height:100%;
+    }
+
+    .cover {
+      display:block;
+      width:100%; height:100%;
+      object-fit: cover;
+    }
+
+    .bottom {
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      -ms-transform: translate(-50%, 0);
+      transform: translate(-50%, 0);
+    }
+
+    .bottomLeft {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+    }
+
+    .bottomRight {
+      position: absolute;
+      bottom: 0;
+      right: 0;
+    }
+  </style>
+  <script src="splash/remove.js"></script>
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport">
+</head>
+<body>
+  <script src="app-links.js"></script>
+  <script src="app-viewport.js"></script>
+  <picture id="splash">
+      <source type="image/webp" srcset="splash/img/logo-1x.webp 1x, splash/img/logo-2x.webp 2x, splash/img/logo-3x.webp 3x, splash/img/logo-4x.webp 4x">
+      <source srcset="splash/img/light-1x.png 1x, splash/img/light-2x.png 2x, splash/img/light-3x.png 3x, splash/img/light-4x.png 4x" media="(prefers-color-scheme: light)">
+      <source srcset="splash/img/dark-1x.png 1x, splash/img/dark-2x.png 2x, splash/img/dark-3x.png 3x, splash/img/dark-4x.png 4x" media="(prefers-color-scheme: dark)">
+      <img class="center" aria-hidden="true" src="splash/img/light-1x.png" alt="">
+  </picture>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="sora-client.js"></script>
+  <script src="player.js"></script>
+  <script src="flutter_bootstrap.js" async=""></script>
+
+
+</body></html>

@@ -1,0 +1,501 @@
+// The account and addon VMs never receive the pairing key. Only the browser
+// client can offer a public CORS read after the paired Worker reports a denial.
+(() => {
+  const storage = 'mirushin.sora.connection.v1';
+  const enc = new TextEncoder();
+  const hex = buffer => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2,'0')).join('');
+  const active = new Map();
+  const pending = [];
+  const maxActive = 6, maxWaiting = 64;
+  const documents = new Set();
+  // Scoped to an enabled module in this tab. Never persisted or passed to QuickJS.
+  const offers = new Map(), approvals = new Map();
+  const episodeMedia = new Map();
+  const missingHosts = new Set();
+  const failure = code => { throw new Error(code); };
+  function endpoint(input) {
+    const url = new URL(input);
+    const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+    if (url.protocol !== 'https:' || url.port || url.username || url.password ||
+        url.pathname !== '/' || url.search || url.hash ||
+        !new RegExp('^'+label+'[.]'+label+'[.]workers[.]dev$').test(url.hostname)) failure('endpoint');
+    return url.origin;
+  }
+  function current() {
+    const record = localStorage.getItem(storage);
+    if (!record) failure('offline');
+    const conf = JSON.parse(record);
+    conf.origin = endpoint(conf.origin);
+    return conf;
+  }
+  async function sign(key, message) {
+    const imported = await crypto.subtle.importKey('raw',enc.encode(key),
+      {name:'HMAC',hash:'SHA-256'},false,['sign']);
+    return hex(await crypto.subtle.sign('HMAC',imported,enc.encode(message)));
+  }
+  function checkedUrl(input,hosts) {
+    let u;
+    try {u = new URL(input);} catch {failure('url');}
+    if (u.protocol!=='https:' || u.port || u.username || u.password || u.hash ||
+        u.hostname.length>253 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(u.hostname) ||
+        /(^|\.)(?:localhost|local|internal|home|arpa|test|invalid|onion|example|workers\.dev|emp0ry\.com|mirushin\.com|cloudflare\.com|supabase\.co|nip\.io|sslip\.io)$/.test(u.hostname)) failure('url');
+    if (!hosts.includes(u.hostname)) throw Object.assign(new Error('host'),{host:u.hostname});
+    return u.href;
+  }
+  // Refresh a previously paired browser on its first missing hostname. An
+  // in-flight ping must never reinstall a disconnected or changed pairing.
+  let refresh, refreshAt=0;
+  async function checkedTarget(conf,url,signal) {
+    try { return checkedUrl(url,conf.hosts); }
+    catch (error) {
+      if (error.message!=='host') throw error;
+      const saved=current();
+      if (saved.origin!==conf.origin || saved.key!==conf.key) failure('cancel');
+      if (saved.hosts.includes(error.host)) return checkedUrl(url,saved.hosts);
+      if (!refresh && Date.now()>=refreshAt) {
+        refreshAt=Date.now()+30000;
+        refresh=documentRequest(conf,null).then(hosts=>{
+          const latest=current();
+          if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
+          if (JSON.stringify(latest.hosts)!==JSON.stringify(hosts))
+            localStorage.setItem(storage,JSON.stringify({...latest,hosts}));
+        }).finally(()=>{refresh=null;});
+      }
+      if (refresh) await refresh;
+      if (signal.aborted) failure('cancel');
+      const latest=current();
+      if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
+      return checkedUrl(url,latest.hosts);
+    }
+  }
+  async function directStreamDocument(conf, destination, signal, stream) {
+    const url = new URL(destination);
+    const host = url.hostname;
+    if (url.search || !stream?.id || signal.aborted) failure('upstream403');
+    const latest = current();
+    if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
+    checkedUrl(destination, latest.hosts);
+    const id = stream.id;
+    if (!approvals.get(id)?.has(host)) {
+      throw Object.assign(new Error('upstream403'), {directHost:host});
+    }
+    // Use only an anonymous CORS response. No addon headers, credentials, redirects
+    // or opaque responses. Keep source URLs inside this operation.
+    let res;
+    try {
+      res = await fetch(destination, {method:'GET',mode:'cors',credentials:'omit',
+        referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal});
+    } catch { failure('direct'); }
+    if (!res.ok || res.type!=='cors' || !res.body ||
+        !/^application\/(?:json|[a-z0-9.-]+\+json)(?:;|$)/i.test(res.headers.get('content-type')||'')) {
+      await res.body?.cancel().catch(()=>{});
+      failure('direct');
+    }
+    const reader=res.body.getReader(), decoder=new TextDecoder('utf-8',{fatal:true});
+    let body='', size=0;
+    try {
+      for (;;) {
+        const chunk=await reader.read();
+        if(chunk.done) break;
+        size+=chunk.value.length;
+        if(size>2097152) failure('limit');
+        body+=decoder.decode(chunk.value,{stream:true});
+      }
+      body+=decoder.decode();
+    } finally { await reader.cancel().catch(()=>{}); }
+    let data;
+    try {data=JSON.parse(body);} catch {failure('direct');}
+    collectMedia(stream,data);
+    return {body,status:res.status};
+  }
+  // Only response-backed URLs may discard native Referer and User-Agent
+  // hints. A module cannot grant that permission in its own result.
+  function collectMedia(stream,doc) {
+    for (const group of [doc?.sources,doc?.qualities]) {
+      if (!group || typeof group!=='object') continue;
+      for (const value of Object.values(group).slice(0,128)) {
+        if (typeof value==='string' && /^https:\/\//.test(value) &&
+            value.length<=4096 && stream.media.size<128) stream.media.add(value);
+      }
+    }
+  }
+  // Some addons return media in the episode list and perform no further
+  // fetch when a user selects an episode. Retain exact URLs from the paired
+  // Worker's JSON only, never from the addon's opaque episode payload.
+  function collectEpisodeMedia(urls,body,source) {
+    if (!/^\s*[\[{]/.test(body)) return;
+    let doc;
+    try {doc=JSON.parse(body);} catch {return;}
+    let left=40000;
+    function record(raw) {
+      if (raw.length>4096 || urls.size>=512) return;
+      try {
+        const url=new URL(raw,source);
+        if (url.href.length<=4096 && /\.(?:m3u8|mp4|webm)$/i.test(url.pathname) &&
+            checkedUrl(url.href,[url.hostname])===url.href) urls.add(url.href);
+      } catch { /* Ignore unrelated fields. */ }
+    }
+    function visit(node,depth,field) {
+      if (--left<0 || depth>16 || urls.size>=512) return;
+      if (typeof node==='string') {
+        if (node.startsWith('https://')) record(node);
+        // A playlist file field can bundle several labelled, relative paths.
+        else if (field==='file' && node.length<=16384 && node.startsWith('[')) {
+          for (const part of node.split(',',16)) {
+            const entry=part.trim().match(/^\[[^\]]{1,32}\]\s*((?:https:\/\/|\/)[^\r\n]+)$/);
+            if (entry) record(entry[1]);
+          }
+        }
+      } else if (node && typeof node==='object') {
+        for (const key in node) {
+          if (left<=0 || urls.size>=512) break;
+          if (Object.hasOwn(node,key)) visit(node[key],depth+1,key);
+        }
+      }
+    }
+    visit(doc,0);
+  }
+  function forgetEpisodes(id) {
+    clearTimeout(episodeMedia.get(id)?.timer);
+    episodeMedia.delete(id);
+  }
+  function rememberEpisodes(id,urls) {
+    forgetEpisodes(id);
+    if (!urls.size) return;
+    if (episodeMedia.size>=12) forgetEpisodes(episodeMedia.keys().next().value);
+    const ttl=30*60*1000;
+    const timer=setTimeout(()=>forgetEpisodes(id),ttl);
+    episodeMedia.set(id,{urls,expires:Date.now()+ttl,timer});
+  }
+  function emptyStreams(value) {
+    if (typeof value==='string') {
+      if (!value.trim()) return true;
+      try {value=JSON.parse(value);} catch {return false;}
+    }
+    const items=value?.streams ?? value?.sources ?? value;
+    return items==null || (Array.isArray(items) && !items.length);
+  }
+  function collectPlayerLinks(stream,doc) {
+    if (!doc?.links || typeof doc.links!=='object') return;
+    for (const group of Object.values(doc.links).slice(0,128)) {
+      const src=Array.isArray(group) && group[0]?.src;
+      if (typeof src==='string' && src.length<=5500 && stream.links.size<128)
+        stream.links.add(src.replace(/=+$/,''));
+    }
+  }
+  // Match a module's proposed HLS URL to the exact wire representation in
+  // this operation's signed form response. Never invent or fetch a media URL.
+  function confirmPlayerMedia(stream,input) {
+    if (!stream) return input;
+    const previous=episodeMedia.get(stream.id);
+    const known=previous?.expires>Date.now()?previous.urls:null;
+    if (!stream.links.size && !known) return input;
+    let result=input, restored=false;
+    const originals=new Map();
+    if (known) {
+      for (const raw of known) {
+        const path=raw.split('?',1)[0];
+        if (!originals.has(path)) originals.set(path,[]);
+        originals.get(path).push(raw);
+      }
+    }
+    if (typeof result==='string') {
+      try {result=JSON.parse(result);} catch {return input;}
+    }
+    const entries=result?.streams ?? result?.sources ?? result;
+    for (const item of (Array.isArray(entries)?entries:[entries]).slice(0,128)) {
+      for (const key of ['streamUrl','url','file','src','url4k','url2k','url1080','url720','url480','url360','url240','url144']) {
+        let value=item?.[key];
+        if (typeof value!=='string' || value.length>4096) continue;
+        // A module may have dropped trailing query fields. Use only a
+        // unique complete URL supplied by the episode document itself.
+        const query=value.indexOf('?');
+        if (known && !known.has(value) && query>0 && query<value.length-1) {
+          const variants=originals.get(value.slice(0,query));
+          const matches=variants?.filter(raw=>raw.startsWith(value+'&'));
+          if (matches?.length===1) {
+            value=item[key]=matches[0];
+            restored=true;
+          }
+        }
+        if (known?.has(value) && stream.media.size<128) stream.media.add(value);
+        if (!stream.links.size ||
+            !/^https:\/\/[!-~]+\.m3u8$/.test(value) || value.includes('?')) continue;
+        try {
+          if (checkedUrl(value,[new URL(value).hostname])!==value) continue;
+        } catch {continue;}
+        // The player rotates letters in the base64 alphabet by eight.
+        const wire=btoa(value).replace(/=+$/,'').replace(/[A-Za-z]/g,c=>{
+          const n=c.charCodeAt(0), base=n>90?97:65;
+          return String.fromCharCode(base+(n-base+8)%26);
+        });
+        if (stream.links.has(wire) && stream.media.size<128) stream.media.add(value);
+      }
+    }
+    return restored && typeof input==='string' ? JSON.stringify(result) : input;
+  }
+  async function request(conf, url, signal, method='GET', payload, moduleRequest=false, stream) {
+    if (method!=='GET' && method!=='POST') failure('method');
+    if (method==='POST' && (typeof payload!=='string'||!payload||payload.length>4096)) failure('limit');
+    const destination=url===null ? null : await checkedTarget(conf,url,signal);
+    const address = conf.origin+'/v1/sora';
+    const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+    const body = JSON.stringify({time:Date.now(),nonce,...(url===null ? {action:'ping'} :
+      {action:method==='POST'?'post':'get',url:destination,...(method==='POST'?{body:payload}:{})})});
+    if (enc.encode(body).byteLength>8192) failure('limit');
+    const signature = await sign(conf.key,address+'\n'+body);
+    const response = await fetch(address,{
+      method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
+      signal, headers:{'Content-Type':'application/json','X-Sora-Signature':signature},body,
+    });
+    if (!response.body || !response.headers.get('content-type')?.startsWith('application/json')) failure('response');
+    const reader = response.body.getReader(), decoder = new TextDecoder();
+    let size=0,text='';
+    try {
+      for (;;) {
+        const {value,done} = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size>5*1024*1024) failure('limit');
+        text+=decoder.decode(value,{stream:true});
+      }
+    } finally { await reader.cancel().catch(()=>{}); }
+    const data=JSON.parse(text+decoder.decode());
+    if(!response.ok) {
+      if(data?.error==='host' && url!==null) checkedUrl(url,[]);
+      // A provider denial is distinct from our Worker's pairing/host rules.
+      if (data?.error==='upstream' && data.status===403) {
+        if (response.status===502 && stream && method==='GET' && destination) {
+          return directStreamDocument(conf,destination,signal,stream);
+        }
+        failure('upstream403');
+      }
+      // Modules may try an alternative document on 404 or upstream failure.
+      // Do not leak upstream error pages, client credentials or policy errors.
+      if (moduleRequest && data?.error==='upstream' && Number.isInteger(data.status) &&
+          (data.status===404 || (data.status>=500 && data.status<600))) {
+        return {body:'',status:data.status};
+      }
+      if (method==='POST' && data?.error==='format') failure('update');
+      failure(data?.error || 'network');
+    }
+    if(url===null) {
+      if (data.version!==1 || !Array.isArray(data.hosts) || !data.hosts.length ||
+          data.proof!==await sign(conf.key,'paired\n'+signature)) failure('pairing');
+      return data.hosts;
+    }
+    if(typeof data.body!=='string'||data.body.length>2097152) failure('response');
+    if (stream && data.status===200) {
+      const player=method==='POST' && data.player===true;
+      if (method==='GET' || player) {
+        let doc;
+        try {doc=JSON.parse(data.body);} catch { /* An HTML document has no media fields. */ }
+        if (player) {
+          collectPlayerLinks(stream,doc);
+          return {body:data.body,status:data.status,player:true};
+        }
+        collectMedia(stream,doc);
+      }
+    }
+    return {body:data.body,status:data.status};
+  }
+  async function documentRequest(conf,url) {
+    const abort = new AbortController();
+    documents.add(abort);
+    const timer=setTimeout(()=>abort.abort(),20000);
+    try { return await request(conf,url,abort.signal); }
+    finally {clearTimeout(timer);documents.delete(abort);}
+  }
+  function cancel(id,searchOnly=false) {
+    for (let i=pending.length-1;i>=0;i--) {
+      const {cmd,reject,queueTimer}=pending[i];
+      if ((!id || cmd.id===id) && (!searchOnly || cmd.action==='search')) {
+        pending.splice(i,1);
+        clearTimeout(queueTimer);
+        reject(new Error('cancel'));
+      }
+    }
+    for (const job of active.values()) {
+      if ((!id || job.id===id) && (!searchOnly || job.search)) job.stop('cancel');
+    }
+    if(!searchOnly) {
+      if(id) {offers.delete(id);approvals.delete(id);forgetEpisodes(id);}
+      else {
+        offers.clear();
+        approvals.clear();
+        for (const key of episodeMedia.keys()) forgetEpisodes(key);
+        missingHosts.clear();
+      }
+    }
+    if(!id&&!searchOnly) {
+      refreshAt=0;
+      for(const doc of documents) doc.abort();
+    }
+  }
+  // Searches get their full budget once a slot opens. For playback, the same
+  // 30-second budget covers both the queue and the running VM.
+  const jobTimeout=30000;
+  function pump() {
+    while (pending.length && active.size<maxActive) {
+      const {cmd,resolve,reject,queueTimer,deadline}=pending.shift();
+      clearTimeout(queueTimer);
+      const remaining=deadline===undefined?jobTimeout:deadline-Date.now();
+      if (remaining<=0) reject(new Error('timeout'));
+      else execute(cmd,remaining).then(resolve,reject);
+    }
+  }
+  function run(cmd) {
+    if (pending.length>=maxWaiting) failure('busy');
+    return new Promise((resolve,reject)=>{
+      const job={cmd,resolve,reject};
+      if (cmd.action==='streams' && active.size>=maxActive) {
+        job.deadline=Date.now()+jobTimeout;
+        job.queueTimer=setTimeout(()=>{
+          const index=pending.indexOf(job);
+          if (index<0) return;
+          pending.splice(index,1);
+          reject(new Error('timeout'));
+        },jobTimeout);
+      }
+      pending.push(job);
+      pump();
+    });
+  }
+  async function execute(cmd,remaining) {
+    const conf=current();
+    const worker=new Worker(new URL('sora/sandbox.js',document.baseURI),{type:'module'});
+    const abort=new AbortController();
+    try {
+      return await new Promise((resolve,reject)=>{
+        const stop=code=>reject(new Error(code));
+        const timer=setTimeout(()=>stop('timeout'),remaining);
+        active.set(worker,{stop,id:cmd.id,search:cmd.action==='search',timer});
+        worker.onerror=()=>stop('sandbox');
+        const stream=cmd.action==='streams'?{id:cmd.id,media:new Set(),links:new Set()}:null;
+        const episodes=cmd.action==='episodes' && cmd.id ? new Set():null;
+        const deniedPosts=new Set();
+        let pendingError;
+        const reportFailure=()=>{
+          if (pendingError.directHost) offers.set(cmd.id,pendingError.directHost);
+          reject(pendingError);
+        };
+        let calls=0, playerUrl, lookups=0, busy=false, lastFailure=0;
+        worker.onmessage=async ({data})=>{
+          if (abort.signal.aborted) return;
+          if (data.type==='done') {
+            if (pendingError && emptyStreams(data.value)) return reportFailure();
+            if (episodes) rememberEpisodes(cmd.id,episodes);
+            if (lastFailure && (data.value==null || data.value==='[]' || data.value==='' ||
+                (Array.isArray(data.value) && !data.value.length))) return stop(lastFailure===520?'upstream520':'upstream');
+            const value=confirmPlayerMedia(stream,data.value);
+            return resolve({value,media:stream?.media.size?[...stream.media]:undefined});
+          }
+          if (data.type==='error' && pendingError) return reportFailure();
+          if (data.type==='error') return stop(data.code==='method'?'method':'module');
+          if (data.type!=='get' || busy || typeof data.url!=='string') return stop('module');
+          if (data.method==='POST' && deniedPosts.has(data.url)) {
+            worker.postMessage({body:'',status:403});
+            return;
+          }
+          // Only repeat POSTs to an endpoint already confirmed by our
+          // paired Worker qualify for the separate player budget.
+          const lookup=stream && data.method==='POST' && data.url===playerUrl;
+          if (lookup ? ++lookups>12 : ++calls>12) {
+            worker.postMessage({body:'',status:429});
+            return;
+          }
+          busy=true;
+          try {
+            const result=await request(conf,data.url,abort.signal,data.method,data.body,true,stream);
+            if (episodes && result.status===200) collectEpisodeMedia(episodes,result.body,data.url);
+            if (!playerUrl && stream && result.player===true) {
+              playerUrl=data.url;
+              calls--;
+              lookups++;
+            }
+            lastFailure=result.status>=400?result.status:0;
+            worker.postMessage(result);
+          }
+          catch (e) {
+            // Let the module finish trying alternatives. A failed document
+            // never grants access, nor triggers an automatic direct fetch.
+            if (abort.signal.aborted) return;
+            if (e.message==='host' && e.host && missingHosts.size<16) missingHosts.add(e.host);
+            if (!stream || !['upstream403','direct','host','post','redirect','type','upstream'].includes(e.message)) {
+              return reject(e);
+            }
+            if (!pendingError || (e.directHost && !pendingError.directHost)) pendingError=e;
+            if (e.message==='post') deniedPosts.add(data.url);
+            worker.postMessage({body:'',status:403,
+              blockedRead:!!e.directHost || e.message==='host'});
+          }
+          finally {busy=false;}
+        };
+        worker.postMessage(cmd);
+      });
+    } finally {
+      clearTimeout(active.get(worker)?.timer);
+      worker.terminate();
+      active.delete(worker);
+      abort.abort();
+      pump();
+    }
+  }
+  const errors = new Set(['endpoint','host','pairing','clock','setup','offline','cancel','limit',
+    'network','direct','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
+  window.miruSora = Object.freeze({
+    cancel,
+    status() {
+      try {
+        const {origin,hosts}=current();
+        const missing=[...missingHosts].filter(h=>!hosts.includes(h));
+        return JSON.stringify({origin,hosts,...(missing.length?{missing}:{})});
+      }
+      catch { return '{}'; }
+    },
+    async call(operation, json) {
+      try {
+        const cmd = JSON.parse(json);
+        let value;
+        switch(operation) {
+          case 'connect': {
+            let origin;
+            try {origin=endpoint(cmd.origin);} catch {failure('endpoint');}
+            let key=cmd.key;
+            if (!key && localStorage.getItem(storage)) {
+              const saved=current();
+              if (saved.origin===origin) key=saved.key;
+            }
+            if (!/^[a-f0-9]{64}$/.test(key)) failure('pairing');
+            const hosts=await documentRequest({origin,key},null);
+            const missing=!cmd.key?[...missingHosts].filter(h=>!hosts.includes(h)):[];
+            cancel();
+            for (const host of missing) missingHosts.add(host);
+            localStorage.setItem(storage,JSON.stringify({origin,key,hosts}));
+            value={origin,hosts,...(missing.length?{missing}:{})};
+            break;
+          }
+          case 'disconnect': cancel();localStorage.removeItem(storage);break;
+          case 'get': value=(await documentRequest(current(),cmd.url)).body;break;
+          case 'allowDirect': {
+            if (!cmd.id || !cmd.host || offers.get(cmd.id)!==cmd.host ||
+                !current().hosts.includes(cmd.host)) failure('cancel');
+            offers.delete(cmd.id);
+            if(!approvals.has(cmd.id)) approvals.set(cmd.id,new Set());
+            approvals.get(cmd.id).add(cmd.host);
+            value=true;
+            break;
+          }
+          case 'run': return JSON.stringify(await run(cmd));
+          default: failure('module');
+        }
+        return JSON.stringify({value});
+      } catch(e) {
+        const error=errors.has(e?.message)?e.message:'network';
+        if (error==='host' && e.host && missingHosts.size<16) missingHosts.add(e.host);
+        return JSON.stringify({error,host:error==='host'?e.host:undefined,directHost:error==='upstream403'?e.directHost:undefined});
+      }
+    },
+  });
+  window.addEventListener('storage',event=>{if(event.key===storage||event.key===null)cancel();});
+})();
