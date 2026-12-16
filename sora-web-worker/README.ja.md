@@ -25,7 +25,7 @@ https://raw.githubusercontent.com/emp0ry/MiruShin/main/sora-web-worker/example/d
 **Sora Web Demo** と表示されたらマニフェストとスクリプトの取得に成功しています。キャンセルするか、警告を確認して追加してください。デモは検索結果や動画を提供しません。
 
 - 自分のモジュールは HTTPS の JSON リンクまたは GitHub のファイルリンクで追加できます。`manifest.json` の場合は Legacy Sora 形式を選びます。
-- UTF-8 の `.json` と `.js` を一緒にコピーし、追加画面で ⌘V または Ctrl+V を押します。ブラウザがテキストしか渡せない場合は **.json と .js を選択** で両方を選びます。
+- UTF-8 の `.json` と `.js` を一緒にコピーし、追加画面で ⌘V または Ctrl+V を押します。ブラウザがテキストしか貼り付けられない場合は、マニフェストの HTTPS リンクを貼り付けてください。
 
 ## アドオンが要求したドメインを許可する
 

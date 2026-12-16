@@ -28,32 +28,6 @@
     conf.origin = endpoint(conf.origin);
     return conf;
   }
-  // Read File objects directly. Re-fetching a short-lived blob URL can
-  // fail in WebKit after the native file chooser closes.
-  async function selectFiles() {
-    const input = document.createElement('input');
-    input.type='file';
-    input.multiple=true;
-    input.accept='.json,.js';
-    input.hidden=true;
-    document.body.append(input);
-    try {
-      const files = await new Promise(resolve => {
-        input.oncancel=()=>resolve([]);
-        input.onchange=()=>resolve(Array.from(input.files));
-        input.click();
-      });
-      if (!files.length) return [];
-      if (files.length!==2 || !files.some(f=>/[.]json$/i.test(f.name)) ||
-          !files.some(f=>/[.]js$/i.test(f.name))) failure('files');
-      if (files.some(f=>f.size>512*1024)) failure('fileSize');
-      return await Promise.all(files.map(async f=>({
-        name:f.name, text:new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer()),
-      })));
-    } catch (e) {
-      failure(e.message==='fileSize'?'fileSize':'files');
-    } finally {input.remove();}
-  }
   async function sign(key, message) {
     const imported = await crypto.subtle.importKey('raw',enc.encode(key),
       {name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -467,7 +441,7 @@
       pump();
     }
   }
-  const errors = new Set(['files','fileSize','endpoint','host','pairing','clock','setup','offline','cancel','limit',
+  const errors = new Set(['endpoint','host','pairing','clock','setup','offline','cancel','limit',
     'network','direct','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
     cancel,
@@ -484,7 +458,6 @@
         const cmd = JSON.parse(json);
         let value;
         switch(operation) {
-          case 'files': value=await selectFiles();break;
           case 'connect': {
             let origin;
             try {origin=endpoint(cmd.origin);} catch {failure('endpoint');}

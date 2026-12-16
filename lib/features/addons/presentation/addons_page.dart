@@ -1589,31 +1589,10 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                   ),
                 ),
               ),
-              if (soraWebAvailable && _preview == null && _network == null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Wrap(
-                    spacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.file_open_outlined),
-                        onPressed: _loading ? null : _selectFiles,
-                        label: Text(context.t('Choose .json and .js')),
-                      ),
-                      TextButton.icon(
-                        icon: const Icon(Icons.cloud_outlined),
-                        onPressed: _loading
-                            ? null
-                            : () => showSoraWebSetup(context),
-                        label: const Text('Sora Web'),
-                      ),
-                    ],
-                  ),
-                ),
               if (legacyAddonBuildAvailable &&
                   _network == null &&
                   _preview == null &&
-                  (kIsWeb || isStremioInstallInput(_controller.text)) &&
+                  isStremioInstallInput(_controller.text) &&
                   !(_controller.text.trim().toLowerCase().startsWith(
                     'stremio://',
                   )))
@@ -1720,21 +1699,6 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     if (soraConnection().isEmpty) await showSoraWebSetup(context);
     return mounted && soraConnection().isNotEmpty;
   }
-
-  Future<void> _selectFiles() => _readPaste(() async {
-    final files = await soraRequest('files', {}) as List;
-    if (files.isEmpty) return const SoraAddonClipboardContent();
-    final selected = [
-      for (final file in files)
-        SoraAddonClipboardFile(
-          name: file['name'] as String,
-          bytes: utf8.encode(file['text'] as String),
-        ),
-    ];
-    return SoraAddonClipboardContent(
-      localFiles: SoraLocalAddonFiles.fromFiles(selected),
-    );
-  }, replaceText: true);
 
   Future<void> _previewUrl() => _run(() async {
     final input = _controller.text.trim();

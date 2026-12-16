@@ -97,7 +97,7 @@ Universal Addon Engine は利用者がインストールした Stremio 互換マ
 
 ### Sora Web
 
-[アドオンを開く](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web** → **Cloudflare にデプロイ**。新しいペアリングキーがコピーされます。ご自身の Cloudflare アカウントでデプロイを確定し、MiruShin に Worker のアドレスを貼り付けて **確認して接続** を押します。信頼できるモジュールを HTTPS リンク、クリップボード、ファイル選択から追加します。Worker は許可したドメインから公開文書を取得します。動画サービスが Worker のリクエストを拒否した場合、**このタブで許可** を選ぶと、そのアドオンはタブを再読み込みするまで表示されたドメインから公開動画リンクを直接取得できます。サービスには利用者の IP アドレスが伝わります。動画は対応する配信元から直接再生します。MiruShin は Sora 用の中継サーバーを運営していません。
+[アドオンを開く](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web** → **Cloudflare にデプロイ**。新しいペアリングキーがコピーされます。ご自身の Cloudflare アカウントでデプロイを確定し、MiruShin に Worker のアドレスを貼り付けて **確認して接続** を押します。信頼できるモジュールを HTTPS リンクまたはクリップボードから追加します。Worker は許可したドメインから公開文書を取得します。動画サービスが Worker のリクエストを拒否した場合、**このタブで許可** を選ぶと、そのアドオンはタブを再読み込みするまで表示されたドメインから公開動画リンクを直接取得できます。サービスには利用者の IP アドレスが伝わります。動画は対応する配信元から直接再生します。MiruShin は Sora 用の中継サーバーを運営していません。
 
 [English guide](sora-web-worker/README.md) · [Инструкция на русском](sora-web-worker/README.ru.md) · [日本語ガイド](sora-web-worker/README.ja.md)
 

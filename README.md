@@ -113,7 +113,7 @@ assumed MAL ID, and only fields supported by its importer (which has no date fie
 
 ### Sora Web
 
-[Open Addons](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web** → **Deploy to Cloudflare**. The app copies a new pairing key. Confirm the deployment in your own Cloudflare account, paste the Worker address back into MiruShin and choose **Test and connect**. You can then add a trusted module by HTTPS link, clipboard or file picker. Your Worker reads public documents from domains you allow. If a video service refuses a Worker request, **Allow in this tab** lets the selected addon request public video links directly from that domain until you reload. The service sees your IP address. Video plays directly from compatible sources. No Sora relay is operated by MiruShin.
+[Open Addons](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web** → **Deploy to Cloudflare**. The app copies a new pairing key. Confirm the deployment in your own Cloudflare account, paste the Worker address back into MiruShin and choose **Test and connect**. You can then add a trusted module by HTTPS link or from the clipboard. Your Worker reads public documents from domains you allow. If a video service refuses a Worker request, **Allow in this tab** lets the selected addon request public video links directly from that domain until you reload. The service sees your IP address. Video plays directly from compatible sources. No Sora relay is operated by MiruShin.
 
 [Setup and test module](sora-web-worker/README.md) · [Инструкция на русском](sora-web-worker/README.ru.md) · [日本語ガイド](sora-web-worker/README.ja.md)
 

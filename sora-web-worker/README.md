@@ -29,7 +29,7 @@ Seeing **Sora Web Demo** confirms the Worker fetched both the manifest and scrip
 ## Install your own module
 
 - **Link** — paste the direct HTTPS JSON link or a GitHub file link. Select **Use Legacy Sora format** if the file is named `manifest.json` and would otherwise be detected as Stremio.
-- **Clipboard** — copy one `.json` and one `.js` together. Press ⌘V or Ctrl+V in **Add Addon**. If the browser exposes only text, use **Choose .json and .js** and select both UTF-8 files at once. Local files are read in your browser.
+- **Clipboard**. Copy one UTF-8 `.json` file and one UTF-8 `.js` file together. Press ⌘V or Ctrl+V in **Add Addon**. If your browser only pastes text, paste the HTTPS link to the manifest instead.
 
 ## Allow a domain requested by an addon
 

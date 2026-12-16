@@ -43,8 +43,6 @@ Future<dynamic> soraRequest(
   }
   final host = result['host'];
   final message = switch (error) {
-    'files' => 'Select one UTF-8 .json file and one .js file.',
-    'fileSize' => 'Sora module exceeds the Web size limit.',
     'pairing' || 'setup' => 'Check the pairing key and the Worker secret.',
     'endpoint' => 'Enter your HTTPS workers.dev address without a path.',
     'host' when host is String && host.isNotEmpty =>
