@@ -59,6 +59,40 @@ void main() {
     expect(results.single.score, greaterThan(0.8));
   });
 
+  test(
+    'web search resolves artwork without rewriting the addon identifier',
+    () {
+      String cover(String image, {String base = 'https://addon.example/'}) {
+        const href = 'opaque:release-id';
+        final result = parseSoraSearchResults(
+          payload: [
+            {'title': 'Show', 'poster': image, 'href': href},
+          ],
+          addonId: 'addon',
+          addonName: 'Demo',
+          imageBaseUrl: base,
+          languageCode: 'en',
+          query: 'Show',
+          titleVariants: const [],
+        ).single;
+        expect(result.href, href);
+        return result.image;
+      }
+
+      expect(cover('/cover.webp'), 'https://addon.example/cover.webp');
+      expect(
+        cover('//cdn.example/poster.jpg'),
+        'https://cdn.example/poster.jpg',
+      );
+      expect(
+        cover('https://cdn.example/image?a=1&amp;b=2'),
+        'https://cdn.example/image?a=1&b=2',
+      );
+      expect(cover('art.jpg', base: ''), isEmpty);
+      expect(cover(''), isEmpty);
+    },
+  );
+
   test('episode parser sorts episodes and keeps metadata', () {
     final List<SoraEpisode> episodes = parseSoraEpisodes(<String, dynamic>{
       'episodes': <Map<String, dynamic>>[

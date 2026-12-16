@@ -30,6 +30,7 @@ List<SoraSearchResult> parseSoraSearchResults({
   required String languageCode,
   required String query,
   required List<SoraTitleVariant> titleVariants,
+  String? imageBaseUrl,
 }) {
   final Object? decoded = decodeSoraPayload(payload);
   final List<Object?> items = _listFrom(decoded);
@@ -62,7 +63,9 @@ List<SoraSearchResult> parseSoraSearchResults({
         addonId: addonId,
         addonName: addonName,
         title: title,
-        image: image,
+        image: imageBaseUrl == null
+            ? image
+            : _webCoverUrl(image, imageBaseUrl, href),
         href: href,
         languageCode: languageCode,
         query: query,
@@ -72,6 +75,26 @@ List<SoraSearchResult> parseSoraSearchResults({
     );
   }
   return results;
+}
+
+// A result href may be an opaque addon identifier. Never resolve a relative
+// cover against the MiruShin page when the addon did not supply an origin.
+String _webCoverUrl(String value, String baseUrl, String href) {
+  if (value.isEmpty) return '';
+  final image = Uri.tryParse(value.replaceAll('&amp;', '&'));
+  if (image == null) return '';
+  if (image.hasScheme) return image.toString();
+  if (image.hasAuthority) return image.replace(scheme: 'https').toString();
+  for (final source in [baseUrl, href]) {
+    final base = Uri.tryParse(source);
+    if (base != null &&
+        base.scheme == 'https' &&
+        base.host.isNotEmpty &&
+        base.userInfo.isEmpty) {
+      return base.resolveUri(image).toString();
+    }
+  }
+  return '';
 }
 
 SoraSourceDetails parseSoraDetails(Object? payload, String fallbackTitle) {

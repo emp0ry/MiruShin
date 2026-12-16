@@ -103,12 +103,20 @@
       standalone.removeEventListener('change',send);
     };
   }
+  // A single unconditional theme color follows the app even when its theme
+  // differs from the OS. Set it before Flutter loads, then follow AppViewport.
+  const theme = document.querySelector('meta[name=theme-color]');
   function paint(color, dark) {
     root.style.backgroundColor = document.body.style.backgroundColor = color;
     root.style.colorScheme = dark ? 'dark' : 'light';
-    document.querySelectorAll('meta[name=theme-color]').forEach(meta => {
-      meta.content = color;
-    });
+    if (theme) theme.content = color;
   }
+  let mode;
+  try {
+    mode = JSON.parse(localStorage.getItem('flutter.settings.themeMode'));
+  } catch (_) { /* Storage may be unavailable. Use the system preference. */ }
+  const light = mode === 'light' ||
+    (mode !== 'dark' && mode !== 'oled' && matchMedia('(prefers-color-scheme: light)').matches);
+  paint(light ? '#f6f6f7' : mode === 'oled' ? '#000000' : '#111214', !light);
   window.miruViewport = {observe, paint};
 })();

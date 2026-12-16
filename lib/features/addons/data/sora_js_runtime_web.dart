@@ -73,6 +73,9 @@ class SoraJsRuntime {
       languageCode: languageCode,
       query: keyword,
       titleVariants: titleVariants,
+      imageBaseUrl: addon.manifest.baseUrl.isNotEmpty
+          ? addon.manifest.baseUrl
+          : addon.manifest.searchBaseUrl,
     );
   }
 

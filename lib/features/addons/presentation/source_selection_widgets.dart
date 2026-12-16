@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -270,6 +271,37 @@ class _AddonSearchHeaderState extends State<AddonSearchHeader> {
   }
 }
 
+// Addon hosts often allow displaying a cover but not reading its bytes.
+// Use one browser image request without a preliminary cross-origin fetch.
+Widget _sourceArtwork(String url, Widget fallback, {double? size}) {
+  if (url.trim().isEmpty) return fallback;
+  if (kIsWeb) {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return fallback;
+    }
+    return Image.network(
+      url,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+      errorBuilder: (context, error, stack) => fallback,
+    );
+  }
+  return CachedNetworkImage(
+    imageUrl: url,
+    width: size,
+    height: size,
+    fit: BoxFit.cover,
+    placeholder: size == null ? null : (context, url) => fallback,
+    errorWidget: (context, url, error) => fallback,
+  );
+}
+
 class AddonLogo extends StatelessWidget {
   const AddonLogo({super.key, required this.url});
 
@@ -288,20 +320,7 @@ class AddonLogo extends StatelessWidget {
       ),
       child: Icon(Icons.extension_rounded, size: _size * 0.48),
     );
-    if (url.trim().isEmpty) {
-      return fallback;
-    }
-    return ClipOval(
-      child: CachedNetworkImage(
-        imageUrl: url,
-        width: _size,
-        height: _size,
-        fit: BoxFit.cover,
-        placeholder: (BuildContext context, String url) => fallback,
-        errorWidget: (BuildContext context, String url, Object error) =>
-            fallback,
-      ),
-    );
+    return ClipOval(child: _sourceArtwork(url, fallback, size: _size));
   }
 }
 
@@ -346,14 +365,10 @@ class SourceResultTile extends StatelessWidget {
                   child: SizedBox(
                     width: narrow ? 60 : 72,
                     height: narrow ? 42 : 48,
-                    child: image.isEmpty
-                        ? _ThumbnailFallback(title: title)
-                        : CachedNetworkImage(
-                            imageUrl: image,
-                            fit: BoxFit.cover,
-                            errorWidget: (context, url, err) =>
-                                _ThumbnailFallback(title: title),
-                          ),
+                    child: _sourceArtwork(
+                      image,
+                      _ThumbnailFallback(title: title),
+                    ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.md),
