@@ -735,6 +735,7 @@ class _AccountFormState extends State<_AccountForm> {
       ],
       ConnectionSync(
         key: ValueKey('connections-${user.id}'),
+        automatic: model.automatic!,
         client: client,
         owner: user.id,
       ),

@@ -11,9 +11,12 @@ import 'package:supabase/supabase.dart';
 
 import '../../../core/content/distribution_profile.dart';
 import '../../../core/security/app_secure_storage.dart';
+import '../../library/application/google_drive_sync_controller.dart';
 import '../../player/application/player_settings.dart';
 import '../../settings/application/settings_state.dart';
 import '../data/mirushin_id_client.dart';
+import 'automatic_connections.dart';
+import 'connection_transfer.dart';
 import 'portable_journal.dart';
 import 'public_addon.dart';
 
@@ -29,6 +32,15 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
     settings,
     () => ref.read(settingsProvider),
   );
+  final automatic = AutomaticConnections(
+    controller.client,
+    ref.read(connectionTransferProvider),
+  );
+  controller.automatic = automatic;
+  ref.listen(
+    googleDriveSyncControllerProvider.select((v) => v.value?.connected),
+    (_, _) => automatic.changed(),
+  );
   controller.invalidatePlayer = () => ref.invalidate(playerSettingsProvider);
   ref.listen(playerSettingsProvider, (previous, next) {
     if (previous?.value != null && next.value != null) {
@@ -36,6 +48,11 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
     }
   });
   ref.listen(settingsProvider, (previous, next) {
+    if (previous != null &&
+        automatic.enabled &&
+        _connectionSettings(previous) != _connectionSettings(next)) {
+      automatic.changed();
+    }
     if (previous?.appLocale != next.appLocale ||
         previous?.metadataLocale != next.metadataLocale ||
         previous?.anilistTitleLanguage != next.anilistTitleLanguage ||
@@ -63,6 +80,31 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
   unawaited(controller.initialize());
   return controller;
 });
+
+// Ignore appearance, browsing and player edits when scheduling credential sync.
+Record _connectionSettings(SettingsState s) => (
+  s.anilistAccessToken,
+  s.anilistViewerId,
+  s.anilistSavedAccounts,
+  s.anilistMobileClientId,
+  s.anilistDesktopClientId,
+  s.malAccessToken,
+  s.malRefreshToken,
+  s.malUseCustomCredentials,
+  s.malCustomClientIdDesktop,
+  s.malCustomClientIdMobile,
+  s.shikimoriAccessToken,
+  s.shikimoriRefreshToken,
+  s.shikimoriUseCustomCredentials,
+  s.shikimoriCustomClientId,
+  s.shikimoriCustomClientSecret,
+  s.tmdbReadAccessToken,
+  s.tmdbUseCustomKey,
+  s.fanartTvApiKey,
+  s.tvdbApiKey,
+  s.tvdbSubscriberPin,
+  s.tvdbEnabled,
+);
 
 const _defaultSettings = SettingsState();
 
@@ -118,6 +160,7 @@ class MirushinIdController extends ChangeNotifier {
   bool _foreground = true;
   String? _owner;
 
+  AutomaticConnections? automatic;
   PortableJournal? _journal;
   VoidCallback? invalidatePlayer;
   DateTime? _portableWrite;
@@ -231,6 +274,7 @@ class MirushinIdController extends ChangeNotifier {
         // initialize() reconciles the restored owner once storage is ready.
         if (initializing) return;
         if (_owner == user?.id) {
+          unawaited(automatic?.bind());
           _notify();
           return;
         }
@@ -271,6 +315,7 @@ class MirushinIdController extends ChangeNotifier {
     _syncEpoch++;
     final previous = _owner;
     _owner = user?.id;
+    unawaited(automatic?.bind());
     if (previous != null && previous != _owner) {
       // Never interpret another profile's local changes as pending edits.
       unawaited(_preferences?.remove(_cacheKey));
@@ -337,6 +382,11 @@ class MirushinIdController extends ChangeNotifier {
   // Do not return from explicit Web sign-out until the local deletion has
   // committed, even when the remote logout request itself failed.
   Future<void> signOut() async {
+    try {
+      await automatic?.disable();
+    } on Object {
+      storageError = true;
+    }
     try {
       await client.auth.signOut().timeout(MirushinIdClient.requestTimeout);
     } finally {
@@ -590,6 +640,7 @@ class MirushinIdController extends ChangeNotifier {
 
   void pause() {
     _foreground = false;
+    automatic?.pause();
     _timer?.cancel();
     _ageRecheck?.cancel();
     client.auth.stopAutoRefresh();
@@ -612,6 +663,7 @@ class MirushinIdController extends ChangeNotifier {
   void resume() {
     if (_disposed) return;
     _foreground = true;
+    automatic?.resume();
     if (_owner != user?.id && !initializing) {
       reconcileSession();
       return;
@@ -774,6 +826,7 @@ class MirushinIdController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    automatic?.dispose();
     _timer?.cancel();
     _ageSessionExpiry?.cancel();
     _ageRecheck?.cancel();

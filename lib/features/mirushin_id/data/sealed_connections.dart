@@ -20,6 +20,10 @@ abstract final class SealedConnections {
     return 'MS1-${_encode(List.generate(32, (_) => rng.nextInt(256)))}';
   }
 
+  static void validateKey(String key) {
+    _key(key);
+  }
+
   static SecretKey _key(String key) {
     if (!RegExp(r'^MS1-[a-zA-Z0-9_-]{43}$').hasMatch(key)) {
       throw const FormatException('Invalid sync key');

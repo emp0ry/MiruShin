@@ -22,7 +22,11 @@ If you enable cloud settings, the application sends changes to the theme, accent
 
 **Encrypted connections (optional)**
 
-In Settings → Connections → MiruShin ID, open Encrypted connections. Save your recovery key outside the app, select the groups you want and confirm Save encrypted copy. To restore, sign in to the same MiruShin ID, enter the key and choose Restore selected. Updates are manual. Saving replaces the selected groups in your copy. Other groups remain unchanged.
+In Settings → Connections → MiruShin ID, open Encrypted connections. Save your recovery key outside the app, select the groups you want and confirm Save encrypted copy. To restore, sign in to the same MiruShin ID, enter the key and choose Restore selected. Manual transfers affect only the selected groups.
+
+For automatic updates, choose the groups on each trusted device and enable **Sync connections automatically**. Enter your recovery key once per device or browser profile. The first sync restores existing cloud groups and uploads missing ones. While MiruShin is open, it checks for changes after edits, on resume and every two minutes. If both copies changed, choose which one to save or restore.
+
+Automatic sync is off by default. Enabling it saves the key in device secure storage or in an encrypted browser record. Scripts running on this site can use browser storage, so avoid shared browsers. Turning it off or signing out of MiruShin ID removes the saved key on this device. Keep a separate copy in your password manager. A new sign-in or clearing site data requires the key again.
 
 Depending on your selection, the copy can include all AniList accounts and linked MyAnimeList and Shikimori sessions, custom OAuth settings, Google Drive account details and tokens, the Sora Web Worker address and pairing key, and personal Fanart.tv, TMDB and TVDB keys and subscriber PIN. Browsers do not save Drive refresh tokens. A provider may require a new sign-in.
 

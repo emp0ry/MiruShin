@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../core/platform/url_opener.dart';
+import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../application/legacy_addon_access.dart';
 import '../data/sora_bridge.dart';
 import '../domain/sora_models.dart';
@@ -90,6 +91,7 @@ class _SetupState extends ConsumerState<_Setup> {
         await ref.read(legacyAddonAccessProvider.notifier).setEnabled(false);
         await soraRequest('disconnect', {});
         if (!mounted) return;
+        ref.read(mirushinIdProvider)?.automatic?.changed();
         info = {};
         address.clear();
         pairing.clear();
@@ -100,6 +102,7 @@ class _SetupState extends ConsumerState<_Setup> {
           'key': pairing.text.trim(),
         });
         if (!mounted) return;
+        ref.read(mirushinIdProvider)?.automatic?.changed();
         info = result as Map<String, dynamic>;
         pairing.clear();
         reveal = false;

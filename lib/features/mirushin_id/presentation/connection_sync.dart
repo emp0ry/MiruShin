@@ -5,15 +5,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../library/presentation/google_drive_login_flow.dart';
+import '../application/automatic_connections.dart';
 import '../application/connection_transfer.dart';
 import '../data/mirushin_id_client.dart';
 import '../data/sealed_connections.dart';
 
-/// Deliberately manual. The key and decrypted data never enter the normal
-/// device sync journal, logs, shared preferences, or an account export.
+/// Auto-sync consent is separate from the regular settings sync switch.
 class ConnectionSync extends ConsumerStatefulWidget {
-  const ConnectionSync({super.key, required this.client, required this.owner});
+  const ConnectionSync({
+    super.key,
+    required this.client,
+    required this.owner,
+    required this.automatic,
+  });
   final MirushinIdClient client;
+  final AutomaticConnections automatic;
   final String owner;
   @override
   ConsumerState<ConnectionSync> createState() => _ConnectionSyncState();
@@ -27,6 +33,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   String? _sealed;
   bool _saved = false, _visible = false, _busy = false, _login = false;
   bool get _current => mounted && widget.client.user?.id == widget.owner;
+  AutomaticConnections get _auto => widget.automatic;
   bool get _new => _sealed == null;
   @override
   void dispose() {
@@ -76,8 +83,10 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     _sealed = response['sealed'] as String?;
     _visible = false;
     _saved = false;
-    _selected.clear();
-    _key.text = _new ? SealedConnections.generateKey() : '';
+    _selected
+      ..clear()
+      ..addAll(_auto.groups);
+    _key.text = _new && !_auto.enabled ? SealedConnections.generateKey() : '';
   }
 
   Future<void> _refresh() async {
@@ -105,6 +114,54 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     return _current && result == true;
   }
 
+  Future<void> _configure(bool value) async {
+    if (!value) {
+      await _auto.disable();
+      _key.clear();
+      _selected.clear();
+      _revision = null;
+      await _refresh();
+      return;
+    }
+    final owner = widget.owner;
+    final key = _auto.enabled ? await _auto.savedKey() : _key.text.trim();
+    final groups = Set.of(_selected);
+    final snapshot = await widget.client.connections(owner);
+    if (!_current) return;
+    final revision = snapshot['revision'] as int;
+    final sealed = snapshot['sealed'] as String?;
+    if (sealed == null && (!_new || _revision != revision)) {
+      throw StateError('Copy deleted');
+    }
+    final data = sealed == null
+        ? <ConnectionGroup, ConnectionData>{}
+        : await SealedConnections.open(key, owner, revision, sealed);
+    if (!_current) return;
+    final message = [
+      contextIfActive(
+        'Remember the key on this device and sync the selected groups while MiruShin is open? Only enable this on a trusted device.',
+      ),
+      contextIfActive(
+        'Existing cloud connections are restored first. Missing groups are uploaded from this device.',
+      ),
+      '',
+      for (final g in groups) _title(g),
+      if (groups.contains(ConnectionGroup.sora) &&
+          data.containsKey(ConnectionGroup.sora))
+        data[ConnectionGroup.sora]!['origin'] as String,
+      if (groups.contains(ConnectionGroup.drive)) ...[
+        data[ConnectionGroup.drive]?['email'] as String? ?? '',
+        contextIfActive('Connecting Drive can start library sync.'),
+      ],
+    ].join('\n');
+    if (!await _confirm(message, 'Enable automatic sync')) return;
+    await _auto.enable(key, groups, revision);
+    if (!_current) return;
+    _key.clear();
+    _visible = false;
+    await _refresh();
+  }
+
   Future<void> _erase() async {
     if (!await _confirm(
       context.t(
@@ -114,20 +171,30 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     )) {
       return;
     }
-    _load(
-      await widget.client.connections(
-        widget.owner,
-        expected: _revision,
-        erase: true,
-      ),
+    final result = await widget.client.connections(
+      widget.owner,
+      expected: _revision,
+      erase: true,
     );
+    if (!_current) return;
+    await _auto.disable();
+    if (!_current) return;
+    _load(result);
     _messages.add(contextIfActive('Cloud copy deleted.'));
   }
 
   Future<void> _sync(bool upload) async {
-    final revision = _revision!;
-    final key = _key.text.trim();
     final owner = widget.owner;
+    final key = _auto.enabled ? await _auto.savedKey() : _key.text.trim();
+    if (_auto.enabled) {
+      final latest = await widget.client.connections(owner);
+      if (!_current || !_auto.enabled) return;
+      _sealed = latest['sealed'] as String?;
+      _revision = latest['revision'] as int;
+      if (_sealed == null) throw StateError('Copy deleted');
+    }
+    if (!_current) return;
+    final revision = _revision!;
     final transfer = ref.read(connectionTransferProvider);
     final data = _new
         ? <ConnectionGroup, ConnectionData>{}
@@ -214,21 +281,55 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
         _messages.add('${_title(g)} · ${contextIfActive(status)}');
       }
     }
-    _selected.clear();
+    _selected
+      ..clear()
+      ..addAll(_auto.groups);
     _key.clear();
+    if (_auto.enabled) await _auto.sync();
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _auto,
+    builder: (context, _) => _buildSection(context),
+  );
+
+  Widget _buildSection(BuildContext context) {
+    final automatic = _auto.enabled;
+    final busy = _busy || _auto.running;
     final enabled =
-        !_busy &&
+        !busy &&
+        _revision != null &&
         _selected.isNotEmpty &&
-        (_new ? _saved : _key.text.trim().isNotEmpty);
+        (automatic || (_new ? _saved : _key.text.trim().isNotEmpty));
+    final toggle = SwitchListTile.adaptive(
+      contentPadding: EdgeInsets.zero,
+      title: Text(context.t('Sync connections automatically')),
+      subtitle: Text(
+        context.t(
+          automatic
+              ? 'Turning this off or signing out removes the saved key from this device.'
+              : 'Choose groups above. This device will remember the key.',
+        ),
+      ),
+      value: automatic,
+      onChanged: automatic
+          ? (_busy ? null : (_) => _run(() => _configure(false)))
+          : enabled
+          ? (_) => _run(() => _configure(true))
+          : null,
+    );
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
       leading: const Icon(Icons.enhanced_encryption_outlined),
       title: Text(context.t('Encrypted connections')),
-      subtitle: Text(context.t('Manual sync with a separate key')),
+      subtitle: Text(
+        context.t(
+          automatic
+              ? 'Automatic sync is on for this device'
+              : 'Manual sync with a separate key',
+        ),
+      ),
       onExpansionChanged: (open) {
         if (_busy) return;
         if (open) {
@@ -252,64 +353,95 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                 'Only the groups you choose are sent. Anyone with your key and access to your account can restore them. MiruShin cannot recover a lost key.',
               ),
             ),
-            if (_revision != null) ...[
-              const SizedBox(height: 14),
-              TextField(
-                controller: _key,
-                readOnly: _new,
-                obscureText: !_visible,
-                enableSuggestions: false,
-                autocorrect: false,
-                enableIMEPersonalizedLearning: false,
-                enabled: !_busy,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  labelText: context.t(
-                    _new ? 'New recovery key' : 'Recovery key',
-                  ),
-                  suffixIcon: IconButton(
-                    tooltip: context.t('Show or hide key'),
-                    icon: Icon(
-                      _visible
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                    ),
-                    onPressed: () => setState(() {
-                      _visible = !_visible;
-                    }),
-                  ),
+            if (automatic) toggle,
+            if (_auto.needsKey)
+              Text(
+                context.t(
+                  'The cloud key changed. Reopen this section to enter the new key.',
                 ),
               ),
-              if (_new) ...[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => _run(() async {
-                            await Clipboard.setData(
-                              ClipboardData(text: _key.text),
-                            );
-                            _messages.add(
-                              contextIfActive(
-                                'Key copied. Save it in your password manager.',
-                              ),
-                            );
-                          }),
-                    icon: const Icon(Icons.copy_rounded),
-                    label: Text(context.t('Copy key')),
+            if (_auto.failed)
+              Text(
+                context.t(
+                  'Automatic sync could not finish. Check your connection.',
+                ),
+              ),
+            for (final entry in _auto.issues.entries)
+              Text(
+                [
+                  _title(entry.key),
+                  context.t(switch (entry.value) {
+                    ConnectionIssue.conflict =>
+                      'Both copies changed. Choose Save or Restore below.',
+                    ConnectionIssue.disconnected =>
+                      'Disconnected locally. Reconnect or restore to resume.',
+                    ConnectionIssue.driveLogin =>
+                      'Sign in again to renew access.',
+                    ConnectionIssue.unavailable =>
+                      'Could not restore. Check the account or reconnect.',
+                  }),
+                ].join(' · '),
+              ),
+            if (_revision != null) ...[
+              if (!automatic) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _key,
+                  readOnly: _new,
+                  obscureText: !_visible,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
+                  enabled: !_busy,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: context.t(
+                      _new ? 'New recovery key' : 'Recovery key',
+                    ),
+                    suffixIcon: IconButton(
+                      tooltip: context.t('Show or hide key'),
+                      icon: Icon(
+                        _visible
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      onPressed: () => setState(() {
+                        _visible = !_visible;
+                      }),
+                    ),
                   ),
                 ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _saved,
-                  onChanged: _busy
-                      ? null
-                      : (v) => setState(() {
-                          _saved = v == true;
-                        }),
-                  title: Text(context.t('I saved the key outside MiruShin.')),
-                ),
+                if (_new) ...[
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () => _run(() async {
+                              await Clipboard.setData(
+                                ClipboardData(text: _key.text),
+                              );
+                              _messages.add(
+                                contextIfActive(
+                                  'Key copied. Save it in your password manager.',
+                                ),
+                              );
+                            }),
+                      icon: const Icon(Icons.copy_rounded),
+                      label: Text(context.t('Copy key')),
+                    ),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _saved,
+                    onChanged: _busy
+                        ? null
+                        : (v) => setState(() {
+                            _saved = v == true;
+                          }),
+                    title: Text(context.t('I saved the key outside MiruShin.')),
+                  ),
+                ],
               ],
               const Divider(),
               for (final g in ConnectionGroup.values)
@@ -348,6 +480,14 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                             }
                           }),
                   ),
+              if (!automatic) toggle,
+              if (automatic && !setEquals(_selected, _auto.groups))
+                FilledButton.tonal(
+                  onPressed: enabled
+                      ? () => _run(() => _configure(true))
+                      : null,
+                  child: Text(context.t('Update automatic sync groups')),
+                ),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -365,19 +505,20 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                     ),
                   if (!_new)
                     TextButton(
-                      onPressed: _busy ? null : () => _run(_erase),
+                      onPressed: busy ? null : () => _run(_erase),
                       child: Text(context.t('Delete cloud copy')),
                     ),
                 ],
               ),
             ],
-            if (_busy) const LinearProgressIndicator(),
+            if (busy) const LinearProgressIndicator(),
             for (final msg in _messages)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Semantics(liveRegion: true, child: Text(msg)),
               ),
-            if (_login)
+            if (_login ||
+                _auto.issues.containsValue(ConnectionIssue.driveLogin))
               OutlinedButton(
                 onPressed: _busy
                     ? null

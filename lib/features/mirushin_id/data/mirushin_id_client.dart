@@ -239,6 +239,32 @@ class MirushinIdClient {
   GoTrueClient get auth => _supabase.auth;
   User? get user => _disposed ? null : auth.currentUser;
 
+  // A Supabase session ID survives token refresh. A new sign-in must never
+  // inherit consent from an earlier session, even after a failed local erase.
+  String? get connectionBinding {
+    final session = auth.currentSession;
+    if (_disposed || session == null) return null;
+    try {
+      final body = session.accessToken.split('.')[1];
+      final claims =
+          jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(body))))
+              as Map;
+      final id = claims['session_id'];
+      if (id is! String || id.isEmpty) return null;
+      return sha256
+          .convert(utf8.encode('$_project/${session.user.id}/$id'))
+          .toString();
+    } on Object {
+      return null;
+    }
+  }
+
+  // Dedicated secure records, never included in backups or app preferences.
+  Future<String?> readConnectionRecord(String slot) =>
+      _storage.read('auto.v1.$slot').timeout(requestTimeout);
+  Future<void> writeConnectionRecord(String slot, String? value) =>
+      _storage.write('auto.v1.$slot', value).timeout(requestTimeout);
+
   Future<void> restore() async {
     final stored = await _storage.read(_project).timeout(requestTimeout);
     if (!_disposed && stored != null && auth.currentSession == null) {
