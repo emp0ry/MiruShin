@@ -103,8 +103,16 @@ class _SetupState extends ConsumerState<_Setup> {
         info = result as Map<String, dynamic>;
         pairing.clear();
         reveal = false;
-        await ref.read(legacyAddonAccessProvider.notifier).setEnabled(true);
-        notify('Worker verified. Sora Web is ready.');
+        // Testing a connection must respect the user's explicit off switch.
+        final access = await ref.read(legacyAddonAccessProvider.future);
+        if (!mounted) return;
+        final enabled = access.enabled || !access.reviewed;
+        await ref.read(legacyAddonAccessProvider.notifier).setEnabled(enabled);
+        notify(
+          enabled
+              ? 'Worker verified. Sora Web is ready.'
+              : 'Worker connected. Enable Legacy Engine in Addon settings to use Sora.',
+        );
       }
     } on SoraAddonException catch (e) {
       notify(e.message, error: true);

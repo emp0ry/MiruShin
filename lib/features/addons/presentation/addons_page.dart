@@ -336,7 +336,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
           Row(
             children: [
               Expanded(child: PageHeading(context.t('Addons'))),
-              if ((legacyAddonBuildAvailable && !kIsWeb) ||
+              if (legacyAddonBuildAvailable ||
                   (torrentBuildIncluded && !kIsWeb))
                 IconButton(
                   tooltip: context.t('Addon settings'),
@@ -740,7 +740,9 @@ class _AddonSettings extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(legacyAddonAccessProvider);
     final installed = ref.watch(soraAddonsProvider);
-    final companion = ref.watch(addonTorrentCompanionProvider).value;
+    final companion = torrentBuildIncluded && !kIsWeb
+        ? ref.watch(addonTorrentCompanionProvider).value
+        : null;
     return AlertDialog(
       title: Text(context.t('Addon settings')),
       scrollable: true,
@@ -755,7 +757,9 @@ class _AddonSettings extends ConsumerWidget {
                 title: Text(context.t('Enable Legacy Engine')),
                 subtitle: Text(
                   context.t(
-                    'Legacy Sora addons run JavaScript on this device.',
+                    soraWebAvailable
+                        ? 'Legacy Sora addons run in an isolated browser environment and use your personal Worker.'
+                        : 'Legacy Sora addons run JavaScript on this device.',
                   ),
                 ),
                 trailing: CompactSwitch(
@@ -792,6 +796,18 @@ class _AddonSettings extends ConsumerWidget {
                           }
                         },
                 ),
+              ),
+            if (soraWebAvailable)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Sora Web'),
+                subtitle: Text(
+                  context.t(
+                    soraConnection().isEmpty ? 'Not connected' : 'Connected',
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showSoraWebSetup(context),
               ),
             if (torrentBuildIncluded && !kIsWeb)
               ListTile(

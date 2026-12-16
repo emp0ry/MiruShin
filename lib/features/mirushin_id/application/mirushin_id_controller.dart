@@ -222,7 +222,14 @@ class MirushinIdController extends ChangeNotifier {
     _authEvents = client.auth.onAuthStateChange.listen(
       (event) {
         _watchAgeSessionExpiry();
-        if (event.event != AuthChangeEvent.initialSession) _safePersist();
+        // The originating tab owns persistence. Another tab may already
+        // have signed out by the time a broadcast is delivered.
+        if (event.event != AuthChangeEvent.initialSession &&
+            !event.fromBroadcast) {
+          _safePersist();
+        }
+        // initialize() reconciles the restored owner once storage is ready.
+        if (initializing) return;
         if (_owner == user?.id) {
           _notify();
           return;
@@ -316,13 +323,25 @@ class MirushinIdController extends ChangeNotifier {
     }
   }
 
-  void _safePersist() {
-    unawaited(
-      client.saveSession().catchError((Object error) {
-        storageError = true;
-        _notify();
-      }),
-    );
+  void _safePersist() => unawaited(_persist());
+
+  Future<void> _persist() async {
+    try {
+      await client.saveSession();
+    } on Object {
+      storageError = true;
+      _notify();
+    }
+  }
+
+  // Do not return from explicit Web sign-out until the local deletion has
+  // committed, even when the remote logout request itself failed.
+  Future<void> signOut() async {
+    try {
+      await client.auth.signOut().timeout(MirushinIdClient.requestTimeout);
+    } finally {
+      if (kIsWeb && client.auth.currentSession == null) await _persist();
+    }
   }
 
   Map<String, dynamic>? _cache() {

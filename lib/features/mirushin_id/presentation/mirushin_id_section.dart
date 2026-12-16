@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -397,6 +398,12 @@ class _AccountFormState extends State<_AccountForm> {
             'Use a separate account to sync selected MiruShin settings.',
           ),
         ),
+      if (kIsWeb && _mode == _FormMode.signIn)
+        Text(
+          context.t(
+            'This browser remembers your sign-in. Sign out when using a shared device.',
+          ),
+        ),
       if (_recipient != null) ...[
         Text(context.t('Enter the code from your email.')),
         SelectableText(_recipient!),
@@ -769,9 +776,7 @@ class _AccountFormState extends State<_AccountForm> {
           _action('Delete cloud account', _delete),
           _action('Sign out', () async {
             try {
-              await client.auth.signOut().timeout(
-                MirushinIdClient.requestTimeout,
-              );
+              await model.signOut();
             } finally {
               if (mounted && model.user == null) {
                 _email.clear();
@@ -1051,6 +1056,6 @@ class _AccountFormState extends State<_AccountForm> {
     if (confirmed != true) return;
     await client.deleteAccount();
     await model.setSyncEnabled(false);
-    await client.auth.signOut().timeout(MirushinIdClient.requestTimeout);
+    await model.signOut();
   }
 }

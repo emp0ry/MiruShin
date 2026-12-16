@@ -1,4 +1,9 @@
 {
+  "Enable Legacy Engine": "Enable Legacy Engine",
+  "Legacy Sora addons run in an isolated browser environment and use your personal Worker.": "Legacy Sora addons run in an isolated browser environment and use your personal Worker.",
+  "Installed Sora addons can send searches and title data to domains allowed by your Worker. Only enable addons you trust.": "Installed Sora addons can send searches and title data to domains allowed by your Worker. Only enable addons you trust.",
+  "Worker connected. Enable Legacy Engine in Addon settings to use Sora.": "Worker connected. Enable Legacy Engine in Addon settings to use Sora.",
+  "This browser remembers your sign-in. Sign out when using a shared device.": "This browser remembers your sign-in. Sign out when using a shared device.",
   "Select one UTF-8 .json file and one .js file.": "Select one UTF-8 .json file and one .js file.",
   "Allow this Sora addon?": "Allow this Sora addon?",
   "Install Legacy addon": "Install Legacy addon",

@@ -11,8 +11,9 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/content/distribution_profile.dart';
 import '../../../core/platform/private_qa.dart';
-import '../../../core/security/app_secure_storage.dart';
 import 'auth_attempt.dart';
+import 'id_session_store.dart'
+    if (dart.library.js_interop) 'id_session_store_web.dart';
 import 'mirushin_id_captcha_browser.dart';
 import 'mirushin_id_captcha_token.dart';
 
@@ -196,8 +197,9 @@ class MirushinIdClient {
   final MirushinIdConfig config;
   final String _project;
   final SupabaseClient _supabase;
-  final _storage = const AppSecureStorage();
+  final _storage = const IdSessionStore();
   Future<void> _saveTail = Future.value();
+  Future<void>? _pendingDeletion;
   final AccountHttpClient _http;
   AuthAttempt? _challenge;
   Completer<String>? _oauth;
@@ -238,24 +240,32 @@ class MirushinIdClient {
   User? get user => _disposed ? null : auth.currentUser;
 
   Future<void> restore() async {
-    if (kIsWeb) return;
-    final stored = await _storage.readMirushinIdSession(_project);
+    final stored = await _storage.read(_project).timeout(requestTimeout);
     if (!_disposed && stored != null && auth.currentSession == null) {
-      await auth.recoverSession(stored);
+      // A normal page load must not broadcast a stale token to other tabs
+      // or rewrite it after another tab has signed out. Expired sessions
+      // still go through the SDK's refresh and revocation handling.
+      if (kIsWeb && Session.fromJson(jsonDecode(stored))?.isExpired == false) {
+        await auth.setInitialSession(stored);
+      } else {
+        await auth.recoverSession(stored);
+      }
     }
   }
 
   Future<void> saveSession() {
-    if (kIsWeb) return Future.value();
     final session = auth.currentSession;
+    // The auth event and the explicit sign-out action can arrive in either order.
+    if (session == null && _pendingDeletion != null) return _pendingDeletion!;
     final json = session?.toJson()
       ?..remove('provider_token')
       ..remove('provider_refresh_token');
-    _saveTail = _saveTail.catchError((Object _) {}).then((_) {
-      return _storage.writeMirushinIdSession(
-        _project,
-        json == null ? null : jsonEncode(json),
-      );
+    final write = _saveTail.catchError((Object _) {}).then((_) {
+      return _storage.write(_project, json == null ? null : jsonEncode(json));
+    });
+    _pendingDeletion = session == null ? write : null;
+    _saveTail = write.whenComplete(() {
+      if (identical(_pendingDeletion, write)) _pendingDeletion = null;
     });
     return _saveTail;
   }

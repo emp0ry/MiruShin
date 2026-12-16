@@ -1,4 +1,9 @@
 {
+  "Enable Legacy Engine": "Включить движок Legacy",
+  "Legacy Sora addons run in an isolated browser environment and use your personal Worker.": "Аддоны Legacy Sora выполняются в изолированной среде браузера и используют ваш личный Worker.",
+  "Installed Sora addons can send searches and title data to domains allowed by your Worker. Only enable addons you trust.": "Установленные аддоны Sora могут отправлять поисковые запросы и данные о тайтлах на домены, разрешённые в вашем Worker. Включайте только те аддоны, которым доверяете.",
+  "Worker connected. Enable Legacy Engine in Addon settings to use Sora.": "Worker подключён. Для работы Sora включите движок Legacy в настройках аддонов.",
+  "This browser remembers your sign-in. Sign out when using a shared device.": "Этот браузер запомнит вход. На общем устройстве выйдите из аккаунта после использования.",
   "Select one UTF-8 .json file and one .js file.": "Выберите один .json и один .js в кодировке UTF-8.",
   "Allow this Sora addon?": "Разрешить этот аддон Sora?",
   "Install Legacy addon": "Установить аддон",

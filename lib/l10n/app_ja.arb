@@ -1,4 +1,9 @@
 {
+  "Enable Legacy Engine": "レガシーエンジンを有効にする",
+  "Legacy Sora addons run in an isolated browser environment and use your personal Worker.": "Legacy Sora アドオンはブラウザの隔離環境で動作し、個人用 Worker を使用します。",
+  "Installed Sora addons can send searches and title data to domains allowed by your Worker. Only enable addons you trust.": "インストール済みの Sora アドオンは、Worker で許可したドメインに検索語や作品情報を送信できます。信頼できるアドオンのみ有効にしてください。",
+  "Worker connected. Enable Legacy Engine in Addon settings to use Sora.": "Worker に接続しました。Sora を使用するにはアドオン設定でレガシーエンジンを有効にしてください。",
+  "This browser remembers your sign-in. Sign out when using a shared device.": "このブラウザはログイン状態を保持します。共有端末では使用後にログアウトしてください。",
   "Select one UTF-8 .json file and one .js file.": "UTF-8 の .json と .js を 1 つずつ選択してください。",
   "Allow this Sora addon?": "この Sora アドオンを許可しますか？",
   "Install Legacy addon": "アドオンをインストール",
