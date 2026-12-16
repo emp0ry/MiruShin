@@ -115,9 +115,13 @@ position, play/pause state, speed, selected server/quality/voiceover identifiers
 and host-granted guest permissions. MiruShin does not route video streams through
 the Worker.
 
-## No First-Party Analytics Service
+## Optional analytics on MiruShin Web
 
-Based on the repository codebase, MiruShin does not include its own hosted analytics backend, advertising SDK, or first-party telemetry service operated by `emp0ry`.
+The [hosted web app](https://mirushin.emp0ry.com/app/) asks once per browser or installed web app before using Google Analytics 4. Declining keeps all features available. Native apps do not load this tag. The public product pages use separate website analytics.
+
+If you allow analytics, cookies configured for 90 days help estimate visitors. The tag receives a fixed app address and records a browser or installed web app launch. Google also receives technical details about your device and connection. We exclude account IDs, private links, titles, searches, library contents and playback history. Advertising features are disabled for these events.
+
+[Change your choice](https://mirushin.emp0ry.com/privacy#no-first-party-analytics-service) in the same browser to stop future collection. An installed web app may use separate storage. Clearing its site data resets this choice along with other local settings. The app respects Global Privacy Control and Do Not Track.
 
 ## User-Installed Modules
 
