@@ -9,6 +9,7 @@ import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/content/content_safety_policy.dart';
+import 'package:mirushin/core/widgets/media_poster_card.dart';
 import 'package:mirushin/core/widgets/neutral_placeholder.dart';
 import 'package:mirushin/core/widgets/section_header.dart';
 import 'package:mirushin/features/board/presentation/board_page.dart';
@@ -18,6 +19,7 @@ import 'package:mirushin/features/metadata/application/metadata_content_policy.d
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
+import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/calendar_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -39,6 +41,68 @@ void main() {
       'settings.appLanguage': 'en',
     });
   });
+
+  for (final width in [360.0, 1200.0]) {
+    testWidgets(
+      'Board shows personal status on featured and catalog cards at $width',
+      (tester) async {
+        final featured = _item(1).copyWith(
+          externalIds: {
+            'anilist': '1',
+            'mal': '82',
+            'anilist_is_adult': 'false',
+          },
+          runtimeMinutes: 24,
+        );
+        final saved = _item(
+          88,
+        ).copyWith(externalIds: {'mal': '82', 'anilist_is_adult': 'false'});
+        await _pumpBoard(
+          tester,
+          size: Size(width, 1000),
+          rails: BoardRails(
+            topAnime: [featured],
+            recentMovies: [featured, _item(2)],
+            recentSeries: [featured],
+          ),
+          folders: [
+            AniListAnimeListFolder(
+              name: 'Planning',
+              status: AniListListStatus.planning,
+              entries: [
+                AniListAnimeListEntry(
+                  id: 88,
+                  status: AniListListStatus.planning,
+                  progress: 0,
+                  mediaItem: saved,
+                ),
+              ],
+            ),
+          ],
+        );
+        final status = find.byKey(const ValueKey('board-featured-status'));
+        expect(tester.widget<Text>(status).data, 'Planning');
+        expect(
+          find.ancestor(of: status, matching: find.byType(Wrap)),
+          findsWidgets,
+        );
+        final cards = tester.widgetList<MediaPosterCard>(
+          find.byType(MediaPosterCard),
+        );
+        expect(
+          cards
+              .where((c) => c.item.id == featured.id)
+              .map((c) => c.statusBadgeLabel),
+          ['Planning', 'Planning', 'Planning'],
+        );
+        expect(
+          cards.singleWhere((c) => c.item.id == 'anilist:2').statusBadgeLabel,
+          isNull,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'compact Board clips horizontal overscroll but keeps hover room',
@@ -421,6 +485,16 @@ Future<void> _pumpBoard(
         ),
         if (repository != null)
           activeCatalogRepositoryProvider.overrideWithValue(repository),
+        for (final provider in [
+          trackerLocalAnimeLibraryProvider,
+          trackerLocalMangaLibraryProvider,
+        ])
+          provider.overrideWith(
+            (_) async => const TrackerLocalAnimeLibrary(
+              folders: [],
+              pendingMutations: [],
+            ),
+          ),
         anilistAnimeListProvider.overrideWith(
           () => _TestAniListLibrary(folders),
         ),

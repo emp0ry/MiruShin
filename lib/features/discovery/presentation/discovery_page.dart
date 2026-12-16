@@ -22,6 +22,7 @@ import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
+import '../../catalog/application/catalog_library.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
@@ -31,8 +32,6 @@ import '../../metadata/data/tmdb_metadata_provider.dart';
 import '../../profile/application/anilist_profile_provider.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
-import '../../tracking/application/anilist_library_provider.dart';
-import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/data/anilist_api_client.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 
@@ -818,42 +817,13 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     final List<MediaItem> items = _visibleItems()
         .where(policy.allowsMedia)
         .toList();
-    final AsyncValue<List<AniListAnimeListFolder>> badgeFoldersAsync =
-        mode == CatalogMode.anilist
-        ? (_selectedAniListKind == _AniListDiscoveryKind.manga
-              ? ref.watch(anilistMangaListProvider)
-              : ref.watch(anilistAnimeListProvider))
-        : const AsyncValue<List<AniListAnimeListFolder>>.data(
-            <AniListAnimeListFolder>[],
-          );
-    List<AniListAnimeListFolder> badgeFolders = badgeFoldersAsync.maybeWhen(
-      skipLoadingOnReload: true,
-      data: (List<AniListAnimeListFolder> folders) => folders,
-      orElse: () => const <AniListAnimeListFolder>[],
+    final library = ref.watch(
+      catalogLibraryProvider(
+        _selectedAniListKind == _AniListDiscoveryKind.manga
+            ? CatalogLibraryScope.manga
+            : CatalogLibraryScope.anime,
+      ),
     );
-    if (mode == CatalogMode.anilist &&
-        _selectedAniListKind == _AniListDiscoveryKind.anime) {
-      final TrackerLocalAnimeLibrary? local = ref
-          .watch(trackerLocalAnimeLibraryProvider)
-          .maybeWhen(
-            skipLoadingOnReload: true,
-            data: (TrackerLocalAnimeLibrary value) => value,
-            orElse: () => null,
-          );
-      badgeFolders = effectiveTrackerAnimeLibrary(
-        providerFolders: badgeFolders,
-        local: local,
-        optimistic: ref.watch(trackerLibraryOptimisticMutationsProvider),
-        useLocalFallback: !badgeFoldersAsync.hasValue,
-      );
-    }
-    final Map<String, String> statusBadges = mode == CatalogMode.anilist
-        ? _anilistStatusBadges(badgeFolders, context)
-        : const <String, String>{};
-    final Map<String, AniListAnimeListEntry> anilistEntryMap =
-        mode == CatalogMode.anilist
-        ? _anilistEntryMap(badgeFolders)
-        : const <String, AniListAnimeListEntry>{};
     final bool hasAdvancedFilters = mode == CatalogMode.anilist
         ? _advancedFilter.hasAnyFilter
         : _tmdbAdvancedFilter.hasAnyFilter;
@@ -1037,8 +1007,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                       int index,
                     ) {
                       final MediaItem item = items[index];
-                      final AniListAnimeListEntry? entry =
-                          anilistEntryMap[item.id];
+                      final saved = library.lookup(item);
                       final VoidCallback? editAniListEntry =
                           mode == CatalogMode.anilist
                           ? () => unawaited(
@@ -1046,14 +1015,16 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                                 context,
                                 ref,
                                 item: item,
-                                entry: entry,
+                                entry: saved.entry,
                               ),
                             )
                           : null;
                       return MediaPosterCard(
                         key: ValueKey(item.id),
                         item: item,
-                        statusBadgeLabel: statusBadges[item.id],
+                        statusBadgeLabel: saved.status == null
+                            ? null
+                            : context.t(saved.status!),
                         ratingStarColor: AppColors.warning,
                         onTap: () => context.push(
                           AppRoutes.mediaDetailsPath(item.id),
@@ -1093,59 +1064,6 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     );
     return TvPlatform.isAndroidTv ? TvDirectionalFocus(child: page) : page;
   }
-}
-
-Map<String, String> _anilistStatusBadges(
-  List<AniListAnimeListFolder> folders,
-  BuildContext context,
-) {
-  final Map<String, String> badges = <String, String>{};
-  for (final AniListAnimeListFolder folder in folders) {
-    for (final AniListAnimeListEntry entry in folder.entries) {
-      final String label = context.t(entry.status.label);
-      badges[entry.mediaItem.id] = label;
-      final String? anilistId = entry.mediaItem.externalIds['anilist'];
-      if (anilistId != null && anilistId.isNotEmpty) {
-        badges['anilist:$anilistId'] = label;
-        badges['anilist:manga:$anilistId'] = label;
-      }
-      final String? malId = entry.mediaItem.externalIds['mal'];
-      if (malId != null && malId.isNotEmpty) {
-        badges['mal:$malId'] = label;
-      }
-      final String? shikimoriId = entry.mediaItem.externalIds['shikimori'];
-      if (shikimoriId != null && shikimoriId.isNotEmpty) {
-        badges['shikimori:$shikimoriId'] = label;
-      }
-    }
-  }
-  return badges;
-}
-
-Map<String, AniListAnimeListEntry> _anilistEntryMap(
-  List<AniListAnimeListFolder> folders,
-) {
-  final Map<String, AniListAnimeListEntry> entries =
-      <String, AniListAnimeListEntry>{};
-  for (final AniListAnimeListFolder folder in folders) {
-    for (final AniListAnimeListEntry entry in folder.entries) {
-      entries[entry.mediaItem.id] = entry;
-      final String? anilistId = entry.mediaItem.externalIds['anilist'];
-      if (anilistId != null && anilistId.isNotEmpty) {
-        entries['anilist:$anilistId'] = entry;
-        entries['anilist:manga:$anilistId'] = entry;
-      }
-      final String? malId = entry.mediaItem.externalIds['mal'];
-      if (malId != null && malId.isNotEmpty) {
-        entries['mal:$malId'] = entry;
-      }
-      final String? shikimoriId = entry.mediaItem.externalIds['shikimori'];
-      if (shikimoriId != null && shikimoriId.isNotEmpty) {
-        entries['shikimori:$shikimoriId'] = entry;
-      }
-    }
-  }
-  return entries;
 }
 
 Future<void> _openAniListEntryEditor(

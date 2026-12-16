@@ -16,6 +16,7 @@ import 'package:mirushin/features/discovery/presentation/discovery_page.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
+import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/calendar_item.dart';
@@ -38,6 +39,71 @@ void main() {
       'settings.appLanguage': 'en',
     });
   });
+
+  testWidgets(
+    'Discovery uses local manga statuses and keeps anime with matching IDs separate',
+    (tester) async {
+      final library = TrackerLocalAnimeLibrary(
+        canonical: true,
+        pendingMutations: const [],
+        folders: [
+          for (final (i, status) in AniListListStatus.values.indexed)
+            AniListAnimeListFolder(
+              name: status.name,
+              status: status,
+              entries: [
+                AniListAnimeListEntry(
+                  id: i + 1,
+                  status: status,
+                  progress: 1,
+                  mediaItem: _result('saved-$i').copyWith(
+                    externalIds: {
+                      'anilist_type': 'MANGA',
+                      'anilist': '${i + 1}',
+                    },
+                  ),
+                ),
+              ],
+            ),
+        ],
+      );
+      await _pumpDiscovery(
+        tester,
+        const Size(1200, 1100),
+        repository: _DiscoveryCatalogRepository(count: 7),
+        manga: library,
+      );
+      expect(find.text('Reading'), findsNothing);
+      await tester.tap(find.text('Manga').first);
+      await tester.pumpAndSettle();
+      final cards = tester.widgetList<MediaPosterCard>(
+        find.byType(MediaPosterCard),
+      );
+      expect(cards.map((c) => c.statusBadgeLabel), [
+        null,
+        'Reading',
+        'Planning',
+        'Completed',
+        'Dropped',
+        'Paused',
+        'Rereading',
+      ]);
+      final card = find.byKey(const ValueKey('anilist:manga:1'));
+      final badge = find.descendant(of: card, matching: find.text('Reading'));
+      expect(
+        tester.getTopLeft(badge).dy - tester.getTopLeft(card).dy,
+        lessThan(20),
+      );
+      expect(
+        tester.getTopLeft(badge).dx - tester.getTopLeft(card).dx,
+        lessThan(20),
+      );
+      await tester.tap(find.text('Anime').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Reading'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('a thousand results build only cards near the viewport', (
     tester,
@@ -264,6 +330,7 @@ Future<void> _pumpDiscovery(
   Size size, {
   CatalogRepository? repository,
   AniListApiClient? filterClient,
+  TrackerLocalAnimeLibrary? manga,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -277,6 +344,14 @@ Future<void> _pumpDiscovery(
           repository ?? _DiscoveryCatalogRepository(),
         ),
         anilistAnimeListProvider.overrideWith(_EmptyAniListLibrary.new),
+        trackerLocalAnimeLibraryProvider.overrideWith(
+          (_) async =>
+              const TrackerLocalAnimeLibrary(folders: [], pendingMutations: []),
+        ),
+        if (manga != null) ...[
+          trackerLocalMangaLibraryProvider.overrideWith((ref) async => manga),
+          anilistMangaListProvider.overrideWith((ref) async => []),
+        ],
         if (filterClient != null)
           aniListProfileClientProvider.overrideWithValue(filterClient),
       ],
@@ -362,11 +437,11 @@ class _DiscoveryCatalogRepository implements CatalogRepository {
     return List<MediaItem>.generate(
       count ?? pageSize,
       (int index) => MediaItem(
-        id: 'anilist:$index',
+        id: anilistKind == 'manga' ? 'anilist:manga:$index' : 'anilist:$index',
         title: 'Title $index',
         originalTitle: 'Title $index',
         overview: '',
-        type: MediaType.anime,
+        type: anilistKind == 'manga' ? MediaType.manga : MediaType.anime,
         year: 2026,
         posterUrl: '',
         backdropUrl: '',

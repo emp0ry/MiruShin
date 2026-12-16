@@ -28,6 +28,7 @@ import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
+import '../../catalog/application/catalog_library.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
@@ -36,8 +37,6 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
-import '../../tracking/application/anilist_library_provider.dart';
-import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 
 const double _kPosterRowVerticalOverflow = AppSpacing.xxl + AppSpacing.sm;
@@ -77,35 +76,10 @@ class _BoardPageState extends ConsumerState<BoardPage> {
       _heroSeed,
       preferRecentMovies: mode == CatalogMode.tmdb,
     );
-    final AsyncValue<List<AniListAnimeListFolder>> anilistFoldersAsync =
-        mode == CatalogMode.anilist
-        ? ref.watch(anilistAnimeListProvider)
-        : const AsyncData<List<AniListAnimeListFolder>>(
-            <AniListAnimeListFolder>[],
-          );
-    final TrackerLocalAnimeLibrary? localAnimeLibrary =
-        mode == CatalogMode.anilist
-        ? ref
-              .watch(trackerLocalAnimeLibraryProvider)
-              .maybeWhen(
-                skipLoadingOnReload: true,
-                data: (TrackerLocalAnimeLibrary value) => value,
-                orElse: () => null,
-              )
-        : null;
-    final List<AniListAnimeListFolder> anilistFolders =
-        mode == CatalogMode.anilist
-        ? effectiveTrackerAnimeLibrary(
-            providerFolders: anilistFoldersAsync.maybeWhen(
-              skipLoadingOnReload: true,
-              data: (List<AniListAnimeListFolder> value) => value,
-              orElse: () => const <AniListAnimeListFolder>[],
-            ),
-            local: localAnimeLibrary,
-            optimistic: ref.watch(trackerLibraryOptimisticMutationsProvider),
-            useLocalFallback: !anilistFoldersAsync.hasValue,
-          )
-        : const <AniListAnimeListFolder>[];
+    final library = ref.watch(
+      catalogLibraryProvider(CatalogLibraryScope.board),
+    );
+    final anilistFolders = library.anime;
     final List<AniListAnimeListEntry> watchingEntries =
         (anilistFolders
                 .where(
@@ -136,13 +110,6 @@ class _BoardPageState extends ConsumerState<BoardPage> {
             1.0,
           ),
     };
-    final Map<String, String> statusBadges = mode == CatalogMode.anilist
-        ? _anilistStatusBadges(anilistFolders, context)
-        : const <String, String>{};
-    final Map<String, AniListAnimeListEntry> anilistEntryMap =
-        mode == CatalogMode.anilist
-        ? _anilistEntryMap(anilistFolders)
-        : const <String, AniListAnimeListEntry>{};
     final List<MediaItem> recentlyAdded = mode == CatalogMode.tmdb
         ? ref
               .watch(localLibraryProvider)
@@ -155,18 +122,11 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               .map((LibraryItem item) => item.mediaItem)
               .toList(growable: false)
         : const <MediaItem>[];
-    final reading = mode == CatalogMode.anilist
-        ? [
-            ...?ref
-                .watch(trackerLocalMangaLibraryProvider)
-                .asData
-                ?.value
-                .folders
-                .where((f) => f.status == AniListListStatus.current)
-                .expand((f) => f.entries)
-                .where((e) => policy.allowsMedia(e.mediaItem)),
-          ]
-        : <AniListAnimeListEntry>[];
+    final reading = library.manga
+        .where((f) => f.status == AniListListStatus.current)
+        .expand((f) => f.entries)
+        .where((e) => policy.allowsMedia(e.mediaItem))
+        .toList();
     reading.sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
     if (loadingInitialBoard && continueWatching.isEmpty && reading.isEmpty) {
       const Widget loadingPage = AdaptivePage(
@@ -247,6 +207,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
           else
             _HeroSection(
               item: policy.forDisplay(localizedCatalogItem(ref, hero)),
+              status: library.lookup(hero).status,
               mode: mode,
             ),
           if (mode == CatalogMode.tmdb
@@ -254,6 +215,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               : continueWatching.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.xxl),
             _MediaSection(
+              library: library,
               title: context.t(
                 mode == CatalogMode.tmdb
                     ? 'Recently Aired Movies'
@@ -265,7 +227,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               progressMap: mode == CatalogMode.tmdb
                   ? const <String, double>{}
                   : continueWatchingProgress,
-              statusBadgeMap: {
+              progressLabels: {
                 if (mode == CatalogMode.anilist)
                   for (final e in watchingEntries)
                     if (e.progress > 0)
@@ -273,7 +235,6 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                         'n': e.progress,
                       }),
               },
-              anilistEntryMap: anilistEntryMap,
               enableAniListEditing: mode == CatalogMode.anilist,
               loadMoreQuery: mode == CatalogMode.tmdb
                   ? const _BoardLoadMoreQuery(
@@ -287,9 +248,10 @@ class _BoardPageState extends ConsumerState<BoardPage> {
             if (reading.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.xl),
               _MediaSection(
+                library: library,
                 title: context.t('Continue Reading'),
                 items: [for (final e in reading.take(12)) e.mediaItem],
-                statusBadgeMap: {
+                progressLabels: {
                   for (final e in reading.take(12))
                     if (e.progress > 0)
                       e.mediaItem.id: context.tf('Chapter {n}', {
@@ -302,14 +264,13 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               if (_anilistBoardItems(rails, filter).isNotEmpty) ...<Widget>[
                 const SizedBox(height: AppSpacing.xxl),
                 _MediaSection(
+                  library: library,
                   title: context.t(filter),
                   items: _anilistBoardItems(rails, filter),
                   loadMoreQuery: _BoardLoadMoreQuery(
                     filter: filter,
                     anilistKind: 'anime',
                   ),
-                  statusBadgeMap: statusBadges,
-                  anilistEntryMap: anilistEntryMap,
                   enableAniListEditing: true,
                 ),
               ],
@@ -319,13 +280,13 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                   _DeferredShelf(
                     key: ValueKey(filter),
                     filter: filter,
-                    badges: statusBadges,
-                    entries: anilistEntryMap,
+                    library: library,
                   ),
           ] else ...<Widget>[
             if (rails.recentSeries.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.xxl),
               _MediaSection(
+                library: library,
                 title: context.t('Recently Aired Series'),
                 items: rails.recentSeries,
                 loadMoreQuery: const _BoardLoadMoreQuery(
@@ -337,6 +298,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
             if (rails.topAnime.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.xxl),
               _MediaSection(
+                library: library,
                 title: context.t('Top Anime'),
                 items: rails.topAnime,
                 loadMoreQuery: const _BoardLoadMoreQuery(
@@ -348,6 +310,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
             if (recentlyAdded.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.xxl),
               _MediaSection(
+                library: library,
                 title: context.t('Recently Added to Library'),
                 items: recentlyAdded,
               ),
@@ -409,12 +372,10 @@ class _DeferredShelf extends ConsumerStatefulWidget {
   const _DeferredShelf({
     super.key,
     required this.filter,
-    required this.badges,
-    required this.entries,
+    required this.library,
   });
   final String filter;
-  final Map<String, String> badges;
-  final Map<String, AniListAnimeListEntry> entries;
+  final CatalogLibrary library;
   @override
   ConsumerState<_DeferredShelf> createState() => _DeferredShelfState();
 }
@@ -461,8 +422,7 @@ class _DeferredShelfState extends ConsumerState<_DeferredShelf> {
                       : _MediaSection(
                           title: context.t(widget.filter),
                           items: items,
-                          statusBadgeMap: widget.badges,
-                          anilistEntryMap: widget.entries,
+                          library: widget.library,
                           enableAniListEditing: true,
                           loadMoreQuery: _BoardLoadMoreQuery(
                             filter: widget.filter,
@@ -613,59 +573,6 @@ List<MediaItem> _anilistBoardItems(BoardRails rails, String filter) {
   };
 }
 
-Map<String, String> _anilistStatusBadges(
-  List<AniListAnimeListFolder> folders,
-  BuildContext context,
-) {
-  final Map<String, String> badges = <String, String>{};
-  for (final AniListAnimeListFolder folder in folders) {
-    for (final AniListAnimeListEntry entry in folder.entries) {
-      final String label = context.t(entry.status.label);
-      badges[entry.mediaItem.id] = label;
-      final String? anilistId = entry.mediaItem.externalIds['anilist'];
-      if (anilistId != null && anilistId.isNotEmpty) {
-        badges['anilist:$anilistId'] = label;
-        badges['anilist:manga:$anilistId'] = label;
-      }
-      final String? malId = entry.mediaItem.externalIds['mal'];
-      if (malId != null && malId.isNotEmpty) {
-        badges['mal:$malId'] = label;
-      }
-      final String? shikimoriId = entry.mediaItem.externalIds['shikimori'];
-      if (shikimoriId != null && shikimoriId.isNotEmpty) {
-        badges['shikimori:$shikimoriId'] = label;
-      }
-    }
-  }
-  return badges;
-}
-
-Map<String, AniListAnimeListEntry> _anilistEntryMap(
-  List<AniListAnimeListFolder> folders,
-) {
-  final Map<String, AniListAnimeListEntry> entries =
-      <String, AniListAnimeListEntry>{};
-  for (final AniListAnimeListFolder folder in folders) {
-    for (final AniListAnimeListEntry entry in folder.entries) {
-      entries[entry.mediaItem.id] = entry;
-      final String? anilistId = entry.mediaItem.externalIds['anilist'];
-      if (anilistId != null && anilistId.isNotEmpty) {
-        entries['anilist:$anilistId'] = entry;
-        entries['anilist:manga:$anilistId'] = entry;
-      }
-      final String? malId = entry.mediaItem.externalIds['mal'];
-      if (malId != null && malId.isNotEmpty) {
-        entries['mal:$malId'] = entry;
-      }
-      final String? shikimoriId = entry.mediaItem.externalIds['shikimori'];
-      if (shikimoriId != null && shikimoriId.isNotEmpty) {
-        entries['shikimori:$shikimoriId'] = entry;
-      }
-    }
-  }
-  return entries;
-}
-
 Future<void> _openAniListEntryEditor(
   BuildContext context,
   WidgetRef ref, {
@@ -705,7 +612,13 @@ Future<void> _openAniListEntryEditor(
 }
 
 class _HeroSection extends ConsumerWidget {
-  const _HeroSection({required this.item, required this.mode});
+  const _HeroSection({
+    required this.item,
+    required this.mode,
+    required this.status,
+  });
+
+  final String? status;
 
   final MediaItem item;
   final CatalogMode mode;
@@ -791,6 +704,15 @@ class _HeroSection extends ConsumerWidget {
                   _HeroFact(
                     item.rating.toStringAsFixed(1),
                     icon: Icons.star_rounded,
+                  ),
+                if (status case final label?)
+                  Text(
+                    context.t(label),
+                    key: const ValueKey('board-featured-status'),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: themeColors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
               ],
             ),
@@ -1024,8 +946,8 @@ class _MediaSection extends ConsumerStatefulWidget {
     required this.title,
     required this.items,
     this.progressMap = const <String, double>{},
-    this.statusBadgeMap = const <String, String>{},
-    this.anilistEntryMap = const <String, AniListAnimeListEntry>{},
+    this.progressLabels = const <String, String>{},
+    required this.library,
     this.enableAniListEditing = false,
     this.loadMoreQuery,
   });
@@ -1033,8 +955,8 @@ class _MediaSection extends ConsumerStatefulWidget {
   final String title;
   final List<MediaItem> items;
   final Map<String, double> progressMap;
-  final Map<String, String> statusBadgeMap;
-  final Map<String, AniListAnimeListEntry> anilistEntryMap;
+  final Map<String, String> progressLabels;
+  final CatalogLibrary library;
   final bool enableAniListEditing;
   final _BoardLoadMoreQuery? loadMoreQuery;
 
@@ -1166,6 +1088,32 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
     }
   }
 
+  Widget _poster(BuildContext context, MediaItem item) {
+    final saved = widget.library.lookup(item);
+    final VoidCallback? editAniListEntry = widget.enableAniListEditing
+        ? () => unawaited(
+            _openAniListEntryEditor(
+              context,
+              ref,
+              item: item,
+              entry: saved.entry,
+            ),
+          )
+        : null;
+    return MediaPosterCard(
+      item: item,
+      watchProgress: widget.progressMap[item.id],
+      statusBadgeLabel:
+          widget.progressLabels[item.id] ??
+          (saved.status == null ? null : context.t(saved.status!)),
+      ratingStarColor: AppColors.warning,
+      onTap: () =>
+          context.push(AppRoutes.mediaDetailsPath(item.id), extra: item),
+      onLongPress: editAniListEntry,
+      onSecondaryTap: editAniListEntry,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final policy = ref.watch(metadataContentPolicyProvider);
@@ -1291,35 +1239,9 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                             ),
                           );
                         }
-                        final MediaItem item = items[index];
-                        final AniListAnimeListEntry? entry =
-                            widget.anilistEntryMap[item.id];
-                        final VoidCallback? editAniListEntry =
-                            widget.enableAniListEditing
-                            ? () => unawaited(
-                                _openAniListEntryEditor(
-                                  context,
-                                  ref,
-                                  item: item,
-                                  entry: entry,
-                                ),
-                              )
-                            : null;
                         return SizedBox(
                           width: 156,
-                          child: MediaPosterCard(
-                            item: item,
-                            compact: false,
-                            watchProgress: widget.progressMap[item.id],
-                            statusBadgeLabel: widget.statusBadgeMap[item.id],
-                            ratingStarColor: AppColors.warning,
-                            onTap: () => context.push(
-                              AppRoutes.mediaDetailsPath(item.id),
-                              extra: item,
-                            ),
-                            onLongPress: editAniListEntry,
-                            onSecondaryTap: editAniListEntry,
-                          ),
+                          child: _poster(context, items[index]),
                         );
                       },
                     ),
@@ -1336,34 +1258,8 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
                         columns,
                   ),
                   clipBehavior: Clip.none,
-                  itemBuilder: (BuildContext context, int index) {
-                    final MediaItem item = items[index];
-                    final AniListAnimeListEntry? entry =
-                        widget.anilistEntryMap[item.id];
-                    final VoidCallback? editAniListEntry =
-                        widget.enableAniListEditing
-                        ? () => unawaited(
-                            _openAniListEntryEditor(
-                              context,
-                              ref,
-                              item: item,
-                              entry: entry,
-                            ),
-                          )
-                        : null;
-                    return MediaPosterCard(
-                      item: item,
-                      watchProgress: widget.progressMap[item.id],
-                      statusBadgeLabel: widget.statusBadgeMap[item.id],
-                      ratingStarColor: AppColors.warning,
-                      onTap: () => context.push(
-                        AppRoutes.mediaDetailsPath(item.id),
-                        extra: item,
-                      ),
-                      onLongPress: editAniListEntry,
-                      onSecondaryTap: editAniListEntry,
-                    );
-                  },
+                  itemBuilder: (context, index) =>
+                      _poster(context, items[index]),
                 ),
               if (!compact && onShowMore != null) ...<Widget>[
                 const SizedBox(height: AppSpacing.lg),
