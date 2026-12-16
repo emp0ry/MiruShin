@@ -23,6 +23,8 @@ import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
+import '../../downloads/application/downloads_provider.dart'
+    show offlineDownloadsAvailable;
 import '../application/addon_sources_provider.dart';
 import '../application/sora_addons_provider.dart';
 import '../application/universal_addons.dart';
@@ -744,30 +746,32 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
                         ],
                       ),
                     ],
-                    const SizedBox(height: AppSpacing.sm),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
-                      children: <Widget>[
-                        IncludeExcludeFilterChip(
-                          label: context.t('Download support'),
-                          state: switch (tmpDownloadSupportFilter) {
-                            true => IncludeExcludeState.included,
-                            false => IncludeExcludeState.excluded,
-                            null => IncludeExcludeState.neutral,
-                          },
-                          onInclude: () => updateSheet(
-                            () => tmpDownloadSupportFilter = true,
+                    if (offlineDownloadsAvailable) ...<Widget>[
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: <Widget>[
+                          IncludeExcludeFilterChip(
+                            label: context.t('Download support'),
+                            state: switch (tmpDownloadSupportFilter) {
+                              true => IncludeExcludeState.included,
+                              false => IncludeExcludeState.excluded,
+                              null => IncludeExcludeState.neutral,
+                            },
+                            onInclude: () => updateSheet(
+                              () => tmpDownloadSupportFilter = true,
+                            ),
+                            onExclude: () => updateSheet(
+                              () => tmpDownloadSupportFilter = false,
+                            ),
+                            onClear: () => updateSheet(
+                              () => tmpDownloadSupportFilter = null,
+                            ),
                           ),
-                          onExclude: () => updateSheet(
-                            () => tmpDownloadSupportFilter = false,
-                          ),
-                          onClear: () => updateSheet(
-                            () => tmpDownloadSupportFilter = null,
-                          ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
