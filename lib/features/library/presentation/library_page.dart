@@ -243,10 +243,7 @@ class LibraryPage extends ConsumerStatefulWidget {
   ConsumerState<LibraryPage> createState() => _LibraryPageState();
 }
 
-class _LibraryPageState extends ConsumerState<LibraryPage>
-    with TickerProviderStateMixin {
-  TabController? _mainTabController;
-  TabController get _mainTab => _mainTabController!;
+class _LibraryPageState extends ConsumerState<LibraryPage> {
   Timer? _drivePoll;
   late final AppLifecycleListener _driveLifecycle;
   bool _foreground = true;
@@ -269,21 +266,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     );
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final duration = AppAnimations.duration(context, AppAnimations.quick);
-    final previous = _mainTabController;
-    if (previous?.animationDuration == duration) return;
-    _mainTabController = TabController(
-      length: 2,
-      vsync: this,
-      initialIndex: previous?.index ?? (widget.initialManga == true ? 1 : 0),
-      animationDuration: duration,
-    );
-    previous?.dispose();
-  }
-
   Future<void> _refreshLibrary(String kind) async {
     if (!mounted || !_foreground) return;
     if (ref.read(catalogModeProvider) != CatalogMode.anilist) return;
@@ -301,7 +283,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     if (firstGesture) {
       unawaited(
         request.result.then((issue) {
-          if (isCurrent() && issue != null) _showLibraryRefreshMessage(issue);
+          if (isCurrent() && issue != null) {
+            _showLibraryRefreshMessage(kind, issue);
+          }
           if (identical(_manualRefreshes[kind], request)) {
             _manualRefreshes.remove(kind);
           }
@@ -320,9 +304,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     }
   }
 
-  void _showLibraryRefreshMessage(TrackerLibraryRefreshIssue issue) {
+  void _showLibraryRefreshMessage(
+    String kind,
+    TrackerLibraryRefreshIssue issue,
+  ) {
     if (issue == TrackerLibraryRefreshIssue.unavailable &&
-        _mainTab.index == 0 &&
+        kind == 'anime' &&
         ref.read(libraryOfflineNoticeProvider) != null) {
       return;
     }
@@ -385,7 +372,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
   void dispose() {
     _drivePoll?.cancel();
     _driveLifecycle.dispose();
-    _mainTab.dispose();
     super.dispose();
   }
 
@@ -426,15 +412,48 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
     // The visible Library is always the reactive canonical SQLite view.
     // Connected trackers reconcile into it in the background; they never own
     // page loading or replace the currently rendered collection.
-    const bool animeConnected = false;
-    const bool mangaConnected = false;
+    // Check the whole collection, independent of the selected folder, query
+    // and filters. Keep the last snapshot during a background refresh.
+    bool hasTitles(AsyncValue<TrackerLocalAnimeLibrary> snapshot) =>
+        snapshot.value?.folders.any(
+          (folder) => folder.entries.any(
+            (entry) => policy.allowsMedia(entry.mediaItem),
+          ),
+        ) ??
+        false;
+
+    final hasAnime = ref.watch(
+      trackerLocalAnimeLibraryProvider.select(hasTitles),
+    );
+    final hasManga = ref.watch(
+      trackerLocalMangaLibraryProvider.select(hasTitles),
+    );
+    final showTabs = hasAnime && hasManga;
+    final preferManga = widget.initialManga == true;
+
+    Widget library({required bool manga}) {
+      final kind = manga ? 'manga' : 'anime';
+      return _refreshable(
+        kind,
+        _AniListDataTab(
+          key: ValueKey<String>('$kind-library:$workspaceId'),
+          connected: false,
+          mediaType: manga ? 'MANGA' : 'ANIME',
+          defaultPage: settings.anilistLibraryDefaultPage,
+          emptyMessage: manga
+              ? 'Add manga to your MiruShin Library to see it here.'
+              : 'Add anime to your MiruShin Library to see it here.',
+        ),
+      );
+    }
+
     // Do not wrap the tab views in a NestedScrollView. Its shared inner
     // controller is attached to every kept-alive folder view; desktop's
     // interactive Scrollbar requires exactly one ScrollPosition per
     // controller and otherwise throws as soon as any folder is scrolled.
     // The library header is static, so independent folder scroll views are the
     // correct ownership model here and retain native desktop scrollbars.
-    return Column(
+    final page = Column(
       key: const ValueKey<String>('library-page-scroll-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -444,54 +463,39 @@ class _LibraryPageState extends ConsumerState<LibraryPage>
           noticeProvider: libraryOfflineNoticeProvider,
         ),
         const _LibraryAccountReviewBanner(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            0,
-            AppSpacing.lg,
-            AppSpacing.sm,
+        if (showTabs)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              dividerColor: Theme.of(context).dividerColor,
+              tabs: <Widget>[
+                Tab(text: context.t('Anime')),
+                Tab(text: context.t('Manga')),
+              ],
+            ),
           ),
-          child: TabBar(
-            controller: _mainTab,
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            dividerColor: Theme.of(context).dividerColor,
-            tabs: <Widget>[
-              Tab(text: context.t('Anime')),
-              Tab(text: context.t('Manga')),
-            ],
-          ),
-        ),
         Expanded(
-          child: TabBarView(
-            controller: _mainTab,
-            children: <Widget>[
-              _refreshable(
-                'anime',
-                _AniListDataTab(
-                  key: ValueKey<String>('anime-library:$workspaceId'),
-                  connected: animeConnected,
-                  mediaType: 'ANIME',
-                  defaultPage: settings.anilistLibraryDefaultPage,
-                  emptyMessage:
-                      'Add anime to your MiruShin Library to see it here.',
-                ),
-              ),
-              _refreshable(
-                'manga',
-                _AniListDataTab(
-                  key: ValueKey<String>('manga-library:$workspaceId'),
-                  connected: mangaConnected,
-                  mediaType: 'MANGA',
-                  defaultPage: settings.anilistLibraryDefaultPage,
-                  emptyMessage:
-                      'Add manga to your MiruShin Library to see it here.',
-                ),
-              ),
-            ],
-          ),
+          child: showTabs
+              ? TabBarView(
+                  children: [library(manga: false), library(manga: true)],
+                )
+              : library(manga: hasManga || (!hasAnime && preferManga)),
         ),
       ],
+    );
+    if (!showTabs) return page;
+    return DefaultTabController(
+      length: 2,
+      initialIndex: preferManga ? 1 : 0,
+      animationDuration: AppAnimations.duration(context, AppAnimations.quick),
+      child: page,
     );
   }
 }
@@ -3539,7 +3543,13 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
           child: const Icon(Icons.sticky_note_2_outlined, size: 15),
         ),
       if (behindCount != null)
-        Text(context.tf('{count} ep behind', {'count': behindCount})),
+        Text(
+          context.tf('{count} ep behind', {'count': behindCount}),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.primary,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       if (airingLabel != null) _AiringBadge(label: airingLabel),
     ];
     return Dismissible(

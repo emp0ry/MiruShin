@@ -13,6 +13,9 @@ import 'package:mirushin/features/library/presentation/library_page.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/features/tracking/application/tracker_sync_coordinator.dart';
+import 'package:mirushin/shared/models/anilist_models.dart';
+import 'package:mirushin/shared/models/anime_airing.dart';
+import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -32,6 +35,13 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         final gate = Completer<TrackerLibrarySnapshot>();
         final calls = <String>[];
+        final kinds = <MediaType>{};
+        TrackerLocalAnimeLibrary library(MediaType type) =>
+            TrackerLocalAnimeLibrary(
+              folders: kinds.contains(type) ? [_folder(type)] : [],
+              pendingMutations: const [],
+              canonical: true,
+            );
         late void Function() showPriority;
         final controller = LibraryRefreshController((
           kind,
@@ -57,16 +67,10 @@ void main() {
               googleDriveSyncControllerProvider.overrideWith(_IdleDrive.new),
               libraryRefreshControllerProvider.overrideWithValue(controller),
               trackerLocalAnimeLibraryProvider.overrideWith(
-                (ref) async => const TrackerLocalAnimeLibrary(
-                  folders: [],
-                  pendingMutations: [],
-                ),
+                (ref) async => library(MediaType.anime),
               ),
               trackerLocalMangaLibraryProvider.overrideWith(
-                (ref) async => const TrackerLocalAnimeLibrary(
-                  folders: [],
-                  pendingMutations: [],
-                ),
+                (ref) async => library(MediaType.manga),
               ),
             ],
             child: MaterialApp(
@@ -114,6 +118,32 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Library refreshed'), findsNothing);
+        void expectNoSwitcher() {
+          expect(find.text('Anime'), findsNothing);
+          expect(find.text('Manga'), findsNothing);
+        }
+
+        expectNoSwitcher();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(LibraryPage)),
+          listen: false,
+        );
+        kinds.add(MediaType.anime);
+        container.invalidate(trackerLocalAnimeLibraryProvider);
+        await tester.pumpAndSettle();
+        expectNoSwitcher();
+        final behind = find.text('2 ep behind');
+        final label = tester.widget<Text>(behind);
+        expect(label.style?.fontWeight, FontWeight.bold);
+        expect(
+          label.style?.color,
+          Theme.of(tester.element(behind)).colorScheme.primary,
+        );
+
+        kinds.add(MediaType.manga);
+        container.invalidate(trackerLocalMangaLibraryProvider);
+        await tester.pumpAndSettle();
+        expect(find.text('Anime'), findsOneWidget);
         await tester.tap(find.text('Manga'));
         await tester.pumpAndSettle();
         await tester.drag(scroll, const Offset(0, 450), kind: pointer);
@@ -126,6 +156,12 @@ void main() {
           ),
           findsOneWidget,
         );
+        kinds.remove(MediaType.anime);
+        container.invalidate(trackerLocalAnimeLibraryProvider);
+        await tester.pumpAndSettle();
+        expectNoSwitcher();
+        expect(find.text('Manga title'), findsOneWidget);
+        expect(behind, findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -148,4 +184,41 @@ class _IdleDrive extends GoogleDriveSyncController {
     bool remoteChangesOnly = false,
     bool automaticRetry = false,
   }) async {}
+}
+
+AniListAnimeListFolder _folder(MediaType type) {
+  final manga = type == MediaType.manga;
+  final id = manga ? 2 : 1;
+  final title = manga ? 'Manga title' : 'Anime title';
+  return AniListAnimeListFolder(
+    name: manga ? 'Reading' : 'Watching',
+    status: AniListListStatus.current,
+    entries: [
+      AniListAnimeListEntry(
+        id: id,
+        status: AniListListStatus.current,
+        progress: 3,
+        mediaItem: MediaItem(
+          id: 'anilist:$id',
+          title: title,
+          originalTitle: title,
+          overview: '',
+          type: type,
+          year: 2026,
+          posterUrl: '',
+          backdropUrl: '',
+          rating: 8,
+          genres: const [],
+          sourceProvider: 'AniList',
+          externalIds: {
+            'anilist': '$id',
+            'anilist_type': manga ? 'MANGA' : 'ANIME',
+            'anilist_is_adult': 'false',
+            if (!manga) shikimoriEpisodesAiredKey: '5',
+          },
+          statusLabel: 'RELEASING',
+        ),
+      ),
+    ],
+  );
 }
