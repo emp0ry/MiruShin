@@ -2098,6 +2098,8 @@
   "Username": "ユーザー名",
   "Sync settings": "設定を同期",
   "Cloud settings are temporarily paused.": "クラウド同期は一時停止中です。",
+  "Sync search and library": "検索とライブラリの同期",
+  "Sync search language priority, filters (including tags) and sort order for each tab. Search text stays on this device.": "検索言語の優先順位と、タブごとのフィルター（タグを含む）や並べ替え順を同期します。検索語はこの端末にのみ保存されます。",
   "Sync theme, accent, startup page and layout preferences.": "テーマ、アクセント色、起動時のページ、レイアウトを同期します。",
   "Cloud settings are unavailable. Your local settings are saved.": "クラウド設定に接続できません。端末の設定は保存されています。",
   "Your library, history, downloads and tracker accounts stay separate from MiruShin ID.": "ライブラリ、履歴、ダウンロード、外部トラッカーのアカウントはMiruShin IDとは別に管理されます。",

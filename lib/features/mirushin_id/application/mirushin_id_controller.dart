@@ -11,12 +11,16 @@ import 'package:supabase/supabase.dart';
 
 import '../../../core/content/distribution_profile.dart';
 import '../../../core/security/app_secure_storage.dart';
+import '../../addons/application/sora_source_providers.dart';
+import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/google_drive_sync_controller.dart';
 import '../../player/application/player_settings.dart';
 import '../../settings/application/settings_state.dart';
+import '../../settings/data/workspace_preferences_store.dart';
 import '../data/mirushin_id_client.dart';
 import 'automatic_connections.dart';
 import 'connection_transfer.dart';
+import 'library_view_settings.dart';
 import 'portable_journal.dart';
 import 'public_addon.dart';
 
@@ -41,6 +45,25 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
     googleDriveSyncControllerProvider.select((v) => v.value?.connected),
     (_, _) => automatic.changed(),
   );
+  controller.workspace = () =>
+      ref.read(libraryWorkspaceScopeProvider).workspaceId;
+  controller.openTabs = () => ref.read(libraryTabsProvider);
+  controller.invalidateLanguages = () =>
+      ref.invalidate(soraSourceLanguagesProvider);
+  controller.invalidateLibrary = () =>
+      ref.read(drivePreferencesRevisionProvider.notifier).changed();
+  ref.listen(
+    libraryWorkspaceScopeProvider.select((s) => s.workspaceId),
+    (_, _) => controller.viewsChanged(),
+  );
+  ref.listen(libraryTabsProvider, (_, _) => controller.viewsChanged());
+  ref.listen(
+    drivePreferencesRevisionProvider,
+    (_, _) => controller.viewsChanged(),
+  );
+  ref.listen(soraSourceLanguagesProvider, (previous, _) {
+    if (previous?.isNotEmpty == true) controller.viewsChanged();
+  });
   controller.invalidatePlayer = () => ref.invalidate(playerSettingsProvider);
   ref.listen(playerSettingsProvider, (previous, next) {
     if (previous?.value != null && next.value != null) {
@@ -158,6 +181,14 @@ class MirushinIdController extends ChangeNotifier {
   bool _syncAgain = false;
   bool _disposed = false;
   bool _foreground = true;
+  bool _resumeWrite = false;
+  bool _restoringViews = false;
+  Timer? _viewCheck;
+  String Function()? workspace;
+  Set<String> Function()? openTabs;
+  VoidCallback? invalidateLanguages;
+  VoidCallback? invalidateLibrary;
+  bool get viewsEnabled => syncEnabled && _cache()?['viewBaseline'] is Map;
   String? _owner;
 
   AutomaticConnections? automatic;
@@ -312,6 +343,8 @@ class MirushinIdController extends ChangeNotifier {
   }
 
   void _accountChanged() {
+    _resumeWrite = false;
+    _viewCheck?.cancel();
     _syncEpoch++;
     final previous = _owner;
     _owner = user?.id;
@@ -410,6 +443,7 @@ class MirushinIdController extends ChangeNotifier {
     if (owner == null || prefs == null) return;
     _syncEpoch++;
     if (!enabled) {
+      _viewCheck?.cancel();
       syncEnabled = false;
       final old = _journal;
       await old?.disable();
@@ -426,6 +460,31 @@ class MirushinIdController extends ChangeNotifier {
     syncEnabled = enabled;
     _notify();
     if (enabled) await refresh();
+  }
+
+  Future<void> setViewSync(bool enabled) async {
+    final cache = _cache();
+    if (!syncEnabled || cache == null || cache['owner'] != user?.id) return;
+    _syncEpoch++;
+    _viewCheck?.cancel();
+    if (enabled) {
+      cache['viewBaseline'] = <String, Object?>{};
+    } else {
+      cache.remove('viewBaseline');
+    }
+    await _preferences!.setString(_cacheKey, jsonEncode(cache));
+    _notify();
+    if (enabled) await refresh();
+  }
+
+  void viewsChanged() {
+    if (!_disposed && !_restoringViews && viewsEnabled) _schedule();
+  }
+
+  void _scheduleViewCheck() {
+    _viewCheck?.cancel();
+    if (_disposed || !_foreground || !viewsEnabled) return;
+    _viewCheck = Timer(_writeInterval, () => unawaited(refresh()));
   }
 
   Future<void> setPortable(bool enabled) async {
@@ -472,7 +531,6 @@ class MirushinIdController extends ChangeNotifier {
     if (portableEnabled &&
         !_disposed &&
         !_applying &&
-        _foreground &&
         _timer?.isActive != true) {
       _schedule();
     }
@@ -622,10 +680,14 @@ class MirushinIdController extends ChangeNotifier {
   }
 
   void localSettingsChanged() {
-    if (syncEnabled && !_applying && _foreground) _schedule();
+    if (syncEnabled && !_applying) _schedule();
   }
 
   void _schedule() {
+    if (!_foreground) {
+      _resumeWrite = true;
+      return;
+    }
     _timer?.cancel();
     final latest =
         _lastWrite == null || (_portableWrite?.isAfter(_lastWrite!) ?? false)
@@ -641,6 +703,8 @@ class MirushinIdController extends ChangeNotifier {
   void pause() {
     _foreground = false;
     automatic?.pause();
+    _resumeWrite = _resumeWrite || _timer?.isActive == true;
+    _viewCheck?.cancel();
     _timer?.cancel();
     _ageRecheck?.cancel();
     client.auth.stopAutoRefresh();
@@ -671,6 +735,9 @@ class MirushinIdController extends ChangeNotifier {
     reconcileSession();
     _scheduleAgeRecheck();
     if (user != null) client.auth.startAutoRefresh();
+    _scheduleViewCheck();
+    if (_resumeWrite && syncEnabled) _schedule();
+    _resumeWrite = false;
     if (hasPending) portableChanged();
     final lastPull = _lastPull;
     if (lastPull == null ||
@@ -712,6 +779,7 @@ class MirushinIdController extends ChangeNotifier {
       }
     } finally {
       _syncRunning = false;
+      _scheduleViewCheck();
       _notify();
       if (_syncAgain && !_disposed) {
         _syncAgain = false;
@@ -724,6 +792,18 @@ class MirushinIdController extends ChangeNotifier {
     if (user?.id != owner) return;
     final epoch = _syncEpoch;
     final local = portableSettings(_readSettings());
+    final prefs = _preferences;
+    final scope = workspace?.call();
+    final views = viewsEnabled && prefs != null && scope != null
+        ? LibraryViewSettings(prefs, owner, scope, openTabs?.call() ?? {})
+        : null;
+    ViewValues initial = {};
+    if (views != null) {
+      await writeLibraryPreferences(() async {
+        initial = views.read();
+      });
+      if (_disposed || user?.id != owner || epoch != _syncEpoch) return;
+    }
     final snapshot = await client.account();
     if (_disposed || user?.id != owner || epoch != _syncEpoch) return;
     _lastPull = DateTime.now();
@@ -757,6 +837,18 @@ class MirushinIdController extends ChangeNotifier {
             (baseline is Map && baseline[key] != remote[key]),
       );
 
+    final savedViews = cache?['viewBaseline'];
+    final viewBaseline = savedViews is Map ? ViewValues.from(savedViews) : null;
+    var cloud = snapshot['view_settings'];
+    if (views != null &&
+        viewBaseline != null &&
+        cloud is Map &&
+        workspace?.call() == scope) {
+      delta.addAll(
+        views.changes(viewBaseline, initial, ViewValues.from(cloud)),
+      );
+    }
+
     if (delta.isNotEmpty) {
       final lastWrite = _lastWrite;
       if (lastWrite != null &&
@@ -771,6 +863,7 @@ class MirushinIdController extends ChangeNotifier {
           epoch != _syncEpoch) {
         return;
       }
+      cloud = accepted['view_settings'];
       _lastWrite = DateTime.now();
       remote = Map<String, Object?>.from(accepted['settings'] as Map);
     }
@@ -780,9 +873,49 @@ class MirushinIdController extends ChangeNotifier {
     final updates = preferenceDelta(current, remote);
     updates.removeWhere((key, _) => duringSync.containsKey(key));
     _apply(updates);
+    bool valid() => !_disposed && epoch == _syncEpoch && user?.id == owner;
+    if (views != null &&
+        viewBaseline != null &&
+        cloud is Map &&
+        workspace?.call() == scope) {
+      final next = ViewValues.from(cloud);
+      await writeLibraryPreferences(() async {
+        bool libraryChanged = false;
+        bool languagesChanged = false;
+        for (final key in {...initial.keys, ...next.keys}) {
+          if (!valid() || workspace?.call() != scope) return;
+          if (!views.handles(key) || next[key] == initial[key]) continue;
+          // A user edit while the request was in flight wins on the next pass.
+          if (views.readField(key) != initial[key]) continue;
+          await views.apply(key, next[key]);
+          if (key == 'searchLanguages') {
+            languagesChanged = true;
+          } else {
+            libraryChanged = true;
+          }
+        }
+        if (!valid()) return;
+        viewBaseline.removeWhere((key, _) => views.handles(key));
+        viewBaseline.addEntries(
+          next.entries.where((e) => views.handles(e.key)),
+        );
+        _restoringViews = true;
+        try {
+          if (languagesChanged) invalidateLanguages?.call();
+          if (libraryChanged) invalidateLibrary?.call();
+        } finally {
+          _restoringViews = false;
+        }
+      });
+    }
+    if (!valid()) return;
     await _preferences?.setString(
       _cacheKey,
-      jsonEncode({'owner': owner, 'baseline': remote}),
+      jsonEncode({
+        'owner': owner,
+        'baseline': remote,
+        'viewBaseline': ?viewBaseline,
+      }),
     );
     if (!_disposed &&
         _foreground &&
@@ -826,6 +959,7 @@ class MirushinIdController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _viewCheck?.cancel();
     automatic?.dispose();
     _timer?.cancel();
     _ageSessionExpiry?.cancel();

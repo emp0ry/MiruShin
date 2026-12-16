@@ -4,6 +4,12 @@
 
 MiruShin ID is an opt-in preview. A new installation starts with registration closed. For public signup, enable email confirmation and the Google provider in Supabase Auth, configure the native and Web return URLs, and verify the before-user-created hook and email challenge. Open the singleton registration gate and allow new users in Auth. Keep the admission limits and anonymous signup restrictions in place. Set the public build variables `MIRUSHIN_ID_REGISTRATION=true` and `MIRUSHIN_ID_GOOGLE=true` for supported clients. The server can suspend new registrations independently of installed clients. Builds without a configured MiruShin ID backend continue as guests and retain their tracker and Google Drive integrations.
 
+## Search and library preferences
+
+In Settings → Connections → MiruShin ID, enable **Sync settings**, then **Sync search and library** on each device. Existing cloud choices take priority on first sync. Missing settings are filled from this device. Select the same library profile to share its tab settings. Changes normally sync after 8 seconds, with at least 3 minutes between automatic settings writes. While active, the app also checks for updates every 3 minutes.
+
+Apply `20261216154000_library_views.sql` once after the existing settings migrations. It separates `view_settings` from legacy settings in both RPC responses, preserving the existing revision, export and deletion logic. Test `supabase/tests/library_views.sql` on a disposable database.
+
 ## Development and self-hosting
 
 1. Install the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started) and a supported Docker-compatible runtime. Run `supabase start` from the repository root. Run `supabase db reset --local` only against a disposable stack. For local email, use the inbox URL from `supabase status`.

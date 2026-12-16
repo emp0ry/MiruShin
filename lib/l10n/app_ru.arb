@@ -2103,6 +2103,8 @@
   "Username": "Имя пользователя",
   "Sync settings": "Синхронизировать настройки",
   "Cloud settings are temporarily paused.": "Синхронизация настроек временно приостановлена.",
+  "Sync search and library": "Синхронизация поиска и библиотеки",
+  "Sync search language priority, filters (including tags) and sort order for each tab. Search text stays on this device.": "Синхронизировать приоритет языков поиска, фильтры (включая теги) и сортировку каждой вкладки. Текст запросов остаётся на устройстве.",
   "Sync theme, accent, startup page and layout preferences.": "Синхронизация темы, акцента, стартовой страницы и оформления.",
   "Cloud settings are unavailable. Your local settings are saved.": "Облачные настройки недоступны. Локальные настройки сохранены.",
   "Your library, history, downloads and tracker accounts stay separate from MiruShin ID.": "Библиотека, история, загрузки и аккаунты трекеров хранятся отдельно от MiruShin ID.",

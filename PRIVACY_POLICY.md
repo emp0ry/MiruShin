@@ -20,6 +20,8 @@ When you sign in on Web, MiruShin saves an encrypted session in this browser’s
 
 If you enable cloud settings, the application sends changes to the theme, accent, startup page and layout options. Supabase retains current values and one revision while the account is active. Full libraries, event histories and downloaded files stay separate from MiruShin ID. Settings sync excludes credentials. Google Drive remains a separate optional service, described below.
 
+You can separately turn on **Sync search and library**. Supabase then stores the order of your enabled search languages and each tab’s sort order and filters, including selected and excluded tags. These preferences can reveal your interests. They use ordinary account settings storage, outside the encrypted connections copy. Tab identifiers are hashed on the device. Search text and custom list names are excluded. Turning this off stops updates on this device and leaves the last cloud copy in place.
+
 **Encrypted connections (optional)**
 
 In Settings → Connections → MiruShin ID, open Encrypted connections. Save your recovery key outside the app, select the groups you want and confirm Save encrypted copy. To restore, sign in to the same MiruShin ID, enter the key and choose Restore selected. Manual transfers affect only the selected groups.

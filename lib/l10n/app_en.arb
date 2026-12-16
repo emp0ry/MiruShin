@@ -2063,6 +2063,8 @@
   "Username": "Username",
   "Sync settings": "Sync settings",
   "Cloud settings are temporarily paused.": "Cloud settings are temporarily paused.",
+  "Sync search and library": "Sync search and library",
+  "Sync search language priority, filters (including tags) and sort order for each tab. Search text stays on this device.": "Sync search language priority, filters (including tags) and sort order for each tab. Search text stays on this device.",
   "Sync theme, accent, startup page and layout preferences.": "Sync theme, accent, startup page and layout preferences.",
   "Cloud settings are unavailable. Your local settings are saved.": "Cloud settings are unavailable. Your local settings are saved.",
   "Your library, history, downloads and tracker accounts stay separate from MiruShin ID.": "Your library, history, downloads and tracker accounts stay separate from MiruShin ID.",

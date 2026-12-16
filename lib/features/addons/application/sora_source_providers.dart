@@ -669,7 +669,7 @@ class SoraSourceError {
 }
 
 class SoraSourceLanguageController extends Notifier<List<String>> {
-  static const String _key = 'sora.sourceLanguages';
+  static const String preferenceKey = 'sora.sourceLanguages';
 
   @override
   List<String> build() {
@@ -717,7 +717,7 @@ class SoraSourceLanguageController extends Notifier<List<String>> {
     try {
       final SharedPreferences preferences =
           await SharedPreferences.getInstance();
-      final List<String>? saved = preferences.getStringList(_key);
+      final List<String>? saved = preferences.getStringList(preferenceKey);
       final List<String> supportedCodes = SoraSearchLanguage.supported
           .map((SoraSearchLanguage language) => language.code)
           .toList(growable: false);
@@ -736,7 +736,7 @@ class SoraSourceLanguageController extends Notifier<List<String>> {
         state = next;
       }
       if (saved != null && !_sameStringList(saved, next)) {
-        await preferences.setStringList(_key, next);
+        await preferences.setStringList(preferenceKey, next);
       }
     } catch (_) {
       if (state.isEmpty) {
@@ -747,7 +747,7 @@ class SoraSourceLanguageController extends Notifier<List<String>> {
 
   Future<void> _save() async {
     final SharedPreferences preferences = await SharedPreferences.getInstance();
-    await preferences.setStringList(_key, state);
+    await preferences.setStringList(preferenceKey, state);
   }
 }
 

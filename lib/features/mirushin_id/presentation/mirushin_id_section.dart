@@ -680,6 +680,19 @@ class _AccountFormState extends State<_AccountForm> {
         ),
       ),
       if (model.syncEnabled &&
+          (model.viewsEnabled || snapshot?['view_settings'] is Map))
+        SettingsRow(
+          title: 'Sync search and library',
+          subtitle:
+              'Sync search language priority, filters (including tags) and sort order for each tab. Search text stays on this device.',
+          trailing: Switch.adaptive(
+            value: model.viewsEnabled,
+            onChanged: _busy
+                ? null
+                : (value) => _run(() => model.setViewSync(value)),
+          ),
+        ),
+      if (model.syncEnabled &&
           (model.portableEnabled || snapshot?['portable_enabled'] == true)) ...[
         SettingsRow(
           title: 'Resume across devices',

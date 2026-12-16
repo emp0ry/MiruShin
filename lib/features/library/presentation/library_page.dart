@@ -1650,7 +1650,6 @@ class _FolderViewState extends ConsumerState<_FolderView>
   double _minScore = 0;
   bool _isGrid = false;
   int _preferenceLoadGeneration = 0;
-  Future<void> _preferenceWriteTail = Future<void>.value();
 
   @override
   void dispose() {
@@ -1732,6 +1731,9 @@ class _FolderViewState extends ConsumerState<_FolderView>
     );
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     if (!mounted || generation != _preferenceLoadGeneration) return;
+    if (widget.folder.status == null && widget.folder.name != 'All') {
+      ref.read(libraryTabsProvider.notifier).opened(prefix);
+    }
     T? savedValue<T>(String suffix) {
       final String scopedKey = '$prefix.$suffix';
       final String legacyKey = '$legacyPrefix.$suffix';
@@ -1875,23 +1877,20 @@ class _FolderViewState extends ConsumerState<_FolderView>
           _flagExcludes.map((_LibraryFlag value) => value.name).toList()
             ..sort(),
       '$prefix.adultFilter': _adultFilter == null
-          ? null
+          ? 'any'
           : (_adultFilter! ? 'include' : 'exclude'),
       '$prefix.licensedFilter': _licensedFilter == null
-          ? null
+          ? 'any'
           : (_licensedFilter! ? 'include' : 'exclude'),
       '$prefix.minScore': _DoublePreferenceValue(_minScore),
     };
-    _preferenceWriteTail = _preferenceWriteTail
-        .then((_) async {
-          final SharedPreferences prefs = await SharedPreferences.getInstance();
-          await _writePreferenceSnapshot(prefs, snapshot);
-          if (mounted) revision.changed();
-        })
-        .onError((Object error, StackTrace stackTrace) {
-          debugPrint('Could not save Library page preferences: $error');
-        });
-    await _preferenceWriteTail;
+    await writeLibraryPreferences(() async {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await _writePreferenceSnapshot(prefs, snapshot);
+      if (mounted) revision.changed();
+    }).onError((Object error, StackTrace stackTrace) {
+      debugPrint('Could not save Library page preferences: $error');
+    });
   }
 
   List<AniListAnimeListEntry>? _cachedEntries;
@@ -4645,7 +4644,6 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
   bool _showDownloads = false;
   bool _isGrid = false;
   int _preferenceLoadGeneration = 0;
-  Future<void> _preferenceWriteTail = Future<void>.value();
 
   @override
   void initState() {
@@ -4762,16 +4760,13 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
       '$prefix.genres.excluded': _genreExcludes.toList()..sort(),
       '$prefix.minRating': _DoublePreferenceValue(_minRating),
     };
-    _preferenceWriteTail = _preferenceWriteTail
-        .then((_) async {
-          final SharedPreferences prefs = await SharedPreferences.getInstance();
-          await _writePreferenceSnapshot(prefs, snapshot);
-          if (mounted) revision.changed();
-        })
-        .onError((Object error, StackTrace stackTrace) {
-          debugPrint('Could not save local Library preferences: $error');
-        });
-    await _preferenceWriteTail;
+    await writeLibraryPreferences(() async {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await _writePreferenceSnapshot(prefs, snapshot);
+      if (mounted) revision.changed();
+    }).onError((Object error, StackTrace stackTrace) {
+      debugPrint('Could not save local Library preferences: $error');
+    });
   }
 
   List<LibraryStatus> get _presentStatuses {

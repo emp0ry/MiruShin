@@ -150,3 +150,28 @@ class WorkspacePreferencesStore {
     );
   }
 }
+
+// A tab snapshot spans several preference keys. Keep local saves and remote
+// restores in the same queue so a partially applied filter cannot win a race.
+Future<void> _libraryWrite = Future<void>.value();
+
+Future<void> writeLibraryPreferences(Future<void> Function() save) {
+  final result = _libraryWrite.then((_) => save());
+  _libraryWrite = result.onError((Object _, StackTrace _) {});
+  return result;
+}
+
+// A custom list has no persisted preferences until its first edit. Remember
+// which tabs have been opened so another device's settings can be restored.
+class LibraryTabs extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => {};
+
+  void opened(String prefix) {
+    if (!state.contains(prefix)) state = {...state, prefix};
+  }
+}
+
+final libraryTabsProvider = NotifierProvider<LibraryTabs, Set<String>>(
+  LibraryTabs.new,
+);
