@@ -7,6 +7,7 @@ import re
 import shutil
 import sys
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from verify_web_release import inspect_release
@@ -99,7 +100,11 @@ def prepare(target, revision, version):
 
 def read_live(name, limit):
     url = LIVE + name
-    req = Request(url, headers={'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity'})
+    req = Request(url, headers={
+        'User-Agent': 'MiruShin-Release/1.0 (+https://github.com/emp0ry/MiruShin)',
+        'Cache-Control': 'no-cache',
+        'Accept-Encoding': 'identity',
+    })
     with urlopen(req, timeout=20) as response:
         if response.geturl() != url or response.status != 200:
             raise ValueError('Unexpected response')
@@ -110,16 +115,31 @@ def read_live(name, limit):
 
 
 def check_live(version, digest):
-    for _ in range(55):
+    last_issue = None
+    for attempt in range(55):
+        name = 'version.json'
         try:
-            if (version_of(json.loads(read_live('version.json', 4096))) == version and
-                    sha256(read_live('main.dart.js', 25 * 1024**2)).hexdigest() == digest):
-                print('Verified public client ' + version)
-                return
-        except (OSError, ValueError, TypeError, KeyError):
-            pass
-        time.sleep(10)
-    raise SystemExit('The website has not served the expected version and client digest yet.')
+            if version_of(json.loads(read_live(name, 4096))) != version:
+                issue = 'different version'
+            else:
+                name = 'main.dart.js'
+                if sha256(read_live(name, 25 * 1024**2)).hexdigest() == digest:
+                    print('Verified public client ' + version)
+                    return
+                issue = 'different SHA-256'
+        except HTTPError as error:
+            issue = f'HTTP {error.code}'
+            error.close()
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            issue = type(error).__name__
+        # Report changes without logging response bodies, headers or redirect URLs.
+        message = f'{name}: {issue}'
+        if message != last_issue:
+            print('Waiting for the web deployment. ' + message, flush=True)
+            last_issue = message
+        if attempt < 54:
+            time.sleep(10)
+    raise SystemExit('Could not verify the deployed web client. ' + last_issue)
 
 
 if __name__ == '__main__':

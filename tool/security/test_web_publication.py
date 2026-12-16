@@ -52,6 +52,25 @@ class PublicClientTest(unittest.TestCase):
             web.validate(self.app, '3.2.2+162')
         self.assertNotIn(material, str(problem.exception))
 
+    def test_live_request_identifies_release_checker(self):
+        with patch.object(web, 'urlopen') as fetch:
+            response = fetch.return_value.__enter__.return_value
+            response.status = 200
+            response.geturl.return_value = web.LIVE + 'version.json'
+            response.read.return_value = b'{}'
+            self.assertEqual(web.read_live('version.json', 4096), b'{}')
+            request = fetch.call_args.args[0]
+            self.assertTrue(request.get_header('User-agent').startswith('MiruShin-Release/'))
+            self.assertEqual(request.get_header('Accept-encoding'), 'identity')
+
+    def test_live_check_reports_http_status_without_private_details(self):
+        error = web.HTTPError('https://example.org/private', 403, 'hidden', {}, None)
+        with patch.object(web, 'read_live', side_effect=error), patch.object(web.time, 'sleep'), \
+                patch('builtins.print') as log:
+            with self.assertRaisesRegex(SystemExit, r'version\.json: HTTP 403$'):
+                web.check_live('3.2.2+162', 'a' * 64)
+            log.assert_called_once_with('Waiting for the web deployment. version.json: HTTP 403', flush=True)
+
     def test_live_check_requires_version_and_matching_javascript(self):
         version = (self.app / 'version.json').read_bytes()
         with patch.object(web, 'read_live', side_effect=[
