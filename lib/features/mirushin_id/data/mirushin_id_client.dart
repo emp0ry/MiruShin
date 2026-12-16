@@ -665,6 +665,18 @@ class MirushinIdClient {
 
   Future<Map<String, dynamic>> account() => _object('mirushin_account_v1');
 
+  Future<Map<String, dynamic>> connections(
+    String owner, {
+    int? expected,
+    String? sealed,
+    bool erase = false,
+  }) => _object('mirushin_connections_v1', {
+    'subject': owner,
+    'expected': ?expected,
+    'sealed': ?sealed,
+    if (erase) 'erase': true,
+  });
+
   Future<Map<String, dynamic>> updateSettings(
     String owner,
     int revision,

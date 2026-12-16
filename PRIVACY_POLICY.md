@@ -18,7 +18,15 @@ The optional account uses Supabase Auth and PostgreSQL. The official preview pro
 
 When you sign in on Web, MiruShin saves an encrypted session in this browser’s IndexedDB to restore sign-in on later visits. The browser stores the encryption key with the session. The saved session excludes your password and Google provider tokens. Sign out to remove it from this browser. Clearing site data also removes other local records.
 
-If you enable cloud settings, the application sends changes to the theme, accent, startup page and layout options. Supabase retains current values and one revision while the account is active. Your full library, event history, download files, addon credentials and tracker tokens stay separate from MiruShin ID. Google Drive remains a separate optional service, described below.
+If you enable cloud settings, the application sends changes to the theme, accent, startup page and layout options. Supabase retains current values and one revision while the account is active. Full libraries, event histories and downloaded files stay separate from MiruShin ID. Settings sync excludes credentials. Google Drive remains a separate optional service, described below.
+
+**Encrypted connections (optional)**
+
+In Settings → Connections → MiruShin ID, open Encrypted connections. Save your recovery key outside the app, select the groups you want and confirm Save encrypted copy. To restore, sign in to the same MiruShin ID, enter the key and choose Restore selected. Updates are manual. Saving replaces the selected groups in your copy. Other groups remain unchanged.
+
+Depending on your selection, the copy can include all AniList accounts and linked MyAnimeList and Shikimori sessions, custom OAuth settings, Google Drive account details and tokens, the Sora Web Worker address and pairing key, and personal Fanart.tv, TMDB and TVDB keys and subscriber PIN. Browsers do not save Drive refresh tokens. A provider may require a new sign-in.
+
+The app encrypts the copy on your device with AES-256-GCM. Supabase stores the encrypted copy and its revision under your account. The recovery key is never sent to MiruShin ID or included in account exports. Anyone with access to the account and key can restore the copy. A lost key cannot be recovered. Delete cloud copy or delete your account to remove the live copy. This does not revoke sessions on other devices.
 
 On compatible preview servers you can separately enable Resume across devices. This sends language, player and reading preferences, up to 100 current positions on version 2 servers (16 on older servers) and up to 12 addon identity hashes with protocol, order and enabled state. Media identifiers and positions can reveal viewing or reading interests. Addon hashes can identify common installations. A separate Save reference action lets you designate up to 24 public root manifests. This stores the domain, protocol, installation identity digest, priority and enabled state so another device can reconstruct the address. A domain may reveal your interests. Never approve a personal or private address. Preview contacts that host before installation. You can remove the cloud reference without uninstalling the addon. Configure private sources and approve installations locally. Turning sync off leaves the last cloud copy in place. Account export and deletion cover these records.
 

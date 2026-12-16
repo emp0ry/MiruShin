@@ -1,7 +1,7 @@
 name: mirushin
 description: "New way to watch and discover media."
 publish_to: 'none'
-version: 3.2.0+150
+version: 3.2.0+151
 
 environment:
   sdk: ^3.11.4
@@ -13,6 +13,7 @@ dependencies:
   collection: ^1.19.1
   connectivity_plus: 6.1.5
   crypto: ^3.0.7
+  cryptography: ^2.7.0
   dio: ^5.9.2
   drift: 2.34.0
   drift_flutter: ^0.3.1

@@ -623,12 +623,17 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
   String? _verified;
   Future<GoogleDriveAccountProfile> _verifyOwner(
     String token, {
+    String? expectedOwner,
     CancelToken? cancelToken,
   }) async {
     final epoch = _session;
     final account = await GoogleDriveAccountClient(
       dio: ref.read(googleDriveDioFactoryProvider)(),
     ).fetchProfile(token, cancelToken: cancelToken);
+    if (expectedOwner != null &&
+        (expectedOwner.isEmpty || account.id != expectedOwner)) {
+      throw StateError('Drive account changed.');
+    }
     final prefs = await SharedPreferences.getInstance();
     if (_disposed ||
         _shuttingDown ||
@@ -651,10 +656,12 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
   Future<void> connect(
     GoogleDriveTokenBundle tokens, {
     bool refresh = false,
+    String? expectedOwner,
     CancelToken? cancelToken,
   }) async {
     final account = await _verifyOwner(
       tokens.accessToken,
+      expectedOwner: expectedOwner,
       cancelToken: cancelToken,
     );
     if (!refresh) {

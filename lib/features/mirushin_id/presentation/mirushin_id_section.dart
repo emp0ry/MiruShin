@@ -17,6 +17,7 @@ import '../application/mirushin_id_controller.dart';
 import '../application/portable_journal.dart';
 import '../data/auth_attempt.dart';
 import '../data/mirushin_id_client.dart';
+import 'connection_sync.dart';
 import 'public_addon_section.dart';
 
 class MirushinIdSection extends ConsumerWidget {
@@ -732,6 +733,11 @@ class _AccountFormState extends State<_AccountForm> {
             ),
         ],
       ],
+      ConnectionSync(
+        key: ValueKey('connections-${user.id}'),
+        client: client,
+        owner: user.id,
+      ),
       if (!model.syncError && snapshot?['settings_enabled'] == true)
         Text(
           context.t(
@@ -748,7 +754,7 @@ class _AccountFormState extends State<_AccountForm> {
         ),
       Text(
         context.t(
-          'Your library, history, downloads and tracker accounts stay separate from MiruShin ID.',
+          'This feature excludes your library, history and downloads. Connections sync only when you choose to save them.',
         ),
       ),
       const SizedBox(height: 8),

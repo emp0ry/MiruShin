@@ -1255,6 +1255,127 @@ class SettingsController extends Notifier<SettingsState> {
     await _persistSavedAniListAccounts(saved);
   }
 
+  Future<void> importMetadataCredentials({
+    String? tmdb,
+    String? fanart,
+    String? tvdb,
+    String? pin,
+    bool? enabled,
+  }) async {
+    final prefs = await _prefs();
+    if (tmdb != null && tmdb.isNotEmpty) {
+      await _secureStorage.writeTmdbReadAccessToken(tmdb);
+      await prefs.saveTmdbUseCustomKey(enabled!);
+      state = state.copyWith(
+        tmdbReadAccessToken: tmdb,
+        tmdbUseCustomKey: enabled,
+      );
+    }
+    if (fanart != null && fanart.isNotEmpty) {
+      await _secureStorage.writeFanartTvApiKey(fanart);
+      state = state.copyWith(fanartTvApiKey: fanart);
+    }
+    if (tvdb != null && tvdb.isNotEmpty) {
+      await _secureStorage.writeTvdbApiKey(tvdb);
+      await _secureStorage.writeTvdbSubscriberPin(pin!);
+      await prefs.saveTvdbEnabled(enabled!);
+      state = state.copyWith(
+        tvdbApiKey: tvdb,
+        tvdbSubscriberPin: pin,
+        tvdbEnabled: enabled,
+      );
+    }
+  }
+
+  Future<void> importTrackerConnections(
+    List<AniListSavedAccount> incoming,
+    int? active, {
+    required String mobile,
+    required String desktop,
+    TrackerConnectionSnapshot? mal,
+    TrackerConnectionSnapshot? shiki,
+  }) async {
+    // Keep standalone tracker sessions separate from AniList workspaces.
+    final standalone = mal != null && shiki != null;
+    if (standalone && state.anilistViewerId != null ||
+        !standalone &&
+            state.anilistViewerId == null &&
+            (malSnapshot.hasSession || shikimoriSnapshot.hasSession)) {
+      throw StateError('Conflicting tracker workspaces');
+    }
+    final prefs = await _prefs();
+    await prefs.saveAniListMobileClientId(mobile);
+    await prefs.saveAniListDesktopClientId(desktop);
+    state = state.copyWith(
+      anilistMobileClientId: mobile,
+      anilistDesktopClientId: desktop,
+    );
+    final merged = {
+      for (final a in driveAniListAccounts()) a.viewerId: a,
+      for (final a in incoming) a.viewerId: a,
+    };
+    if (!standalone) {
+      await applyDriveAniListAccounts(
+        accounts: merged.values.toList(),
+        preferredActiveViewerId: active,
+      );
+      return;
+    }
+    await _persistSavedAniListAccounts(merged.values.toList());
+    state = state.copyWith(anilistSavedAccounts: merged.values.toList());
+    if (mal.hasSession || mal.useCustomCredentials) {
+      setMalUseCustomCredentials(mal.useCustomCredentials);
+      setMalCustomClientIdDesktop(mal.desktopClientId);
+      setMalCustomClientIdMobile(mal.mobileClientId);
+      if (mal.hasSession) {
+        await connectMal(tokens: _tokens(mal), viewer: _viewer(mal));
+      }
+    }
+    if (shiki.hasSession || shiki.useCustomCredentials) {
+      setShikimoriUseCustomCredentials(shiki.useCustomCredentials);
+      setShikimoriCustomClientId(shiki.clientId);
+      setShikimoriCustomClientSecret(shiki.clientSecret);
+      if (shiki.hasSession) {
+        await connectShikimori(tokens: _tokens(shiki), viewer: _viewer(shiki));
+      }
+    }
+  }
+
+  static OAuthTokenBundle _tokens(TrackerConnectionSnapshot s) =>
+      OAuthTokenBundle(
+        accessToken: s.accessToken,
+        refreshToken: s.refreshToken,
+        expiresAt: s.expiresAt ?? DateTime.now(),
+      );
+  static TrackerViewer _viewer(TrackerConnectionSnapshot s) => TrackerViewer(
+    id: s.viewerId!,
+    name: s.viewerName ?? '',
+    avatarUrl: s.avatarUrl,
+  );
+
+  TrackerConnectionSnapshot get malSnapshot => TrackerConnectionSnapshot(
+    accessToken: state.malAccessToken,
+    refreshToken: state.malRefreshToken,
+    expiresAt: state.malExpiresAt,
+    viewerId: state.malViewerId,
+    viewerName: state.malViewerName,
+    avatarUrl: state.malAvatarUrl,
+    useCustomCredentials: state.malUseCustomCredentials,
+    desktopClientId: state.malCustomClientIdDesktop,
+    mobileClientId: state.malCustomClientIdMobile,
+  );
+  TrackerConnectionSnapshot get shikimoriSnapshot => TrackerConnectionSnapshot(
+    accessToken: state.shikimoriAccessToken,
+    refreshToken: state.shikimoriRefreshToken,
+    expiresAt: state.shikimoriExpiresAt,
+    viewerId: state.shikimoriViewerId,
+    viewerName: state.shikimoriViewerName,
+    avatarUrl: state.shikimoriAvatarUrl,
+    useCustomCredentials: state.shikimoriUseCustomCredentials,
+    clientId: state.shikimoriCustomClientId,
+    clientSecret: state.shikimoriCustomClientSecret,
+  );
+
   AniListSavedAccount _activeAniListAccount() {
     return AniListSavedAccount(
       viewerId: state.anilistViewerId!,
@@ -1262,28 +1383,8 @@ class SettingsController extends Notifier<SettingsState> {
       avatarUrl: state.anilistAvatarUrl,
       accessToken: state.anilistAccessToken,
       expiresAt: state.anilistExpiresAt ?? DateTime.now(),
-      malConnection: TrackerConnectionSnapshot(
-        accessToken: state.malAccessToken,
-        refreshToken: state.malRefreshToken,
-        expiresAt: state.malExpiresAt,
-        viewerId: state.malViewerId,
-        viewerName: state.malViewerName,
-        avatarUrl: state.malAvatarUrl,
-        useCustomCredentials: state.malUseCustomCredentials,
-        desktopClientId: state.malCustomClientIdDesktop,
-        mobileClientId: state.malCustomClientIdMobile,
-      ),
-      shikimoriConnection: TrackerConnectionSnapshot(
-        accessToken: state.shikimoriAccessToken,
-        refreshToken: state.shikimoriRefreshToken,
-        expiresAt: state.shikimoriExpiresAt,
-        viewerId: state.shikimoriViewerId,
-        viewerName: state.shikimoriViewerName,
-        avatarUrl: state.shikimoriAvatarUrl,
-        useCustomCredentials: state.shikimoriUseCustomCredentials,
-        clientId: state.shikimoriCustomClientId,
-        clientSecret: state.shikimoriCustomClientSecret,
-      ),
+      malConnection: malSnapshot,
+      shikimoriConnection: shikimoriSnapshot,
       primaryTrackerSource: state.primaryTrackerSource.name,
     );
   }

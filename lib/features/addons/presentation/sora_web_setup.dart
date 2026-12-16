@@ -270,7 +270,7 @@ class _SetupState extends ConsumerState<_Setup> {
             const SizedBox(height: 12),
             Text(
               context.t(
-                'Use only a Worker you control. The key stays in this browser and is excluded from backups.',
+                'Use only a Worker you control. The key stays in this browser unless you choose encrypted sync in MiruShin ID.',
               ),
               style: Theme.of(context).textTheme.bodySmall,
             ),

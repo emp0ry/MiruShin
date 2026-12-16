@@ -72,6 +72,7 @@ import '../data/workspace_preferences_store.dart';
 import 'content_safety_section.dart';
 import 'mirushin_backup_file.dart';
 import 'platform_age_section.dart';
+import 'third_party_licenses.dart';
 import 'widgets/google_drive_library_sync_row.dart';
 import 'widgets/library_export_section.dart';
 import 'widgets/library_sync_source_row.dart';
@@ -3386,10 +3387,10 @@ class _AboutSection extends StatelessWidget {
                 child: Text(context.t(label)),
               ),
             TextButton(
-              onPressed: () => showLicensePage(
-                context: context,
-                applicationName: 'MiruShin',
-                applicationVersion: AppConstants.appVersion,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ThirdPartyLicenses(),
+                ),
               ),
               child: Text(context.t('Third-party licenses')),
             ),

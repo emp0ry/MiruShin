@@ -18,13 +18,13 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="theme-color" content="#070a12" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f3f6fb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
   <meta name="description" content="A cross-platform media discovery and library command center.">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="MiruShin">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
@@ -38,17 +38,18 @@
   </style>
   <style id="splash-screen-style">
     html {
+      background-color: #111214;
       height: 100%
     }
 
     body {
       margin: 0;
       min-height: 100%;
-      background-color: #070a12;
+      background-color: #111214;
     }
 
     @media (prefers-color-scheme: light) {
-      body { background-color: #f3f6fb; }
+      html, body { background-color: #f6f6f7; }
     }
 
     .center {
@@ -98,7 +99,7 @@
     }
   </style>
   <script src="splash/remove.js"></script>
-  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+  <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport">
 </head>
 <body>
   <picture id="splash">
@@ -115,6 +116,7 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script src="app-viewport.js"></script>
   <script src="sora-client.js"></script>
   <script src="player.js"></script>
   <script src="flutter_bootstrap.js" async=""></script>

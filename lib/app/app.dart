@@ -13,6 +13,7 @@ import '../core/cache/artwork_cache_manager.dart';
 import '../core/constants/app_constants.dart';
 import '../core/platform/native_exit_handshake.dart';
 import '../core/platform/tv_platform.dart';
+import '../core/responsive/app_viewport.dart';
 import '../features/addons/application/cloudflare_challenge_service.dart';
 import '../features/addons/application/sora_addons_provider.dart';
 import '../features/addons/application/universal_addons.dart';
@@ -256,7 +257,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
             child: content,
           );
         }
-        return content;
+        return kIsWeb ? AppViewport(child: content) : content;
       },
       theme: EditorialTheme.fromLegacy(
         AppTheme.light(accent: settings.accentColor, locale: fontLocale),
