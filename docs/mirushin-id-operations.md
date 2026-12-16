@@ -83,7 +83,7 @@ defines="$PWD/.dart_tool/mirushin-id-defines.json"
 )
 ```
 
-Flutter 3.41.6 uses the bootstrap option before the compiled fallback. Keep the fallback enabled for compatibility. Desktop Safari uses accelerated CanvasKit after a successful WebGL 2 pixel readback. iOS, iPadOS and WebKit without usable WebGL 2 retain software rendering and bounded static artwork copies. Other browsers use the normal CanvasKit path. Verify the Board, login and challenge in a clean browser context when changing the engine or bootstrap. Run `node --test tool/tests/*.mjs` for startup and callback coverage.
+Flutter 3.41.6 uses the bootstrap option before the compiled fallback. Keep the fallback enabled for compatibility. Safari on desktop, iOS and iPadOS uses accelerated CanvasKit after a successful WebGL 2 pixel readback. WebKit without usable WebGL 2 retains software rendering and bounded static artwork copies. Other browsers use the normal CanvasKit path. Verify the Board, login and challenge in a clean browser context when changing the engine or bootstrap. Run `node --test tool/tests/*.mjs` for startup and callback coverage.
 
 Serve the response headers from `web/_headers` directly or configure equivalent headers on the hosting server. Confirm clickjacking protection with an actual HTTP response. The CSP allows outbound requests to user-selected addon hosts. Keep authentication session storage in memory on Web and review new addon code for isolation from the application origin.
 

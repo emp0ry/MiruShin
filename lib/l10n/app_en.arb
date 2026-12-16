@@ -541,6 +541,7 @@
   "Episode 0": "Episode 0",
   "Episode {number}": "Episode {number}",
   "Episodes": "Episodes",
+  "This browser could not open {mode}.": "This browser could not open {mode}.",
   "Exit fullscreen": "Exit fullscreen",
   "Expired": "Expired",
   "Export": "Export",

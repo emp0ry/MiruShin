@@ -536,21 +536,26 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     );
   }
 
-  Future<void> _reload() async {
+  Future<void> _reload({bool refresh = false}) async {
     if (!mounted || _pageSize < 1) return;
     _searchDebounce?.cancel();
     _cancelRequest();
     final int requestId = _requestSerial;
     final request = _newRequest(requestId);
     setState(() {
-      _loadingInitial = true;
-      _loadingMore = false;
+      _loadingInitial = !refresh || _items.isEmpty;
+      _loadingMore = !_loadingInitial;
       _hasMore = true;
       _error = null;
-      _page = 0;
-      _items.clear();
+      if (!refresh) {
+        _page = 0;
+        _items.clear();
+      }
     });
-    final List<MediaItem> firstPage = await _fetchPage(1, request, requestId);
+    final List<MediaItem> firstPage = await CatalogRequestContext.withRefresh(
+      refresh,
+      () => _fetchPage(1, request, requestId),
+    );
     if (!mounted || requestId != _requestSerial) return;
     if (PrivateQa.isolated) {
       final policy = ref.read(metadataContentPolicyProvider);
@@ -563,6 +568,11 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       );
     }
     setState(() {
+      _loadingMore = false;
+      if (refresh && _error != null && _items.isNotEmpty) {
+        _loadingInitial = false;
+        return;
+      }
       _items
         ..clear()
         ..addAll(_dedupe(firstPage));
@@ -899,7 +909,9 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       },
     );
     final Widget page = AdaptivePage(
+      onRefresh: () => _reload(refresh: true),
       child: CustomScrollView(
+        physics: AdaptivePage.refreshPhysics,
         key: const ValueKey<String>('discovery-page-scroll-view'),
         controller: _scrollController,
         clipBehavior: Clip.none,

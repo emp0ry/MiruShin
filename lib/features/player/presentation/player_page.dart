@@ -11,6 +11,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/editorial_theme.dart';
 import '../../../core/platform/tv_platform.dart';
+import '../../../core/responsive/browser_input.dart';
 import '../../../core/utils/app_wakelock.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
@@ -24,6 +25,7 @@ import '../../watch_party/domain/watch_party_models.dart';
 import '../application/playback_controller.dart';
 import '../application/player_settings.dart';
 import '../application/skip_markers_provider.dart';
+import '../data/browser_display.dart';
 import '../data/cast_controller.dart';
 import '../data/discord_rpc_service.dart';
 import '../data/native_player_service.dart';
@@ -242,6 +244,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   bool _exitingPlayer = false;
   bool _allowRoutePop = false;
   bool _contentStopped = false;
+  final _browserDisplay = BrowserDisplay();
   bool _isFullscreen = false;
   PlayerFullscreenLayout _fullscreenLayout = const PlayerFullscreenLayout(
     fullscreen: false,
@@ -291,9 +294,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       if (mounted) unawaited(AppWakelock.reassert());
     });
     _isMobile =
-        !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS);
+        browserTouch ||
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    if (kIsWeb) _browserDisplay.listen(_applyFullscreenState);
     _isTv = ref.read(isAndroidTvProvider);
     _nativePipSupported =
         NativePlayerService.isSupported &&
@@ -321,13 +325,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _playbackNotifier.setPrepareNextEpisodeHandler(
       widget.onPrepareNextEpisode == null ? null : _prepareNextEpisode,
     );
-    unawaited(
-      SystemChrome.setEnabledSystemUIMode(
-        _shouldStartFullscreen
-            ? SystemUiMode.immersiveSticky
-            : SystemUiMode.edgeToEdge,
-      ),
-    );
+    if (!kIsWeb) {
+      unawaited(
+        SystemChrome.setEnabledSystemUIMode(
+          _shouldStartFullscreen
+              ? SystemUiMode.immersiveSticky
+              : SystemUiMode.edgeToEdge,
+        ),
+      );
+    }
     if (_nativePipSupported) {
       NativePlayerService.init();
       _nativePlayerSub = NativePlayerService.events.listen(
@@ -593,6 +599,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _browserDisplay.dispose();
+    if (kIsWeb && !_preserveFullscreenForNextRoute && _browserDisplay.active) {
+      unawaited(_browserDisplay.setFullscreen(false));
+    }
     FocusManager.instance.removeEarlyKeyEventHandler(
       _handlePlayerShortcutEvent,
     );
@@ -617,23 +627,28 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     unawaited(_stopPlayback());
     _playerFocusNode.dispose();
     _tvChromeSeedFocus.dispose();
-    unawaited(
-      _setSystemUiModeSafely(
-        _preserveFullscreenForNextRoute
-            ? SystemUiMode.immersiveSticky
-            : SystemUiMode.edgeToEdge,
-      ),
-    );
+    if (!kIsWeb) {
+      unawaited(
+        _setSystemUiModeSafely(
+          _preserveFullscreenForNextRoute
+              ? SystemUiMode.immersiveSticky
+              : SystemUiMode.edgeToEdge,
+        ),
+      );
+    }
     super.dispose();
   }
 
-  bool get _shouldStartFullscreen => _isMobile || widget.startInFullscreen;
+  bool get _shouldStartFullscreen =>
+      !kIsWeb && (_isMobile || widget.startInFullscreen);
 
-  bool get _usesSystemVolumeOnly => usesSystemVolumeOnly(
-    isWeb: kIsWeb,
-    platform: defaultTargetPlatform,
-    isAndroidTv: _isTv,
-  );
+  bool get _usesSystemVolumeOnly =>
+      (kIsWeb && _isMobile) ||
+      usesSystemVolumeOnly(
+        isWeb: kIsWeb,
+        platform: defaultTargetPlatform,
+        isAndroidTv: _isTv,
+      );
 
   KeyEventResult _handlePlayerShortcutEvent(KeyEvent event) {
     if (!mounted || _nativePipActive) return KeyEventResult.ignored;
@@ -1021,11 +1036,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final int playbackGeneration = _playbackNotifier.playbackGeneration;
     final bool shouldStartNextFullscreen = playerContinuationStartsFullscreen(
       advancing: advancing,
-      isMobile: _isMobile,
+      isMobile: !kIsWeb && _isMobile,
       currentFullscreen: wasFullscreen,
     );
     final bool preserveFullscreenForNext =
-        _isMobile && shouldStartNextFullscreen;
+        (_isMobile || kIsWeb) && shouldStartNextFullscreen;
     _preserveFullscreenForNextRoute = preserveFullscreenForNext;
     if (kDebugMode) {
       debugPrint(
@@ -1057,9 +1072,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
 
     if (preserveFullscreenForNext) {
-      unawaited(
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
-      );
+      if (!kIsWeb) {
+        unawaited(
+          SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+        );
+      }
     } else {
       await _setFullscreen(false);
       if (!mounted) return;
@@ -1137,6 +1154,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   Future<void> _syncFullscreenState() async {
+    if (kIsWeb) {
+      _applyFullscreenState(_browserDisplay.active);
+      return;
+    }
     try {
       final bool? fullscreen = await _windowChannel.invokeMethod<bool>(
         'isFullscreen',
@@ -1276,7 +1297,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   void _toggleFullscreen() {
-    if (_isMobile) return;
+    if (_isMobile && !kIsWeb) return;
     unawaited(_setFullscreen(!(_pendingFullscreenTarget ?? _isFullscreen)));
   }
 
@@ -1364,6 +1385,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Future<void> _setFullscreen(bool fullscreen) async {
     final int requestGeneration = ++_fullscreenRequestGeneration;
     _pendingFullscreenTarget = fullscreen;
+    if (kIsWeb) {
+      // Invoke synchronously within the click/key event, before any awaits.
+      final actual = await _browserDisplay.setFullscreen(fullscreen);
+      if (!mounted || requestGeneration != _fullscreenRequestGeneration) return;
+      _pendingFullscreenTarget = null;
+      _applyFullscreenState(actual);
+      if (fullscreen && !actual) _displayUnavailable('Fullscreen');
+      return;
+    }
     if (fullscreen && _isMacOS) {
       await _prepareMacFullscreen();
       if (!mounted || requestGeneration != _fullscreenRequestGeneration) return;
@@ -1381,7 +1411,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         fullscreen,
       );
     } on MissingPluginException {
-      // Mobile/web can still use SystemChrome above and have no native window
+      // Mobile can still use SystemChrome above and have no native window
       // state to confirm separately.
       actualFullscreen = fullscreen;
     } on PlatformException {
@@ -1574,6 +1604,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyF) {
+      if (event is! KeyDownEvent) return KeyEventResult.handled;
       _toggleFullscreen();
       return KeyEventResult.handled;
     }
@@ -1590,11 +1621,31 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     unawaited(notifier.seekBy(delta));
   }
 
-  // Enters Picture-in-Picture using whichever backend the platform supports:
-  // native AVPlayer PiP (iOS/macOS) or the Windows mini-player window. Returns
-  // false (key not consumed) when PiP isn't available so the press can fall
-  // through. Already-in-PiP is treated as handled.
+  void _displayUnavailable(String label) {
+    if (!mounted || _exitingPlayer) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          context.tf('This browser could not open {mode}.', {
+            'mode': context.t(label),
+          }),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleBrowserPip() async {
+    if (!await _browserDisplay.togglePip()) {
+      _displayUnavailable('Picture in Picture');
+    }
+  }
+
+  // Only consume P when there is a supported playback window.
   bool _enterPipIfSupported() {
+    if (_browserDisplay.supportsPip) {
+      unawaited(_toggleBrowserPip());
+      return true;
+    }
     if (_nativePipActive || _inPipMode) return true;
     if (_nativePipSupported) {
       unawaited(_handOffToNativePip());
@@ -1973,7 +2024,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         controlsVisible: state.controlsVisible,
                         showFlutterControls:
                             !(state.engine?.rendersOwnTrailerControls ?? false),
-                        showFullscreenButton: !_isMobile,
+                        showFullscreenButton: kIsWeb || !_isMobile,
                         onActivity: _showTrailerControls,
                         onExit: () {
                           _showTrailerControls();
@@ -2093,7 +2144,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                                 selectEpisodeHref: href,
                                               ),
                                             ),
-                                        onEnterNativePip: _nativePipSupported
+                                        onEnterNativePip:
+                                            _browserDisplay.supportsPip
+                                            ? () =>
+                                                  unawaited(_toggleBrowserPip())
+                                            : _nativePipSupported
                                             ? () => unawaited(
                                                 _handOffToNativePip(),
                                               )
@@ -3089,7 +3144,7 @@ class _PlayerChrome extends ConsumerWidget {
                                                 ref,
                                               ),
                                             ),
-                                            if (!isMobile)
+                                            if (kIsWeb || !isMobile)
                                               _ChromeIconButton(
                                                 icon: isFullscreen
                                                     ? Icons
@@ -3253,7 +3308,11 @@ class _CenterPlayPauseButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final PlaybackState playback = ref.watch(playbackControllerProvider);
     final bool enabled = controller?.value.isInitialized == true;
-    final bool playing = playback.engine == controller
+    final bool playing =
+        playback.engine == controller &&
+            (!kIsWeb ||
+                playback.playPauseOperationInFlight ||
+                playback.resumeStabilizing)
         ? playback.desiredPlaying || (controller?.value.isPlaying == true)
         : controller?.value.isPlaying == true;
     return IconButton(
@@ -3346,7 +3405,11 @@ class _PlayPauseButtonState extends ConsumerState<_PlayPauseButton> {
     final PlayerEngine? controller = widget.controller;
     final PlaybackState playback = ref.watch(playbackControllerProvider);
     final bool enabled = controller?.value.isInitialized == true;
-    final bool playing = playback.engine == controller
+    final bool playing =
+        playback.engine == controller &&
+            (!kIsWeb ||
+                playback.playPauseOperationInFlight ||
+                playback.resumeStabilizing)
         ? playback.desiredPlaying || (controller?.value.isPlaying == true)
         : controller?.value.isPlaying == true;
     return IconButton(
@@ -5270,6 +5333,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               horizontalSwipeSeekEnabled: settings.horizontalSwipeSeekEnabled,
               volumeControlsEnabled: volumeControlsEnabled,
               pipSupported:
+                  BrowserDisplay().supportsPip ||
                   NativePlayerService.isSupported ||
                   ref.read(pipControllerProvider).isSupported,
             ),

@@ -19,6 +19,13 @@ class CatalogRequestContext {
     _timer = Timer(timeout, () => cancel(CatalogRequestTimeout(retryAt)));
   }
 
+  // A manual refresh requests the latest snapshot but retains the normal
+  // offline fallback, cancellation, rate limits and per-provider scheduling.
+  static final Object _refreshKey = Object();
+  static bool get refreshing => Zone.current[_refreshKey] == true;
+  static Future<T> withRefresh<T>(bool refresh, Future<T> Function() action) =>
+      refresh ? runZoned(action, zoneValues: {_refreshKey: true}) : action();
+
   static final Object _zoneKey = Object();
   static const optionsKey = 'mirushin.catalogRequest';
   static CatalogRequestContext? get current =>

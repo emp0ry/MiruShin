@@ -692,7 +692,8 @@ Future<BoardRails> _cachedBoardThenRefreshForNextLaunch({
   }
 
   final Map<String, dynamic>? cachedJson = await cache.read(key);
-  if (cachedJson != null &&
+  if (!CatalogRequestContext.refreshing &&
+      cachedJson != null &&
       (isCachedSnapshotCurrent?.call(cachedJson) ?? true)) {
     try {
       final BoardRails cached = _limitBoardRails(_boardFromJson(cachedJson));
@@ -789,7 +790,7 @@ Future<T> _cachedThenRefresh<T>({
   CatalogOnlineCallback? onOnline,
 }) async {
   final Map<String, dynamic>? cachedJson = await cache.read(key);
-  if (cachedJson != null) {
+  if (!CatalogRequestContext.refreshing && cachedJson != null) {
     try {
       final T cached = decode(cachedJson);
       if (cached != null) {

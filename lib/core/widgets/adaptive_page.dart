@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,12 +11,20 @@ class AdaptivePage extends ConsumerWidget {
     required this.child,
     this.maxWidth = 1504,
     this.bottomPadding,
+    this.onRefresh,
     super.key,
   });
 
   final Widget child;
   final double maxWidth;
   final double? bottomPadding;
+  final RefreshCallback? onRefresh;
+
+  // A bouncing viewport absorbs most of a mouse drag at the leading edge.
+  // Forward the full overscroll to RefreshIndicator, including on short lists.
+  static const ScrollPhysics? refreshPhysics = kIsWeb
+      ? AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics())
+      : null;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -35,7 +44,8 @@ class AdaptivePage extends ConsumerWidget {
       width,
       forceCompact: forceCompact,
     );
-    final bool hasBottomHomebar = width < AppBreakpoints.compact;
+    final bool hasBottomHomebar =
+        AppBreakpoints.classify(width) == WindowSizeClass.compact;
     final EdgeInsets padding = switch (sizeClass) {
       WindowSizeClass.compact => EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -56,7 +66,9 @@ class AdaptivePage extends ConsumerWidget {
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: Padding(
           padding: padding.copyWith(bottom: bottomPadding),
-          child: child,
+          child: kIsWeb && onRefresh != null
+              ? RefreshIndicator(onRefresh: onRefresh!, child: child)
+              : child,
         ),
       ),
     );

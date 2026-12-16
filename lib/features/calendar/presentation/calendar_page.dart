@@ -123,7 +123,16 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
       if (_view == 'List') _view = 'Week';
     });
     return AdaptivePage(
+      onRefresh: () async {
+        try {
+          final updated = ref.refresh(request.future);
+          await updated;
+        } catch (_) {
+          // The watched provider already displays the retry action.
+        }
+      },
       child: SingleChildScrollView(
+        physics: AdaptivePage.refreshPhysics,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[

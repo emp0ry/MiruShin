@@ -188,7 +188,12 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
     }
 
     return AdaptivePage(
+      onRefresh: () async {
+        final updated = ref.refresh(mediaDetailsProvider(widget.id).future);
+        await updated;
+      },
       child: SingleChildScrollView(
+        physics: AdaptivePage.refreshPhysics,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[const CatalogOfflineBanner(), pageState],

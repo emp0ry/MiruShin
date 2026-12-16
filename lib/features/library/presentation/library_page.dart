@@ -17,6 +17,7 @@ import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/content/content_safety_policy.dart';
+import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
@@ -1118,7 +1119,9 @@ class _AniListTabContent extends StatelessWidget {
       final Widget placeholder = _LibraryRefreshScope.wrap(
         context,
         CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
+          physics:
+              AdaptivePage.refreshPhysics ??
+              const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(
@@ -2829,7 +2832,9 @@ class _FolderViewState extends ConsumerState<_FolderView>
     return _LibraryRefreshScope.wrap(
       context,
       CustomScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
+        physics:
+            AdaptivePage.refreshPhysics ??
+            const AlwaysScrollableScrollPhysics(),
         slivers: <Widget>[
           SliverToBoxAdapter(
             child: _buildActionBar(

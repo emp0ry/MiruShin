@@ -33,6 +33,9 @@
 
   <title>MiruShin</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    flutter-view video[id^="videoElement-"] { pointer-events: none; }
+  </style>
   <style id="splash-screen-style">
     html {
       height: 100%
@@ -113,6 +116,7 @@
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
   <script src="sora-client.js"></script>
+  <script src="player.js"></script>
   <script src="flutter_bootstrap.js" async=""></script>
 
 

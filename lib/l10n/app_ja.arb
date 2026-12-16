@@ -541,6 +541,7 @@
   "Episode 0": "エピソード0",
   "Episode {number}": "エピソード{number}",
   "Episodes": "エピソード",
+  "This browser could not open {mode}.": "このブラウザでは「{mode}」を開けませんでした。",
   "Exit fullscreen": "全画面を終了",
   "Expired": "期限切れ",
   "Export": "エクスポート",

@@ -14,6 +14,7 @@ import '../../features/metadata/application/metadata_providers.dart'
     show localizedCatalogItem;
 import '../../shared/models/media_item.dart';
 import '../content/content_safety_policy.dart';
+import '../responsive/browser_input.dart';
 import '../responsive/responsive_grid.dart';
 import 'app_text.dart';
 import 'poster_image.dart';
@@ -92,6 +93,7 @@ class MediaPosterCard extends ConsumerStatefulWidget {
 }
 
 class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
+  static final _formats = <String, ({NumberFormat year, NumberFormat score})>{};
   bool _hovered = false;
   bool _pressed = false;
 
@@ -150,15 +152,22 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
               bottom: widget.watchProgress == null ? 6 : 9,
               child: LayoutBuilder(
                 builder: (context, box) {
+                  final formats = _formats.putIfAbsent(
+                    locale,
+                    () => (
+                      year: NumberFormat('0', locale),
+                      score: NumberFormat('0.0', locale),
+                    ),
+                  );
                   final metadata = <Widget>[
                     if (hasYear)
                       _PosterFact(
-                        label: NumberFormat('0', locale).format(item.year),
+                        label: formats.year.format(item.year),
                         color: overlay,
                       ),
                     if (rated)
                       _PosterFact(
-                        label: NumberFormat('0.0', locale).format(item.rating),
+                        label: formats.score.format(item.rating),
                         color: overlay,
                         ratingStarColor: widget.ratingStarColor,
                       ),
@@ -211,21 +220,66 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
                 ),
               ),
             ),
-          IgnorePointer(
-            child: AnimatedContainer(
-              duration: motionDuration,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(_posterCorner),
-                border: Border.all(
-                  color: _hovered ? accent : Colors.transparent,
-                  width: 2,
+          if (!browserTouch)
+            IgnorePointer(
+              child: AnimatedContainer(
+                duration: motionDuration,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(_posterCorner),
+                  border: Border.all(
+                    color: _hovered ? accent : Colors.transparent,
+                    width: 2,
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Expanded(child: art),
+        const SizedBox(height: 7),
+        SizedBox(
+          height: MediaPosterCard._titleHeight(
+            MediaQuery.textScalerOf(context),
+          ),
+          child: AppText(
+            title,
+            semanticsLabel:
+                !widget.showMediaFacts || mode == CatalogMode.anilist
+                ? null
+                : '$title, ${context.t(item.type.labelKey)}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppFonts.forMediaTitle(
+              item,
+              theme.textTheme.titleSmall?.copyWith(
+                color: _hovered ? accent : theme.colorScheme.onSurface,
+                fontWeight: FontWeight.w500,
+                fontSize: 14,
+                height: 1.25,
+                letterSpacing: -0.15,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    // Touch scrolling needs neither a TV focus animation nor hover and
+    // scale controllers on every tile. InkWell retains tap, focus and hold.
+    if (browserTouch) {
+      return InkWell(
+        onTap: widget.onTap,
+        autofocus: widget.autofocus,
+        onLongPress: widget.onLongPress,
+        onSecondaryTap: widget.onSecondaryTap,
+        borderRadius: BorderRadius.circular(_posterCorner),
+        splashFactory: NoSplash.splashFactory,
+        child: content,
+      );
+    }
     return TvFocusable(
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
@@ -244,37 +298,7 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
         child: AnimatedScale(
           duration: motionDuration,
           scale: _pressed ? 0.99 : 1,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Expanded(child: art),
-              const SizedBox(height: 7),
-              SizedBox(
-                height: MediaPosterCard._titleHeight(
-                  MediaQuery.textScalerOf(context),
-                ),
-                child: AppText(
-                  title,
-                  semanticsLabel:
-                      !widget.showMediaFacts || mode == CatalogMode.anilist
-                      ? null
-                      : '$title, ${context.t(item.type.labelKey)}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppFonts.forMediaTitle(
-                    item,
-                    theme.textTheme.titleSmall?.copyWith(
-                      color: _hovered ? accent : theme.colorScheme.onSurface,
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      height: 1.25,
-                      letterSpacing: -0.15,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          child: content,
         ),
       ),
     );

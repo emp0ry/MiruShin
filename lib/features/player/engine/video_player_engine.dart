@@ -37,7 +37,10 @@ class VideoPlayerEngine extends PlayerEngine {
     if (controller == null || !controller.value.isInitialized) {
       return const SizedBox.shrink();
     }
-    return VideoPlayer(controller);
+    final surface = VideoPlayer(controller);
+    // The browser platform view is display-only. Let the app's playback
+    // gestures win taps, swipes and pinch without affecting trailer embeds.
+    return kIsWeb ? IgnorePointer(child: surface) : surface;
   }
 
   @override

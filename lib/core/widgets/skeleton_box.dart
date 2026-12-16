@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_theme_extension.dart';
+import '../responsive/browser_input.dart';
 
 class SkeletonBox extends StatelessWidget {
   const SkeletonBox({
@@ -18,6 +19,17 @@ class SkeletonBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
+    // Dozens of placeholders can enter the viewport during a single fling.
+    if (browserTouch || MediaQuery.disableAnimationsOf(context)) {
+      return Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          borderRadius: AppRadius.all(radius),
+          color: palette.surfaceSoftColor,
+        ),
+      );
+    }
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(begin: 0.35, end: 0.72),
       duration: const Duration(milliseconds: 900),

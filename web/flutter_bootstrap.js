@@ -14,7 +14,7 @@ if (appBase.pathname === '/app/' && location.pathname.startsWith('/app/')) {
 // No application service worker. Revalidate entry points on each visit and
 // resolve Flutter engine resources against the base, including on deep links.
 // Flutter 3.41.6 reads this option once, before creating any surfaces.
-// Keep the tested CPU fallback on iOS and when desktop WebKit cannot use WebGL 2.
+// All Apple devices retain the CPU fallback when WebGL 2 cannot draw and read a pixel.
 // Do not use a query parameter or change renderers during an account flow.
 const appleWebKit = /AppleWebKit/i.test(navigator.userAgent) &&
     (/Apple/i.test(navigator.vendor || '') || /iPhone|iPad|iPod/.test(navigator.userAgent));
@@ -38,7 +38,15 @@ function hasUsableWebGL2() {
 }
 const mobileApple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const cpuOnly = appleWebKit && (mobileApple || !hasUsableWebGL2());
+// Distinguish phone layout from touch controls. A tablet can use a rail and
+// touch gestures together. A narrow desktop window still uses a mouse.
+const android = /Android/i.test(navigator.userAgent);
+const phone = /iPhone|iPod/i.test(navigator.userAgent) ||
+    (android && /Mobile/i.test(navigator.userAgent)) || navigator.userAgentData?.mobile === true;
+globalThis.mirushinPhone = phone;
+globalThis.mirushinTouch = phone || mobileApple || android ||
+    (navigator.maxTouchPoints > 0 && globalThis.matchMedia?.('(pointer: coarse) and (hover: none)')?.matches === true);
+const cpuOnly = appleWebKit && !hasUsableWebGL2();
 globalThis.mirushinSoftwareCanvas = cpuOnly;
 _flutter.loader.load({
   config: {

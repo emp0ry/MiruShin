@@ -29,6 +29,7 @@ for (const [vendor, userAgent, expected] of [
       vm.runInNewContext(script, context);
       assert.equal(loads, 1);
       assert.equal(context.mirushinSoftwareCanvas, expected);
+      assert.equal(context.mirushinPhone, userAgent.includes('iPhone'));
       assert.equal(redirect, hash ? undefined : '/app/#/discovery?focus=search');
     }
   });
@@ -37,7 +38,8 @@ for (const [vendor, userAgent, expected] of [
 for (const [name, touch, green, cpu] of [
   ['accelerated desktop WebKit', 0, 255, false],
   ['broken desktop WebGL readback', 0, 0, true],
-  ['iPad desktop UA', 5, 255, true],
+  ['iPad desktop UA', 5, 255, false],
+  ['iPad fallback', 5, 0, true],
 ]) {
   test(name, () => {
     let probes = 0, released = 0;
@@ -57,7 +59,9 @@ for (const [name, touch, green, cpu] of [
       _flutter: {loader: {load({config}) { assert.equal(config.canvasKitForceCpuOnly, cpu); }}},
     };
     vm.runInNewContext(script, context);
-    assert.equal(probes, touch ? 0 : 1);
+    assert.equal(probes, 1);
+    assert.equal(context.mirushinTouch, touch > 0);
+    assert.equal(context.mirushinPhone, false);
     assert.equal(released, probes);
   });
 }

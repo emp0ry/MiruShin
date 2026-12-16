@@ -541,6 +541,7 @@
   "Episode 0": "Эпизод 0",
   "Episode {number}": "Эпизод {number}",
   "Episodes": "Эпизоды",
+  "This browser could not open {mode}.": "Браузер не смог включить режим «{mode}».",
   "Exit fullscreen": "Выйти из полного экрана",
   "Expired": "Истекло",
   "Export": "Экспорт",

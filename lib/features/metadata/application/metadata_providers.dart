@@ -398,7 +398,10 @@ final boardRailsProvider = FutureProvider.autoDispose<BoardRails>((
   final policy = ref.watch(metadataContentPolicyProvider);
   if (catalog == null) return BoardRails.empty();
   try {
-    final rails = (await catalog.boardRails()).where(policy.allowsMedia);
+    final rails = (await CatalogRequestContext.withRefresh(
+      kIsWeb && ref.isRefresh,
+      catalog.boardRails,
+    )).where(policy.allowsMedia);
     if (ref.mounted &&
         catalog.mode == CatalogMode.anilist &&
         (rails.hero?.sourceProvider == 'MyAnimeList' || rails.hero == null)) {
@@ -445,6 +448,7 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
   String id,
 ) async {
   final policy = ref.watch(metadataContentPolicyProvider);
+  final refresh = kIsWeb && ref.isRefresh;
   final CatalogMode? mode = catalogModeForMediaId(id);
   if (mode == CatalogMode.tmdb) {
     final CatalogRepository? repository = ref.watch(
@@ -461,7 +465,10 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
       return saved != null && policy.allowsMedia(saved) ? saved : null;
     }
     try {
-      final item = await repository.details(id);
+      final item = await CatalogRequestContext.withRefresh(
+        refresh,
+        () => repository.details(id),
+      );
       return item != null && policy.allowsMedia(item) ? item : null;
     } catch (_) {
       return null;
@@ -491,13 +498,18 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
 
   MediaItem? result = localState?.mediaItem;
   final MediaIdentity? localIdentity = localState?.identity;
-  if (_hasCompleteOfflineDetails(result) && policy.allowsMedia(result!)) {
+  if (!refresh &&
+      _hasCompleteOfflineDetails(result) &&
+      policy.allowsMedia(result!)) {
     return _safeRelatedSeasons(result, policy);
   }
   final String requestId = _bestDetailsMediaId(id, localIdentity);
   if (repository != null && _hasExactDetailRoute(requestId)) {
     try {
-      final MediaItem? fetched = await repository.details(requestId);
+      final MediaItem? fetched = await CatalogRequestContext.withRefresh(
+        refresh,
+        () => repository.details(requestId),
+      );
       if (fetched != null) {
         result = await canonicalRepository.enrichPresentationMetadata(
           identity:

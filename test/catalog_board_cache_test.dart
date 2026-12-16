@@ -149,6 +149,27 @@ void main() {
     });
   });
 
+  test(
+    'pull refresh replaces a fresh board snapshot without clearing storage',
+    () async {
+      final cache = _RecordingCacheStore();
+      Future<BoardRails> read(String data) => AniListCatalogRepository(
+        client: _ImmediateAniListClient(data),
+        cache: cache,
+        cacheScope: 'test.pull',
+      ).boardRails();
+      expect((await read('first')).topAnime.first.title, 'first-top 0');
+      expect((await read('ignored')).topAnime.first.title, 'first-top 0');
+      final fresh = await CatalogRequestContext.withRefresh(
+        true,
+        () => read('new'),
+      );
+      expect(fresh.topAnime.first.title, 'new-top 0');
+      expect(CatalogRequestContext.refreshing, isFalse);
+      expect((await read('skipped')).topAnime.first.title, 'new-top 0');
+    },
+  );
+
   test('fresh AniList Board cache does not start another nine reads', () async {
     final cache = _RecordingCacheStore();
     await AniListCatalogRepository(

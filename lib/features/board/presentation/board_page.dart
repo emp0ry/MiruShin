@@ -189,6 +189,11 @@ class _BoardPageState extends ConsumerState<BoardPage> {
           : loadingPage;
     }
     final Widget page = AdaptivePage(
+      onRefresh: () async {
+        ref.invalidate(_deferredShelfProvider);
+        final updated = ref.refresh(boardRailsProvider.future);
+        await updated;
+      },
       child: _BoardScroll(
         children: <Widget>[
           const _BoardHeading(),
@@ -370,6 +375,7 @@ class _BoardScroll extends StatelessWidget {
       // sections alive so returning does not reset pagination or refetch rows.
       return ListView.custom(
         key: key,
+        physics: AdaptivePage.refreshPhysics,
         padding: EdgeInsets.zero,
         clipBehavior: Clip.none,
         cacheExtent: 180,
@@ -753,7 +759,11 @@ class _HeroSection extends ConsumerWidget {
     );
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool compact = forceCompact || constraints.maxWidth < 650;
+        final bool compact =
+            forceCompact ||
+            AppBreakpoints.classify(MediaQuery.sizeOf(context).width) ==
+                WindowSizeClass.compact ||
+            constraints.maxWidth < 650;
         final bool portrait = !panoramic && poster.isNotEmpty;
         final themeColors = theme.colorScheme;
         final Widget heading = Column(

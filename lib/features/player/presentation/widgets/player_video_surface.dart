@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../engine/player_engine.dart';
@@ -76,7 +77,10 @@ class _PlayerVideoSurfaceState extends State<PlayerVideoSurface> {
           return const ColoredBox(color: Color(0xff000000));
         }
         if (widget.fillSurface) return videoSurface!;
-        if (!widget.stretchVertical) {
+        // A change of parent removes the platform view from the DOM. Both
+        // Chromium and WebKit pause a detached video, and WebKit can rewind it.
+        // Keep its element mounted and resize only the enclosing box.
+        if (!kIsWeb && !widget.stretchVertical) {
           return Center(
             child: AspectRatio(
               aspectRatio: layout.aspectRatio,
@@ -91,7 +95,7 @@ class _PlayerVideoSurfaceState extends State<PlayerVideoSurface> {
         return ClipRect(
           child: SizedBox.expand(
             child: FittedBox(
-              fit: BoxFit.cover,
+              fit: widget.stretchVertical ? BoxFit.cover : BoxFit.contain,
               alignment: Alignment.center,
               child: SizedBox(
                 width: width,
