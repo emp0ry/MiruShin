@@ -67,3 +67,23 @@ test('a module can choose its declared secondary host after an upstream failure'
   assert.deepEqual(attempts,['https://api.example.org/media?a=1&b=2','https://backup.example.org/media?b=2']);
   assert.deepEqual(result,['backup.example.org','2',200]);
 });
+
+test('stream resolution reuses a shared playlist and preserves earlier results at the network limit',async()=>{
+  const cmd={action:'streams',args:[],base:'https://api.example.org/',search:'',
+    script:`async function extractStreamUrl(){
+      const urls=[];
+      for(let i=0;i<16;i++){
+        await fetchv2('/playlist');
+        const r=await fetchv2('/video/'+i);
+        if(r.ok)urls.push(r.body);
+      }
+      return urls;
+    }`};
+  for(let i=0;i<2;i++){
+    const sent=[];
+    const result=await run(wasm,cmd,async url=>{sent.push(url);return {body:'media',status:200};});
+    assert.equal(sent.length,12);
+    assert.equal(sent.filter(url=>url.endsWith('playlist')).length,1);
+    assert.equal(result.length,11);
+  }
+});

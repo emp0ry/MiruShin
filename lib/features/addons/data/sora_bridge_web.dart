@@ -21,7 +21,11 @@ Map<String, dynamic> soraConnection() {
 void cancelSoraRequests(String id, bool searches) =>
     _cancel(id.toJS, searches.toJS);
 
-Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
+Future<dynamic> soraRequest(
+  String op,
+  Map<String, dynamic> data, {
+  Set<String>? media,
+}) async {
   final String raw;
   try {
     raw = (await _request(op.toJS, jsonEncode(data).toJS).toDart).toDart;
@@ -32,7 +36,11 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
   }
   final result = jsonDecode(raw) as Map<String, dynamic>;
   final error = result['error'];
-  if (error == null) return result['value'];
+  if (error == null) {
+    final urls = result['media'];
+    if (urls is List) media?.addAll(urls.whereType<String>());
+    return result['value'];
+  }
   final host = result['host'];
   final message = switch (error) {
     'files' => 'Select one UTF-8 .json file and one .js file.',
@@ -56,6 +64,7 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
     'sandbox' || 'module' => 'This module could not run in Sora Web.',
     'redirect' => 'Use the final HTTPS link without redirects.',
     'type' => 'The source returned an unsupported document type.',
+    'direct' => 'This source does not allow direct browser playback.',
     'upstream403' => 'The source denied the Worker request (HTTP 403).',
     'upstream520' =>
       'The source returned HTTP 520 to your Worker. Try again later.',
@@ -64,7 +73,9 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
   };
   throw SoraAddonException(
     message,
+    directHost: error == 'upstream403' ? result['directHost'] as String? : null,
     retryWithAnotherTitle: !const {
+      'direct',
       'host',
       'url',
       'method',

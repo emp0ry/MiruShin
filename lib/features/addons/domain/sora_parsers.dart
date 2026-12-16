@@ -202,7 +202,10 @@ List<SoraStreamCandidate> parseSoraStreamCandidates(Object? payload) {
 
 /// The browser can play direct HTTPS URLs without addon-supplied headers.
 /// Explain why all options were rejected without exposing the original URLs.
-List<SoraStreamCandidate> parseSoraWebStreams(Object? payload) {
+List<SoraStreamCandidate> parseSoraWebStreams(
+  Object? payload, {
+  Set<String> directMedia = const {},
+}) {
   final playable = <SoraStreamCandidate>[];
   var requiresHeaders = false;
   var insecure = false;
@@ -212,6 +215,27 @@ List<SoraStreamCandidate> parseSoraWebStreams(Object? payload) {
     if (uri.scheme == 'http') insecure = true;
     if (uri.scheme != 'https') continue;
     if (candidate.headers.isNotEmpty) {
+      if (directMedia.contains(candidate.url) &&
+          candidate.headers.keys.every(
+            (name) =>
+                const {'referer', 'user-agent'}.contains(name.toLowerCase()),
+          )) {
+        playable.add(
+          SoraStreamCandidate(
+            title: candidate.title,
+            url: candidate.url,
+            voiceover: candidate.voiceover,
+            subtitles: candidate.subtitles
+                .where((sub) => sub.headers.isEmpty)
+                .toList(growable: false),
+            raw: {
+              for (final k in ['server', 'quality'])
+                if (candidate.raw.containsKey(k)) k: candidate.raw[k],
+            },
+          ),
+        );
+        continue;
+      }
       requiresHeaders = true;
       continue;
     }

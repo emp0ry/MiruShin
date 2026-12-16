@@ -66,7 +66,7 @@ test('unsigned success response never establishes a connection',async()=>{
   assert.equal(status(),'{}');
 });
 
-async function pool() {
+async function pool(direct) {
   const started=[],running=new Set();
   class Sandbox {
     postMessage(cmd) {
@@ -79,7 +79,7 @@ async function pool() {
     finish(){this.onmessage({data:{type:'done',value:this.cmd.id}});}
     terminate(){running.delete(this);}
   }
-  const page=browser(async(url,init)=>worker.fetch(new Request(url,{
+  const page=browser(async(url,init)=>direct && url!==origin+'/v1/sora'?direct(url,init):worker.fetch(new Request(url,{
     ...init,headers:{...init.headers,Origin:'https://mirushin.emp0ry.com'},
   }),env),Sandbox)();
   assert.ok((await page.call('connect',{origin,key})).value);
@@ -208,8 +208,69 @@ test('upstream 403 is distinct from Worker policy, without replay or response da
   const {run,running,call}=await pool();
   const result=run('video','streams');
   await [...running][0].onmessage({data:{type:'get',url:target}});
-  assert.deepEqual(await result,{error:'upstream403'});
+  assert.deepEqual(await result,{error:'upstream403',directHost:'raw.githubusercontent.com'});
   assert.equal(running.size,0);
   assert.equal((await call('get',{url:'https://unlisted.example.org/movie'})).error,'host');
   assert.equal(upstream.mock.callCount(),1);
+});
+
+test('direct playback needs consent and a Worker denial for this host and module',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response('denied',{status:403}));
+  const host=new URL(target).hostname;
+  const media='https://video.example.org/episode.mp4';
+  const direct=t.mock.fn(async(url,init)=>{
+    assert.equal(url,target);
+    assert.equal(init.method,'GET');
+    assert.equal(init.mode,'cors');
+    assert.equal(init.credentials,'omit');
+    assert.equal(init.redirect,'error');
+    assert.equal(init.referrerPolicy,'no-referrer');
+    assert.equal(init.headers,undefined);
+    assert.equal(init.body,undefined);
+    const res=Response.json({sources:{high:media}});
+    return Object.defineProperty(res,'type',{value:'cors'});
+  });
+  const {call,run,running,cancel}=await pool(direct);
+  const grant=id=>call('allowDirect',{id,host});
+  assert.equal((await grant('addon')).error,'cancel');
+  async function start(id,action='streams',url=target) {
+    const result=run(id,action);
+    const vm=[...running][0];
+    await vm.onmessage({data:{type:'get',url,method:'GET'}});
+    return {result,vm};
+  }
+  assert.deepEqual(await (await start('addon','search')).result,{error:'upstream403'});
+  assert.deepEqual(await (await start('addon','streams',target+'?x=1')).result,{error:'upstream403'});
+  assert.equal((await grant('addon')).error,'cancel');
+  assert.deepEqual(await (await start('addon')).result,{error:'upstream403',directHost:host});
+  assert.equal((await grant('other')).error,'cancel');
+  assert.equal((await call('allowDirect',{id:'addon',host:'another.example.org'})).error,'cancel');
+  assert.equal((await grant('addon')).value,true);
+  assert.equal((await (await start('other')).result).error,'upstream403');
+  assert.equal(direct.mock.callCount(),0);
+  const {vm,result}=await start('addon');
+  assert.equal(JSON.parse(vm.cmd.body).sources.high,media);
+  await vm.onmessage({data:{type:'get',url:target,method:'POST',body:'test=ignored'}});
+  assert.equal(vm.cmd.status,403);
+  await vm.onmessage({data:{type:'done',value:'video'}});
+  assert.deepEqual(await result,{value:'video',media:[media]});
+  cancel('addon',false);
+  assert.equal((await (await start('addon')).result).error,'upstream403');
+  assert.equal(direct.mock.callCount(),1);
+});
+
+test('direct stream lookup rejects opaque, HTML and oversized browser responses',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response('denied',{status:403}));
+  for(const [type,body,error] of [['opaque',Response.json({}),'direct'],['cors',new Response('html'),'direct'],
+    ['cors',Response.json('x'.repeat(2097152)),'limit']]){
+    const {run,call,running}=await pool(async()=>Object.defineProperty(body,'type',{value:type}));
+    async function lookup(){
+      const outcome=run('video','streams');
+      await [...running][0].onmessage({data:{type:'get',url:target}});
+      return outcome;
+    }
+    const first=await lookup();
+    assert.equal((await call('allowDirect',{id:'video',host:first.directHost})).value,true);
+    assert.deepEqual(await lookup(),{error});
+  }
 });

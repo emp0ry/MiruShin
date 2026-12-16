@@ -108,7 +108,12 @@ export async function run(module, command, get) {
     evaluate('(async function(){ const module={exports:{}};const exports=module.exports,global=globalThis;\n'+
       source+'\n;const fn=('+methods.join(' || ')+');return fn ? fn.apply(module.exports,'+
       JSON.stringify(args)+') : '+absent+';})().then(__finish,__failure)');
-    for(let i=0;i<=12;i++){
+    // Several voices can share one playlist. Reuse successful GETs only
+    // inside a single stream resolution, with separate CPU and I/O bounds.
+    const cache=new Map();
+    let requests=0, cachedBytes=0;
+    const steps=action==='streams'?48:12;
+    for(let i=0;i<=steps;i++){
       const jobs=rt.executePendingJobs(8192);
       if (jobs.error) {jobs.error.dispose();throw Error('module');}
       if (rt.hasPendingJob()) throw Error('limit');
@@ -117,11 +122,22 @@ export async function run(module, command, get) {
           data.value==='[]' || (Array.isArray(data.value) && !data.value.length))) throw Error('method');
       if (!data || data.failed) throw Error('module');
       if (data.done) return data.value;
-      if (i===12 || typeof data.url!=='string'||data.url.length>4096||!Number.isSafeInteger(data.id))throw Error('request');
+      if (i===steps || typeof data.url!=='string'||data.url.length>4096||!Number.isSafeInteger(data.id))throw Error('request');
       const url=base ? new URL(data.url,base) : new URL(data.url);
       if (data.method!=='GET' && data.method!=='POST') throw Error('method');
       if (data.method==='POST' && (typeof data.body!=='string'||!data.body||data.body.length>4096)) throw Error('method');
-      const result=await get(url.href,data.method,data.body);
+      const reuse=action==='streams' && data.method==='GET';
+      let result=reuse?cache.get(url.href):undefined;
+      if (!result) {
+        // A stream module may still return the choices it already collected.
+        // Refuse further I/O, but let its optional player loop finish.
+        result=++requests>12 ? {status:429,body:''} : await get(url.href,data.method,data.body);
+        if (reuse && result.status===200 && typeof result.body==='string' &&
+            cachedBytes+result.body.length<=2097152) {
+          cachedBytes+=result.body.length;
+          cache.set(url.href,result);
+        }
+      }
       deadline=Date.now()+850;
       evaluate('__resolve('+data.id+','+JSON.stringify(result)+')');
     }

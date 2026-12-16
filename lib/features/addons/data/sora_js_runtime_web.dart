@@ -22,6 +22,7 @@ class SoraJsRuntime {
     String action,
     List<String> args, [
     bool Function()? shouldCancel,
+    Set<String>? media,
   ]) async {
     void check() {
       if (_allowed?.call(addon.id) != true ||
@@ -51,7 +52,7 @@ class SoraJsRuntime {
       'script': script,
       'base': addon.manifest.baseUrl,
       'search': addon.manifest.searchBaseUrl,
-    });
+    }, media: media);
     check();
     return decodeSoraPayload(result);
   }
@@ -109,14 +110,21 @@ class SoraJsRuntime {
     String? voiceover,
     bool Function()? shouldCancel,
   }) async {
-    final result = await _call(addon, 'streams', [
-      episode.href,
-      if (voiceover != null && voiceover.trim().isNotEmpty) voiceover.trim(),
-    ], shouldCancel);
+    final media = <String>{};
+    final result = await _call(
+      addon,
+      'streams',
+      [
+        episode.href,
+        if (voiceover != null && voiceover.trim().isNotEmpty) voiceover.trim(),
+      ],
+      shouldCancel,
+      media,
+    );
     return SoraResolvedStreams(
       addonId: addon.id,
       episode: episode,
-      candidates: parseSoraWebStreams(result),
+      candidates: parseSoraWebStreams(result, directMedia: media),
       raw: result,
     );
   }

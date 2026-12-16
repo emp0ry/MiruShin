@@ -777,7 +777,7 @@ class _LibraryAddonEpisodePickerState
               child: WatchEpisodeTile(
                 episode: episodeRow(episode),
                 displayTitle: titleFor(season, episode),
-                imageUrl: watchEpisodeImageUrl(
+                imageUrls: watchEpisodeImageUrls(
                   episode: episodeRow(episode),
                   metadata: animeDetails?.forNumber(episode.toDouble()),
                   tmdbMetadata: tmdbDetails?.forNumber(episode.toDouble()),

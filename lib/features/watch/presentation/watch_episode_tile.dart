@@ -24,7 +24,7 @@ class WatchEpisodeTile extends StatelessWidget {
     super.key,
     required this.episode,
     required this.displayTitle,
-    required this.imageUrl,
+    required this.imageUrls,
     required this.isSelected,
     required this.isWatched,
     required this.isContinue,
@@ -40,7 +40,7 @@ class WatchEpisodeTile extends StatelessWidget {
   final DownloadStatus? downloadStatus;
   final SoraEpisode episode;
   final String displayTitle;
-  final String imageUrl;
+  final List<String> imageUrls;
   final bool isSelected;
   final bool isWatched;
   final bool isContinue;
@@ -68,6 +68,22 @@ class WatchEpisodeTile extends StatelessWidget {
     final bool highlight = isSelected || (downloadMode && selectedForDownload);
     final hasBadge = episode.number != 0 && (isWatched || isContinue);
     final compact = MediaQuery.sizeOf(context).width < 520;
+    Widget thumbnail(int index) {
+      if (index >= imageUrls.length) {
+        return _EpisodeThumbFallback(
+          number: episode.number,
+          hasBadge: hasBadge,
+        );
+      }
+      final url = imageUrls[index];
+      return CachedNetworkImage(
+        key: ValueKey((url, index)),
+        imageUrl: url,
+        fit: BoxFit.cover,
+        errorWidget: (context, _, _) => thumbnail(index + 1),
+      );
+    }
+
     return SourceSelectionTile(
       selected: highlight,
       onTap: onTap,
@@ -81,20 +97,7 @@ class WatchEpisodeTile extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  imageUrl.isEmpty
-                      ? _EpisodeThumbFallback(
-                          number: episode.number,
-                          hasBadge: hasBadge,
-                        )
-                      : CachedNetworkImage(
-                          imageUrl: imageUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (context, url, err) =>
-                              _EpisodeThumbFallback(
-                                number: episode.number,
-                                hasBadge: hasBadge,
-                              ),
-                        ),
+                  thumbnail(0),
                   if (hasBadge) WatchEpisodeBadge(isContinue: isContinue),
                   if (showProgressBar)
                     Positioned(
@@ -283,24 +286,26 @@ String _cleanEpisodePrefix(String title) {
       .trim();
 }
 
-String watchEpisodeImageUrl({
+List<String> watchEpisodeImageUrls({
   required SoraEpisode episode,
   required AnimeEpisodeMetadata? metadata,
   required TmdbEpisodeMetadata? tmdbMetadata,
   required MediaItem item,
   required bool allowExternalVisuals,
 }) {
+  final urls = <String>{};
   for (final String image in <String>[
     tmdbMetadata?.imageUrl ?? '',
     if (allowExternalVisuals) metadata?.aniZipImage ?? '',
     if (allowExternalVisuals) metadata?.aniListThumbnail ?? '',
     episode.image,
+    if (allowExternalVisuals) episode.metadataImage,
     if (allowExternalVisuals) item.posterUrl,
   ]) {
     final String trimmed = image.trim();
-    if (trimmed.isNotEmpty) return trimmed;
+    if (trimmed.isNotEmpty) urls.add(trimmed);
   }
-  return '';
+  return urls.toList(growable: false);
 }
 
 ({bool found, int progress}) watchTrackerEpisodeProgress({

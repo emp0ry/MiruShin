@@ -33,6 +33,7 @@ import '../../addons/application/library_addon_identity.dart';
 import '../../addons/application/sora_addons_provider.dart';
 import '../../addons/application/sora_source_providers.dart';
 import '../../addons/application/universal_addons.dart';
+import '../../addons/data/sora_bridge.dart' show soraRequest;
 import '../../addons/domain/sora_models.dart';
 import '../../addons/domain/sora_parsers.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
@@ -676,7 +677,77 @@ class _WatchPageState extends ConsumerState<WatchPage> {
             : 'Stream resolution failed',
       );
     });
-    _scrollToKey(_streamErrorKey);
+    final host = error is SoraAddonException ? error.directHost : null;
+    if (soraWebAvailable &&
+        host != null &&
+        failedSource != null &&
+        failedEpisode != null &&
+        _visibleTab == 1 &&
+        _networkSource == null &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      unawaited(_offerDirectPlayback(failedSource, host));
+    } else {
+      _scrollToKey(_streamErrorKey);
+    }
+  }
+
+  Future<void> _offerDirectPlayback(
+    SoraSearchResult source,
+    String host,
+  ) async {
+    final retry = _retryPendingAdvance;
+    final addon = ref.read(soraAddonsProvider).byId(source.addonId);
+    if (retry == null || addon == null || !addon.enabled) return;
+    final allowed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.play_circle_outline),
+        title: Text(context.t('Connect directly for playback?')),
+        content: Text(
+          context.tf(
+            'The video service declined your Worker request. Let {addon} request video links directly from {host} until you reload this tab? The site will see your IP address. No cookies or pairing key are sent.',
+            {'addon': addon.manifest.sourceName, 'host': host},
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.t('Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.t('Allow in this tab')),
+          ),
+        ],
+      ),
+    );
+    bool current() =>
+        mounted &&
+        _retryPendingAdvance == retry &&
+        _visibleTab == 1 &&
+        _networkSource == null &&
+        _session?.source == source &&
+        ref.read(soraAddonsProvider).byId(source.addonId) == addon &&
+        ref.read(legacyAddonAccessProvider).value?.allows(source.addonId) ==
+            true &&
+        _lastItem != null &&
+        ref.read(metadataContentPolicyProvider).allowsSources(_lastItem!);
+    if (!current()) return;
+    if (allowed == true) {
+      try {
+        final ok = await soraRequest('allowDirect', {
+          'id': source.addonId,
+          'host': host,
+        });
+        if (ok == true && current()) {
+          retry();
+          return;
+        }
+      } on SoraAddonException {
+        // Re-pairing or disabling the module revokes the offer.
+      }
+    }
+    if (current()) _scrollToKey(_streamErrorKey);
   }
 
   void _retryOnlineStreamResolution(
@@ -3466,7 +3537,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                       metadata,
                       tmdbMetadata,
                     ),
-                    imageUrl: watchEpisodeImageUrl(
+                    imageUrls: watchEpisodeImageUrls(
                       episode: episode,
                       metadata: metadata,
                       tmdbMetadata: tmdbMetadata,

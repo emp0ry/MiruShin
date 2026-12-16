@@ -1,5 +1,5 @@
-// The account and addon VMs never receive the pairing key. All Sora document
-// requests, including manifests and scripts, use this one transport.
+// The account and addon VMs never receive the pairing key. Only the browser
+// client can offer a public CORS read after the paired Worker reports a denial.
 (() => {
   const storage = 'mirushin.sora.connection.v1';
   const enc = new TextEncoder();
@@ -8,6 +8,8 @@
   const pending = [];
   const maxActive = 6, maxWaiting = 64;
   const documents = new Set();
+  // Scoped to an enabled module in this tab. Never persisted or passed to QuickJS.
+  const offers = new Map(), approvals = new Map();
   const failure = code => { throw new Error(code); };
   function endpoint(input) {
     const url = new URL(input);
@@ -90,7 +92,53 @@
       return checkedUrl(url,latest.hosts);
     }
   }
-  async function request(conf, url, signal, method='GET', payload, moduleRequest=false) {
+  async function directStreamDocument(conf, destination, signal, stream) {
+    const url = new URL(destination);
+    const host = url.hostname;
+    if (url.search || !stream?.id || signal.aborted) failure('upstream403');
+    const latest = current();
+    if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
+    checkedUrl(destination, latest.hosts);
+    const id = stream.id;
+    if (!approvals.get(id)?.has(host)) {
+      offers.set(id,host);
+      throw Object.assign(new Error('upstream403'), {directHost:host});
+    }
+    // Use only an anonymous CORS response. No addon headers, credentials, redirects
+    // or opaque responses. Keep source URLs inside this operation.
+    let res;
+    try {
+      res = await fetch(destination, {method:'GET',mode:'cors',credentials:'omit',
+        referrerPolicy:'no-referrer',redirect:'error',cache:'no-store',signal});
+    } catch { failure('direct'); }
+    if (!res.ok || res.type!=='cors' || !res.body ||
+        !/^application\/(?:json|[a-z0-9.-]+\+json)(?:;|$)/i.test(res.headers.get('content-type')||'')) {
+      await res.body?.cancel().catch(()=>{});
+      failure('direct');
+    }
+    const reader=res.body.getReader(), decoder=new TextDecoder('utf-8',{fatal:true});
+    let body='', size=0;
+    try {
+      for (;;) {
+        const chunk=await reader.read();
+        if(chunk.done) break;
+        size+=chunk.value.length;
+        if(size>2097152) failure('limit');
+        body+=decoder.decode(chunk.value,{stream:true});
+      }
+      body+=decoder.decode();
+    } finally { await reader.cancel().catch(()=>{}); }
+    let data;
+    try {data=JSON.parse(body);} catch {failure('direct');}
+    // Only media explicitly supplied by this response may drop native-only
+    // User-Agent / Referer hints. Do not trust an arbitrary module's output.
+    for (const value of Object.values(data?.sources || {})) {
+      if (typeof value==='string' && /^https:\/\//.test(value) &&
+          value.length<=4096 && stream.media.size<128) stream.media.add(value);
+    }
+    return {body,status:res.status};
+  }
+  async function request(conf, url, signal, method='GET', payload, moduleRequest=false, stream) {
     if (method!=='GET' && method!=='POST') failure('method');
     if (method==='POST' && (typeof payload!=='string'||!payload||payload.length>4096)) failure('limit');
     const destination=url===null ? null : await checkedTarget(conf,url,signal);
@@ -120,7 +168,12 @@
     if(!response.ok) {
       if(data?.error==='host' && url!==null) checkedUrl(url,[]);
       // A provider denial is distinct from our Worker's pairing/host rules.
-      if (data?.error==='upstream' && data.status===403) failure('upstream403');
+      if (data?.error==='upstream' && data.status===403) {
+        if (response.status===502 && stream && method==='GET' && destination) {
+          return directStreamDocument(conf,destination,signal,stream);
+        }
+        failure('upstream403');
+      }
       // Modules may try an alternative document on 404 or upstream failure.
       // Do not leak upstream error pages, client credentials or policy errors.
       if (moduleRequest && data?.error==='upstream' && Number.isInteger(data.status) &&
@@ -156,6 +209,10 @@
     }
     for (const job of active.values()) {
       if ((!id || job.id===id) && (!searchOnly || job.search)) job.stop('cancel');
+    }
+    if(!searchOnly) {
+      if(id) {offers.delete(id);approvals.delete(id);}
+      else {offers.clear();approvals.clear();}
     }
     if(!id&&!searchOnly) {
       refreshAt=0;
@@ -201,22 +258,36 @@
         const timer=setTimeout(()=>stop('timeout'),remaining);
         active.set(worker,{stop,id:cmd.id,search:cmd.action==='search',timer});
         worker.onerror=()=>stop('sandbox');
+        const stream=cmd.action==='streams'?{id:cmd.id,media:new Set()}:null;
+        const deniedPosts=new Set();
         let calls=0, busy=false, lastFailure=0;
         worker.onmessage=async ({data})=>{
           if (data.type==='done') {
             if (lastFailure && (data.value==null || data.value==='[]' || data.value==='' ||
                 (Array.isArray(data.value) && !data.value.length))) return stop(lastFailure===520?'upstream520':'upstream');
-            return resolve(data.value);
+            return resolve({value:data.value,media:stream?.media.size?[...stream.media]:undefined});
           }
           if (data.type==='error') return stop(data.code==='method'?'method':'module');
-          if (data.type!=='get' || busy || ++calls>12 || typeof data.url!=='string') return stop('module');
+          if (data.type!=='get' || busy || typeof data.url!=='string') return stop('module');
+          if (data.method==='POST' && deniedPosts.has(data.url)) {
+            worker.postMessage({body:'',status:403});
+            return;
+          }
+          if (++calls>12) return stop('module');
           busy=true;
           try {
-            const result=await request(conf,data.url,abort.signal,data.method,data.body,true);
+            const result=await request(conf,data.url,abort.signal,data.method,data.body,true,stream);
             lastFailure=result.status>=400?result.status:0;
             worker.postMessage(result);
           }
-          catch (e) {reject(e);}
+          catch (e) {
+            // A later, optional player must not erase already resolved voices.
+            // The denied request stays denied. Never send its body directly.
+            if (stream?.media.size && data.method==='POST' && e.message==='post') {
+              deniedPosts.add(data.url);
+              worker.postMessage({body:'',status:403});
+            } else reject(e);
+          }
           finally {busy=false;}
         };
         worker.postMessage(cmd);
@@ -230,7 +301,7 @@
     }
   }
   const errors = new Set(['files','fileSize','endpoint','host','pairing','clock','setup','offline','cancel','limit',
-    'network','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
+    'network','direct','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
     cancel,
     status() {
@@ -260,13 +331,22 @@
           }
           case 'disconnect': cancel();localStorage.removeItem(storage);break;
           case 'get': value=(await documentRequest(current(),cmd.url)).body;break;
-          case 'run': value=await run(cmd);break;
+          case 'allowDirect': {
+            if (!cmd.id || !cmd.host || offers.get(cmd.id)!==cmd.host ||
+                !current().hosts.includes(cmd.host)) failure('cancel');
+            offers.delete(cmd.id);
+            if(!approvals.has(cmd.id)) approvals.set(cmd.id,new Set());
+            approvals.get(cmd.id).add(cmd.host);
+            value=true;
+            break;
+          }
+          case 'run': return JSON.stringify(await run(cmd));
           default: failure('module');
         }
         return JSON.stringify({value});
       } catch(e) {
         const error=errors.has(e?.message)?e.message:'network';
-        return JSON.stringify({error,host:error==='host'?e.host:undefined});
+        return JSON.stringify({error,host:error==='host'?e.host:undefined,directHost:error==='upstream403'?e.directHost:undefined});
       }
     },
   });

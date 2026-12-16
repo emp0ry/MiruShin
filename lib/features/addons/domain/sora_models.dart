@@ -1,7 +1,13 @@
 import '../../../shared/models/media_item.dart';
 
 class SoraAddonException implements Exception {
-  const SoraAddonException(this.message, {this.retryWithAnotherTitle = true});
+  const SoraAddonException(
+    this.message, {
+    this.retryWithAnotherTitle = true,
+    this.directHost,
+  });
+
+  final String? directHost;
 
   final bool retryWithAnotherTitle;
 
