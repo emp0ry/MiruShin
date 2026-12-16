@@ -56,6 +56,7 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
     'sandbox' || 'module' => 'This module could not run in Sora Web.',
     'redirect' => 'Use the final HTTPS link without redirects.',
     'type' => 'The source returned an unsupported document type.',
+    'upstream403' => 'The source denied the Worker request (HTTP 403).',
     'upstream520' =>
       'The source returned HTTP 520 to your Worker. Try again later.',
     'upstream' => 'The Worker could not read the source.',
@@ -67,6 +68,7 @@ Future<dynamic> soraRequest(String op, Map<String, dynamic> data) async {
       'host',
       'url',
       'method',
+      'upstream403',
       'upstream520',
       'post',
       'update',

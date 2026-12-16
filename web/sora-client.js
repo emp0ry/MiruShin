@@ -119,6 +119,8 @@
     const data=JSON.parse(text+decoder.decode());
     if(!response.ok) {
       if(data?.error==='host' && url!==null) checkedUrl(url,[]);
+      // A provider denial is distinct from our Worker's pairing/host rules.
+      if (data?.error==='upstream' && data.status===403) failure('upstream403');
       // Modules may try an alternative document on 404 or upstream failure.
       // Do not leak upstream error pages, client credentials or policy errors.
       if (moduleRequest && data?.error==='upstream' && Number.isInteger(data.status) &&
@@ -228,7 +230,7 @@
     }
   }
   const errors = new Set(['files','fileSize','endpoint','host','pairing','clock','setup','offline','cancel','limit',
-    'network','upstream','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
+    'network','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
     cancel,
     status() {

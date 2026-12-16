@@ -38,6 +38,8 @@ import '../../addons/domain/sora_parsers.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../addons/presentation/network_source_row.dart';
+import '../../addons/presentation/sora_browser_fallback_stub.dart'
+    if (dart.library.js_interop) '../../addons/presentation/sora_browser_fallback_web.dart';
 import '../../addons/presentation/sora_message.dart';
 import '../../addons/presentation/source_selection_widgets.dart';
 import '../../addons/presentation/stream_ready_sheet.dart';
@@ -2045,10 +2047,26 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
                     if (session.error != null) ...<Widget>[
                       const SizedBox(height: AppSpacing.lg),
-                      _ErrorBanner(
+                      Column(
                         key: _streamErrorKey,
-                        message: soraMessage(context, session.error!),
-                        onRetry: _retryPendingAdvance,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _ErrorBanner(
+                            message: soraMessage(context, session.error!),
+                            onRetry: _retryPendingAdvance,
+                          ),
+                          if (soraWebAvailable &&
+                              _visibleTab == 1 &&
+                              _networkSource == null &&
+                              session.step == WatchStep.pickEpisode &&
+                              session.source != null &&
+                              session.episode != null)
+                            soraBrowserFallback(
+                              item,
+                              session.source!,
+                              session.episode!,
+                            ),
+                        ],
                       ),
                     ],
                   ],
@@ -4043,7 +4061,7 @@ class _StreamResolvingStatus extends StatelessWidget {
 }
 
 class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({super.key, required this.message, this.onRetry});
+  const _ErrorBanner({required this.message, this.onRetry});
 
   final String message;
   final VoidCallback? onRetry;

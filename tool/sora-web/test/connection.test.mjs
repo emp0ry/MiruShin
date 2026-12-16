@@ -202,3 +202,14 @@ test('stream deadline includes time spent waiting for a VM',async t=>{
   assert.ok(!started.includes('expired'));
   assert.equal(running.size,0);
 });
+
+test('upstream 403 is distinct from Worker policy, without replay or response data',async t=>{
+  const upstream=t.mock.method(globalThis,'fetch',async()=>new Response('private denial',{status:403}));
+  const {run,running,call}=await pool();
+  const result=run('video','streams');
+  await [...running][0].onmessage({data:{type:'get',url:target}});
+  assert.deepEqual(await result,{error:'upstream403'});
+  assert.equal(running.size,0);
+  assert.equal((await call('get',{url:'https://unlisted.example.org/movie'})).error,'host');
+  assert.equal(upstream.mock.callCount(),1);
+});

@@ -40,6 +40,8 @@ Your Worker can see requested URLs and search terms. A module can share title da
 
 Public UTF-8 documents over HTTPS GET are supported, up to 2 MiB per response and 12 requests per operation. Native modules that require cookies, custom headers, interactive challenges, redirects or browser DOM access need changes. Use final URLs. Video travels directly from the source and must satisfy the browser player’s format and CORS requirements. A successful preview verifies document access only.
 
+If a source refuses a Worker request (HTTP 403), you may see **Open player** or **Open title page** below the episode list. The module must provide a supported HTTPS link on an approved host. The button opens the site directly in a sandboxed frame. If the site limits embedding, use **Open in new tab**. On a title page, select the episode yourself. The site sees your IP address. MiruShin does not track playback progress there.
+
 **Connection failed** — check the address, matching secret, device clock and at least one valid allowed domain. The root URL is intentionally unavailable. Use the in-app connection test.
 
 **Disconnect or rotate** — **Disconnect** clears the browser connection and retains installed modules. Other devices need the same address and key entered manually. If the key is lost, generate a new one in the app, close the deployment tab, change the existing Worker secret and reconnect each browser. Delete the Worker in Cloudflare to remove the deployment.
