@@ -550,6 +550,9 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
       }
     });
 
+// These two dependent providers describe one playback attempt. Retrying at
+// either layer hides errors from the picker and multiplies auto-next retries.
+// The picker and the auto-next coordinator already own explicit retries.
 final soraStreamResolveProvider =
     FutureProvider.family<SoraResolvedStreams, SoraStreamRequest>((
       Ref ref,
@@ -572,7 +575,7 @@ final soraStreamResolveProvider =
             episode: request.episode,
             voiceover: request.voiceover,
           );
-    });
+    }, retry: (_, _) => null);
 
 final soraStreamBundleProvider =
     FutureProvider.family<NormalizedStreamBundle, SoraStreamRequest>((
@@ -634,7 +637,7 @@ final soraStreamBundleProvider =
         );
       }
       return bundle;
-    });
+    }, retry: (_, _) => null);
 
 final soraEpisodeProgressProvider =
     NotifierProvider<SoraEpisodeProgressController, Set<String>>(

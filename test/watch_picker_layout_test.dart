@@ -9,6 +9,7 @@ import 'package:mirushin/features/addons/application/sora_source_providers.dart'
 import 'package:mirushin/features/addons/data/sora_addon_store.dart';
 import 'package:mirushin/features/addons/data/sora_js_runtime.dart';
 import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/presentation/stream_ready_sheet.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/library/application/episode_progress_provider.dart';
@@ -77,6 +78,38 @@ class _InstalledAddon extends SoraAddonsController {
 
 class _EpisodeRuntime extends SoraJsRuntime {
   _EpisodeRuntime() : super(store: SoraAddonStore());
+
+  int streamCalls = 0;
+
+  @override
+  Future<SoraResolvedStreams> extractStreams({
+    required SoraInstalledAddon addon,
+    required SoraEpisode episode,
+    String? voiceover,
+    bool Function()? shouldCancel,
+  }) async {
+    streamCalls++;
+    if (streamCalls == 1) {
+      throw const SoraAddonException('The Worker could not read the source.');
+    }
+    return SoraResolvedStreams(
+      addonId: addon.id,
+      episode: episode,
+      candidates: streamCalls == 2
+          ? const []
+          : const [
+              SoraStreamCandidate(
+                title: 'Server A',
+                url: 'https://example.org/a',
+              ),
+              SoraStreamCandidate(
+                title: 'Server B',
+                url: 'https://example.org/b',
+              ),
+            ],
+      raw: null,
+    );
+  }
 
   @override
   Future<List<SoraEpisode>> extractEpisodes({
@@ -161,6 +194,7 @@ void main() {
         updatedAt: DateTime.utc(2026),
         completed: true,
       );
+      final runtime = _EpisodeRuntime();
       final theme = EditorialTheme.fromLegacy(AppTheme.dark());
       await tester.pumpWidget(
         ProviderScope(
@@ -175,7 +209,7 @@ void main() {
             streamSelectionPreferenceStoreProvider.overrideWithValue(
               _Preferences(),
             ),
-            soraJsRuntimeProvider.overrideWith((ref) => _EpisodeRuntime()),
+            soraJsRuntimeProvider.overrideWith((ref) => runtime),
             soraSourceSearchProvider.overrideWith(
               (ref, request) async => const SoraSourceSearchBundle(
                 variants: [],
@@ -265,6 +299,45 @@ void main() {
         DefaultTextStyle.of(tester.element(continueLabel)).style.fontWeight,
         FontWeight.bold,
       );
+      // Neither a rejected request nor an empty response should trigger
+      // automatic retries or leave the picker in its resolving state.
+      await tester.tap(continueLabel);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(runtime.streamCalls, 1);
+      expect(find.text('Resolving stream…'), findsNothing);
+      expect(
+        find.text('The Worker could not read the source.'),
+        findsOneWidget,
+      );
+      final retry = find.text('Retry');
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      await tester.tap(retry);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(runtime.streamCalls, 2);
+      expect(find.text('Resolving stream…'), findsNothing);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(
+        find.text('Demo Source did not return any playable streams.'),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 45));
+      expect(runtime.streamCalls, 2);
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      await tester.tap(retry);
+      await tester.pumpAndSettle(
+        const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate,
+        const Duration(seconds: 3),
+      );
+      expect(runtime.streamCalls, 3);
+      expect(find.text('Resolving stream…'), findsNothing);
+      expect(find.byType(StreamReadySheet), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

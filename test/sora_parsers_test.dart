@@ -3,6 +3,44 @@ import 'package:mirushin/features/addons/domain/sora_models.dart';
 import 'package:mirushin/features/addons/domain/sora_parsers.dart';
 
 void main() {
+  group('Sora Web video', () {
+    const insecure = {'streamUrl': 'http://example.org/video'};
+    const headers = {
+      'streamUrl': 'https://example.org/stream',
+      'headers': {'Referer': 'https://example.org/'},
+    };
+    const valid = {'streamUrl': 'https://example.org/watch.m3u8'};
+    test('retains only compatible links in a mixed response', () {
+      final streams = parseSoraWebStreams([headers, insecure, valid]);
+      expect(streams.single.url, valid['streamUrl']);
+    });
+
+    for (final (payload, reason) in [
+      ([insecure], 'HTTP video'),
+      ([headers], 'custom video headers'),
+      ([], 'No playable video'),
+      (
+        [
+          {'streamUrl': 'https://user@example.org/watch'},
+        ],
+        'No playable video',
+      ),
+    ]) {
+      test('explains $reason without exposing the URL for $payload', () {
+        expect(
+          () => parseSoraWebStreams(payload),
+          throwsA(
+            isA<SoraAddonException>().having(
+              (e) => e.message,
+              'message',
+              allOf(contains(reason), isNot(contains('example.org'))),
+            ),
+          ),
+        );
+      });
+    }
+  });
+
   test('search parser handles stringified JSON and scores title matches', () {
     final List<SoraSearchResult> results = parseSoraSearchResults(
       payload:

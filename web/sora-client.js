@@ -145,9 +145,10 @@
   }
   function cancel(id,searchOnly=false) {
     for (let i=pending.length-1;i>=0;i--) {
-      const {cmd,reject}=pending[i];
+      const {cmd,reject,queueTimer}=pending[i];
       if ((!id || cmd.id===id) && (!searchOnly || cmd.action==='search')) {
         pending.splice(i,1);
+        clearTimeout(queueTimer);
         reject(new Error('cancel'));
       }
     }
@@ -159,28 +160,43 @@
       for(const doc of documents) doc.abort();
     }
   }
-  // Keep a bounded FIFO. Queued searches have no VM, timer or copy of the key.
+  // Searches get their full budget once a slot opens. For playback, the same
+  // 30-second budget covers both the queue and the running VM.
+  const jobTimeout=30000;
   function pump() {
     while (pending.length && active.size<maxActive) {
-      const {cmd,resolve,reject}=pending.shift();
-      execute(cmd).then(resolve,reject);
+      const {cmd,resolve,reject,queueTimer,deadline}=pending.shift();
+      clearTimeout(queueTimer);
+      const remaining=deadline===undefined?jobTimeout:deadline-Date.now();
+      if (remaining<=0) reject(new Error('timeout'));
+      else execute(cmd,remaining).then(resolve,reject);
     }
   }
   function run(cmd) {
     if (pending.length>=maxWaiting) failure('busy');
     return new Promise((resolve,reject)=>{
-      pending.push({cmd,resolve,reject});
+      const job={cmd,resolve,reject};
+      if (cmd.action==='streams' && active.size>=maxActive) {
+        job.deadline=Date.now()+jobTimeout;
+        job.queueTimer=setTimeout(()=>{
+          const index=pending.indexOf(job);
+          if (index<0) return;
+          pending.splice(index,1);
+          reject(new Error('timeout'));
+        },jobTimeout);
+      }
+      pending.push(job);
       pump();
     });
   }
-  async function execute(cmd) {
+  async function execute(cmd,remaining) {
     const conf=current();
     const worker=new Worker(new URL('sora/sandbox.js',document.baseURI),{type:'module'});
     const abort=new AbortController();
     try {
       return await new Promise((resolve,reject)=>{
         const stop=code=>reject(new Error(code));
-        const timer=setTimeout(()=>stop('timeout'),30000);
+        const timer=setTimeout(()=>stop('timeout'),remaining);
         active.set(worker,{stop,id:cmd.id,search:cmd.action==='search',timer});
         worker.onerror=()=>stop('sandbox');
         let calls=0, busy=false, lastFailure=0;

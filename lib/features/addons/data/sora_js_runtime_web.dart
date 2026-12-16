@@ -113,18 +113,10 @@ class SoraJsRuntime {
       episode.href,
       if (voiceover != null && voiceover.trim().isNotEmpty) voiceover.trim(),
     ], shouldCancel);
-    final candidates = parseSoraStreamCandidates(result).where((c) {
-      final uri = Uri.tryParse(c.url);
-      return uri != null &&
-          uri.scheme == 'https' &&
-          uri.host.isNotEmpty &&
-          uri.userInfo.isEmpty &&
-          c.headers.isEmpty;
-    }).toList();
     return SoraResolvedStreams(
       addonId: addon.id,
       episode: episode,
-      candidates: candidates,
+      candidates: parseSoraWebStreams(result),
       raw: result,
     );
   }

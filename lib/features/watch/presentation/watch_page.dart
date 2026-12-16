@@ -209,6 +209,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   final GlobalKey _sourceKey = GlobalKey();
   final GlobalKey _episodeKey = GlobalKey();
   final GlobalKey _streamKey = GlobalKey();
+  final GlobalKey _streamErrorKey = GlobalKey();
   int _visibleTab = 0; // 0 = Find Sources, 1 = Choose Episode
   SoraEpisode? _continueEpisode;
   ({int episode, VoidCallback play})? _networkContinue;
@@ -571,7 +572,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   ) async {
     final MediaItem? item = _lastItem;
     if (item != null) {
-      await _ensureStreamPreferenceLoaded(item);
+      // An optional preference read must not hold a playable URL indefinitely.
+      await _ensureStreamPreferenceLoaded(
+        item,
+      ).timeout(const Duration(seconds: 1), onTimeout: () {});
     }
     if (!mounted ||
         _session?.isResolving != true ||
@@ -665,9 +669,12 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         // watch page instead of being dropped to the episode picker.
         step: wasAutoNext ? WatchStep.streamReady : WatchStep.pickEpisode,
         isResolving: false,
-        error: error.toString(),
+        error: error is SoraAddonException
+            ? error.message
+            : 'Stream resolution failed',
       );
     });
+    _scrollToKey(_streamErrorKey);
   }
 
   void _retryOnlineStreamResolution(
@@ -2039,7 +2046,8 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                     if (session.error != null) ...<Widget>[
                       const SizedBox(height: AppSpacing.lg),
                       _ErrorBanner(
-                        message: session.error!,
+                        key: _streamErrorKey,
+                        message: soraMessage(context, session.error!),
                         onRetry: _retryPendingAdvance,
                       ),
                     ],
@@ -3968,7 +3976,10 @@ class _StreamResolvingSection extends ConsumerWidget {
       soraStreamBundleProvider(request),
     );
 
+    // A refresh carries the previous error/value until the new attempt ends.
+    // Consuming it here would complete Retry with the stale result.
     bundleAsync.whenOrNull(
+      skipLoadingOnRefresh: false,
       data: (NormalizedStreamBundle bundle) {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => onResolved(requestKey, bundle),
@@ -4032,7 +4043,7 @@ class _StreamResolvingStatus extends StatelessWidget {
 }
 
 class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({required this.message, this.onRetry});
+  const _ErrorBanner({super.key, required this.message, this.onRetry});
 
   final String message;
   final VoidCallback? onRetry;

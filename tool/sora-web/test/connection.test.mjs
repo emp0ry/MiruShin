@@ -18,7 +18,7 @@ function browser(network,Worker) {
     runInNewContext(client,{
       window,Worker,document:{baseURI:"https://mirushin.emp0ry.com/app/"},localStorage:{
         getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k),
-      },URL,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
+      },URL,Date,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
     });
     const call=async (op,cmd={})=>JSON.parse(await window.miruSora.call(op,JSON.stringify(cmd)));
     return {call,cancel:window.miruSora.cancel,status:()=>window.miruSora.status()};
@@ -177,4 +177,28 @@ test('stale host list refreshes once for concurrent searches and POST is owner-a
   assert.deepEqual(await Promise.all([run(),run()]),[{value:'ok'},{value:'ok'}]);
   assert.equal(network.mock.callCount(),2);
   assert.equal(pings,2);
+});
+
+test('stream deadline includes time spent waiting for a VM',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.now()});
+  const {run,running,started,cancel}=await pool();
+  const batch=Array.from({length:6},(_,i)=>run(i));
+  const stream=run('episode','streams');
+  t.mock.timers.tick(20000);
+  [...running][0].finish();
+  await batch[0];
+  assert.equal(started.at(-1),'episode');
+  t.mock.timers.tick(10000);
+  assert.equal((await stream).error,'timeout');
+  await Promise.all(batch);
+  assert.equal(running.size,0);
+
+  const backlog=Array.from({length:12},(_,i)=>run(i));
+  const expired=run('expired','streams');
+  t.mock.timers.tick(30000);
+  assert.equal((await expired).error,'timeout');
+  cancel('',true);
+  await Promise.all(backlog);
+  assert.ok(!started.includes('expired'));
+  assert.equal(running.size,0);
 });

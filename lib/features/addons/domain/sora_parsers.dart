@@ -200,6 +200,39 @@ List<SoraStreamCandidate> parseSoraStreamCandidates(Object? payload) {
       .toList(growable: false);
 }
 
+/// The browser can play direct HTTPS URLs without addon-supplied headers.
+/// Explain why all options were rejected without exposing the original URLs.
+List<SoraStreamCandidate> parseSoraWebStreams(Object? payload) {
+  final playable = <SoraStreamCandidate>[];
+  var requiresHeaders = false;
+  var insecure = false;
+  for (final candidate in parseSoraStreamCandidates(payload)) {
+    final uri = Uri.tryParse(candidate.url);
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) continue;
+    if (uri.scheme == 'http') insecure = true;
+    if (uri.scheme != 'https') continue;
+    if (candidate.headers.isNotEmpty) {
+      requiresHeaders = true;
+      continue;
+    }
+    playable.add(candidate);
+  }
+  if (playable.isNotEmpty) return playable;
+  if (requiresHeaders) {
+    throw const SoraAddonException(
+      'This source requires custom video headers. Choose another source or use the desktop app.',
+    );
+  }
+  if (insecure) {
+    throw const SoraAddonException(
+      'This source only offers HTTP video. Choose a source with HTTPS video.',
+    );
+  }
+  throw const SoraAddonException(
+    'No playable video was found. Try another source.',
+  );
+}
+
 NormalizedStreamBundle parseSoraStreamBundle(
   SoraResolvedStreams streams, {
   String streamType = '',
