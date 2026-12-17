@@ -4,5 +4,6 @@ ImageProvider? softwarePoster(
   String url,
   int? width,
   int? height,
-  BoxFit fit,
-) => null;
+  BoxFit fit, {
+  bool thumbnail = false,
+}) => null;

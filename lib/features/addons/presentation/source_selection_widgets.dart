@@ -306,12 +306,14 @@ class SourceArtworkWindow extends StatefulWidget {
 
 class _SourceArtworkWindowState extends State<SourceArtworkWindow> {
   ScrollNotificationObserverState? _observer;
+  ScrollableState? _scrollable;
   bool _visible = false;
   bool _scheduled = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _scrollable = Scrollable.maybeOf(context);
     final observer = ScrollNotificationObserver.maybeOf(context);
     if (observer != _observer) {
       _observer?.removeListener(_schedule);
@@ -329,6 +331,13 @@ class _SourceArtworkWindowState extends State<SourceArtworkWindow> {
 
   void _schedule([ScrollNotification? notification]) {
     if (_scheduled || _observer == null) return;
+    // Avoid mounting and disposing rows on every frame of a fling. The
+    // observer also sends a final event when scrolling settles.
+    if (notification != null &&
+        notification is! ScrollEndNotification &&
+        _scrollable?.position.isScrollingNotifier.value == true) {
+      return;
+    }
     _scheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
@@ -359,7 +368,7 @@ class AddonLogo extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox.square(
     dimension: 28,
     child: _sourceArtwork(
-      AddonIcon(url: url, size: 28, name: name, round: true),
+      AddonIcon(url: url, size: 28, name: name, round: true, sourceRow: true),
     ),
   );
 }
@@ -406,7 +415,11 @@ class SourceResultTile extends StatelessWidget {
                     width: narrow ? 60 : 72,
                     height: narrow ? 42 : 48,
                     child: _sourceArtwork(
-                      addonArtwork(image, _ThumbnailFallback(title: title)),
+                      addonArtwork(
+                        image,
+                        _ThumbnailFallback(title: title),
+                        sourceRow: true,
+                      ),
                     ),
                   ),
                 ),

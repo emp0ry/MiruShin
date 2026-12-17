@@ -1,8 +1,44 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/features/addons/presentation/addon_artwork.dart';
 import 'package:mirushin/features/addons/presentation/source_selection_widgets.dart';
 
 void main() {
+  test(
+    'iOS source rows use canvas thumbnails without changing other artwork',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      const url = 'https://artwork.example.org/cover.png';
+      const fallback = SizedBox.shrink();
+      for (final size in <double?>[null, 28]) {
+        final tile =
+            addonArtwork(url, fallback, sourceRow: true, size: size) as Image;
+        expect(tile.image, isNot(isA<NetworkImage>()));
+        final key = await tile.image.obtainKey(ImageConfiguration.empty);
+        expect(key, (
+          url: url,
+          width: size == null ? 216 : 84,
+          height: size == null ? 144 : 84,
+          fit: BoxFit.cover,
+          thumbnail: true,
+        ));
+      }
+      expect(
+        addonArtwork('http://artwork.example.org/x', fallback, sourceRow: true),
+        same(fallback),
+      );
+      expect((addonArtwork(url, fallback) as Image).image, isA<NetworkImage>());
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      expect(
+        (addonArtwork(url, fallback, sourceRow: true) as Image).image,
+        isA<NetworkImage>(),
+      );
+    },
+    skip: !kIsWeb,
+  );
+
   testWidgets('Find Sources keeps rows but releases distant artwork', (
     tester,
   ) async {

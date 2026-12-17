@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_radius.dart';
+import '../../../core/widgets/software_poster_stub.dart'
+    if (dart.library.js_interop) '../../../core/widgets/software_poster_web.dart';
 import '../protocol/addon_urls.dart';
 
 /// Display only public HTTPS icons. Never use a configured manifest's query
@@ -27,7 +29,12 @@ String webAddonIconUrl(Object? value, {String? manifestUrl}) {
 
 // Addon hosts often allow displaying a cover but not reading its bytes.
 // Use one browser image request without a preliminary cross-origin fetch.
-Widget addonArtwork(String url, Widget fallback, {double? size}) {
+Widget addonArtwork(
+  String url,
+  Widget fallback, {
+  double? size,
+  bool sourceRow = false,
+}) {
   if (url.trim().isEmpty) return fallback;
   if (kIsWeb) {
     final uri = Uri.tryParse(url);
@@ -36,6 +43,23 @@ Widget addonArtwork(String url, Widget fallback, {double? size}) {
         uri.host.isEmpty ||
         uri.userInfo.isNotEmpty) {
       return fallback;
+    }
+    // HTML platform views between Flutter tiles force extra full-screen
+    // surfaces in WebKit. Draw bounded pixels in the existing canvas instead.
+    if (sourceRow && defaultTargetPlatform == TargetPlatform.iOS) {
+      final iconPixels = size == null ? null : (size * 3).ceil();
+      return Image(
+        image: softwarePoster(
+          url,
+          iconPixels ?? 216,
+          iconPixels ?? 144,
+          BoxFit.cover,
+          thumbnail: true,
+        )!,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.low,
+        errorBuilder: (context, error, stack) => fallback,
+      );
     }
     return Image.network(
       url,
@@ -64,6 +88,7 @@ class AddonIcon extends StatelessWidget {
     this.name = '',
     this.manifestUrl,
     this.round = false,
+    this.sourceRow = false,
   });
 
   final String url;
@@ -71,6 +96,7 @@ class AddonIcon extends StatelessWidget {
   final String name;
   final String? manifestUrl;
   final bool round;
+  final bool sourceRow;
 
   @override
   Widget build(BuildContext context) {
@@ -95,6 +121,7 @@ class AddonIcon extends StatelessWidget {
       kIsWeb ? webAddonIconUrl(url, manifestUrl: manifestUrl) : url,
       fallback,
       size: size,
+      sourceRow: sourceRow,
     );
     return SizedBox.square(
       dimension: size,
