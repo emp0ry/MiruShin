@@ -199,3 +199,35 @@ test('browser quota and broken snapshots do not expose provider errors',async t=
     assert.deepEqual(await (await worker.fetch(req(),conf)).json(),{error});
   }
 });
+
+test('reader uses only configured paths, sites and bounded raster images',async t=>{
+  const site='https://api.example.org';
+  const rules={documents:{'api.example.org':{path:'/books',sites:['1','3']}},
+    images:{'api.example.org':{path:'/pages/'}}};
+  const config={...env,READER_RULES:JSON.stringify(rules)};
+  const read=(path,action='image',conf=config)=>worker.fetch(make({action,url:site+path}),conf);
+  const upstream=t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    assert.equal(opts.redirect,'manual');
+    if(opts.headers.Accept.startsWith('image/') || url.includes('/books')) assert.equal(opts.headers.Referer,origin+'/');
+    if(url.includes('/books')) {
+      assert.equal(opts.headers['Site-Id'],'3');
+      return Response.json({chapters:[]});
+    }
+    return new Response(new Uint8Array([1,2,3]),{headers:{'content-type':'image/png','set-cookie':'bad=1'}});
+  });
+  assert.equal((await read('/pages/a.jpg','image',env)).status,403);
+  for(const path of ['/other','/pages-other/test','/pages/../x']){
+    assert.equal((await read(path)).status,403);
+  }
+  assert.equal(upstream.mock.callCount(),0);
+  assert.equal((await read('/books/a?site_id%5B%5D=3','get')).status,200);
+  const ok=await read('/pages/1');
+  assert.equal(ok.headers.get('Content-Type'),'image/png');
+  assert.equal(ok.headers.get('Set-Cookie'),null);
+  assert.deepEqual([...new Uint8Array(await ok.arrayBuffer())],[1,2,3]);
+  assert.equal((await read('/pages/1','get')).status,415);
+  upstream.mock.mockImplementation(async()=>new Response('<svg/>',{headers:{'content-type':'image/svg+xml'}}));
+  assert.equal((await read('/pages/1')).status,415);
+  upstream.mock.mockImplementation(async()=>new Response('a',{headers:{'content-type':'image/jpeg','content-length':'13000000'}}));
+  assert.equal((await read('/pages/1')).status,413);
+});

@@ -30,6 +30,7 @@ import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
+import '../../metadata/application/metadata_content_policy.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/legacy_addon_access.dart';
@@ -45,6 +46,7 @@ import 'addon_artwork.dart';
 import 'addon_catalog_page.dart';
 import 'legacy_warning.dart';
 import 'sora_message.dart';
+import 'sora_reader_page.dart';
 import 'sora_web_setup.dart';
 
 class AddonsPage extends ConsumerStatefulWidget {
@@ -107,11 +109,18 @@ class _InstalledAddon {
   }
 
   Set<String> get types =>
-      network?.supportedTypes ?? legacyVideoTypes(legacy!.manifest);
+      network?.supportedTypes ??
+      {
+        ...legacyVideoTypes(legacy!.manifest),
+        ...legacyReadingTypes(legacy!.manifest),
+      };
   Set<AddonCapability> get capabilities =>
       network?.supportedCapabilities ??
       {
-        if (types.isNotEmpty) AddonCapability.video,
+        if (legacyVideoTypes(legacy!.manifest).isNotEmpty)
+          AddonCapability.video,
+        if (legacyReadingTypes(legacy!.manifest).isNotEmpty)
+          AddonCapability.reading,
         if (legacy!.manifest.softsub) AddonCapability.subtitles,
       };
 }
@@ -447,7 +456,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                   _filter(
                     'Media type',
                     _type,
-                    [...addonVideoTypes, ...addonComicTypes],
+                    [...addonVideoTypes, ...addonComicTypes, 'novel'],
                     addonMediaTypeLabel,
                     (value) => setState(() => _type = value),
                   ),
@@ -556,6 +565,13 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
     final network = entry.network;
     final legacyUnavailable =
         entry.legacy != null && access?.allows(entry.legacy!.id) != true;
+    final allowReading =
+        entry.legacy != null &&
+        !legacyUnavailable &&
+        canBrowseSoraReader(
+          entry.legacy!,
+          ref.watch(metadataContentPolicyProvider),
+        );
     final status = legacyUnavailable
         ? context.t('Legacy Engine authorization required')
         : _status[entry.id] ?? entry.legacy?.lastError;
@@ -666,6 +682,11 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                           ),
                         );
                       }),
+                    if (allowReading)
+                      _menu(
+                        'Browse',
+                        () => openSoraReader(context, entry.legacy!),
+                      ),
                     if (network?.manifest.configurable == true)
                       _menu('Configure', () => _openAddonConfig(network!)),
                     if (network != null)

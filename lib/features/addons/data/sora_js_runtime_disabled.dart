@@ -23,6 +23,12 @@ class SoraJsRuntime {
     bool Function()? shouldCancel,
   }) async => throw _unavailable;
 
+  Future<Object?> readResource(
+    SoraInstalledAddon addon,
+    String href, {
+    required bool pages,
+  }) => throw _unavailable;
+
   Future<SoraSourceDetails> extractDetails({
     required SoraInstalledAddon addon,
     required SoraSearchResult result,

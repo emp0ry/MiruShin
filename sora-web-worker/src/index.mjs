@@ -72,6 +72,49 @@ async function renderedResponse(env, plan) {
   return reply({status:200, body, rendered:plan.kind});
 }
 
+// Exact owner-approved hosts and paths. Modules never supply request headers.
+function readerHeaders(raw, url, image) {
+  if (!raw) return;
+  let rules;
+  try { rules=JSON.parse(raw); } catch { return; }
+  const group=image ? rules?.images : rules?.documents;
+  if (!group || !Object.hasOwn(group,url.hostname)) return;
+  const rule=group[url.hostname];
+  if (!rule || typeof rule.path!=='string' || !rule.path.startsWith('/') ||
+      !(url.pathname===rule.path || url.pathname.startsWith(rule.path.replace(/\/?$/, '/')))) return;
+  const result={Referer:origin+'/'};
+  if (image) return result;
+  if (Array.isArray(rule.sites)) {
+    const ids=url.searchParams.getAll('site_id[]');
+    if (ids.length!==1 || !/^\d{1,3}$/.test(ids[0]) || !rule.sites.includes(ids[0])) return;
+    result['Site-Id']=ids[0];
+  }
+  return result;
+}
+
+async function readerImage(upstream) {
+  const mime=(upstream.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+  const limit=12*1024*1024;
+  if (!upstream.body || !/^image\/(?:jpeg|png|gif|webp|avif)$/.test(mime)) {
+    await upstream.body?.cancel();
+    return fail('type',415);
+  }
+  const reader=upstream.body.getReader(), chunks=[];
+  let size=0;
+  try {
+    if(Number(upstream.headers.get('content-length'))>limit) return fail('limit',413);
+    for (;;) {
+      const {value,done}=await reader.read();
+      if(done) break;
+      size+=value.byteLength;
+      if(size>limit) return fail('limit',413);
+      chunks.push(value);
+    }
+    if(!size) return fail('type',415);
+    return new Response(new Blob(chunks), {headers:{...headers,'Content-Type':mime}});
+  } finally {await reader.cancel().catch(()=>{});}
+}
+
 async function handle(request, env) {
   const here = new URL(request.url);
   if (here.pathname !== path || here.search) return fail('route', 404);
@@ -101,11 +144,14 @@ async function handle(request, env) {
     const proof = hex(await crypto.subtle.sign('HMAC',key,utf8.encode('paired\n' + signature)));
     return reply({version:1,proof,hosts:[...hosts].filter(h=>permitted(h,hosts))});
   }
-  if (!['get','post'].includes(data.action) || typeof data.url !== 'string' || data.url.length > 4096) return fail('format',400);
+  if (!['get','post','image'].includes(data.action) || typeof data.url !== 'string' || data.url.length > 4096) return fail('format',400);
   let url;
   try { url = new URL(data.url); } catch { return fail('url',400); }
   if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash ||
       !permitted(url.hostname,hosts)) return fail('host',403);
+  const image=data.action==='image';
+  const reader=data.action==='post'?undefined:readerHeaders(env.READER_RULES,url,image);
+  if (image && !reader) return fail('host',403);
   const post = data.action==='post' ? await catalogPost(env.POST_RULES,url.href,data.body) : null;
   if (data.action==='post' && !post) return fail('post',403);
   // Never forward client headers, credentials or redirects. Restrict responses
@@ -116,10 +162,11 @@ async function handle(request, env) {
     const upstream = await fetch(url.href,{
       method:post?'POST':'GET', redirect:'manual', signal:controller.signal,
       ...(post ? {body:post.body} : {}),
-      headers:{...(post ? {'Content-Type':post.type} : {}),Accept:'application/json, text/html, text/plain, application/javascript, application/xml'},
+      headers:{...reader,...(post ? {'Content-Type':post.type} : {}),
+        Accept:image?'image/jpeg,image/png,image/webp,image/gif,image/avif':'application/json, text/html, text/plain, application/javascript, application/xml'},
     });
     if (upstream.status >= 300 && upstream.status < 400) return fail('redirect',422);
-    if (upstream.status === 520) {
+    if (!image && upstream.status === 520) {
       const plan = renderPlan(env, url, post, data.title);
       if (plan) {
         await upstream.body?.cancel();
@@ -127,6 +174,7 @@ async function handle(request, env) {
       }
     }
     if (!upstream.ok) return reply({error:'upstream',status:upstream.status},502);
+    if (image) return await readerImage(upstream);
     const type = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (!/^(?:text\/(?:plain|html|javascript|xml|json)|application\/(?:json|javascript|xml|[a-z0-9.-]+\+json))$/.test(type)) {
       return fail('type',415);

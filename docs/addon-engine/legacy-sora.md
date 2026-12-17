@@ -1,0 +1,52 @@
+# Legacy Sora readers
+
+**English** · [Русский](legacy-sora.ru.md) · [日本語](legacy-sora.ja.md)
+
+Enable the Legacy engine and approve the individual addon. Choose **Addons → ⋯ → Browse**, or open a manga and choose **Read → source**. The second route submits the title to the selected addon. Edit the query to search in another language. **Continue reading** in the chapter list resumes the last rendered page for this addon and title on this device. This reader does not update tracker progress or download chapters.
+
+## Manifest and script
+
+Declare `manga`, `manhwa`, `manhua`, `comic` or `novel` in `type`. Combine tokens with `/`. Generic video types do not enable reading. A mixed addon can also provide the usual video functions `extractDetails`, `extractEpisodes` and `extractStreamUrl`. Pair a UTF-8 manifest with its script. Replace the example hosts and serve public HTTPS URLs.
+
+```json
+{
+  "sourceName": "Example Reader",
+  "author": {"name": "Example"},
+  "version": "1.0.0",
+  "type": "manga/manhwa/manhua",
+  "baseUrl": "https://api.example.org/api/manga",
+  "pageHosts": ["img.example.org"],
+  "scriptUrl": "reader.js",
+  "asyncJS": true
+}
+```
+
+```js
+async function searchResults(query) {
+  if (!query.trim()) return []
+  return [{title: "Demo", href: "book-7", classification: "general"}]
+}
+async function extractChapters(title) {
+  return [{number: "0.5", title: "Prologue", href: title + "/intro"}]
+}
+async function extractPages(chapter) {
+  return {pages: ["https://img.example.org/manga/" + chapter + "/01.jpg"]}
+}
+```
+
+Return objects or JSON strings. Use `await fetchv2(url)` and `await response.json()` to load public data. Return chapters in reading order. Use unique stable `href` strings for each translation, even for identical chapter numbers. MiruShin passes them back unchanged. Declare `classification` on the manifest or individual records when known. Device and distribution restrictions still apply.
+
+Return up to 5,000 chapters. A chapter contains 1–500 HTTPS images on the base host or up to 20 exact `pageHosts` (JPEG, PNG, WebP, GIF or AVIF, at most 12 MiB each). Use `readingDirection: "rtl"` for right-to-left paging. For novels return `{"paragraphs":["First paragraph.","Next paragraph."]}` instead of `pages`. Supply plain text only, up to 5,000 nonempty paragraphs, 64,000 characters each and 500,000 total.
+
+## Sora Web
+
+Native builds with Legacy support request pages directly. For Web, update the [personal Worker](../../sora-web-worker/README.md), add both exact hosts to `ALLOWED_HOSTS`, and save `READER_RULES` as a JSON text variable. Redeploy and reconnect. The example API expects one `site_id[]` query parameter matching a value in `sites`. Omit `sites` for an API without that header.
+
+```json
+{
+  "documents": {"api.example.org": {"path": "/api/manga", "sites": ["1", "3"]}},
+  "images": {"img.example.org": {"path": "/manga/"}}
+}
+```
+
+The image action requires a signed request and a matching image host and path. Document rules supply a fixed referrer and optional `Site-Id` for matching GETs. Ordinary text GETs still follow `ALLOWED_HOSTS`. Each Web operation allows up to 12 document requests of 2 MiB each. Use final URLs. Never include a pairing key, cookies or login tokens in a module.

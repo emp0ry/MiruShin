@@ -2,6 +2,8 @@
 
 [English](README.md) · [Русский](README.ru.md) · **日本語** · [ドキュメント](../README.ja.md)
 
+[Legacy Sora で読む](legacy-sora.ja.md)
+
 > 機械翻訳を併用しています。[英語の原文](README.md)
 
 MiruShin は Stremio マニフェストを HTTPS でインストールし、アドオンのサーバーから JSON を取得します。同じアドオンが別のパスで MiruShin Extended リソースを提供することもできます。サーバーは開発者の環境でも利用者の環境でも運用でき、利用者が許可した LAN 内のホストにも対応します。Stremio アカウントや公式 Stremio サービスは不要です。

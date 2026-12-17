@@ -63,6 +63,16 @@ Set<String> legacyVideoTypes(SoraAddonManifest manifest) => {
     if (manifest.supportsMediaType(type)) type.name,
 };
 
+// Generic legacy video manifests (all, multi, or an omitted type) must
+// never receive a manga search. Reading is an explicit capability.
+Set<String> legacyReadingTypes(SoraAddonManifest manifest) => {
+  for (final token in manifest.type.toLowerCase().split(RegExp(r'[^a-z]+')))
+    if (addonComicTypes.contains(token) || token == 'novel')
+      token
+    else if (token == 'comic')
+      'manga',
+};
+
 bool isReadingMedia(MediaItem item) =>
     item.type == MediaType.manga ||
     item.externalIds['anilist_type']?.toUpperCase() == 'MANGA' ||
@@ -76,6 +86,7 @@ String addonMediaTypeLabel(String type) => switch (type) {
   'series' || 'tv' || 'channel' => 'TV Series',
   'movie' => 'Movies',
   'manga' => 'Manga',
+  'novel' => 'Novel',
   'manhwa' => 'Manhwa',
   'manhua' => 'Manhua',
   _ => type,

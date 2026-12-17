@@ -73,6 +73,8 @@ function bootstrap(base, search) {
 const actions = {
   search:['searchResults','searchContent','search','searchAnime','searchAnimes','searchResult'],
   details:['extractDetails','getContentData','getDetails','details'],
+  chapters:['extractChapters','getChapters','extractChapterList','getChapterList'],
+  pages:['extractPages','getPages','extractChapterPages'],
   episodes:['extractEpisodes','extractChapters','extractChapterList','getChapters','getChapterList','getEpisodes','episodes'],
   streams:['extractStreamUrl','extractStream','getStreamUrl','streams'],
 };

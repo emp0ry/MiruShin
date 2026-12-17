@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +17,7 @@ class AddonPageReader extends StatefulWidget {
     required this.initialPage,
     required this.onPage,
     this.onFinish,
+    this.asText = false,
     this.autoFinish = false,
     this.prefetch = false,
     this.previousChapter,
@@ -28,6 +31,7 @@ class AddonPageReader extends StatefulWidget {
   final int initialPage;
   final Future<void> Function(int index) onPage;
   final Future<bool> Function(bool automatic)? onFinish;
+  final bool asText;
   final bool autoFinish;
   final bool prefetch;
   final VoidCallback? previousChapter;
@@ -348,6 +352,29 @@ class _AddonPageReaderState extends State<AddonPageReader> {
                       }
                       final index = _index;
                       final request = _image;
+                      if (widget.asText) {
+                        if (_seen != index) {
+                          WidgetsBinding.instance.addPostFrameCallback(
+                            (_) => _rendered(index, request),
+                          );
+                        }
+                        return Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 720),
+                            child: SingleChildScrollView(
+                              key: ValueKey(index),
+                              padding: const EdgeInsets.all(20),
+                              child: SelectableText(
+                                utf8.decode(snapshot.data!),
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.bodyLarge?.copyWith(height: 1.65),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
                       return Center(
                         child: InteractiveViewer(
                           child: Image(

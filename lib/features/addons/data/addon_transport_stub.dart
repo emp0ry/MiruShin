@@ -9,6 +9,7 @@ Future<AddonPayload> fetch(
   required AddonCancellation cancellation,
   required int maxBytes,
   required String accept,
+  bool reader = false,
 }) async {
   throw const AddonException(
     'Network addons require the native MiruShin app in this build.',

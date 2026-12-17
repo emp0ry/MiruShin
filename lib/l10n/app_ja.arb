@@ -1,4 +1,13 @@
 {
+  "Browse": "閲覧",
+  "Continue reading": "続きを読む",
+  "Legacy Sora": "Legacy Sora",
+  "No chapters available.": "利用できるチャプターはありません。",
+  "No results found.": "検索結果はありません。",
+  "Invalid or restricted chapter list.": "チャプター一覧が無効か、制限されています。",
+  "Invalid or restricted reader pages.": "ページが無効か、制限されています。",
+  "Could not open this chapter.": "チャプターを開けませんでした。",
+  "Check the reader settings on your Sora Worker.": "Sora Worker のリーダー設定を確認してください。",
   "MiruShin checks title IDs online with AniList and, for Shikimori lists, Shikimori. The file stays on this device.": "作品 ID を AniList で照合します。Shikimori 形式の場合は Shikimori でも照合します。ファイル自体は送信しません。",
   "Checking titles · {count} / {total}": "作品を照合中 · {count} / {total}",
   "Could not check titles online. Nothing was added. Try again later.": "オンラインで作品を照合できませんでした。追加された作品はありません。後でもう一度お試しください。",

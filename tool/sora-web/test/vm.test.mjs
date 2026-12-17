@@ -137,3 +137,16 @@ test('long voice lists finish with usable choices despite denied and exhausted l
   assert.equal(requests,12);
   assert.equal(result.length,10);
 });
+
+test('reader resolves independent chapter and page actions inside QuickJS', async()=>{
+  const script='async function extractChapters(id){return [{number:"0.5",href:id+"|1"}]} '+
+    'module.exports.extractPages=async href=>(await fetchv2("/pages?c="+encodeURIComponent(href))).json()';
+  const read=(action,arg)=>run(wasm,{script,action,args:[arg],base:'https://api.example.org/',search:''},
+    async url=>{
+      assert.equal(url,'https://api.example.org/pages?c=a%7C1');
+      return {status:200,body:JSON.stringify({pages:['https://images.example.org/a.jpg']})};
+    });
+  const chapters=await read('chapters','a');
+  assert.deepEqual(chapters,[{number:'0.5',href:'a|1'}]);
+  assert.deepEqual((await read('pages',chapters[0].href)).pages,['https://images.example.org/a.jpg']);
+});

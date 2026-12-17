@@ -21,7 +21,7 @@ function browser(network,Worker,navigator) {
       },URL,Date,btoa,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
     });
     const call=async (op,cmd={})=>JSON.parse(await window.miruSora.call(op,JSON.stringify(cmd)));
-    return {call,cancel:window.miruSora.cancel,status:()=>window.miruSora.status()};
+    return {call,readerImage:window.miruSora.readerImage,cancel:window.miruSora.cancel,status:()=>window.miruSora.status()};
   }
   return load;
 }
@@ -603,4 +603,28 @@ test('a rendered title is reused only by its own module and form on the paired h
   await other;
   assert.equal(network.mock.callCount(),4);
   assert.deepEqual(actions,[title,title,title]);
+});
+
+test('paired reader returns only the signed Worker image bytes',async t=>{
+  const url='https://raw.githubusercontent.com/pages/a.jpg';
+  const config={...env,READER_RULES:JSON.stringify({images:{'raw.githubusercontent.com':{path:'/pages/'}}})};
+  const upstream=t.mock.method(globalThis,'fetch',async address=>{
+    assert.equal(address,url);
+    return new Response(new Uint8Array([7,5,9]),{headers:{'content-type':'image/jpeg'}});
+  });
+  const {call,readerImage}=browser(async(address,init)=>{
+    assert.equal(address,origin+'/v1/sora');
+    assert.equal(init.credentials,'omit');
+    assert.ok(!init.body.includes(key));
+    return worker.fetch(new Request(address,{...init,headers:{...init.headers,Origin:'https://mirushin.emp0ry.com'}}),config);
+  })();
+  await call('connect',{origin,key});
+  const ac=new AbortController();
+  const image=await readerImage(url,ac.signal);
+  assert.equal(image.mime,'image/jpeg');
+  assert.deepEqual([...image.bytes],[7,5,9]);
+  await assert.rejects(readerImage('https://raw.githubusercontent.com/other',ac.signal));
+  await call('disconnect');
+  await assert.rejects(readerImage(url,ac.signal));
+  assert.equal(upstream.mock.callCount(),1);
 });

@@ -79,6 +79,12 @@ class SoraJsRuntime {
     );
   }
 
+  Future<Object?> readResource(
+    SoraInstalledAddon addon,
+    String href, {
+    required bool pages,
+  }) => _call(addon, pages ? 'pages' : 'chapters', [href]);
+
   Future<SoraSourceDetails> extractDetails({
     required SoraInstalledAddon addon,
     required SoraSearchResult result,

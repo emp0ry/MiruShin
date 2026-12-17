@@ -2,6 +2,8 @@
 
 **English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../docs/README.md)
 
+[Legacy Sora readers](../docs/addon-engine/legacy-sora.md) · `READER_RULES`
+
 [Open MiruShin Web → Addons](https://mirushin.emp0ry.com/app/#/addons), choose **Sora Web** and press **Deploy to Cloudflare**. This generates and copies a random key and opens Cloudflare setup. Keep the MiruShin tab open.
 
 ## First connection

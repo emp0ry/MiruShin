@@ -2,6 +2,8 @@
 
 **English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../README.md)
 
+[Legacy Sora readers](legacy-sora.md)
+
 MiruShin installs an HTTPS Stremio manifest and requests JSON from the addon’s
 server. The same addon may expose MiruShin Extended resources under a separate
 path. An addon can run on the developer’s infrastructure or on a server the user

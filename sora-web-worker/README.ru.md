@@ -2,6 +2,8 @@
 
 [English](README.md) · **Русский** · [日本語](README.ja.md) · [Документация](../docs/README.ru.md)
 
+[Чтение через Legacy Sora](../docs/addon-engine/legacy-sora.ru.md) · `READER_RULES`
+
 [Открыть аддоны MiruShin Web](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web** → **Развернуть в Cloudflare**. Кнопка создаёт ключ, копирует его и открывает мастер установки. Оставьте вкладку MiruShin открытой.
 
 ## Первое подключение

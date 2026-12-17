@@ -16,6 +16,8 @@ import '../../mirushin_id/application/portable_journal.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_reader_resume.dart';
+import '../application/legacy_addon_access.dart';
+import '../application/sora_addons_provider.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
 import '../protocol/addon_media.dart';
@@ -23,6 +25,7 @@ import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import 'addon_catalog_page.dart';
 import 'network_source_row.dart';
+import 'sora_reader_page.dart';
 import 'source_selection_widgets.dart';
 
 typedef AddonCatalogResult = ({
@@ -323,6 +326,14 @@ class _LibraryAddonReadingSourcesPageState
       }, priority),
       hint,
     );
+    final legacy = ref.watch(soraAddonsProvider);
+    final access = ref.watch(legacyAddonAccessProvider).value;
+    final readers = orderAddonEntries({
+      for (final addon in legacy.enabledOrdered)
+        if (access?.allows(addon.id) == true &&
+            canBrowseSoraReader(addon, content))
+          'legacy:${addon.id}': addon,
+    }, priority);
     final matches = _tab == 0 && isReadingMedia(item)
         ? verifiedReadingSources(ref, item, sources)
         : const <NetworkTitle>[];
@@ -369,9 +380,12 @@ class _LibraryAddonReadingSourcesPageState
                   : ListView(
                       padding: EdgeInsets.zero,
                       children: [
-                        if (installed.isLoading)
-                          const LinearProgressIndicator()
-                        else if (sources.isEmpty || !isReadingMedia(item))
+                        if (installed.isLoading || legacy.loading)
+                          const LinearProgressIndicator(),
+                        if (!installed.isLoading &&
+                            !legacy.loading &&
+                            ((sources.isEmpty && readers.isEmpty) ||
+                                !isReadingMedia(item)))
                           ListTile(
                             title: Text(
                               context.t(
@@ -384,6 +398,15 @@ class _LibraryAddonReadingSourcesPageState
                             ),
                           )
                         else ...[
+                          for (final addon in readers)
+                            ListTile(
+                              leading: const Icon(Icons.menu_book_outlined),
+                              title: Text(addon.manifest.sourceName),
+                              subtitle: Text(context.t('Legacy Sora')),
+                              trailing: const Icon(Icons.search),
+                              onTap: () =>
+                                  openSoraReader(context, addon, item: item),
+                            ),
                           if (matches.length > 1)
                             ListTile(
                               title: Text(context.t('Automatic')),

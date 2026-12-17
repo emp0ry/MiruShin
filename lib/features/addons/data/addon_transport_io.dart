@@ -15,6 +15,7 @@ Future<AddonPayload> fetch(
   required AddonCancellation cancellation,
   required int maxBytes,
   required String accept,
+  bool reader = false,
 }) async {
   final HttpClient client = HttpClient()
     ..findProxy = ((_) => 'DIRECT')
@@ -73,6 +74,12 @@ Future<AddonPayload> fetch(
       final HttpClientRequest request = await client.getUrl(current);
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, accept);
+      if (reader) {
+        request.headers.set(
+          HttpHeaders.refererHeader,
+          'https://mirushin.emp0ry.com/',
+        );
+      }
       final HttpClientResponse response = await request.close();
       if (<int>{301, 302, 303, 307, 308}.contains(response.statusCode)) {
         final String? location = response.headers.value(

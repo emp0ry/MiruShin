@@ -305,7 +305,7 @@
     }
     return restored && typeof input==='string' ? JSON.stringify(result) : input;
   }
-  async function request(conf, url, signal, method='GET', payload, moduleRequest=false, stream, page) {
+  async function request(conf, url, signal, method='GET', payload, moduleRequest=false, stream, page, image=false) {
     if (method!=='GET' && method!=='POST') failure('method');
     if (method==='POST' && (typeof payload!=='string'||!payload||payload.length>4096)) failure('limit');
     const destination=url===null ? null : await checkedTarget(conf,url,signal);
@@ -321,13 +321,36 @@
     const address = conf.origin+'/v1/sora';
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
     const body = JSON.stringify({time:Date.now(),nonce,...(url===null ? {action:'ping'} :
-      {action:method==='POST'?'post':'get',url:destination,...(method==='POST'?{body:payload,title}:{})})});
+      {action:image?'image':method==='POST'?'post':'get',url:destination,...(method==='POST'?{body:payload,title}:{})})});
     if (enc.encode(body).byteLength>8192) failure('limit');
     const signature = await sign(conf.key,address+'\n'+body);
     const response = await fetch(address,{
       method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',
       signal, headers:{'Content-Type':'application/json','X-Sora-Signature':signature},body,
     });
+    if (image && response.ok) {
+      const mime=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      const limit=12*1024*1024;
+      if (!response.body || !/^image\/(?:jpeg|png|gif|webp|avif)$/.test(mime) ||
+          Number(response.headers.get('content-length'))>limit) failure('type');
+      const reader=response.body.getReader(), chunks=[];
+      let size=0;
+      try {
+        for (;;) {
+          const {value,done}=await reader.read();
+          if(done) break;
+          size+=value.byteLength;
+          if(size>limit) failure('limit');
+          chunks.push(value);
+        }
+      } finally {await reader.cancel().catch(()=>{});}
+      const currentPair=current();
+      if(signal.aborted || conf.key!==currentPair.key || conf.origin!==currentPair.origin) failure('cancel');
+      const bytes=new Uint8Array(size);
+      let offset=0;
+      for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+      return {bytes,mime};
+    }
     if (!response.body || !response.headers.get('content-type')?.startsWith('application/json')) failure('response');
     const reader = response.body.getReader(), decoder = new TextDecoder();
     let size=0,text='';
@@ -545,6 +568,10 @@
   const errors = new Set(['endpoint','storage','host','pairing','clock','setup','offline','cancel','limit',
     'network','direct','browserLimit','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
+    // This binary channel is available to the reader only, never to a module VM.
+    async readerImage(url,signal) {
+      return request(current(),url,signal,'GET',undefined,false,null,null,true);
+    },
     cancel(id,searchOnly=false) {
       cancel(id,searchOnly);
       // Explicit disable, removal or replacement of an individual addon.

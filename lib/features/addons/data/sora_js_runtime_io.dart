@@ -208,6 +208,27 @@ class SoraJsRuntime {
     });
   }
 
+  Future<Object?> readResource(
+    SoraInstalledAddon addon,
+    String href, {
+    required bool pages,
+  }) => _serialized(
+    () => _call(
+      addon: addon,
+      reader: true,
+      functionNames: pages
+          ? const ['extractPages', 'getPages', 'extractChapterPages']
+          : const [
+              'extractChapters',
+              'getChapters',
+              'extractChapterList',
+              'getChapterList',
+            ],
+      args: [href],
+      settlePending: false,
+    ),
+  );
+
   Future<SoraSourceDetails> extractDetails({
     required SoraInstalledAddon addon,
     required SoraSearchResult result,
@@ -416,6 +437,7 @@ class SoraJsRuntime {
     required List<String> functionNames,
     required List<Object?> args,
     bool required = true,
+    bool reader = false,
     bool settlePending = true,
     bool Function()? shouldCancel,
   }) async {
@@ -467,6 +489,7 @@ class SoraJsRuntime {
             addon: addon,
             functionName: functionName,
             argsJson: argsJson,
+            reader: reader,
             shouldCancel: shouldCancel,
           );
           module.activeFunctionName = null;
@@ -520,6 +543,7 @@ class SoraJsRuntime {
     required SoraInstalledAddon addon,
     required String functionName,
     required String argsJson,
+    required bool reader,
     bool Function()? shouldCancel,
   }) async {
     final String callId = 'c${_reqSeq++}';
@@ -540,7 +564,7 @@ class SoraJsRuntime {
           var args = $argsJson;
           return Promise.resolve(fn.apply(null, args));
         }).then(function(value) {
-          globalThis.__miruSoraCallDone(__cid, true, globalThis.__miruSoraSerializeResult(value));
+          globalThis.__miruSoraCallDone(__cid, true, globalThis.__miruSoraSerializeResult(value, $reader));
         }, function(err) {
           globalThis.__miruSoraCallDone(__cid, false, String(err && err.message ? err.message : err));
         });
@@ -718,6 +742,15 @@ class SoraJsRuntime {
           extractEpisodes:
             (typeof extractEpisodes === 'function' && extractEpisodes) ||
             exported.extractEpisodes || defaults.extractEpisodes,
+          extractPages:
+            (typeof extractPages === 'function' && extractPages) ||
+            exported.extractPages || defaults.extractPages,
+          getPages:
+            (typeof getPages === 'function' && getPages) ||
+            exported.getPages || defaults.getPages,
+          extractChapterPages:
+            (typeof extractChapterPages === 'function' && extractChapterPages) ||
+            exported.extractChapterPages || defaults.extractChapterPages,
           extractChapters:
             (typeof extractChapters === 'function' && extractChapters) ||
             exported.extractChapters || defaults.extractChapters,
@@ -1631,11 +1664,12 @@ class SoraJsRuntime {
         })();
       };
 
-      globalThis.__miruSoraSerializeResult = function(value) {
+      globalThis.__miruSoraSerializeResult = function(value, reader) {
         if (value === undefined || value === null) return 'null';
         if (typeof value === 'string') return value;
         try {
-          if (Array.isArray(value) && value.length > 80) {
+          if (reader && Array.isArray(value) && value.length > 5000) return 'null';
+          if (!reader && Array.isArray(value) && value.length > 80) {
             return JSON.stringify(value.slice(0, 80));
           }
           return JSON.stringify(value);

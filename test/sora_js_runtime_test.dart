@@ -23,6 +23,13 @@ async function searchResults(keyword) {
 async function extractDetails(url) {
   return JSON.stringify({ title: "Demo", description: "Details", aliases: ["Alias"] });
 }
+async function extractChapters(href) {
+  if (href === '/long') return Array.from({length:1207}, (_,n) => ({number:n,href:String(n)}));
+  return [{number:"0.5",href:href+"/intro"}];
+}
+async function extractPages(href) {
+  return {pages:["https://example.com"+href+"/1.png"]};
+}
 async function extractEpisodes(url) {
   return JSON.stringify([{ number: 1, href: "/ep-1", title: "Episode 1", description: "Pilot" }]);
 }
@@ -92,6 +99,26 @@ async function extractStreamUrl(url) {
       ],
     );
     expect(results.single.title, 'Demo Result');
+    await expectLater(
+      blocked.readResource(addon, '/title', pages: false),
+      throwsA(isA<SoraAddonException>()),
+    );
+    expect(
+      await runtime.readResource(addon, '/long', pages: false),
+      hasLength(1207),
+    );
+    final chapters = await runtime.readResource(addon, '/title', pages: false);
+    expect(chapters, [
+      {'number': '0.5', 'href': '/title/intro'},
+    ]);
+    final pages = await runtime.readResource(
+      addon,
+      '/title/intro',
+      pages: true,
+    );
+    expect(pages, {
+      'pages': ['https://example.com/title/intro/1.png'],
+    });
 
     final SoraSourceDetails details = await runtime.extractDetails(
       addon: addon,
