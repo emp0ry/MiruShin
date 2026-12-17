@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const script = fs.readFileSync(new URL('../../web/player.js', import.meta.url), 'utf8');
 
-function fixture() {
+function fixture(userAgent = '') {
   class HTMLVideoElement extends EventTarget {
     readyState = 4;
   }
@@ -15,7 +15,7 @@ function fixture() {
     documentElement: root,
     querySelector: () => video,
   });
-  const context = {document, window: {}, HTMLVideoElement, setTimeout, clearTimeout};
+  const context = {document, window: {}, navigator: {userAgent}, HTMLVideoElement, setTimeout, clearTimeout};
   vm.runInNewContext(script, context);
   return {document, root, video, player: context.window.miruPlayer};
 }
@@ -56,6 +56,61 @@ test('prefixed WebKit prefers the page and preserves app controls', async () => 
   document.webkitExitFullscreen = () => { document.webkitFullscreenElement = null; };
   assert.equal(await player.setFullscreen(true), true);
   assert.equal(await player.setFullscreen(false), false);
+});
+
+test('iPhone synchronously opens the current video instead of the page and follows PiP', async () => {
+  const {video, root, player} = fixture('iPhone AppleWebKit Mobile Safari');
+  const calls = [];
+  root.requestFullscreen = () => calls.push('page');
+  video.currentTime = 85;
+  video.webkitEnterFullscreen = () => calls.push('video');
+  const opened = player.setFullscreen(true);
+  assert.deepEqual(calls, ['video']);
+  assert.equal(await opened, true);
+  assert.equal(video.currentTime, 85);
+  video.webkitPresentationMode = 'picture-in-picture';
+  video.dispatchEvent(new Event('webkitpresentationmodechanged'));
+  assert.equal(player.active(), false);
+  assert.equal(await player.setFullscreen(true), true);
+  video.dispatchEvent(new Event('enterpictureinpicture'));
+  assert.equal(player.active(), false);
+});
+
+test('unavailable or rejected iPhone fullscreen falls back to the page, iPad keeps the page first', async () => {
+  for (const [agent, allowed] of [['iPhone', false], ['iPhone', true], ['iPad', true]]) {
+    const {document, video, root, player} = fixture(agent);
+    let attempts = 0;
+    video.webkitSupportsFullscreen = allowed;
+    video.webkitEnterFullscreen = () => { attempts++; throw new Error('denied'); };
+    root.requestFullscreen = () => { document.fullscreenElement = root; };
+    assert.equal(await player.setFullscreen(true), true);
+    assert.equal(attempts, agent === 'iPhone' && allowed ? 1 : 0);
+    assert.equal(document.fullscreenElement, root);
+  }
+});
+
+test('WebKit-only presentation API handles fullscreen, inline and allowed PiP', async () => {
+  const {video, player} = fixture('iPhone');
+  video.webkitSupportsPresentationMode = mode => ['fullscreen', 'picture-in-picture'].includes(mode);
+  video.webkitSetPresentationMode = mode => {
+    video.webkitPresentationMode = mode;
+    video.dispatchEvent(new Event('webkitpresentationmodechanged'));
+  };
+  assert.equal(await player.setFullscreen(true), true);
+  assert.equal(video.webkitPresentationMode, 'fullscreen');
+  assert.equal(await player.setFullscreen(false), false);
+  assert.equal(video.webkitPresentationMode, 'inline');
+  assert.equal(player.supportsPip(), true);
+  assert.equal(await player.togglePip(), true);
+  assert.equal(video.webkitPresentationMode, 'picture-in-picture');
+  assert.equal(await player.togglePip(), true);
+  assert.equal(video.webkitPresentationMode, 'inline');
+  video.disablePictureInPicture = true;
+  assert.equal(player.supportsPip(), false);
+  assert.equal(await player.togglePip(), false);
+  video.disablePictureInPicture = false;
+  video.webkitSupportsPresentationMode = () => false;
+  assert.equal(await player.togglePip(), false);
 });
 
 test('native video fullscreen ends on dismissal or source teardown', async () => {
