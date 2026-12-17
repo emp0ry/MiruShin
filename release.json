@@ -1,6 +1,6 @@
 {
-  "commit": "a038e7a636204a64cc3d5e727fe6fa60bb94f76b",
-  "version": "3.2.2+171",
+  "commit": "23ce014faf95f10279e4664107c033e1d3e9ab83",
+  "version": "3.3.0+172",
   "files": {
     "airing-client.js": "fcf6b33c38625ca5aeaa0700fac2b61824bf09522e7be329b4ff1199870b8e34",
     "airing-store.js": "301ac968b2b1b6f8b23062c59fc268b3bccbe20545b23c7493244bceaf80cac7",
@@ -36,10 +36,10 @@
     "assets/assets/fonts/licenses/Fonts-OFL.txt": "8317a41371e200c6390512150d1b66a1775539e6bbb26eb06b40535748cfe178",
     "assets/assets/fonts/licenses/Rubik-OFL.txt": "3cb6a6084f5d942a8f3b5fda0f6a90dde18d7f7f1798886f4043d18f8c1a811e",
     "assets/assets/fonts/licenses/Twemoji-CC-BY.txt": "b8eabf5cf276cea42d270cb9bb613505e024c20fc141590ca1781b38e21c55b8",
-    "assets/fonts/MaterialIcons-Regular.otf": "3e4d9d73db7e6655286a1edec5e35c0d886978ada0c6c869c3581803d6c1f876",
-    "assets/lib/l10n/app_en.arb": "787a25845b1fc340826dfe6c0cc3893e09967c570f6895a45b36d95e1972f019",
-    "assets/lib/l10n/app_ja.arb": "35dc3efd50c8f0d4df6a9a38300dc4960ce74c34cd4d009ac4af28a4b966d814",
-    "assets/lib/l10n/app_ru.arb": "4e355ac95c691b34232a6ac024a4d7f43492aff6b533229cd8dce8ddf2e4a421",
+    "assets/fonts/MaterialIcons-Regular.otf": "62f1ffb965d11ff9a2347ffd760d694787b1979cd864395fbe086c8029658602",
+    "assets/lib/l10n/app_en.arb": "0425dd858f2bfdfacfe1c4413190b0c3de1e18530b9c8c23f58eae8a22662ea5",
+    "assets/lib/l10n/app_ja.arb": "cca603d8a437a5634c02129cef364bf36d1bd9d8657a82e4b5939fb6bcad4be4",
+    "assets/lib/l10n/app_ru.arb": "37e13b0af27090995673a6aab5e4f5b663ee25219f1777f9a95becf33b47d7c3",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.css": "2e563220bd855e11f230dc27a0d6f2fd5b839a2996f86edc8025aab45e6fa5c3",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.html": "dc72cfc1f1d2a5013bb9de34f8cacf5e26e542d7d713fcbe09b865b4aaca6ddf",
     "assets/packages/flutter_inappwebview_web/assets/web/web_support.js": "2f9ccef9db4da6b73d3c678ffe570aad402791b00dfa520730fdb66d0dc209fc",
@@ -69,9 +69,10 @@
     "id-callback.html": "4e031e67a1683483f4326c847347417b93b2b0c8117a567adc065dedfe0724ed",
     "id-callback.js": "5a08a758c90a218b0407e9cfd20fe5df07f91337d2dc384f7f805ff35f167b5e",
     "index.html": "a2f0e316dd0c8f46f7707d604561ee77a93670855a824b386076dc5c5b9f25c6",
-    "main.dart.js": "d16ca4b2c67ade478cdc59747c855f911bbd41ce155b4a8d16298b7af08a03f0",
+    "main.dart.js": "be33a5dbeeeab904956261e3fbbb8a6ff58b1225daf54a683f08d73b17ab87c4",
     "manifest.json": "65a3f26cf3b4ec8aa0b7fdc901b9fb8bfe27cbe3abdd00bd297c391ce72b637c",
     "player.js": "6c91b91c325118109913453a04a98e4f4655234d1e3ae575792cd5930bd0f165",
+    "reader-tile.js": "1cc84cfa3edd9decab50f7026a9dcbadb759d77a70bcfa97b5c3d26aa34816dc",
     "sora/LICENSE.txt": "446a69ae534aa8612d8b16d3bfc670c5a5050597dca3ce9820441a60d5d04fbb",
     "sora/quickjs.wasm": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
     "sora/sandbox.js": "ccd9959b1a8b480841e8b58bbcf1c2d52b83b9ef7cc95fb5fee811ed50161bac",
@@ -90,6 +91,6 @@
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "0888867427a3ce367fb2f145011d698c1bd857da8c5f16e7a4ccb801b06f722d",
     "sqlite3.wasm": "c41558c74d0ad954c2ece9d8c40ae9c3f247b4ae1c022eeb9899de44b37b9a39",
-    "version.json": "82536bc0e7daa1965948e04a50b36208dd367975355aa2fdaeb6b584132d7ff2"
+    "version.json": "ce4cb9e8d80987b45c4e3d14053b374ae8e41d54ec47b8d05b79d4c4253674e4"
   }
 }
