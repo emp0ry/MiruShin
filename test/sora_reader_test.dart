@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ import 'package:mirushin/features/addons/presentation/addon_page_reader.dart';
 import 'package:mirushin/features/addons/presentation/sora_reader_page.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
+import 'package:mirushin/features/settings/application/mirushin_backup_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Strings extends LocalizationsDelegate<AppLocalizations> {
@@ -87,6 +89,86 @@ void main() {
     'baseUrl': 'https://library.example.org/',
     'pageHosts': ['img.example.org'],
   });
+  test(
+    'web migrates existing modules and can import, back up and restore readers',
+    () async {
+      const prefix = 'mirushin.web_file.mirushin_web/sora_addons/';
+      const old = {
+        'sourceName': 'Existing',
+        'author': 'Example',
+        'scriptUrl': 'existing.js',
+        'type': 'anime',
+      };
+      SharedPreferences.setMockInitialValues({
+        '${prefix}registry.json': jsonEncode({
+          'addons': [
+            {
+              'id': 'existing-web',
+              'manifest': old,
+              'manifestUrl': 'mirushin-local-addon://clipboard/legacy',
+              'enabled': false,
+            },
+          ],
+        }),
+        '${prefix}existing-web/manifest.json': jsonEncode(old),
+        '${prefix}existing-web/module.js': '// existing',
+      });
+      final store = SoraAddonStore();
+      final original = (await store.loadInstalled()).single;
+      expect(await store.readScript(original), '// existing');
+      Map<String, Object> entry(String name, String type) => {
+        'manifestUrl': 'mirushin-local-addon://clipboard/old-$name',
+        'localFiles': {
+          'manifest': {
+            'name': '$name.json',
+            'content': jsonEncode({
+              'sourceName': name,
+              'author': 'Example',
+              'scriptUrl': '$name.js',
+              'type': type,
+            }),
+          },
+          'script': {'name': '$name.js', 'content': '// $type'},
+        },
+      };
+      final bundle = jsonEncode({
+        'addons': [entry('Reader', 'manga'), entry('Text', 'novel')],
+      });
+      for (var i = 0; i < 2; i++) {
+        final result = await store.importInstalledJson(bundle);
+        expect(result.failures, isEmpty);
+        expect(result.installed, 2);
+        expect(result.addonIds.first, 'reader-1e809830');
+      }
+      final installed = await store.loadInstalled();
+      expect(installed.map((a) => a.manifest.sourceName), [
+        'Reader',
+        'Text',
+        'Existing',
+      ]);
+      expect(installed.last.enabled, isFalse);
+      final backup = await MiruShinBackupService.create();
+      final exported = await backup.createBackupJson();
+      await store.remove(installed.first.id);
+      await expectLater(
+        store.readScript(installed.first),
+        throwsA(isA<SoraAddonException>()),
+      );
+      await backup.importBackupJson(exported);
+      expect((await store.loadInstalled()).length, 3);
+      expect(await store.readScript(installed.first), '// manga');
+      expect(await store.readScript(original), '// existing');
+      final sync = await store.reconcileInstalledJson(bundle);
+      expect(sync.failures, isEmpty);
+      expect((await store.loadInstalled()).length, 2);
+      expect(
+        (jsonDecode(await store.exportInstalledJson())['addons'] as List),
+        hasLength(2),
+      );
+    },
+    skip: !kIsWeb,
+  );
+
   test('reader manifests are explicit, separate from generic video', () {
     for (final t in ['video', 'all', 'anime', 'multi', '']) {
       expect(legacyReadingTypes(manifest(t)), isEmpty);

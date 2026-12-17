@@ -6,6 +6,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
+import '../../../core/platform/sora_files_stub.dart'
+    if (dart.library.js_interop) '../../../core/platform/sora_files_web.dart'
+    as web_files;
 import '../../../core/security/app_secure_storage.dart';
 
 class MiruShinBackupException implements Exception {
@@ -115,10 +118,10 @@ class MiruShinBackupService {
 
   Future<void> importBackupJson(String raw) async {
     final _ParsedBackup backup = _parse(raw);
+    final Map<String, String> previousSoraFiles = await _snapshotSoraFiles();
     final Map<String, dynamic> previousPreferences = _snapshotPreferences(
       includeInternalValues: true,
     );
-    final Map<String, String> previousSoraFiles = await _snapshotSoraFiles();
 
     try {
       await _replacePreferences({
@@ -361,15 +364,11 @@ class MiruShinBackupService {
 
   Future<Map<String, String>> _snapshotSoraFiles() async {
     if (kIsWeb) {
-      final Map<String, String> files = <String, String>{};
-      for (final String key in _preferences.getKeys()) {
-        if (!key.startsWith(_webSoraFilePrefix)) continue;
-        final String? value = _preferences.getString(key);
-        if (value == null) continue;
-        files[_safeRelativePath(key.substring(_webSoraFilePrefix.length))] =
-            value;
-      }
-      return _rewriteSoraRegistryPaths(files);
+      final files = await web_files.snapshot();
+      return _rewriteSoraRegistryPaths({
+        for (final entry in files.entries)
+          _safeRelativePath(entry.key): entry.value,
+      });
     }
 
     final Directory? root = await _soraRootDirectory();
@@ -398,19 +397,10 @@ class MiruShinBackupService {
         rootPath: 'mirushin_web/sora_addons',
         posixRoot: true,
       );
-      final List<String> oldKeys = _preferences
-          .getKeys()
-          .where((String key) => key.startsWith(_webSoraFilePrefix))
-          .toList(growable: false);
-      for (final String key in oldKeys) {
-        await _preferences.remove(key);
-      }
-      for (final MapEntry<String, String> entry in rebased.entries) {
-        await _preferences.setString(
-          '$_webSoraFilePrefix${_safeRelativePath(entry.key)}',
-          entry.value,
-        );
-      }
+      await web_files.commit({
+        for (final entry in rebased.entries)
+          _safeRelativePath(entry.key): entry.value,
+      }, replace: true);
       return;
     }
 

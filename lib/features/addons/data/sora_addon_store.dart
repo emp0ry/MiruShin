@@ -6,6 +6,9 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../core/env/env.dart';
 import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
+import '../../../core/platform/sora_files_stub.dart'
+    if (dart.library.js_interop) '../../../core/platform/sora_files_web.dart'
+    as web_files;
 import '../domain/addon_source_models.dart';
 import '../domain/sora_models.dart';
 import 'sora_addon_clipboard.dart';
@@ -17,12 +20,15 @@ class SoraAddonImportResult {
     required this.failed,
     required this.failures,
     this.addonIds = const [],
+    this.failureHint,
   });
 
   final int installed;
   final int failed;
   final List<String> failures;
   final List<String> addonIds;
+  // A translation key safe to display. Failures can contain private URLs.
+  final String? failureHint;
 
   bool get hasFailures => failed > 0;
 }
@@ -32,14 +38,12 @@ class _SoraAddonImportCandidate {
     required this.manifestUrl,
     required this.enabled,
     required this.order,
-    this.id,
     this.localFiles,
   });
 
   final String manifestUrl;
   final bool enabled;
   final int order;
-  final String? id;
   final SoraLocalAddonFiles? localFiles;
 }
 
@@ -76,11 +80,15 @@ class SoraAddonStore {
 
   Future<List<SoraInstalledAddon>> loadInstalled() async {
     final File registry = await _registryFile();
-    if (!await registry.exists()) {
-      return <SoraInstalledAddon>[];
+    final String? raw;
+    if (kIsWeb) {
+      raw = await web_files.read('registry.json');
+    } else {
+      raw = await registry.exists() ? await registry.readAsString() : null;
     }
+    if (raw == null) return <SoraInstalledAddon>[];
     try {
-      final Object? decoded = jsonDecode(await registry.readAsString());
+      final Object? decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic> || decoded['addons'] is! List) {
         throw const FormatException();
       }
@@ -291,41 +299,55 @@ class SoraAddonStore {
   }
 
   Future<SoraInstalledAddon> installFromPreview(
-    SoraAddonPreview preview,
-  ) async {
+    SoraAddonPreview preview, {
+    bool? enabled,
+  }) async {
     if (kIsWeb &&
         (preview.scriptCode.length > 512 * 1024 ||
             jsonEncode(preview.manifestJson).length > 128 * 1024)) {
       throw const SoraAddonException('Sora module exceeds the Web size limit.');
     }
     final List<SoraInstalledAddon> installed = await loadInstalled();
-    final String id = _addonId(preview.manifestUrl, preview.manifest);
+    var id = _addonId(preview.manifestUrl, preview.manifest);
+    // Keep prior web installations, their consent and their reading position.
+    if (kIsWeb) {
+      for (final old in installed) {
+        final sameLocal =
+            preview.localManifestCode != null &&
+            old.isLocal &&
+            old.manifest.sourceName.toLowerCase() ==
+                preview.manifest.sourceName.toLowerCase() &&
+            old.manifest.author.name.toLowerCase() ==
+                preview.manifest.author.name.toLowerCase();
+        if (sameLocal ||
+            (preview.localManifestCode == null &&
+                old.manifestUrl == preview.manifestUrl &&
+                old.manifest.sourceName == preview.manifest.sourceName)) {
+          id = old.id;
+          break;
+        }
+      }
+    }
     final DateTime now = DateTime.now();
     final SoraInstalledAddon? previous = _find(installed, id);
     final Directory addonDirectory = await _addonDirectory(id);
     await addonDirectory.create(recursive: true);
     final File manifestFile = File('${addonDirectory.path}/manifest.json');
     final File scriptFile = File('${addonDirectory.path}/module.js');
-    await manifestFile.writeAsString(
-      preview.localManifestCode ??
-          const JsonEncoder.withIndent('  ').convert(preview.manifestJson),
-    );
-    await scriptFile.writeAsString(preview.scriptCode);
-
     final SoraInstalledAddon addon = SoraInstalledAddon(
       id: id,
       manifestUrl: preview.manifestUrl,
       manifest: preview.manifest,
       manifestPath: manifestFile.path,
       scriptPath: scriptFile.path,
-      enabled: previous?.enabled ?? true,
+      enabled: enabled ?? previous?.enabled ?? true,
       order: previous?.order ?? installed.length,
       installedAt: previous?.installedAt ?? now,
       updatedAt: now,
       lastCheckedAt: now,
       lastError: null,
     );
-    await _replace(addon);
+    await _replace(addon, preview: preview);
     return addon;
   }
 
@@ -347,10 +369,6 @@ class SoraAddonStore {
       await addonDirectory.create(recursive: true);
       final File manifestFile = File('${addonDirectory.path}/manifest.json');
       final File scriptFile = File('${addonDirectory.path}/module.js');
-      await manifestFile.writeAsString(
-        const JsonEncoder.withIndent('  ').convert(preview.manifestJson),
-      );
-      await scriptFile.writeAsString(preview.scriptCode);
       final SoraInstalledAddon updated = addon.copyWith(
         manifest: preview.manifest,
         manifestPath: manifestFile.path,
@@ -359,7 +377,7 @@ class SoraAddonStore {
         lastCheckedAt: checkedAt,
         clearLastError: true,
       );
-      await _replace(updated);
+      await _replace(updated, preview: preview);
       return updated;
     } on Object catch (error) {
       final SoraInstalledAddon failed = addon.copyWith(
@@ -397,21 +415,35 @@ class SoraAddonStore {
     final List<SoraInstalledAddon> remaining = addons
         .where((SoraInstalledAddon addon) => addon.id != id)
         .toList(growable: false);
-    await _saveRegistry(remaining);
+    await _saveRegistry(remaining, removeAddon: id);
+    if (kIsWeb) return;
     final Directory directory = await _addonDirectory(id);
     if (await directory.exists()) {
       await directory.delete(recursive: true);
     }
   }
 
+  Future<String?> _readAsset(
+    SoraInstalledAddon addon, {
+    required bool script,
+  }) async {
+    if (kIsWeb) {
+      return web_files.read(
+        '${addon.id}/${script ? "module.js" : "manifest.json"}',
+      );
+    }
+    final file = File(script ? addon.scriptPath : addon.manifestPath);
+    return await file.exists() ? await file.readAsString() : null;
+  }
+
   Future<String> readScript(SoraInstalledAddon addon) async {
-    final File file = File(addon.scriptPath);
-    if (!await file.exists()) {
+    final code = await _readAsset(addon, script: true);
+    if (code == null) {
       throw SoraAddonException(
         'The local script for ${addon.manifest.sourceName} is missing.',
       );
     }
-    return file.readAsString();
+    return code;
   }
 
   Future<String> exportInstalledJson() async {
@@ -434,9 +466,9 @@ class SoraAddonStore {
       final Map<String, Object?> exported = _portableExportJson(addon);
       if (addon.isLocal) {
         final String stem = _uniqueExportFileStem(addon, usedFileStems);
-        final File manifestFile = File(addon.manifestPath);
-        final File scriptFile = File(addon.scriptPath);
-        if (!await manifestFile.exists() || !await scriptFile.exists()) {
+        final manifest = await _readAsset(addon, script: false);
+        final script = await _readAsset(addon, script: true);
+        if (manifest == null || script == null) {
           throw SoraAddonException(
             'The local files for ${addon.manifest.sourceName} are missing.',
           );
@@ -444,12 +476,9 @@ class SoraAddonStore {
         exported['localFiles'] = <String, Object?>{
           'manifest': <String, Object?>{
             'name': '$stem.json',
-            'content': await manifestFile.readAsString(),
+            'content': manifest,
           },
-          'script': <String, Object?>{
-            'name': '$stem.js',
-            'content': await scriptFile.readAsString(),
-          },
+          'script': <String, Object?>{'name': '$stem.js', 'content': script},
         };
       }
       exportedAddons.add(exported);
@@ -491,6 +520,7 @@ class SoraAddonStore {
     var installedCount = 0;
     final addonIds = <String>[];
     final List<String> failures = <String>[];
+    String? hint;
     for (final _SoraAddonImportCandidate candidate in candidates) {
       try {
         final SoraAddonPreview preview;
@@ -505,17 +535,31 @@ class SoraAddonStore {
           }
           preview = await previewFromUrl(candidate.manifestUrl);
         }
-        final SoraInstalledAddon addon = await installFromPreview(preview);
-        await setEnabled(addon.id, candidate.enabled);
+        final SoraInstalledAddon addon = await installFromPreview(
+          preview,
+          enabled: candidate.enabled,
+        );
         addonIds.add(addon.id);
         installedCount++;
       } on Object catch (error) {
-        failures.add('${candidate.manifestUrl}: ${_friendlyError(error)}');
+        final reason = _friendlyError(error);
+        failures.add('${candidate.manifestUrl}: $reason');
+        final local =
+            candidate.localFiles != null ||
+            candidate.manifestUrl.startsWith('mirushin-local-addon:');
+        hint ??=
+            storageHint(error) ??
+            switch (reason) {
+              'Sora module exceeds the Web size limit.' => reason,
+              _ when local =>
+                'Check the manifest and script in the addon file.',
+              _ => 'Check the addon URL and connection.',
+            };
       }
     }
 
     if (installedCount > 0) {
-      await _applyImportedOrder(candidates);
+      await _applyImportedOrder(addonIds);
     }
 
     return SoraAddonImportResult(
@@ -523,6 +567,7 @@ class SoraAddonStore {
       failed: failures.length,
       failures: failures,
       addonIds: addonIds,
+      failureHint: hint,
     );
   }
 
@@ -550,15 +595,12 @@ class SoraAddonStore {
         : await importInstalledJson(raw);
     if (result.hasFailures) return result;
 
-    final Set<String> desiredUrls = candidates
-        .map(
-          (_SoraAddonImportCandidate candidate) =>
-              candidate.manifestUrl.trim().toLowerCase(),
-        )
-        .toSet();
+    // A portable document may have been exported by an older client that
+    // generated different local identifiers. Keep the actual installed IDs.
+    final desiredIds = result.addonIds.toSet();
     final List<SoraInstalledAddon> current = await loadInstalled();
     for (final SoraInstalledAddon addon in current) {
-      if (!desiredUrls.contains(addon.manifestUrl.trim().toLowerCase())) {
+      if (!desiredIds.contains(addon.id)) {
         await remove(addon.id);
       }
     }
@@ -573,7 +615,10 @@ class SoraAddonStore {
     return addon;
   }
 
-  Future<void> _replace(SoraInstalledAddon addon) async {
+  Future<void> _replace(
+    SoraInstalledAddon addon, {
+    SoraAddonPreview? preview,
+  }) async {
     final List<SoraInstalledAddon> addons = await loadInstalled();
     final int index = addons.indexWhere(
       (SoraInstalledAddon current) => current.id == addon.id,
@@ -583,7 +628,20 @@ class SoraAddonStore {
     } else {
       addons[index] = addon;
     }
-    await _saveRegistry(addons);
+    final assets = <String, String>{};
+    if (preview != null) {
+      final manifest =
+          preview.localManifestCode ??
+          const JsonEncoder.withIndent('  ').convert(preview.manifestJson);
+      if (kIsWeb) {
+        assets['${addon.id}/manifest.json'] = manifest;
+        assets['${addon.id}/module.js'] = preview.scriptCode;
+      } else {
+        await File(addon.manifestPath).writeAsString(manifest);
+        await File(addon.scriptPath).writeAsString(preview.scriptCode);
+      }
+    }
+    await _saveRegistry(addons, assets: assets);
   }
 
   Future<void> reorder(int oldIndex, int newIndex) async {
@@ -602,34 +660,13 @@ class SoraAddonStore {
     await _saveRegistry(reordered);
   }
 
-  Future<void> _applyImportedOrder(
-    List<_SoraAddonImportCandidate> candidates,
-  ) async {
-    final List<SoraInstalledAddon> addons = await loadInstalled();
-    final Map<String, SoraInstalledAddon> byUrl = <String, SoraInstalledAddon>{
-      for (final SoraInstalledAddon addon in addons)
-        addon.manifestUrl.trim().toLowerCase(): addon,
-    };
-    final Map<String, SoraInstalledAddon> byId = <String, SoraInstalledAddon>{
-      for (final SoraInstalledAddon addon in addons) addon.id: addon,
-    };
-    final List<_SoraAddonImportCandidate> ordered =
-        <_SoraAddonImportCandidate>[...candidates]..sort(
-          (_SoraAddonImportCandidate a, _SoraAddonImportCandidate b) =>
-              a.order.compareTo(b.order),
-        );
-    final List<SoraInstalledAddon> imported = <SoraInstalledAddon>[];
-    final Set<String> importedIds = <String>{};
-    for (final _SoraAddonImportCandidate candidate in ordered) {
-      final SoraInstalledAddon? addon =
-          byUrl[candidate.manifestUrl.trim().toLowerCase()] ??
-          (candidate.id == null ? null : byId[candidate.id]);
-      if (addon == null || importedIds.contains(addon.id)) {
-        continue;
-      }
-      imported.add(addon);
-      importedIds.add(addon.id);
-    }
+  Future<void> _applyImportedOrder(List<String> ids) async {
+    final addons = await loadInstalled();
+    final byId = {for (final addon in addons) addon.id: addon};
+    final importedIds = ids.toSet();
+    final imported = importedIds
+        .map((id) => byId[id])
+        .whereType<SoraInstalledAddon>();
     final List<SoraInstalledAddon> remaining = addons
         .where((SoraInstalledAddon addon) => !importedIds.contains(addon.id))
         .toList(growable: false);
@@ -643,14 +680,21 @@ class SoraAddonStore {
     ]);
   }
 
-  Future<void> _saveRegistry(List<SoraInstalledAddon> addons) async {
+  Future<void> _saveRegistry(
+    List<SoraInstalledAddon> addons, {
+    Map<String, String> assets = const {},
+    String? removeAddon,
+  }) async {
     final File registry = await _registryFile();
     final String content = const JsonEncoder.withIndent('  ').convert({
       'version': 1,
       'addons': addons.map((addon) => addon.toJson()).toList(growable: false),
     });
     if (kIsWeb) {
-      await registry.writeAsString(content);
+      await web_files.commit({
+        ...assets,
+        'registry.json': content,
+      }, removeAddon: removeAddon);
       return;
     }
     // Keep the previous registry readable until a complete write is ready.
@@ -763,7 +807,6 @@ class SoraAddonStore {
       manifestUrl: url,
       enabled: enabled,
       order: order,
-      id: id.isEmpty ? null : id,
       localFiles: localFiles,
     );
   }
@@ -1072,7 +1115,8 @@ class SoraAddonStore {
     int hash = 0x811c9dc5;
     for (final int codeUnit in value.codeUnits) {
       hash ^= codeUnit;
-      hash = (hash * 0x01000193) & 0xffffffff;
+      // Split the FNV prime to keep JS products below 2^53.
+      hash = (hash * 0x193 + ((hash & 0xff) << 24)) & 0xffffffff;
     }
     return hash.toRadixString(16).padLeft(8, '0');
   }
@@ -1092,6 +1136,18 @@ class SoraAddonStore {
       return error.message ?? 'Network request failed.';
     }
     return error.toString();
+  }
+
+  static String? storageHint(Object? error) {
+    if (!kIsWeb || error == null) return null;
+    final text = error.toString();
+    if (RegExp(
+      r'QuotaExceeded|SecurityError|IndexedDB|Browser addon storage',
+      caseSensitive: false,
+    ).hasMatch(text)) {
+      return 'Browser storage is full or unavailable. Allow site data or free up space and retry.';
+    }
+    return null;
   }
 
   bool _looksLikeBrowserNetworkBlock(DioException error) {

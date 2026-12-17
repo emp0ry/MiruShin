@@ -38,6 +38,7 @@ import '../application/sora_addons_provider.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
 import '../data/sora_addon_clipboard.dart';
+import '../data/sora_addon_store.dart';
 import '../data/sora_bridge.dart';
 import '../domain/sora_models.dart';
 import '../protocol/addon_urls.dart';
@@ -309,6 +310,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
     final network = ref.watch(universalAddonsProvider);
     final access = ref.watch(legacyAddonAccessProvider);
     final legacyEnabled = access.value?.enabled == true;
+    final storageHint = SoraAddonStore.storageHint(legacy.error);
     final addons = network.value ?? const <NetworkAddon>[];
     final all = _ordered(addons, legacy.installed);
     final query = _search.text.trim().toLowerCase();
@@ -511,9 +513,20 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
           ),
           if (network.error case final AddonException error)
             ListTile(title: Text(context.t(error.message))),
+          if (storageHint != null)
+            ListTile(
+              leading: const Icon(Icons.storage_outlined),
+              title: Text(context.t(storageHint)),
+              trailing: TextButton(
+                onPressed: legacy.loading
+                    ? null
+                    : () => ref.read(soraAddonsProvider.notifier).load(),
+                child: Text(context.t('Retry')),
+              ),
+            ),
           if (legacy.loading || network.isLoading)
             const LinearProgressIndicator()
-          else if (visible.isEmpty)
+          else if (visible.isEmpty && storageHint == null)
             NeutralPlaceholder(
               title: context.t(
                 all.isEmpty ? 'No addons installed' : 'No matching addons',
@@ -1196,6 +1209,7 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
       if (!context.mounted || soraConnection().isEmpty) return;
     }
     var imported = 0;
+    String? failureHint;
     var failed = 0;
     if (legacy &&
         legacyAddonBuildAvailable &&
@@ -1212,6 +1226,7 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
       }
       imported += result.installed;
       failed += result.failed;
+      failureHint = result.failureHint;
     }
     if (network is List) {
       for (final entry in network.take(50)) {
@@ -1244,13 +1259,17 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
             'count': imported,
             'failed': failed,
           });
-    _showSnack(context, message);
+    _showSnack(
+      context,
+      failureHint == null ? message : '$message. ${context.t(failureHint)}',
+    );
   } on Object catch (error) {
     if (context.mounted) {
+      final storage = SoraAddonStore.storageHint(error);
       _showSnack(
         context,
         context.tf('Addon import failed: {error}', <String, Object?>{
-          'error': error,
+          'error': storage == null ? error : context.t(storage),
         }),
       );
     }
