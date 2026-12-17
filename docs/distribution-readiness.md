@@ -93,3 +93,9 @@ Run these workflows manually from the latest commit on `main`. Set `version` in 
 Release Web can reuse the current native version. Release All waits for both builds and verification, publishes the verified native draft, then updates the site. If only the website step fails, retry failed jobs or run Release Web on the same commit.
 
 The public Git ref `refs/mirushin/web-production` points to the browser files and their hashes. It creates no extra branch or release tag. Anything included in the browser is public. Use only client-approved configuration. Keep signing keys, private API tokens and the Cloudflare hook out of browser assets. The site reads the deployment ref without write access. The release checks the live version and the SHA-256 of `main.dart.js`. Build Web remains a separate preview.
+
+### Verify without publishing
+
+Run **Verify MiruShin** from Actions to check a change without creating a release. All three release workflows require the security checks, Worker tests, Flutter analysis and all three Flutter test groups to pass. New files under `test/` ending in `_test.dart` join a group automatically. To reproduce the first group after preparing the test environment, run `python3 tool/ci/flutter_tests.py 0 3`. Use `1` or `2` for the other groups.
+
+Manual runs on `main` can reuse the Flutter SDK and public pub.dev packages. Package keys include the hash of `pubspec.lock`. The setup action saves clean copies before platform patches, configuration and signing. A cache miss does a fresh install. Keep credentials, generated configuration and build outputs outside these caches.
