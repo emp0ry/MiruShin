@@ -1,4 +1,7 @@
 {
+  "Browser storage is full or unavailable. Allow site data or free up space and retry.": "Хранилище браузера заполнено или недоступно. Разреши сайту сохранять данные или освободи место и повтори попытку.",
+  "Check the manifest and script in the addon file.": "Проверь манифест и скрипт в файле аддона.",
+  "Check the addon URL and connection.": "Проверь адрес аддона и подключение.",
   "Browse": "Обзор",
   "Continue reading": "Продолжить чтение",
   "Legacy Sora": "Legacy Sora",
