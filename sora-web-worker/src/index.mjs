@@ -1,3 +1,4 @@
+import {browserOptions, readRendered, renderPlan} from './rendered-catalog.mjs';
 import {catalogPost} from './catalog-post.mjs';
 
 // Stateless, owner-authenticated bridge for public Sora documents. No user
@@ -47,6 +48,30 @@ async function limited(message, size) {
   } finally { await reader.cancel().catch(() => {}); }
 }
 
+async function renderedResponse(env, plan) {
+  const options = browserOptions(plan);
+  let result = await env.BROWSER.quickAction('content', options);
+  // A fast jump from search to the title may hit the free plan's short
+  // interval. Never loop or wait out a daily quota.
+  if (result.status === 429) {
+    const seconds = Number(result.headers.get('retry-after'));
+    if (seconds > 0 && seconds <= 10) {
+      await result.body?.cancel();
+      await new Promise(resolve => setTimeout(resolve, seconds * 1000));
+      result = await env.BROWSER.quickAction('content', options);
+    }
+  }
+  if (!result.ok) {
+    await result.body?.cancel();
+    return fail(result.status === 429 ? 'browserLimit' : 'upstream', 502);
+  }
+  const data = JSON.parse(await limited(result, maxBytes * 2));
+  const body = data.success && readRendered(plan, data.result);
+  if (!body) return fail('upstream', 502);
+  if (utf8.encode(body).length > maxBytes) return fail('limit',413);
+  return reply({status:200, body, rendered:plan.kind});
+}
+
 async function handle(request, env) {
   const here = new URL(request.url);
   if (here.pathname !== path || here.search) return fail('route', 404);
@@ -94,6 +119,13 @@ async function handle(request, env) {
       headers:{...(post ? {'Content-Type':post.type} : {}),Accept:'application/json, text/html, text/plain, application/javascript, application/xml'},
     });
     if (upstream.status >= 300 && upstream.status < 400) return fail('redirect',422);
+    if (upstream.status === 520) {
+      const plan = renderPlan(env, url, post, data.title);
+      if (plan) {
+        await upstream.body?.cancel();
+        return await renderedResponse(env, plan);
+      }
+    }
     if (!upstream.ok) return reply({error:'upstream',status:upstream.status},502);
     const type = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (!/^(?:text\/(?:plain|html|javascript|xml|json)|application\/(?:json|javascript|xml|[a-z0-9.-]+\+json))$/.test(type)) {

@@ -71,7 +71,7 @@ export async function catalogPost(rules,url,raw) {
     const rule=routes[url];
     if (plain(rule)) return await catalogQuery(rule,raw);
     if (form(rule,raw,url)) return {
-      type:formType,body:new URLSearchParams(raw).toString(),player:rule==='signedPlayer',
+      type:formType,body:new URLSearchParams(raw).toString(),player:rule==='signedPlayer',series:rule==='series',
     };
   } catch {
     // Invalid payload or configuration. No network request is made.

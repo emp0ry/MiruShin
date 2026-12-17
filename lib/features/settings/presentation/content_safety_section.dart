@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../core/content/distribution_profile.dart';
 import '../../../core/platform/private_qa.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../mirushin_id/application/content_eligibility_provider.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
@@ -51,7 +52,7 @@ class ContentSafetySection extends ConsumerWidget {
       title: 'Content & Safety',
       icon: Icons.shield_outlined,
       children: [
-        SwitchListTile(
+        CompactSwitchTile(
           key: const ValueKey('content-safety-mature'),
           contentPadding: EdgeInsets.zero,
           title: Text(context.t('Show mature content')),
@@ -61,7 +62,7 @@ class ContentSafetySection extends ConsumerWidget {
               : controls.setShowMature,
         ),
         if (supported)
-          SwitchListTile(
+          CompactSwitchTile(
             key: const ValueKey('mirushin-id-tmdb-adult-opt-in'),
             contentPadding: EdgeInsets.zero,
             title: Text(
@@ -125,7 +126,7 @@ class ContentSafetySection extends ConsumerWidget {
             ),
           ),
         if (supported)
-          SwitchListTile(
+          CompactSwitchTile(
             key: const ValueKey('content-safety-artwork-blur'),
             contentPadding: EdgeInsets.zero,
             title: Text(context.t('Blur sensitive artwork')),

@@ -518,3 +518,89 @@ test('testing the same connection keeps only outstanding hostnames',async()=>{
   await call('disconnect',{});
   assert.deepEqual(JSON.parse(status()),{});
 });
+
+test('only a matching legacy MP4 from the paired playlist can upgrade to HTTPS',async t=>{
+  const hd='http://video.example.org/hd/one.mp4?size=720&v=1';
+  const sd='http://video.example.org/one.mp4';
+  const invalid=[
+    'http://127.0.0.1/a.mp4','http://private.local/a.mp4',
+    'http://user@video.example.org/a.mp4','http://video.example.org:8080/a.mp4',
+    'http://video.example.org/a.m3u8','http://video.example.org/a.mp4#frag',
+  ];
+  const network=t.mock.method(globalThis,'fetch',async()=>Response.json([
+    ...Array.from({length:1200},(_,i)=>({
+      hd:`http://video.example.org/hd/${i}.mp4`,std:`http://video.example.org/${i}.mp4`,
+    })),
+    {hd,std:sd},...invalid.map(hd=>({hd})),
+  ]));
+  const {run,running,cancel}=await pool(null,{...env,POST_RULES:JSON.stringify({[target]:'playlist'})});
+  t.after(()=>cancel());
+  const list=run('one','episodes');
+  const vm=[...running][0];
+  await vm.onmessage({data:{type:'get',url:target,method:'POST',body:'id=123'}});
+  await vm.onmessage({data:{type:'done',value:[{href:'opaque'}]}});
+  await list;
+  const other=[...invalid,hd.split('&')[0],hd+'&extra=1',sd+'?other'];
+  const entries=[{streamUrl:hd,url720:hd,url480:sd},...other.map(url=>({url}))];
+  async function play(id) {
+    const result=run(id,'streams');
+    await [...running][0].onmessage({data:{type:'done',value:JSON.stringify({streams:entries})}});
+    return result;
+  }
+  const resolved=await play('one');
+  const high=hd.replace('http:','https:'),low=sd.replace('http:','https:');
+  assert.deepEqual(JSON.parse(resolved.value).streams,[
+    {streamUrl:high,url720:high,url480:low},...entries.slice(1),
+  ]);
+  assert.deepEqual(resolved.media,[high,low]);
+  assert.equal((await play('other')).media,undefined);
+  cancel('one');
+  assert.equal((await play('one')).media,undefined);
+  assert.equal(network.mock.callCount(),1);
+});
+
+test('a rendered title is reused only by its own module and form on the paired host', async t=>{
+  const title=new URL('/titles/public.html',target).href;
+  const url=new URL('/lookup/',target).href;
+  const host=new URL(title).hostname;
+  const settings={...env,POST_RULES:JSON.stringify({[url]:'series'}),
+    BROWSER_RULES:JSON.stringify({[host]:{titlePrefixes:['/titles/'],formPath:'/lookup/',readySelector:'#player'}})};
+  const actions=[];
+  settings.BROWSER={quickAction:async (action,options)=>{
+    actions.push(options.url);
+    const body=options.addScriptTag?'<pre id="miru-series-result">%7B%22success%22%3Atrue%7D</pre>':'title';
+    return Response.json({success:true,result:body});
+  }};
+  const network=t.mock.method(globalThis,'fetch',async()=>new Response('',{status:520}));
+  const {run,running,cancel}=await pool(null,settings);
+  t.after(()=>cancel());
+  const get={type:'get',url:title,method:'GET'};
+  const post={type:'get',url,method:'POST',body:'id=1&translator_id=1&action=get_movie'};
+  const list=run('one','episodes');
+  const tab=[...running][0];
+  await tab.onmessage({data:get});
+  await tab.onmessage({data:{type:'done',value:['ok']}});
+  await list;
+  const result=run('one','streams');
+  const player=[...running][0];
+  await player.onmessage({data:get});
+  assert.equal(player.cmd.body,'title');
+  assert.equal(network.mock.callCount(),1);
+  await player.onmessage({data:post});
+  assert.equal(player.cmd.body,'{"success":true}');
+  await player.onmessage({data:post});
+  assert.equal(player.cmd.status,429);
+  await player.onmessage({data:{type:'done',value:['video']}});
+  await result;
+  assert.deepEqual(actions,[title,title]);
+  assert.equal(network.mock.callCount(),2);
+  const other=run('other','streams');
+  const next=[...running][0];
+  await next.onmessage({data:post});
+  assert.equal(next.cmd.status,520);
+  await next.onmessage({data:get});
+  await next.onmessage({data:{type:'done',value:['ok']}});
+  await other;
+  assert.equal(network.mock.callCount(),4);
+  assert.deepEqual(actions,[title,title,title]);
+});

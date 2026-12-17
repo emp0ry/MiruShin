@@ -146,3 +146,56 @@ test('signed player forms are opt-in, origin-bound and have no extensible fields
   assert.equal((await (await send()).json()).player,true);
   assert.equal(network.mock.callCount(),1);
 });
+
+test('Browser Run is limited to opted-in public pages after 520', async t=>{
+  const host='api.example.org', base='https://'+host;
+  const rule={searchPath:'/search/',titlePrefixes:['/titles/'],readySelector:'.episode,#player',formPath:'/lookup/'};
+  const title=base+'/titles/one.html';
+  const calls=[];
+  const config={
+    ...env, BROWSER_RULES:JSON.stringify({[host]:rule}),
+    POST_RULES:JSON.stringify({[base+'/lookup/']:'series',[base+'/other/']:'series'}),
+    BROWSER:{quickAction:async (kind,opts)=>{
+      assert.equal(kind,'content');
+      calls.push(opts);
+      const json=encodeURIComponent('{"success":true,"url":"movie"}');
+      return Response.json({success:true,result:opts.addScriptTag?
+        '<html><pre id="miru-series-result">'+json+'</pre></html>':'<html>episode</html>'});
+    }},
+  };
+  const run=async data=>(await worker.fetch(make(data),config)).json();
+  const get=url=>run({action:'get',url});
+  const network=t.mock.method(globalThis,'fetch',async()=>new Response('',{status:520}));
+  assert.equal((await get(base+'/search/?q=title')).rendered,'search');
+  assert.deepEqual(await get(title),{body:'<html>episode</html>',rendered:'title',status:200});
+  const form={action:'post',title,url:base+'/lookup/',body:'id=5&translator_id=2&action=get_movie'};
+  assert.deepEqual(await run(form),{body:'{"success":true,"url":"movie"}',status:200,rendered:'form'});
+  const opts=calls[2];
+  assert.deepEqual(opts.allowRequestPattern,['^https://api[.]example[.]org/']);
+  assert.equal(opts.url,title);
+  assert.ok(opts.addScriptTag[0].content.includes(form.body));
+  assert.ok(!JSON.stringify(calls).includes(key));
+  for (const url of [base+'/other/',base+'/titles/../secret',title+'?other=1',base+'/titles/%2fadmin',
+    'https://raw.githubusercontent.com/titles/a.html','https://other.org/titles/b.html']) {
+    assert.equal((await get(url)).rendered,undefined);
+    assert.equal((await run({...form,title:url})).rendered,undefined);
+  }
+  assert.equal((await run({...form,body:form.body+'&extra=1'})).error,'post');
+  assert.equal((await run({...form,url:base+'/other/'})).rendered,undefined);
+  for (const status of [200,401,403,429,500]) {
+    network.mock.mockImplementation(async()=>new Response('plain',{status}));
+    assert.equal((await get(title)).rendered,undefined);
+  }
+  assert.equal(calls.length,3);
+});
+
+test('browser quota and broken snapshots do not expose provider errors',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>new Response('',{status:520}));
+  const req=()=>make({action:'get',url:'https://api.example.org/search/?q=test'});
+  const conf={...env,BROWSER_RULES:'{"api.example.org":{"searchPath":"/search/"}}'};
+  assert.deepEqual(await (await worker.fetch(req(),conf)).json(),{error:'upstream',status:520});
+  for (const [status,error] of [[429,'browserLimit'],[502,'upstream'],[200,'upstream']]) {
+    conf.BROWSER={quickAction:async()=>new Response('private',{status})};
+    assert.deepEqual(await (await worker.fetch(req(),conf)).json(),{error});
+  }
+});

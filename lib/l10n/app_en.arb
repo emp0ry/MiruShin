@@ -120,6 +120,7 @@
   "This module could not run in Sora Web.": "This module could not run in Sora Web.",
   "Use the final HTTPS link without redirects.": "Use the final HTTPS link without redirects.",
   "The source returned an unsupported document type.": "The source returned an unsupported document type.",
+  "Your Worker reached its browser limit. Wait a moment or choose another source.": "Your Worker reached its browser limit. Wait a moment or choose another source.",
   "The source returned HTTP 520 to your Worker. Try again later.": "The source returned HTTP 520 to your Worker. Try again later.",
   "The Worker could not read the source.": "The Worker could not read the source.",
   "Could not reach your Worker. Check the address and deployment.": "Could not reach your Worker. Check the address and deployment.",

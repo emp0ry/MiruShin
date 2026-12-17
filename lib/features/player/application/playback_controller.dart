@@ -2174,11 +2174,40 @@ class PlaybackController extends Notifier<PlaybackState> {
       autoplay: autoplay,
       preserveAspectRatio: preserveAspectRatio,
     );
+    final starting = _startupDeadline != null;
     _startupDeadline ??= DateTime.now().add(_playbackStartupBudget);
     final budget = _remainingStartupTime(const Duration(seconds: 12));
     if (budget == Duration.zero) return false;
     final failure = PlaybackFailure.classify(error);
     if (failure.stop) return false;
+    if (usesBrowserPlayerEngine &&
+        starting &&
+        failure != PlaybackFailure.expired &&
+        failure != PlaybackFailure.offline) {
+      final server = state.server;
+      final current = state.quality;
+      final item = state.item;
+      if (server != null && current != null && item != null) {
+        final lower = lowerWebMp4Quality(server, current);
+        if (lower != null) {
+          unawaited(
+            _open(
+              item: item,
+              server: server,
+              quality: lower,
+              position: position,
+              autoplay: autoplay,
+              voiceover: state.voiceover,
+              subtitle: state.subtitle,
+              preserveAspectRatio: preserveAspectRatio,
+              attemptFailures: failures,
+              continueStartupBudget: true,
+            ),
+          );
+          return true;
+        }
+      }
+    }
     final unavailable = failure.transport;
     if (unavailable) {
       _failedTransportRoutes.add(attempts[failedAttemptIndex].route);

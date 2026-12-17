@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../library/presentation/google_drive_login_flow.dart';
 import '../application/automatic_connections.dart';
 import '../application/connection_transfer.dart';
@@ -302,7 +303,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
         _revision != null &&
         _selected.isNotEmpty &&
         (automatic || (_new ? _saved : _key.text.trim().isNotEmpty));
-    final toggle = SwitchListTile.adaptive(
+    final toggle = CompactSwitchTile(
       contentPadding: EdgeInsets.zero,
       title: Text(context.t('Sync connections automatically')),
       subtitle: Text(

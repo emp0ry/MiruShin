@@ -65,6 +65,8 @@ Future<dynamic> soraRequest(
     'type' => 'The source returned an unsupported document type.',
     'direct' => 'This source does not allow direct browser playback.',
     'upstream403' => 'The source denied the Worker request (HTTP 403).',
+    'browserLimit' =>
+      'Your Worker reached its browser limit. Wait a moment or choose another source.',
     'upstream520' =>
       'The source returned HTTP 520 to your Worker. Try again later.',
     'upstream' => 'The Worker could not read the source.',
@@ -80,6 +82,7 @@ Future<dynamic> soraRequest(
       'method',
       'upstream403',
       'upstream520',
+      'browserLimit',
       'post',
       'update',
       'offline',

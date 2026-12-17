@@ -11,6 +11,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/url_opener.dart';
+import '../../../core/widgets/compact_switch.dart';
 import '../../settings/presentation/mirushin_backup_file.dart';
 import '../../settings/presentation/widgets/settings_widgets.dart';
 import '../application/mirushin_id_controller.dart';
@@ -642,7 +643,7 @@ class _AccountFormState extends State<_AccountForm> {
         subtitle: snapshot?['settings_enabled'] == false
             ? 'Cloud settings are temporarily paused.'
             : 'Sync theme, accent, startup page and layout preferences.',
-        trailing: Switch.adaptive(
+        trailing: CompactSwitch(
           value: model.syncEnabled,
           onChanged: _busy
               ? null
@@ -685,7 +686,7 @@ class _AccountFormState extends State<_AccountForm> {
           title: 'Sync search and library',
           subtitle:
               'Sync search languages, tab filters and sorting, AniList title language, start page, airing preferences and progress tracking. Searches and browser permissions stay on this device.',
-          trailing: Switch.adaptive(
+          trailing: CompactSwitch(
             value: model.viewsEnabled,
             onChanged: _busy
                 ? null
@@ -699,7 +700,7 @@ class _AccountFormState extends State<_AccountForm> {
           subtitle: snapshot?['portable_version'] == 2
               ? 'Sync language, player and reader options, up to 100 positions and 12 addon fingerprints. Configure addons on each device.'
               : 'Sync language, player and reader options, up to 16 positions and 12 addon fingerprints. Configure addons on each device.',
-          trailing: Switch.adaptive(
+          trailing: CompactSwitch(
             value: model.portableEnabled,
             onChanged: _busy ? null : (v) => _run(() => model.setPortable(v)),
           ),

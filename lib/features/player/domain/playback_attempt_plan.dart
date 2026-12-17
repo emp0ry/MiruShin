@@ -21,6 +21,46 @@ class PlaybackAttempt {
   }
 }
 
+/// Some catalogs advertise an HD file even for SD-only episodes. Stay
+/// on the same server and strictly decrease resolution to avoid retry loops.
+StreamQuality? lowerWebMp4Quality(MediaServer server, StreamQuality current) {
+  if (server.addonMedia != null || server.headers.isNotEmpty) return null;
+
+  Uri? media(StreamQuality q) {
+    if (q.isAuto || q.headers.isNotEmpty) return null;
+    final url = Uri.tryParse(q.url);
+    if (url == null ||
+        url.scheme != 'https' ||
+        url.host.isEmpty ||
+        url.userInfo.isNotEmpty ||
+        !url.path.toLowerCase().endsWith('.mp4')) {
+      return null;
+    }
+    return url;
+  }
+
+  int? height(StreamQuality q) =>
+      q.height ??
+      int.tryParse(
+        RegExp(r'^(\d{3,4})[pP]$').firstMatch(q.label)?.group(1) ?? '',
+      );
+  final source = media(current);
+  final ceiling = height(current);
+  if (source == null || ceiling == null) return null;
+
+  StreamQuality? best;
+  var bestHeight = 0;
+  for (final q in server.qualities) {
+    final h = height(q);
+    if (h == null || h >= ceiling || h <= bestHeight) continue;
+    final url = media(q);
+    if (url == null || url.origin != source.origin || url == source) continue;
+    best = q;
+    bestHeight = h;
+  }
+  return best;
+}
+
 /// Prefer a previously proven route without bypassing source/platform
 /// capability filtering or removing any of the normal fallback attempts.
 List<PlaybackAttempt> prioritizePlaybackAttempt(

@@ -87,3 +87,17 @@ For automatic updates, choose the groups on each trusted device and enable **Syn
 Automatic sync is off by default. Enabling it saves the key in device secure storage or in an encrypted browser record. Scripts running on this site can use browser storage, so avoid shared browsers. Turning it off or signing out of MiruShin ID removes the saved key on this device. Keep a separate copy in your password manager. A new sign-in or clearing site data requires the key again.
 
 The app encrypts the copy on your device with AES-256-GCM. Supabase stores the encrypted copy and its revision under your account. The recovery key is never sent to MiruShin ID or included in account exports. Anyone with access to the account and key can restore the copy. A lost key cannot be recovered. Delete cloud copy or delete your account to remove the live copy. This does not revoke sessions on other devices.
+
+## Optional browser fallback for HTTP 520
+
+For a trusted public catalog, add `"browser": {"binding":"BROWSER"}` at the top level of your private Wrangler configuration. Include the exact host in `ALLOWED_HOSTS`. Set the text variable `BROWSER_RULES` to a JSON object like this one, replacing the example paths and selectors with the catalog's own values.
+
+```json
+{"catalog.example.org":{"searchPath":"/search/","titlePrefixes":["/titles/"],"readySelector":"#player,.episode","formPath":"/lookup/"}}
+```
+
+For episode forms, also set `"https://catalog.example.org/lookup/":"series"` in `POST_RULES`. Keep your configuration outside Git. Deploy the Worker and test the connection.
+
+Only matching requests that return HTTP 520 use [Cloudflare Browser Run](https://developers.cloudflare.com/browser-run/limits/). Its temporary browser opens the public page without your browser cookies. Each lookup uses quota and may take several seconds. The tab can reuse the last rendered title for 90 seconds. A single rendered lookup per form may limit available audio tracks. Remove `BROWSER_RULES` to turn this off.
+
+For HTTP MP4 links that match the paired catalog playlist exactly, MiruShin Web tries HTTPS only. If playback fails to start, it can try a lower resolution on the same origin. The Worker does not relay the video.

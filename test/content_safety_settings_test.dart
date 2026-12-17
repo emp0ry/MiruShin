@@ -13,6 +13,7 @@ import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/core/content/age_assurance.dart';
 import 'package:mirushin/core/content/distribution_profile.dart';
 import 'package:mirushin/core/content/platform_age_provider.dart';
+import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/core/widgets/media_poster_card.dart';
 import 'package:mirushin/core/widgets/poster_image.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
@@ -135,7 +136,15 @@ void main() {
         return;
       }
       expect(card('Mature Test Pattern'), findsOneWidget);
-      final adult = tester.widget<SwitchListTile>(
+      final tracks = find.descendant(
+        of: find.byType(ContentSafetySection),
+        matching: find.byKey(CompactSwitch.trackKey),
+      );
+      expect(tracks, findsNWidgets(3));
+      for (var i = 0; i < 3; i++) {
+        expect(tester.getSize(tracks.at(i)), const Size(38, 22));
+      }
+      final adult = tester.widget<CompactSwitchTile>(
         find.byKey(const ValueKey('mirushin-id-tmdb-adult-opt-in')),
       );
       expect(adult.value, isFalse);
@@ -230,7 +239,7 @@ void main() {
         expect(find.byType(MediaPosterCard), findsNothing);
         return;
       }
-      expect(tester.widget<SwitchListTile>(optIn).onChanged, isNull);
+      expect(tester.widget<CompactSwitchTile>(optIn).onChanged, isNull);
       expect(find.byType(MediaPosterCard), findsNothing);
       account.setAgeConfirmed(true);
       await tester.pumpAndSettle();

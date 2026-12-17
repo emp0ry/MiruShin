@@ -120,6 +120,7 @@
   "This module could not run in Sora Web.": "Не удалось запустить этот модуль в Sora Web.",
   "Use the final HTTPS link without redirects.": "Укажите конечную HTTPS-ссылку без перенаправлений.",
   "The source returned an unsupported document type.": "Источник вернул неподдерживаемый тип документа.",
+  "Your Worker reached its browser limit. Wait a moment or choose another source.": "Достигнут лимит браузерных запросов Worker. Подождите или выберите другой источник.",
   "The source returned HTTP 520 to your Worker. Try again later.": "Источник вернул вашему Worker ошибку HTTP 520. Повторите позже.",
   "The Worker could not read the source.": "Worker не удалось загрузить данные источника.",
   "Could not reach your Worker. Check the address and deployment.": "Worker недоступен. Проверьте его адрес и статус в Cloudflare.",
