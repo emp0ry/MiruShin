@@ -248,3 +248,12 @@ GoogleService-Info.plist
 
 # Generated from the pinned tool/sora-web dependencies.
 /web/sora/
+
+# Local deployment settings and desktop captures
+wrangler.local.*
+wrangler.*.local.*
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+/.runtime_window.png

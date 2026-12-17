@@ -29,6 +29,20 @@ Worker позволяет хранить общие учётные данные 
 
 Приложение использует ICE без постепенной передачи кандидатов (non-trickle). Каждое устройство немного ждёт, пока кандидаты STUN попадут в SDP, а затем передаются только предложение и ответ. На рабочем домене запросы к старым маршрутам trickle ICE блокируются на границе сети до вызова Worker.
 
+<a id="self-hosting"></a>
+
+## Самостоятельное развёртывание
+
+Выполните команды в `mirushin-auth`. Для локальных тестов используется шаблон из репозитория.
+Настройки своего сервера храните в копии, которую Git игнорирует.
+
+```bash
+npm ci
+cp wrangler.jsonc wrangler.local.jsonc
+```
+
+Укажите имя Worker и привяжите свой домен в Cloudflare. В локальном файле задайте адрес обратного вызова, идентификаторы клиентов Google и пространство имён KV. Используйте этот файл и при настройке секретов. При регистрации адресов перенаправления замените `auth.example.org` на свой домен. Обновите соответствующие адреса в приложении, `src/index.ts` и `src/tracker-login-page.ts`. Проверьте разрешённые маршруты и ограничения запросов. После настройки выполните `npm run deploy`.
+
 ## Подтверждение подлинности приложения и защита от ошибок 401
 
 Все маршруты, кроме `OPTIONS` и `GET /callback`, требуют простого подтверждения, что запрос отправлен приложением MiruShin. Без него возвращается `401 Unauthorized` до обращения к KV или провайдеру OAuth.
@@ -37,67 +51,13 @@ Worker позволяет хранить общие учётные данные 
 - Авторизация браузера перенаправляет отправку того же подтверждения, что и параметры запросов `ms_ts` и `ms_sig`.
 - Подпись `HMAC-SHA256(secret, unix_timestamp_seconds)` действительна в течение пяти минут.
 
-Это лишь небольшое препятствие для обычных скриптов, поскольку секрет для формирования подписи есть в самом приложении. Такая проверка сама по себе **не защищает квоту вызовов Worker**. Для защиты квоты используются описанные ниже правила Cloudflare, которые срабатывают до запуска Worker.
+Это лишь небольшое препятствие для обычных скриптов, поскольку секрет для формирования подписи есть в самом приложении. Такая проверка сама по себе **не защищает квоту вызовов Worker**. Для защиты квоты используются правила Cloudflare, которые срабатывают до запуска Worker.
 
 В Worker встроен тот же секрет проверки, что и в приложении Flutter. Если вы заменяете его с помощью секрета Cloudflare, одновременно измените константу в приложении.
 
 ```bash
-npx wrangler secret put APP_PROOF_SECRET
+npx wrangler secret put APP_PROOF_SECRET --config wrangler.local.jsonc
 ```
-
-## Правила защиты на уровне Cloudflare
-
-Настройте WAF и ограничение частоты запросов в Cloudflare перед Worker. Тогда нежелательные запросы будут блокироваться до того, как засчитается вызов Worker.
-
-Скрипт в `scripts/apply-edge-security.mjs` создаёт или обновляет только правила, у которых `ref` начинается с `mirushin_auth_`. Остальные правила Cloudflare сохраняются.
-
-Он устанавливает:
-
-- блок WAF для неизвестных путей/методов `auth.emp0ry.com`;
-- блок WAF для старых маршрутов `/watch-party/rooms/:code/candidates` trickle;
-- блок WAF для API/сигнальных вызовов, в котором отсутствует `x-mirushin-timestamp` или `x-mirushin-signature`;
-- блок WAF для браузера OAuth-авторизации, отсутствующий `ms_ts` или `ms_sig`;
-- одна ограничение скорости на один IP-адрес по маршрутам авторизованных рабочих.
-
-Создайте токен API Cloudflare с этими разрешениями в зоне:
-
-- Zone Rulesets: Edit
-- Zone WAF: Edit
-- Zone: Read
-
-Предпосмотрите точные правила:
-
-```bash
-npm run security:plan
-```
-
-Примените их:
-
-```bash
-CLOUDFLARE_API_TOKEN=... \
-CLOUDFLARE_ZONE_ID=... \
-npm run security:apply
-```
-
-Опциональная настройка:
-
-```bash
-AUTH_WORKER_HOST=auth.emp0ry.com
-AUTH_RATE_LIMIT_REQUESTS=30
-AUTH_RATE_LIMIT_PERIOD=10
-AUTH_RATE_LIMIT_MITIGATION=10
-```
-
-По умолчанию с одного IP-адреса разрешено 30 подходящих под правило запросов за 10 секунд, затем действует блокировка на 10 секунд. Скрипт использует этот срок, поскольку на бесплатном тарифе Cloudflare может быть доступен только он. Если ограничение срабатывает при обычном подключении к совместному просмотру, увеличьте `AUTH_RATE_LIMIT_REQUESTS` до 50. Если злоупотребление продолжается, понизите его до 15.
-
-Для совместного просмотра используется non-trickle ICE. Каждое устройство некоторое время ждёт включения кандидатов STUN в SDP. Затем приложение передаёт только предложение и ответ. Обычно подключение проходит в таком порядке.
-
-1. Хост `POST /watch-party/rooms`
-2. Гость `GET /watch-party/rooms/:code`
-3. Гость `POST /watch-party/rooms/:code/answer`
-4. Хост `GET /watch-party/rooms/:code/answer?wait=1`
-
-Комнаты удаляются по истечении TTL в KV. После подключения клиентам не нужно отправлять запросы DELETE для очистки.
 
 ## Обратный вызов Shikimori
 
@@ -110,33 +70,33 @@ Shikimori регистрирует один перенаправленный URL
 
 ## Секреты Cloudflare
 
-Установите эти секреты с помощью `wrangler secret put`. Не добавляйте их в `wrangler.jsonc`.
+Установите эти секреты с помощью `wrangler secret put`. Не добавляйте их в `wrangler.local.jsonc`.
 
 ```bash
-npx wrangler secret put SHIKIMORI_CLIENT_ID
-npx wrangler secret put SHIKIMORI_CLIENT_SECRET
-npx wrangler secret put MAL_CLIENT_ID_DESKTOP
-npx wrangler secret put MAL_CLIENT_ID_MOBILE
-npx wrangler secret put MAL_CLIENT_ID_WEB
-npx wrangler secret put MAL_CLIENT_SECRET_WEB
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET
+npx wrangler secret put SHIKIMORI_CLIENT_ID --config wrangler.local.jsonc
+npx wrangler secret put SHIKIMORI_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_DESKTOP --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_MOBILE --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_WEB --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_SECRET_WEB --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
 Если у ваших приложений MAL есть секреты для клиентов, установите их также:
 
 ```bash
-npx wrangler secret put MAL_CLIENT_SECRET_DESKTOP
-npx wrangler secret put MAL_CLIENT_SECRET_MOBILE
+npx wrangler secret put MAL_CLIENT_SECRET_DESKTOP --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_SECRET_MOBILE --config wrangler.local.jsonc
 ```
 
 ## Обычные переменные
 
-`wrangler.jsonc` намеренно сохраняет только не секретную конфигурацию:
+`wrangler.local.jsonc` намеренно сохраняет только не секретную конфигурацию:
 
 ```jsonc
 "vars": {
-  "SHIKIMORI_REDIRECT_URI": "https://auth.emp0ry.com/callback",
+  "SHIKIMORI_REDIRECT_URI": "https://auth.example.org/callback",
   "SHIKIMORI_USER_AGENT": "MiruShin",
   "GOOGLE_DESKTOP_CLIENT_ID": "<public desktop client id>",
   "GOOGLE_WEB_CLIENT_ID": "<public Web client id>"
@@ -147,10 +107,10 @@ npx wrangler secret put MAL_CLIENT_SECRET_MOBILE
 
 ## Пространство имён KV для совместного просмотра
 
-Маршруты для группы наблюдения требуют связки пространства имен KV с именем `WATCH_PARTY`. Создайте его один раз и вставьте полученный идентификатор в `wrangler.jsonc` (заменив заполнитель):
+Маршруты для группы наблюдения требуют связки пространства имен KV с именем `WATCH_PARTY`. Создайте его один раз и вставьте полученный идентификатор в `wrangler.local.jsonc` (заменив заполнитель):
 
 ```bash
-npx wrangler kv namespace create WATCH_PARTY
+npx wrangler kv namespace create WATCH_PARTY --config wrangler.local.jsonc
 ```
 
 ```jsonc
@@ -161,21 +121,21 @@ npx wrangler kv namespace create WATCH_PARTY
 
 Настройте приложения OAuth с этими перенаправленными URL-адресами:
 
-- Shikimori — `https://auth.emp0ry.com/callback`
-- Клиент браузера AniList: `https://auth.emp0ry.com/anilist/callback`
-- Клиент Google Web (веб-браузер и передача QR-кода Android TV): `https://auth.emp0ry.com/callback`
+- Shikimori — `https://auth.example.org/callback`
+- Клиент браузера AniList: `https://auth.example.org/anilist/callback`
+- Клиент Google Web (веб-браузер и передача QR-кода Android TV): `https://auth.example.org/callback`
 - Прототип настольного приложения MAL: `http://localhost:28373/token`
 - Мобильное приложение MAL: `app://mirushin/auth`
-- Веб-приложение MAL (также используется в версиях браузеров на локальном сервере): `https://auth.emp0ry.com/callback`. Зарегистрируйте его как веб-клиент в MyAnimeList.
+- Веб-приложение MAL (также используется в версиях браузеров на локальном сервере): `https://auth.example.org/callback`. Зарегистрируйте его как веб-клиент в MyAnimeList.
 
-Зарегистрируйте браузерный клиент AniList отдельно, чтобы сохранить существующие перенаправления для нативных и настольных приложений. До включения входа через браузер в релизе настройте `ANILIST_CLIENT_ID` и `ANILIST_CLIENT_SECRET` в этом Worker. При развёртывании в зоне с действующим списком разрешённых маршрутов авторизации примените обновлённые правила с помощью `npm run security:apply`. Приложение Flutter открывает системный браузер и запрашивает результат с проверочным значением текущего сеанса. AniList использует адрес обратного вызова, зарегистрированный для браузерного клиента. Запрос авторизации не содержит `redirect_uri`, поскольку AniList отклоняет этот параметр при неявной авторизации. Обработчик извлекает токен из фрагмента URL и очищает фрагмент перед отправкой токена на тот же сайт. Worker шифрует токен с помощью секрета клиента перед сохранением в Durable Object. Токен удаляется при получении приложением или по истечении пятиминутного сеанса. Файл cookie связывает обратный вызов с браузером, в котором пользователь начал вход.
+Зарегистрируйте браузерный клиент AniList отдельно, чтобы сохранить существующие перенаправления для нативных и настольных приложений. До включения входа через браузер в релизе настройте `ANILIST_CLIENT_ID` и `ANILIST_CLIENT_SECRET` в этом Worker. Проверьте, что правила вашего домена разрешают обратный вызов AniList. Приложение Flutter открывает системный браузер и запрашивает результат с проверочным значением текущего сеанса. AniList использует адрес обратного вызова, зарегистрированный для браузерного клиента. Запрос авторизации не содержит `redirect_uri`, поскольку AniList отклоняет этот параметр при неявной авторизации. Обработчик извлекает токен из фрагмента URL и очищает фрагмент перед отправкой токена на тот же сайт. Worker шифрует токен с помощью секрета клиента перед сохранением в Durable Object. Токен удаляется при получении приложением или по истечении пятиминутного сеанса. Файл cookie связывает обратный вызов с браузером, в котором пользователь начал вход.
 
 Обработчик токенов Shikimori различает отсутствие настроек Worker и ошибки внешнего сервиса. Чтобы определить, где произошёл сбой, используйте указанные клиентом этап, HTTP-статус и идентификатор запроса. Если Worker сообщает о неверных настройках клиента, проверьте зарегистрированный адрес перенаправления, идентификатор клиента и соответствующий секрет.
 
 ## Команды
 
 ```bash
-npm install
+npm ci
 npm test
 npm run deploy
 ```

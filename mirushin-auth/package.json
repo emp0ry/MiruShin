@@ -3,13 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy --config wrangler.local.jsonc --keep-vars",
     "dev": "wrangler dev",
     "start": "wrangler dev",
     "test": "vitest",
-    "security:plan": "node scripts/apply-edge-security.mjs --dry-run",
-    "security:apply": "node scripts/apply-edge-security.mjs",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types --config wrangler.jsonc --strict-vars=false"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",

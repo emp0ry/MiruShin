@@ -266,28 +266,7 @@ Default MyAnimeList and Shikimori login goes through the Cloudflare Worker in
 Watch with Friends WebRTC pairing. Shared OAuth app credentials are Cloudflare
 secrets and are not committed to this repository or bundled into Flutter builds.
 
-To deploy your own Worker:
-
-```bash
-cd mirushin-auth
-npm install
-npx wrangler secret put SHIKIMORI_CLIENT_ID
-npx wrangler secret put SHIKIMORI_CLIENT_SECRET
-npx wrangler secret put MAL_CLIENT_ID_DESKTOP
-npx wrangler secret put MAL_CLIENT_ID_MOBILE
-npx wrangler kv namespace create WATCH_PARTY
-npm run deploy
-```
-
-Configure provider redirect URLs as:
-
-- Shikimori: `https://auth.emp0ry.com/callback`
-- MyAnimeList desktop: `http://localhost:28373/token`
-- MyAnimeList mobile: `app://mirushin/auth`
-
-For the live `auth.emp0ry.com` domain, apply the Worker edge-security rules in
-`mirushin-auth/scripts/apply-edge-security.mjs` so invalid auth/watch-party
-traffic is blocked by Cloudflare before it reaches the Worker.
+For self-hosting, follow the [Worker setup guide](mirushin-auth/README.md#self-hosting) to configure your own domain, provider redirects, KV namespace and secrets.
 
 ### Project layout
 
@@ -320,7 +299,7 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 
 After signing in to AniList, open **Profile → AniList Settings**. Enable **Airing Anime Notifications**, then **Episode alerts on this device** and allow notifications. On iOS or iPadOS 16.4 or later, add MiruShin to the Home Screen and launch it there. The browser schedules the next episode for up to 64 titles. Reopen MiruShin regularly to refresh the schedule.
 
-If you self-host, set your origin in `airing-push/index.mjs` and the Worker URL and public VAPID key in `web/airing-client.js`. Store the corresponding private P-256 JWK only in the Worker secret `VAPID_KEY`. Deploy the Worker separately with `wrangler deploy --config airing-push/wrangler.jsonc`.
+Copy `airing-push/wrangler.jsonc` to `airing-push/wrangler.local.jsonc` and set your Worker name and rate limit namespace ID. If you self-host, set your origin in `airing-push/index.mjs` and the Worker URL and public VAPID key in `web/airing-client.js`. Store the corresponding private P-256 JWK only in the Worker secret `VAPID_KEY`. Deploy the Worker separately with `wrangler deploy --config airing-push/wrangler.local.jsonc`.
 
 ## Experimental MiruShin ID
 

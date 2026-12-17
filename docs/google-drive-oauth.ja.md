@@ -33,11 +33,11 @@ Google のドキュメントでは `drive.appdata` を使用できますが、�
 これらを `mirushin-auth` ワーカーに設定してください。`wrangler.jsonc`、Flutter `--dart-define`、GitHub Actions、またはソースコントロールには決して配置しないでください。
 
 ```bash
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET
+npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
-公開クライアントIDは`GOOGLE_DESKTOP_CLIENT_ID`と`GOOGLE_WEB_CLIENT_ID`変数が`mirushin-auth/wrangler.jsonc`にあります。
+公開クライアントIDは`GOOGLE_DESKTOP_CLIENT_ID`と`GOOGLE_WEB_CLIENT_ID`変数が`mirushin-auth/wrangler.local.jsonc`にあります。
 
 ## Android アプリの署名
 

@@ -33,11 +33,11 @@ https://www.googleapis.com/auth/drive.appdata
 Задайте секреты в Worker `mirushin-auth`. Не добавляйте их в `wrangler.jsonc`, параметры Flutter `--dart-define`, GitHub Actions или репозиторий.
 
 ```bash
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET
+npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
-Публичные идентификаторы клиентов задаются переменными `GOOGLE_DESKTOP_CLIENT_ID` и `GOOGLE_WEB_CLIENT_ID` в `mirushin-auth/wrangler.jsonc`.
+Публичные идентификаторы клиентов задаются переменными `GOOGLE_DESKTOP_CLIENT_ID` и `GOOGLE_WEB_CLIENT_ID` в `mirushin-auth/wrangler.local.jsonc`.
 
 ## Подпись приложения Android
 

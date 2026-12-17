@@ -29,6 +29,19 @@ Workerは、FlutterリポジトリのGitHub Actionsおよびリリースバイ�
 
 このアプリは非トリクルICEを使用しています：各デバイスは、STUNの候補者がSDPに埋め込まれるのを短時間待機し、その後、オファーと回答のみを送信します。レガシーなトリクル候補者のルートは、ライブドメインのワーカーに到達する前にエッジセキュリティルールによってブロックされます。
 
+<a id="self-hosting"></a>
+
+## セルフホスティング
+
+`mirushin-auth` で次のコマンドを実行します。リポジトリの設定はローカルテスト用のテンプレートです。デプロイ設定は Git の追跡対象外のコピーに保存します。
+
+```bash
+npm ci
+cp wrangler.jsonc wrangler.local.jsonc
+```
+
+Worker 名を指定して Cloudflare で独自ドメインを関連付けます。ローカルファイルにコールバック URL、Google クライアント ID、KV 名前空間を設定し、シークレットの設定にも同じファイルを使います。リダイレクト先を登録するときは `auth.example.org` を自分のドメインに置き換えます。アプリ、`src/index.ts`、`src/tracker-login-page.ts` のホスト名も合わせて変更します。許可するルートとレート制限を確認してから `npm run deploy` を実行します。
+
 ## アプリの認証と 401 エラー対策
 
 `OPTIONS`と`GET /callback`を除くすべてのルートには、軽量なMiruShinアプリの証明が必要です。それがないリクエストは、KVへのアクセスまたはOAuthアップストリームコール前に`401 Unauthorized`が返されます。
@@ -37,67 +50,13 @@ Workerは、FlutterリポジトリのGitHub Actionsおよびリリースバイ�
 - ブラウザの認証リダイレクトは、`ms_ts`と`ms_sig`のクエリパラメータと同じ証明書を送信します。
 - 署名は`HMAC-SHA256(secret, unix_timestamp_seconds)`で、5分間有効です。
 
-アプリ自体に署名用のシークレットが含まれるため、この仕組みは汎用スクリプトの実行を多少難しくするだけです。これだけでは **Worker の呼び出し枠の消費を防げません**。枠を保護するのは、Worker の実行前に適用される以下の Cloudflare エッジルールです。
+アプリ自体に署名用のシークレットが含まれるため、この仕組みは汎用スクリプトの実行を多少難しくするだけです。これだけでは **Worker の呼び出し枠の消費を防げません**。枠を保護するのは、Worker の実行前に適用されるCloudflare エッジルールです。
 
 WorkerにはFlutterアプリに一致するデフォルトの証明秘密が組み込まれています。Cloudflareの秘密でそれをオーバーライドすると、アプリの定数も同時に変更する必要があります：
 
 ```bash
-npx wrangler secret put APP_PROOF_SECRET
+npx wrangler secret put APP_PROOF_SECRET --config wrangler.local.jsonc
 ```
-
-## Cloudflare のエッジセキュリティルール
-
-Workerの前でCloudflare WAF/レート制限ルールを適用することで、悪質なトラフィックがWorkerの呼び出しとしてカウントされる前にブロックされます。
-
-`scripts/apply-edge-security.mjs`のスクリプトでは、`ref`が`mirushin_auth_`で始まるルールのみを挿入します。関係のないCloudflareルールは保持されます。
-
-インストールします：
-
-- 不明な `auth.emp0ry.com` パス/メソッド用のWAFブロック;
-- レガシー `/watch-party/rooms/:code/candidates` トリクルルート用のWAFブロック；
-- API/シグネリング呼び出し用のWAFブロックで、`x-mirushin-timestamp`または`x-mirushin-signature`が欠落している；
-- ブラウザのOAuth認証リダイレクト用のWAFブロックで、`ms_ts`または`ms_sig`が欠落しています。
-- auth ワーカールートに対して1IPあたりレート制限。
-
-これらのゾーン権限でCloudflare APIトークンを作成します。
-
-- Zone Rulesets: Edit
-- Zone WAF: Edit
-- Zone: Read
-
-正確なルールをプレビューしてください：
-
-```bash
-npm run security:plan
-```
-
-それらを適用する：
-
-```bash
-CLOUDFLARE_API_TOKEN=... \
-CLOUDFLARE_ZONE_ID=... \
-npm run security:apply
-```
-
-オプションのチューニング：
-
-```bash
-AUTH_WORKER_HOST=auth.emp0ry.com
-AUTH_RATE_LIMIT_REQUESTS=30
-AUTH_RATE_LIMIT_PERIOD=10
-AUTH_RATE_LIMIT_MITIGATION=10
-```
-
-デフォルトでは、1IPあたり10秒間に30件の一致するリクエストが許可され、その後10秒間ブロックされます。無料のCloudflareゾーンでは10秒間のミグレーションタイムアウトしか許可されていないため、スクリプトはデフォルトで10秒を使用します。通常のウォッチパーティーペアリングがそれをトリップした場合、`AUTH_RATE_LIMIT_REQUESTS`を50に引き上げてください。虐待が続く場合は、それを15に下げてください。
-
-ウォッチパーティーのペアリングは意図的に非トリクルICEを使用します：各デバイスはSTUNの候補者がSDPに埋め込まれるのを短く待機し、その後アプリは部屋のオファーと回答のみを送信します。通常の成功したペアリングは約次のように行われます：
-
-1. ホスト `POST /watch-party/rooms`
-2. ゲスト `GET /watch-party/rooms/:code`
-3. ゲスト `POST /watch-party/rooms/:code/answer`
-4. ホスト `GET /watch-party/rooms/:code/answer?wait=1`
-
-KV TTLを通じてルームは自動的に期限切れになるため、クライアントは成功したペアの後にクリーンアップのDELETEを送信する必要はありません。
 
 ## Shikimori のコールバック
 
@@ -110,33 +69,33 @@ Shikimoriで登録されたリダイレクトURLは変更されず、デスク�
 
 ## Cloudflare のシークレット
 
-これらを `wrangler secret put` で設定してください。`wrangler.jsonc` に追加しないでください。
+これらを `wrangler secret put` で設定してください。`wrangler.local.jsonc` に追加しないでください。
 
 ```bash
-npx wrangler secret put SHIKIMORI_CLIENT_ID
-npx wrangler secret put SHIKIMORI_CLIENT_SECRET
-npx wrangler secret put MAL_CLIENT_ID_DESKTOP
-npx wrangler secret put MAL_CLIENT_ID_MOBILE
-npx wrangler secret put MAL_CLIENT_ID_WEB
-npx wrangler secret put MAL_CLIENT_SECRET_WEB
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET
+npx wrangler secret put SHIKIMORI_CLIENT_ID --config wrangler.local.jsonc
+npx wrangler secret put SHIKIMORI_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_DESKTOP --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_MOBILE --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_WEB --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_SECRET_WEB --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
 MALアプリにクライアントシークレットがある場合は、それも設定してください：
 
 ```bash
-npx wrangler secret put MAL_CLIENT_SECRET_DESKTOP
-npx wrangler secret put MAL_CLIENT_SECRET_MOBILE
+npx wrangler secret put MAL_CLIENT_SECRET_DESKTOP --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_SECRET_MOBILE --config wrangler.local.jsonc
 ```
 
 ## 通常の変数
 
-`wrangler.jsonc` は意図的に非秘密設定のみを保持しています：
+`wrangler.local.jsonc` は意図的に非秘密設定のみを保持しています：
 
 ```jsonc
 "vars": {
-  "SHIKIMORI_REDIRECT_URI": "https://auth.emp0ry.com/callback",
+  "SHIKIMORI_REDIRECT_URI": "https://auth.example.org/callback",
   "SHIKIMORI_USER_AGENT": "MiruShin",
   "GOOGLE_DESKTOP_CLIENT_ID": "<public desktop client id>",
   "GOOGLE_WEB_CLIENT_ID": "<public Web client id>"
@@ -147,10 +106,10 @@ Google DesktopとWebの秘密情報はCloudflareにのみ保存されます。Wo
 
 ## Watch with Friends の KV 名前空間
 
-ウォッチパーティーのルートには、`WATCH_PARTY`としてバインドされたKV名前空間が必要です。一度作成し、返されたIDを`wrangler.jsonc`に貼り付けてください（プレースホルダーを置き換えてください）：
+ウォッチパーティーのルートには、`WATCH_PARTY`としてバインドされたKV名前空間が必要です。一度作成し、返されたIDを`wrangler.local.jsonc`に貼り付けてください（プレースホルダーを置き換えてください）：
 
 ```bash
-npx wrangler kv namespace create WATCH_PARTY
+npx wrangler kv namespace create WATCH_PARTY --config wrangler.local.jsonc
 ```
 
 ```jsonc
@@ -161,21 +120,21 @@ npx wrangler kv namespace create WATCH_PARTY
 
 これらのリダイレクトURLを使用してOAuthアプリを構成します：
 
-- Shikimori は `https://auth.emp0ry.com/callback`
-- AniListブラウザクライアント：`https://auth.emp0ry.com/anilist/callback`
-- Google Webクライアント（ウェブブラウザおよびAndroid TV QRハンドオフ）：`https://auth.emp0ry.com/callback`
+- Shikimori は `https://auth.example.org/callback`
+- AniListブラウザクライアント：`https://auth.example.org/anilist/callback`
+- Google Webクライアント（ウェブブラウザおよびAndroid TV QRハンドオフ）：`https://auth.example.org/callback`
 - MALデスクトップアプリ：`http://localhost:28373/token`
 - MALモバイルアプリ：`app://mirushin/auth`
-- MAL Webアプリ（localhost上のブラウザビルドでも使用されます）：`https://auth.emp0ry.com/callback`。MyAnimeListでWebクライアントとして登録してください。
+- MAL Webアプリ（localhost上のブラウザビルドでも使用されます）：`https://auth.example.org/callback`。MyAnimeListでWebクライアントとして登録してください。
 
-既存のネイティブおよびデスクトップのリダイレクトが引き続き利用できるようにするため、AniListブラウザクライアントを別途登録してください。リリース時にブラウザサインインを有効にする前に、このワークアワーで`ANILIST_CLIENT_ID`と`ANILIST_CLIENT_SECRET`を設定してください。既存の認証ルートの許可リストが有効になっているゾーンにデプロイする際には、`npm run security:apply`を使用して更新されたエッジルールプランを適用します。Flutterアプリはシステムブラウザを開き、セッションごとに検証者とポーリングを行います。AniListはブラウザクライアントに登録されたコールバックを使用します。承認リクエストは `redirect_uri` を省略します。これは、AniList が暗黙的な付与のためにそれを拒否するためです。コールバックは、フラグメントからトークンを読み取り、同じオリジンに送信する前にフラグメントをクリアします。ワーカーは、クライアントシークレットを使用してトークンを暗号化してから Durable Object に保存します。トークンは取得時に削除されるか、5分後にセッションが期限切れになったときに削除されます。ブラウザのみのCookieは、サインインを開始したブラウザにコールバックをバインドします。
+既存のネイティブおよびデスクトップのリダイレクトが引き続き利用できるようにするため、AniListブラウザクライアントを別途登録してください。リリース時にブラウザサインインを有効にする前に、このワークアワーで`ANILIST_CLIENT_ID`と`ANILIST_CLIENT_SECRET`を設定してください。AniList のコールバックを許可してください。Flutterアプリはシステムブラウザを開き、セッションごとに検証者とポーリングを行います。AniListはブラウザクライアントに登録されたコールバックを使用します。承認リクエストは `redirect_uri` を省略します。これは、AniList が暗黙的な付与のためにそれを拒否するためです。コールバックは、フラグメントからトークンを読み取り、同じオリジンに送信する前にフラグメントをクリアします。ワーカーは、クライアントシークレットを使用してトークンを暗号化してから Durable Object に保存します。トークンは取得時に削除されるか、5分後にセッションが期限切れになったときに削除されます。ブラウザのみのCookieは、サインインを開始したブラウザにコールバックをバインドします。
 
 Shikimoriトークンエンドポイントは、欠落したワーカー設定とアップストリームのエラーを区別します。クライアントが報告した障害ステージ、HTTPステータス、リクエストIDを使用して、障害しているサービスを特定します。ワーカーが無効なクライアント設定を報告したときに、登録されたリダイレクトURLと対応するクライアントIDと秘密を確認してください。
 
 ## コマンド
 
 ```bash
-npm install
+npm ci
 npm test
 npm run deploy
 ```

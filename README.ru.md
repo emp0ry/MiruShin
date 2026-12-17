@@ -236,26 +236,7 @@ flutter run
 
 По умолчанию вход в MyAnimeList и Shikimori проходит через Cloudflare Worker из [`mirushin-auth`](mirushin-auth/README.ru.md). Тот же Worker помогает установить кратковременное соединение WebRTC для Watch with Friends. Общие учётные данные приложения OAuth хранятся в секретах Cloudflare и не попадают в репозиторий или сборки Flutter.
 
-Для развёртывания собственного Worker выполните следующие команды.
-
-```bash
-cd mirushin-auth
-npm install
-npx wrangler secret put SHIKIMORI_CLIENT_ID
-npx wrangler secret put SHIKIMORI_CLIENT_SECRET
-npx wrangler secret put MAL_CLIENT_ID_DESKTOP
-npx wrangler secret put MAL_CLIENT_ID_MOBILE
-npx wrangler kv namespace create WATCH_PARTY
-npm run deploy
-```
-
-Укажите адреса перенаправления в настройках сервисов.
-
-- Shikimori — `https://auth.emp0ry.com/callback`
-- MyAnimeList на компьютере — `http://localhost:28373/token`
-- MyAnimeList на мобильном устройстве — `app://mirushin/auth`
-
-Для рабочего домена `auth.emp0ry.com` примените правила из `mirushin-auth/scripts/apply-edge-security.mjs`. Тогда Cloudflare сможет отклонить некорректные запросы авторизации и совместного просмотра до их передачи в Worker.
+Для своего сервера настройте домен, адреса перенаправления, пространство имён KV и секреты по [инструкции для Worker](mirushin-auth/README.ru.md#self-hosting).
 
 ### Структура проекта
 
@@ -287,7 +268,7 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 
 После входа в AniList откройте **Профиль → Настройки AniList**. Включите **Уведомления о выходящих аниме**, затем **Уведомления о сериях на этом устройстве** и дайте разрешение. На iOS и iPadOS начиная с 16.4 добавьте MiruShin на экран «Домой» и запустите оттуда. Браузер запомнит время выхода ближайшей серии для каждого тайтла. В расписании помещается до 64 тайтлов. Периодически открывайте MiruShin, чтобы обновлять расписание.
 
-Для своего сервера задайте адрес сайта в `airing-push/index.mjs`, а URL сервиса и открытый ключ VAPID в `web/airing-client.js`. Закрытый ключ P-256 в формате JWK храните только в секрете Worker `VAPID_KEY`. Сервис разворачивается отдельно командой `wrangler deploy --config airing-push/wrangler.jsonc`.
+Скопируйте `airing-push/wrangler.jsonc` в `airing-push/wrangler.local.jsonc` и укажите имя Worker и идентификатор пространства имён для ограничения запросов. Для своего сервера задайте адрес сайта в `airing-push/index.mjs`, а URL сервиса и открытый ключ VAPID в `web/airing-client.js`. Закрытый ключ P-256 в формате JWK храните только в секрете Worker `VAPID_KEY`. Сервис разворачивается отдельно командой `wrangler deploy --config airing-push/wrangler.local.jsonc`.
 
 ## Экспериментальная функция MiruShin ID
 

@@ -1,15 +1,36 @@
 {
-  "name": "mirushin-airing-push",
+  "name": "mirushin-airing-push-example",
   "main": "index.mjs",
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
   "preview_urls": false,
-  "observability": { "enabled": false },
-  "durable_objects": {
-    "bindings": [{ "name": "SCHEDULE", "class_name": "AiringSchedule" }]
+  "observability": {
+    "enabled": false
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AiringSchedule"] }],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SCHEDULE",
+        "class_name": "AiringSchedule"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "AiringSchedule"
+      ]
+    }
+  ],
   "ratelimits": [
-    { "name": "LIMIT", "namespace_id": "42017", "simple": { "limit": 30, "period": 60 } }
+    {
+      "name": "LIMIT",
+      "namespace_id": "1",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
   ]
 }

@@ -236,26 +236,7 @@ flutter run
 
 MyAnimeList と Shikimori の標準ログインには [`mirushin-auth`](mirushin-auth/README.ja.md) の Cloudflare Worker を使用します。同じ Worker が Watch with Friends の一時的な WebRTC ペアリングも処理します。共通の OAuth アプリ認証情報は Cloudflare のシークレットに保存し、リポジトリや Flutter ビルドには含めません。
 
-独自の Worker をデプロイするには、次のコマンドを実行します。
-
-```bash
-cd mirushin-auth
-npm install
-npx wrangler secret put SHIKIMORI_CLIENT_ID
-npx wrangler secret put SHIKIMORI_CLIENT_SECRET
-npx wrangler secret put MAL_CLIENT_ID_DESKTOP
-npx wrangler secret put MAL_CLIENT_ID_MOBILE
-npx wrangler kv namespace create WATCH_PARTY
-npm run deploy
-```
-
-各サービスのリダイレクト先を次のように設定します。
-
-- Shikimori は `https://auth.emp0ry.com/callback`
-- MyAnimeList デスクトップ版は `http://localhost:28373/token`
-- MyAnimeList モバイル版は `app://mirushin/auth`
-
-本番ドメイン `auth.emp0ry.com` には `mirushin-auth/scripts/apply-edge-security.mjs` のエッジルールを適用します。これにより、認証や共同視聴への無効なリクエストを Worker に届く前に Cloudflare でブロックします。
+セルフホストする場合は、[Worker の設定手順](mirushin-auth/README.ja.md#self-hosting)に従って、独自のドメイン、リダイレクト先、KV 名前空間、シークレットを設定します。
 
 ### プロジェクトの構成
 
@@ -287,7 +268,7 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 
 AniList にログインし、**プロフィール → AniList設定** で **放送中アニメの通知** と **この端末で新着エピソードを通知** を順にオンにして通知を許可してください。iOS と iPadOS 16.4 以降では MiruShin をホーム画面に追加して、そこから開きます。最大 64 作品の次回放送を登録できます。定期的にアプリを開くと予定が更新されます。
 
-セルフホストする場合は `airing-push/index.mjs` にサイトのオリジンを、`web/airing-client.js` に Worker の URL と VAPID 公開鍵を設定します。対応する P-256 秘密鍵は JWK 形式で Worker のシークレット `VAPID_KEY` にのみ保存し、`wrangler deploy --config airing-push/wrangler.jsonc` で別途デプロイしてください。
+`airing-push/wrangler.jsonc` を `airing-push/wrangler.local.jsonc` にコピーし、Worker 名とレート制限の名前空間 ID を設定します。セルフホストする場合は `airing-push/index.mjs` にサイトのオリジンを、`web/airing-client.js` に Worker の URL と VAPID 公開鍵を設定します。対応する P-256 秘密鍵は JWK 形式で Worker のシークレット `VAPID_KEY` にのみ保存し、`wrangler deploy --config airing-push/wrangler.local.jsonc` で別途デプロイしてください。
 
 ## 試験提供中の MiruShin ID
 

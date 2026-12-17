@@ -4,10 +4,10 @@
 interface __BaseEnv_Env {
 	ANILIST_LOGIN: DurableObjectNamespace<import('./src/anilist').AniListLoginSession>;
 	WATCH_PARTY: KVNamespace;
-	SHIKIMORI_REDIRECT_URI: "https://auth.emp0ry.com/callback";
-	SHIKIMORI_USER_AGENT: "MiruShin";
-	GOOGLE_DESKTOP_CLIENT_ID: "77095881269-macrb5098to4uirb3v4c5rolqi96fl8o.apps.googleusercontent.com";
-	GOOGLE_WEB_CLIENT_ID: "77095881269-gpka49ipagksvge36o4qdqbudaduc6eg.apps.googleusercontent.com";
+	SHIKIMORI_REDIRECT_URI: string;
+	SHIKIMORI_USER_AGENT: string;
+	GOOGLE_DESKTOP_CLIENT_ID: string;
+	GOOGLE_WEB_CLIENT_ID: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {

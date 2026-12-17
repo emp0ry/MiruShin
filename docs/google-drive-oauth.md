@@ -45,12 +45,12 @@ Set these in the `mirushin-auth` Worker. Never put them in `wrangler.jsonc`,
 Flutter `--dart-define`, GitHub Actions, or source control:
 
 ```bash
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET
+npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
 The public client ids are `GOOGLE_DESKTOP_CLIENT_ID` and
-`GOOGLE_WEB_CLIENT_ID` vars in `mirushin-auth/wrangler.jsonc`.
+`GOOGLE_WEB_CLIENT_ID` vars in `mirushin-auth/wrangler.local.jsonc`.
 
 ## Android signing identity
 

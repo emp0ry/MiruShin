@@ -39,6 +39,25 @@ embedded in SDP, then sends only the offer and answer. Legacy trickle candidate
 routes are blocked by the edge-security rules before they reach the Worker on
 the live domain.
 
+<a id="self-hosting"></a>
+
+## Self-hosting
+
+Start in `mirushin-auth`. The checked-in configuration is a template for local tests.
+Keep your deployment settings in the ignored copy.
+
+```bash
+npm ci
+cp wrangler.jsonc wrangler.local.jsonc
+```
+
+Set your Worker name and bind your domain in Cloudflare. Configure the callback URL,
+Google client IDs and KV namespace in the local file. Use that same configuration
+for the secret commands below. Replace `auth.example.org` with your own host when
+registering redirects. Update the matching host constants in the app, `src/index.ts`
+and `src/tracker-login-page.ts` together. Review allowed routes and rate limits
+before enabling traffic. Run `npm run deploy` only after completing these steps.
+
 ## App proof / 401 guard
 
 All routes except `OPTIONS` and `GET /callback` require a lightweight MiruShin
@@ -54,7 +73,7 @@ OAuth upstream calls.
 
 This is only a speed bump against generic scripts because the bundled app must
 know the proof secret. It does **not** stop Worker invocation quota usage by
-itself. Worker-quota protection comes from the Cloudflare edge rules below,
+itself. Worker-quota protection comes from Cloudflare edge rules,
 which run before the Worker.
 
 The Worker has a built-in default proof secret matching the Flutter app. If you
@@ -62,71 +81,8 @@ override it with a Cloudflare secret, the app constant must be changed at the
 same time:
 
 ```bash
-npx wrangler secret put APP_PROOF_SECRET
+npx wrangler secret put APP_PROOF_SECRET --config wrangler.local.jsonc
 ```
-
-## Edge security rules
-
-Apply Cloudflare WAF/rate-limit rules in front of the Worker so bad traffic is
-blocked before it counts as a Worker invocation.
-
-The script in `scripts/apply-edge-security.mjs` upserts only rules whose `ref`
-starts with `mirushin_auth_`; unrelated Cloudflare rules are preserved.
-
-It installs:
-
-- a WAF block for unknown `auth.emp0ry.com` paths/methods;
-- a WAF block for legacy `/watch-party/rooms/:code/candidates` trickle routes;
-- a WAF block for API/signaling calls missing `x-mirushin-timestamp` or
-  `x-mirushin-signature`;
-- a WAF block for browser OAuth authorize redirects missing `ms_ts` or `ms_sig`;
-- one per-IP rate limit over the auth Worker routes.
-
-Create a Cloudflare API token with these zone permissions:
-
-- Zone Rulesets: Edit
-- Zone WAF: Edit
-- Zone: Read
-
-Preview the exact rules:
-
-```bash
-npm run security:plan
-```
-
-Apply them:
-
-```bash
-CLOUDFLARE_API_TOKEN=... \
-CLOUDFLARE_ZONE_ID=... \
-npm run security:apply
-```
-
-Optional tuning:
-
-```bash
-AUTH_WORKER_HOST=auth.emp0ry.com
-AUTH_RATE_LIMIT_REQUESTS=30
-AUTH_RATE_LIMIT_PERIOD=10
-AUTH_RATE_LIMIT_MITIGATION=10
-```
-
-The defaults allow 30 matching requests per IP per 10 seconds, then block for 10
-seconds. Free Cloudflare zones may only allow a 10-second mitigation timeout, so
-the script uses 10 seconds by default. If normal watch-party pairing ever trips
-it, raise `AUTH_RATE_LIMIT_REQUESTS` to 50. If abuse continues, lower it to 15.
-
-Watch-party pairing intentionally uses non-trickle ICE: each device waits briefly
-for STUN candidates to be embedded in SDP, then the app sends only the room
-offer and answer. Normal successful pairing is roughly:
-
-1. Host `POST /watch-party/rooms`
-2. Guest `GET /watch-party/rooms/:code`
-3. Guest `POST /watch-party/rooms/:code/answer`
-4. Host `GET /watch-party/rooms/:code/answer?wait=1`
-
-Rooms self-expire through KV TTL, so clients do not need to send cleanup DELETEs
-after a successful pair.
 
 ## Shikimori callback
 
@@ -147,33 +103,33 @@ port, update `SHIKIMORI_DESKTOP_CALLBACK` in `src/index.ts` and
 
 ## Cloudflare Secrets
 
-Set these with `wrangler secret put`; do not add them to `wrangler.jsonc`.
+Set these with `wrangler secret put`; do not add them to `wrangler.local.jsonc`.
 
 ```bash
-npx wrangler secret put SHIKIMORI_CLIENT_ID
-npx wrangler secret put SHIKIMORI_CLIENT_SECRET
-npx wrangler secret put MAL_CLIENT_ID_DESKTOP
-npx wrangler secret put MAL_CLIENT_ID_MOBILE
-npx wrangler secret put MAL_CLIENT_ID_WEB
-npx wrangler secret put MAL_CLIENT_SECRET_WEB
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET
+npx wrangler secret put SHIKIMORI_CLIENT_ID --config wrangler.local.jsonc
+npx wrangler secret put SHIKIMORI_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_DESKTOP --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_MOBILE --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_ID_WEB --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_SECRET_WEB --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
+npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
 If your MAL apps have client secrets, set those too:
 
 ```bash
-npx wrangler secret put MAL_CLIENT_SECRET_DESKTOP
-npx wrangler secret put MAL_CLIENT_SECRET_MOBILE
+npx wrangler secret put MAL_CLIENT_SECRET_DESKTOP --config wrangler.local.jsonc
+npx wrangler secret put MAL_CLIENT_SECRET_MOBILE --config wrangler.local.jsonc
 ```
 
 ## Plain Vars
 
-`wrangler.jsonc` intentionally keeps only non-secret configuration:
+`wrangler.local.jsonc` intentionally keeps only non-secret configuration:
 
 ```jsonc
 "vars": {
-  "SHIKIMORI_REDIRECT_URI": "https://auth.emp0ry.com/callback",
+  "SHIKIMORI_REDIRECT_URI": "https://auth.example.org/callback",
   "SHIKIMORI_USER_AGENT": "MiruShin",
   "GOOGLE_DESKTOP_CLIENT_ID": "<public desktop client id>",
   "GOOGLE_WEB_CLIENT_ID": "<public Web client id>"
@@ -192,10 +148,10 @@ or persisted by the Worker.
 ## KV namespace (watch-party)
 
 The watch-party routes need a KV namespace bound as `WATCH_PARTY`. Create it once
-and paste the returned id into `wrangler.jsonc` (replacing the placeholder):
+and paste the returned id into `wrangler.local.jsonc` (replacing the placeholder):
 
 ```bash
-npx wrangler kv namespace create WATCH_PARTY
+npx wrangler kv namespace create WATCH_PARTY --config wrangler.local.jsonc
 ```
 
 ```jsonc
@@ -206,18 +162,17 @@ npx wrangler kv namespace create WATCH_PARTY
 
 Configure OAuth apps with these redirect URLs:
 
-- Shikimori: `https://auth.emp0ry.com/callback`
-- AniList browser client: `https://auth.emp0ry.com/anilist/callback`
-- Google Web client (web browser and Android TV QR handoff): `https://auth.emp0ry.com/callback`
+- Shikimori: `https://auth.example.org/callback`
+- AniList browser client: `https://auth.example.org/anilist/callback`
+- Google Web client (web browser and Android TV QR handoff): `https://auth.example.org/callback`
 - MAL desktop app: `http://localhost:28373/token`
 - MAL mobile app: `app://mirushin/auth`
-- MAL web app (also used by browser builds on localhost): `https://auth.emp0ry.com/callback`. Register it as a Web client in MyAnimeList.
+- MAL web app (also used by browser builds on localhost): `https://auth.example.org/callback`. Register it as a Web client in MyAnimeList.
 
 Register the AniList browser client separately so that the existing native and
 desktop redirects stay usable. Set `ANILIST_CLIENT_ID` and
 `ANILIST_CLIENT_SECRET` on this Worker before enabling browser sign-in in a
-release. Apply the updated edge rule plan with `npm run security:apply` when
-deploying to a zone where the existing auth route allowlist is enabled.
+release. Check that your route allowlist includes the AniList callback.
 The Flutter app opens the system browser and polls with a per-session
 verifier. AniList uses the callback registered on the browser client. The
 authorize request omits `redirect_uri` because AniList rejects it for the
@@ -237,7 +192,7 @@ client settings.
 ## Commands
 
 ```bash
-npm install
+npm ci
 npm test
 npm run deploy
 ```
