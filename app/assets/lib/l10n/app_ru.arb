@@ -1,4 +1,13 @@
 {
+  "Browse": "Обзор",
+  "Continue reading": "Продолжить чтение",
+  "Legacy Sora": "Legacy Sora",
+  "No chapters available.": "Доступных глав нет.",
+  "No results found.": "Ничего не найдено.",
+  "Invalid or restricted chapter list.": "Список глав недоступен или имеет неверный формат.",
+  "Invalid or restricted reader pages.": "Страницы недоступны или имеют неверный формат.",
+  "Could not open this chapter.": "Не удалось открыть главу.",
+  "Check the reader settings on your Sora Worker.": "Проверь настройки чтения в Sora Worker.",
   "MiruShin checks title IDs online with AniList and, for Shikimori lists, Shikimori. The file stays on this device.": "MiruShin сверит ID тайтлов с AniList, а для списков Shikimori ещё и с Shikimori. Сам файл останется на устройстве.",
   "Checking titles · {count} / {total}": "Проверено · {count} из {total}",
   "Could not check titles online. Nothing was added. Try again later.": "Не удалось сверить тайтлы с каталогом. Ничего не добавлено. Попробуй позже.",
