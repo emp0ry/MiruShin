@@ -83,6 +83,28 @@ List<SoraChapter> soraChapters(Object? raw, AddonContentPolicy policy) {
 
 final _chapterNumber = RegExp(r'^\d{1,8}(?:\.\d+)?$');
 
+final _wholeChapter = RegExp(r'^\d{1,8}(?:\.0+)?$');
+
+/// Never infer progress from a title or list position. Translations can
+/// share one number, but numbering that restarts by volume is ambiguous.
+int? soraTrackerChapter(List<SoraChapter> chapters, int index) {
+  int? number(SoraChapter chapter) {
+    final raw = chapter.number;
+    if (raw == null || !_wholeChapter.hasMatch(raw)) return null;
+    return int.parse(raw.split('.').first);
+  }
+
+  final selected = number(chapters[index]);
+  if (selected == null || selected < 1) return null;
+  final volumes = <int, String>{};
+  for (final chapter in chapters) {
+    final n = number(chapter);
+    if (n == null || n < 1) continue;
+    if ((volumes[n] ??= chapter.volume) != chapter.volume) return null;
+  }
+  return selected;
+}
+
 /// Return missing whole chapter numbers in source order. Labels, volume
 /// resets and extras such as 1.5 between 1 and 2 are not gaps.
 ({int first, int last})? soraChapterGap(SoraChapter before, SoraChapter after) {

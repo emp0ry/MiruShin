@@ -1350,7 +1350,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: context.t('Auto Progress'),
                     subtitle: context.t(
-                      'Mark an episode watched at 85% and sync it to your connected trackers.',
+                      'At 85%, mark an episode watched or a chapter read and sync with connected trackers.',
                     ),
                     trailing: CompactSwitch(
                       value: playerSettings.autoAnilistSync,

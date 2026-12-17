@@ -37,6 +37,7 @@ class AddonPageReader extends StatefulWidget {
     required this.initialPage,
     required this.onPage,
     this.onFinish,
+    this.progressControl,
     this.asText = false,
     this.autoFinish = false,
     this.prefetch = false,
@@ -54,6 +55,7 @@ class AddonPageReader extends StatefulWidget {
   final bool rtl, asText, autoFinish, prefetch;
   final Future<void> Function(int) onPage;
   final Future<bool> Function(bool)? onFinish;
+  final Widget? progressControl;
   final VoidCallback? previousChapter, nextChapter;
   final ReaderSourceAdapter? source;
   final ReaderRepository? repository;
@@ -117,6 +119,7 @@ class _ReaderState extends State<AddonPageReader>
   String search = '';
   Timer? _maxSaveDelay;
   bool _hasInteraction = false;
+  bool _autoAttempted = false;
   Offset? _tap;
   ReaderRepository? get repo => widget.repository;
   ReaderSourceAdapter? get source => widget.source;
@@ -334,6 +337,7 @@ class _ReaderState extends State<AddonPageReader>
     if (!rendered.add(page)) return;
     if (page != index) {
       failed.remove(page);
+      _checkAutoProgress();
       return;
     }
     setState(() {
@@ -362,6 +366,7 @@ class _ReaderState extends State<AddonPageReader>
       final callback = widget.onPage;
       _writes.run(() => callback(i)).ignore();
     }
+    _checkAutoProgress();
     checkpoint = _position();
     saveTimer?.cancel();
     saveTimer = Timer(const Duration(milliseconds: 350), _flush);
@@ -395,22 +400,67 @@ class _ReaderState extends State<AddonPageReader>
     });
   }
 
-  Future<void> _finish(bool automatic) async {
-    if (finishing || completed || !_isReady(index)) return;
-    if (automatic &&
-        (!hasAdvanced ||
-            !atEnd ||
-            failed.isNotEmpty ||
-            (image && !_isReady(widget.count - 1)))) {
+  bool get _reachedReadThreshold {
+    if (!active ||
+        menu ||
+        moving ||
+        !loaded ||
+        !hasAdvanced ||
+        awaitingSize != null ||
+        failed.isNotEmpty ||
+        !_isReady(index)) {
+      return false;
+    }
+    if (image && !session.continuous && maximum <= 0) {
+      // Count a spread only after both pages have actually rendered.
+      return session.shown.isNotEmpty &&
+          session.shown.every(_isReady) &&
+          (session.shown.last + 1) / widget.count >= .85;
+    }
+    if (atEnd) return !image || _isReady(widget.count - 1);
+    return _progress() >= .85;
+  }
+
+  void _checkAutoProgress() {
+    if (widget.onFinish == null ||
+        !widget.autoFinish ||
+        _autoAttempted ||
+        finishing ||
+        !_reachedReadThreshold) {
       return;
     }
-    if (automatic && widget.onFinish != null && !widget.autoFinish) return;
+    // Scroll notifications can arrive during layout. Recheck after it settles.
+    scheduleMicrotask(() {
+      if (mounted) unawaited(_finish(true));
+    });
+  }
+
+  Future<void> _finish(bool automatic) async {
+    final tracking = automatic && widget.onFinish != null;
+    if (finishing || (completed && !tracking) || !_isReady(index)) return;
+    if (automatic) {
+      if (tracking) {
+        if (!widget.autoFinish ||
+            _autoAttempted ||
+            !_reachedReadThreshold ||
+            ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        _autoAttempted = true;
+      } else if (!hasAdvanced ||
+          !atEnd ||
+          failed.isNotEmpty ||
+          (image && !_isReady(widget.count - 1))) {
+        return;
+      }
+    }
     setState(() => finishing = true);
     final finish = widget.onFinish;
     try {
       final saved =
           finish == null || await _writes.run(() => finish(automatic));
       if (saved && mounted) {
+        _autoAttempted = true;
         if (repo != null && source != null) {
           await repo!.put(book, 'done', chapter, {});
         }

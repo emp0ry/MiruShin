@@ -357,6 +357,117 @@ void main() {
     },
   );
 
+  MediaItem mangaTitle({int? total, String publication = 'FINISHED'}) =>
+      MediaItem.fromJson({
+        ...sample().mediaItem.toJson(),
+        'id': 'anilist:manga:10',
+        'type': 'manga',
+        'externalIds': {'anilist_type': 'MANGA', 'anilist': '10'},
+        'episodeCount': total,
+        'statusLabel': publication,
+      });
+
+  test(
+    'chapter one starts reading and the final chapter completes only manga',
+    () async {
+      const source = TrackerSource.anilist;
+      final repo = memory();
+      await repo.approveProviderAccount(provider: source.name, accountId: '1');
+      final sync = await coordinator(repo, {
+        source: Adapter(source, accountId: '1', entries: []),
+      }, beforeTrackerNetwork: () async => false);
+      final manga = mangaTitle(total: 2);
+      expect(await sync.markAddonChapterRead(sample().mediaItem, 1), isFalse);
+      expect(
+        await sync.markAddonChapterRead(
+          manga.copyWith(
+            externalIds: {'anilist_type': 'ANIME', 'anilist': '10'},
+          ),
+          1,
+        ),
+        isFalse,
+      );
+      expect(await sync.markAddonChapterRead(manga, 107), isFalse);
+      expect(await repo.loadTrackingStates(), isEmpty);
+      expect(await sync.markAddonChapterRead(manga, 1), isTrue);
+      final first = (await repo.loadTrackingStates()).single;
+      expect(first.identity.mediaKind, 'manga');
+      expect(first.mediaItem.type, MediaType.manga);
+      expect(first.progress, 1);
+      expect(first.status, AniListListStatus.current);
+      expect(first.startedAt, isNotNull);
+      expect(first.completedAt, isNull);
+      final pending = (await repo.loadJournal()).single;
+      expect(pending.identity.mediaKind, 'manga');
+      expect(pending.patch.status, AniListListStatus.current);
+      expect(pending.patch.progressVolumes, isNull);
+      expect(await sync.markAddonChapterRead(manga, 2), isTrue);
+      expect(await sync.markAddonChapterRead(manga, 1), isFalse);
+      expect(await sync.markAddonChapterRead(manga, 3), isFalse);
+      final last = (await repo.loadTrackingStates()).single;
+      expect(last.progress, 2);
+      expect(last.status, AniListListStatus.completed);
+      expect(last.startedAt, first.startedAt);
+      expect(last.completedAt, isNotNull);
+    },
+  );
+
+  test('an unfinished series or unknown chapter count stays current', () async {
+    for (final manga in [
+      mangaTitle(),
+      mangaTitle(total: 1, publication: 'RELEASING'),
+    ]) {
+      final repo = memory();
+      final sync = await coordinator(repo, {});
+      expect(await sync.markAddonChapterRead(manga, 1), isTrue);
+      final state = (await repo.loadTrackingStates()).single;
+      expect(state.status, AniListListStatus.current);
+      expect(state.completedAt, isNull);
+      expect(await sync.markAddonChapterRead(manga, 1), isFalse);
+    }
+  });
+
+  test('automatic reading respects list status, volumes and score', () async {
+    const source = TrackerSource.anilist;
+    for (final status in AniListListStatus.values) {
+      final repo = memory();
+      final manga = mangaTitle(total: 20);
+      final initial = sample(kind: 'manga')
+          .withMediaItem(manga)
+          .apply(UserMediaPatch(status: status, progressVolumes: 1), epoch);
+      await repo.approveProviderAccount(provider: source.name, accountId: '1');
+      await repo.reconcileProviderSnapshot(
+        source: source,
+        accountId: '1',
+        mediaKind: 'manga',
+        remote: [initial],
+        journal: const [],
+        propagationTargets: const {},
+        completeSnapshot: true,
+      );
+      final sync = await coordinator(repo, {});
+      final locked =
+          status == AniListListStatus.completed ||
+          status == AniListListStatus.dropped;
+      expect(
+        await sync.markAddonChapterRead(manga, 4),
+        !locked,
+        reason: status.name,
+      );
+      final updated = (await repo.loadTrackingStates()).single;
+      expect(
+        updated.status,
+        locked || status == AniListListStatus.repeating
+            ? status
+            : AniListListStatus.current,
+      );
+      expect(updated.progress, locked ? 3 : 4);
+      expect(updated.progressVolumes, 1);
+      expect(updated.score, initial.score);
+      expect(updated.startedAt, initial.startedAt);
+    }
+  });
+
   test(
     'verified addon manga progress retries on reconnect and rejects conflicting IDs',
     () async {

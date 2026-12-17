@@ -325,6 +325,7 @@ extension _ReaderPanels on _ReaderState {
           if (widget.nextChapter != null)
             toggle(ReaderOption.autoNext, 'Open next chapter automatically'),
           label('Controls'),
+          ?widget.progressControl,
           if (!kIsWeb &&
               [
                 TargetPlatform.iOS,

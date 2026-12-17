@@ -437,11 +437,17 @@ class TrackerSyncCoordinator {
     return result;
   });
 
-  /// Reader addons can advance an active entry by one explicitly confirmed
-  /// chapter. Keep the monotonic test in the same queue as other edits.
+  /// Only the next whole chapter of the selected library manga can advance
+  /// progress. Check and write in the same queue, including the first chapter.
   Future<bool> markAddonChapterRead(MediaItem media, int chapter) =>
       _serialMutation<bool>(() async {
-        if (media.type != MediaType.manga || chapter < 1) return false;
+        final kind = media.externalIds['anilist_type']?.toUpperCase();
+        if (media.type != MediaType.manga ||
+            (kind != null && kind != 'MANGA') ||
+            media.id.contains(':anime:') ||
+            chapter < 1) {
+          return false;
+        }
         final identity = MediaIdentity.fromExternalIds({
           ...media.externalIds,
           'anilist_type': 'MANGA',
@@ -460,26 +466,48 @@ class TrackerSyncCoordinator {
         final matches = (await _store.loadStates())
             .where((state) => state.identity.matches(identity))
             .toList(growable: false);
-        if (matches.length != 1) return false;
-        final current = matches.single;
-        if (current.status != AniListListStatus.current ||
-            chapter != current.progress + 1 ||
+        if (matches.length > 1) return false;
+        final current = matches.firstOrNull;
+        if (current?.status == AniListListStatus.dropped ||
+            current?.status == AniListListStatus.completed ||
+            chapter != (current?.progress ?? 0) + 1 ||
             TrackerSource.values.any((provider) {
               final incoming = identity.idFor(provider);
-              final stored = current.identity.idFor(provider);
+              final stored = current?.identity.idFor(provider);
               return incoming != null && stored != null && incoming != stored;
             })) {
           return false;
         }
+
+        // A source can have missing chapters or stop at the latest release.
+        // Only a finished catalog entry with a known total has a final chapter.
+        final total = media.episodeCount ?? current?.mediaItem.episodeCount;
+        if (total != null && total > 0 && chapter > total) return false;
+        final publication = media.statusLabel.trim().isEmpty
+            ? current?.mediaItem.statusLabel
+            : media.statusLabel;
+        final status = current?.status == AniListListStatus.repeating
+            ? AniListListStatus.repeating
+            : chapter == total &&
+                  publication?.trim().toUpperCase() == 'FINISHED'
+            ? AniListListStatus.completed
+            : AniListListStatus.current;
+        final now = DateTime.now().toUtc();
         final result = await _localEngine().recordMutation(
-          identity: current.identity,
+          identity: current?.identity.merge(identity) ?? identity,
           patch: UserMediaPatch(
             progress: chapter,
-            fields: {UserMediaField.progress},
+            status: current?.status == status ? null : status,
+            startedAt: current?.startedAt == null ? now : null,
+            completedAt:
+                status == AniListListStatus.completed &&
+                    current?.completedAt == null
+                ? now
+                : null,
           ),
           targets: _mutationAccountIds.keys.toSet(),
-          mediaItem: current.mediaItem,
-          mediaTitle: current.mediaItem.title,
+          mediaItem: media,
+          mediaTitle: media.title,
           backgroundDelivery: true,
         );
         if (result.pendingTargets.isNotEmpty) _scheduleDelivery();

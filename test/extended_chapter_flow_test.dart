@@ -117,6 +117,7 @@ void main() {
                       for (int i = 1; i < 7; i++)
                         {
                           'id': 'c$i',
+                          if (i == 2) 'trackerChapter': i,
                           'name': 'Chapter $i',
                           'classification': 'general',
                         },
@@ -164,6 +165,9 @@ void main() {
     await t.tap(find.text('Chapter 2'));
     await t.pumpAndSettle();
     expect(find.byType(AddonPageReader), findsOneWidget);
+    final linked = t.widget<AddonPageReader>(find.byType(AddonPageReader));
+    expect(linked.onFinish, isNotNull);
+    expect(linked.autoFinish, isTrue);
     final route = ModalRoute.of(t.element(find.byType(AddonPageReader)));
     t.widget<AddonPageReader>(find.byType(AddonPageReader)).nextChapter!();
     await t.pumpAndSettle();
@@ -172,6 +176,10 @@ void main() {
       'Chapter 3',
     );
     expect(ModalRoute.of(t.element(find.byType(AddonPageReader))), same(route));
+    expect(
+      t.widget<AddonPageReader>(find.byType(AddonPageReader)).onFinish,
+      isNull,
+    );
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('Chapter 2'), findsOneWidget);

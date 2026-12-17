@@ -302,6 +302,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     required String chapterId,
     required String chapterTitle,
     required int ordinal,
+    int? trackerChapter,
     bool? sourceAllowsDownload,
     MediaItem? libraryManga,
   }) async {
@@ -380,6 +381,8 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         ),
         videoFileName: downloadedChapterFileName,
         episodeData: {
+          if (matchesLibrary && trackerChapter != null)
+            'trackerChapter': trackerChapter,
           'networkChapter': chapterId,
           'networkTitle': title.id,
           'networkType': title.type,

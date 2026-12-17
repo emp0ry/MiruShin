@@ -525,13 +525,14 @@ extension _ReadingSurface on _ReaderState {
               !moving &&
               _isReady(index)) {
             hasAdvanced = true;
+            _checkAutoProgress();
           }
           if (n is ScrollEndNotification &&
               !moving &&
               atEnd &&
               hasAdvanced &&
               !auto &&
-              (widget.autoFinish || yes(ReaderOption.autoNext))) {
+              yes(ReaderOption.autoNext)) {
             turnTimer?.cancel();
             turnTimer = Timer(const Duration(milliseconds: 750), () {
               if (mounted && active && !menu && atEnd && hasAdvanced) _step(1);

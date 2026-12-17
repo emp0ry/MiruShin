@@ -267,6 +267,7 @@ class AddonContinueReading extends ConsumerWidget {
                 addon: addon,
                 extended: true,
                 resumeOnOpen: true,
+                libraryManga: reading.library,
                 preview: AddonMedia({
                   'id': reading.id,
                   'type': reading.type,

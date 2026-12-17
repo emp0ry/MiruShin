@@ -2,7 +2,7 @@
 
 **English** · [Русский](legacy-sora.ru.md) · [日本語](legacy-sora.ja.md)
 
-Enable the Legacy engine and approve only trusted addons. Open **Read → Find Sources** on a manga to search enabled, approved readers in your language order. Use **Custom Search** to change the query for one source, then choose an edition and open **Choose Chapter**. If it has no available chapters, retry or return to **Find Sources** to choose a different edition. **Addons → ⋯ → Browse** searches a single reader manually. **Continue reading** reopens the last page saved on this device for that addon and title. Legacy readers do not update trackers or download chapters.
+Enable the Legacy engine and approve only trusted addons. Open **Read → Find Sources** on a manga to search enabled, approved readers in your language order. Use **Custom Search** to change the query for one source, then choose an edition and open **Choose Chapter**. If it has no available chapters, retry or return to **Find Sources** to choose a different edition. **Addons → ⋯ → Browse** searches a single reader manually. **Continue reading** reopens the last page saved on this device for that addon and title. With **Auto Progress** on, reading 85% of the next whole numbered chapter updates connected trackers for the manga you selected in MiruShin. Standalone **Browse** saves your page locally. Legacy readers do not download chapters.
 
 ## Manifest and script
 

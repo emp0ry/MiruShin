@@ -25,6 +25,7 @@ import 'package:mirushin/features/addons/presentation/sora_reader_page.dart';
 import 'package:mirushin/features/addons/presentation/source_selection_widgets.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
+import 'package:mirushin/features/player/application/player_settings.dart';
 import 'package:mirushin/features/reader/reader_document.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/settings/application/mirushin_backup_service.dart';
@@ -145,6 +146,30 @@ void main() {
   const policy = AddonContentPolicy.fromPolicy(
     ContentSafetyPolicy(distribution: DistributionProfile.desktop),
   );
+  test(
+    'tracker uses explicit whole chapter numbers and rejects volume resets',
+    () {
+      final chapters = soraChapters([
+        for (final n in ['0', '1', '1.0', '1.5', '107'])
+          {'href': n, 'number': n, 'volume': '1'},
+        {'href': 'bonus', 'title': 'Chapter 108'},
+      ], policy);
+      expect(
+        [
+          for (var i = 0; i < chapters.length; i++)
+            soraTrackerChapter(chapters, i),
+        ],
+        [null, 1, 1, null, 107, null],
+      );
+      final reset = soraChapters([
+        {'href': 'a', 'number': 1, 'volume': 1},
+        {'href': 'b', 'number': 1, 'volume': 2},
+        {'href': 'c', 'number': 2, 'volume': 2},
+      ], policy);
+      expect(soraTrackerChapter(reset, 2), isNull);
+    },
+  );
+
   test(
     'chapter navigation preserves fractional chapters, volumes and translations',
     () {
@@ -510,8 +535,44 @@ void main() {
         final reader = tester.widget<AddonPageReader>(
           find.byType(AddonPageReader),
         );
+        expect(reader.onFinish, isNotNull);
+        expect(reader.autoFinish, isTrue);
         expect(reader.nextChapter, isNull);
         expect(reader.source!.preload, isNull);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(AddonPageReader)),
+          listen: false,
+        );
+        await tester.tap(find.byTooltip('Reader settings'));
+        await tester.pumpAndSettle();
+        final toggle = find.text('Auto Progress');
+        await tester.scrollUntilVisible(
+          toggle.hitTestable(),
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(
+          scope.read(playerSettingsProvider).requireValue.autoAnilistSync,
+          isFalse,
+        );
+        expect(
+          tester
+              .widget<AddonPageReader>(find.byType(AddonPageReader))
+              .autoFinish,
+          isFalse,
+        );
+        // An older callback still queued behind a page checkpoint checks the latest switch.
+        expect(await reader.onFinish!(true), isFalse);
+        await tester.tap(find.byType(CloseButton));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Part 1'));
         await tester.pumpAndSettle();
         expect(
@@ -600,6 +661,7 @@ void main() {
                         addon: addon.id,
                         type: 'sora-reader',
                         id: readerId('demo'),
+                        library: null,
                         title: 'Book',
                         rating: 'general',
                       ),
@@ -626,6 +688,10 @@ void main() {
     await tap('Found Book');
     await tap('Chapter one');
     expect(find.text('Text one'), findsOneWidget);
+    expect(
+      tester.widget<AddonPageReader>(find.byType(AddonPageReader)).onFinish,
+      isNull,
+    );
     await tap('Next chapter');
     expect(find.text('Text two'), findsOneWidget);
     await tester.pageBack();

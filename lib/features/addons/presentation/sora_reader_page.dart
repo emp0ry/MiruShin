@@ -14,6 +14,7 @@ import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
+import '../../reader/reader_tracking.dart';
 import '../../settings/application/content_safety_preferences.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_reader_resume.dart';
@@ -246,7 +247,12 @@ class _SearchState extends ConsumerState<_Search> {
               child: chapters
                   ? SoraChapterPicker(
                       addon: addon,
-                      item: source.item,
+                      item:
+                          source.item ??
+                          (widget.resume?.id == readerId(match.href) &&
+                                  widget.resume?.addon == addon.id
+                              ? widget.resume?.library
+                              : null),
                       match: match,
                       resumeOnOpen: autoOpen,
                       onFindSources: () => setState(() {
@@ -640,6 +646,11 @@ class _ReadState extends ConsumerState<_Read> {
     );
     final repository = ref.watch(readerRepositoryProvider);
     final chapter = widget.chapters[index];
+    final tracking = readerTracking(
+      ref,
+      widget.source.item,
+      soraTrackerChapter(widget.chapters, index),
+    );
     final addon = widget.source.addon;
     if (!policy.allowsTransport([chapter.rating])) return _stopped(context);
     return FutureBuilder<Object?>(
@@ -677,6 +688,11 @@ class _ReadState extends ConsumerState<_Read> {
         final token = cancel;
         return AddonPageReader(
           key: ValueKey((token, repository)),
+          onFinish: tracking?.finish,
+          autoFinish: tracking?.enabled ?? false,
+          progressControl: tracking == null
+              ? null
+              : const ReaderAutoProgressSwitch(),
           repository: repository,
           document: ReaderDocument(
             blocks: data.blocks,
@@ -744,17 +760,14 @@ class _ReadState extends ConsumerState<_Read> {
             if (remembered || !mounted || token.isCancelled) return;
             remembered = true;
             final library = widget.source.item?.id;
-            await rememberAddonReading(
-              (
-                addon: addon.id,
-                type: 'sora-reader',
-                id: readerId(widget.match.href),
-                title: widget.match.title,
-                rating: readerRating(widget.match.raw).name,
-              ),
-              libraryId: library,
-              repository: repository,
-            );
+            await rememberAddonReading((
+              addon: addon.id,
+              type: 'sora-reader',
+              id: readerId(widget.match.href),
+              title: widget.match.title,
+              rating: readerRating(widget.match.raw).name,
+              library: widget.source.item,
+            ), repository: repository);
             if (!mounted) return;
             ref.invalidate(lastAddonReadingProvider);
             if (library != null) {

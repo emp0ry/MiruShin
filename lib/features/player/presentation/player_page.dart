@@ -5487,7 +5487,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
           title: Text(context.t('Auto Progress')),
           subtitle: Text(
             context.t(
-              'Mark an episode watched at 85% and sync it to your connected trackers.',
+              'At 85%, mark an episode watched or a chapter read and sync with connected trackers.',
             ),
           ),
           onChanged: (bool value) => ref

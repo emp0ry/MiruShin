@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -65,6 +66,61 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
+  }
+
+  for (final enabled in [true, false]) {
+    testWidgets(
+      '85% of rendered pages advances once with Auto Progress enabled=$enabled',
+      (t) async {
+        SharedPreferences.setMockInitialValues({});
+        final bytes = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
+        );
+        final seen = <int>[];
+        final events = <bool>[];
+        await t.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: const [_Strings()],
+            home: AddonPageReader(
+              title: 'Chapter 1',
+              count: 20,
+              initialPage: 15,
+              rtl: false,
+              autoFinish: enabled,
+              read: (_) async => bytes,
+              onPage: (i) async {
+                seen.add(i);
+              },
+              onFinish: (automatic) async {
+                events.add(automatic);
+                return true;
+              },
+            ),
+          ),
+        );
+        Future<void> waitForPage(int page) async {
+          for (var n = 0; n < 60 && seen.lastOrNull != page; n++) {
+            await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+            await t.pump(const Duration(milliseconds: 20));
+          }
+          await t.pump();
+          expect(seen.lastOrNull, page);
+        }
+
+        await waitForPage(15);
+        expect(events, isEmpty);
+        await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await waitForPage(16);
+        expect(events, enabled ? [true] : isEmpty);
+        await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await waitForPage(17);
+        await t.sendKeyEvent(LogicalKeyboardKey.end);
+        await waitForPage(19);
+        expect(events, enabled ? [true] : isEmpty);
+      },
+    );
   }
 
   testWidgets('panels hide after inactivity and only a click restores them', (

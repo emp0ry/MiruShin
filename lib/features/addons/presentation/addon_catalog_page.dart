@@ -15,11 +15,10 @@ import '../../downloads/application/downloads_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
-import '../../player/application/player_settings.dart';
 import '../../player/domain/player_models.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
-import '../../tracking/application/tracker_sync_coordinator.dart';
+import '../../reader/reader_tracking.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_chapter.dart';
 import '../application/addon_playback.dart';
@@ -786,32 +785,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                 nextChapter: selected + 1 < usable.length
                     ? () => select(selected + 1)
                     : null,
-                onFinish: matches && trackerChapter != null
-                    ? (automatic) async {
-                        try {
-                          final saved = await ref
-                              .read(trackerSyncCoordinatorProvider)
-                              .markAddonChapterRead(canonical, trackerChapter);
-                          if (mounted && (!automatic || saved)) {
-                            _showError(
-                              context,
-                              saved
-                                  ? 'Chapter marked read.'
-                                  : 'Only the next chapter of an active tracker entry can be marked read here.',
-                            );
-                          }
-                          return saved;
-                        } on Object {
-                          if (mounted && !automatic) {
-                            _showError(
-                              context,
-                              'Could not save tracker progress.',
-                            );
-                          }
-                          return false;
-                        }
-                      }
-                    : null,
+                trackerChapter: matches ? trackerChapter : null,
                 onPage: (int index) async {
                   if (!mounted ||
                       !identical(
@@ -835,17 +809,14 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                       '$index',
                     ]);
                   }
-                  await rememberAddonReading(
-                    (
-                      addon: widget.addon.key,
-                      type: media.type,
-                      id: media.id,
-                      title: media.title,
-                      rating: media.rating.name,
-                    ),
-                    repository: checkpointOwner,
-                    libraryId: matches ? canonical.id : null,
-                  );
+                  await rememberAddonReading((
+                    addon: widget.addon.key,
+                    type: media.type,
+                    id: media.id,
+                    title: media.title,
+                    rating: media.rating.name,
+                    library: matches ? canonical : null,
+                  ), repository: checkpointOwner);
                   if (mounted) {
                     ref.invalidate(lastAddonReadingProvider);
                     if (matches) {
@@ -990,6 +961,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     String id,
     String label,
     int ordinal,
+    int? trackerChapter,
     bool? sourceAllowsDownload,
   ) async {
     if (!_canUseReader(media)) return;
@@ -1002,6 +974,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             chapterId: id,
             chapterTitle: label,
             ordinal: ordinal,
+            trackerChapter: trackerChapter,
             sourceAllowsDownload: sourceAllowsDownload,
             libraryManga: widget.libraryManga,
           );
@@ -1251,6 +1224,10 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                                           id,
                                           addonText(chapter['name']) ?? id,
                                           ordinal + 1,
+                                          _trackerChapter(
+                                            chapter,
+                                            snapshot.data!,
+                                          ),
                                           switch (chapter['downloadAllowed']) {
                                             final bool allowed => allowed,
                                             _ => null,
@@ -1357,7 +1334,7 @@ class _AddonReader extends ConsumerStatefulWidget {
     required this.label,
     required this.initialPage,
     required this.onPage,
-    this.onFinish,
+    this.trackerChapter,
     this.previousChapter,
     this.nextChapter,
   });
@@ -1372,7 +1349,7 @@ class _AddonReader extends ConsumerStatefulWidget {
   final String label;
   final int initialPage;
   final Future<void> Function(int) onPage;
-  final Future<bool> Function(bool automatic)? onFinish;
+  final int? trackerChapter;
   final VoidCallback? previousChapter;
   final VoidCallback? nextChapter;
 
@@ -1430,8 +1407,7 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
       );
     }
     final repository = ref.watch(readerRepositoryProvider);
-    final autoFinish =
-        ref.watch(playerSettingsProvider).value?.autoAnilistSync == true;
+    final tracking = readerTracking(ref, canonical, widget.trackerChapter);
     return FutureBuilder<List<Uri>>(
       future: _urls,
       builder: (context, snapshot) {
@@ -1487,8 +1463,11 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
             cancellation: _cancellation,
           ),
           onPage: widget.onPage,
-          onFinish: widget.onFinish,
-          autoFinish: autoFinish,
+          onFinish: tracking?.finish,
+          autoFinish: tracking?.enabled ?? false,
+          progressControl: tracking == null
+              ? null
+              : const ReaderAutoProgressSwitch(),
           previousChapter: widget.previousChapter,
           nextChapter: widget.nextChapter,
         );

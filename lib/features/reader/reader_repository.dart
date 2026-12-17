@@ -92,10 +92,11 @@ class ReaderRepository {
   Future<void> saveCheckpoint(
     SharedPreferences prefs,
     String legacy,
-    List<String> value,
-  ) async {
+    List<String> value, {
+    List<String>? scopedValue,
+  }) async {
     if (_closed) return;
-    await prefs.setStringList(scoped(legacy), value);
+    await prefs.setStringList(scoped(legacy), scopedValue ?? value);
     await prefs.setString('$legacy.owner', owner);
     await prefs.setStringList(legacy, value);
   }

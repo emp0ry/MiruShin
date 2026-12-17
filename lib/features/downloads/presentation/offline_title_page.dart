@@ -38,6 +38,7 @@ import '../../player/application/playback_controller.dart';
 import '../../player/domain/player_models.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
+import '../../reader/reader_tracking.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../application/download_episode_availability.dart';
 import '../application/download_episode_display.dart';
@@ -994,8 +995,19 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                     });
                   }
 
+                  final chapterNumber = selected.episodeData['trackerChapter'];
+                  final tracking = readerTracking(
+                    ref,
+                    selected.media,
+                    chapterNumber is int ? chapterNumber : null,
+                  );
                   return AddonPageReader(
                     key: ValueKey((repository, selected.id)),
+                    onFinish: tracking?.finish,
+                    autoFinish: tracking?.enabled ?? false,
+                    progressControl: tracking == null
+                        ? null
+                        : const ReaderAutoProgressSwitch(),
                     repository: repository,
                     source: ReaderSourceAdapter(
                       identity: ['offline', ep.mediaId, ep.addonId],

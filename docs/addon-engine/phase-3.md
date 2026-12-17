@@ -21,15 +21,13 @@ Unresolved absolute/seasonal crosswalks stay unavailable automatically. In the
 Watch source picker, **Open addon catalog or enter a video ID** opens that
 addon's catalog and ID tools independently of the library title and its trackers.
 
-The online reader saves a device-local checkpoint that Board can reopen. A
-MiruShin Extended chapter may declare `trackerChapter` as a positive integer
-only when it is the canonical tracker chapter for the title. On the last page,
-MiruShin exposes **Mark chapter read** when the addon title matches the library
-by verified provider ID and the declared number occurs once. This action
-advances an active local tracker entry by exactly one chapter and uses the
-existing tracker delivery queue and account preferences. Offline reading
-retains its own page checkpoint. Automatic reader tracker updates and whole
-title completion require additional evidence about the edition and chapter order.
+The online reader saves a local page checkpoint that Board can reopen.
+For MiruShin Extended, declare a positive integer `trackerChapter` only for the
+canonical chapter. The number must be unique and the edition must match the
+library title by provider ID. New downloads retain this mapping. With
+**Auto Progress** enabled, reading 85% of the next chapter queues the update
+for connected trackers. **Mark chapter read** also works manually. Only a
+finished title with a known chapter total can be marked complete automatically.
 
 ## Downloads and browser media
 
