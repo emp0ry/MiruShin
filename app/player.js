@@ -1,9 +1,11 @@
-// Keep the Flutter controls with the video. On iPhones without document
-// fullscreen, WebKit can present just the active video with system controls.
+// On iPhone, let WebKit present the playing video with iOS controls.
+// Other devices keep the Flutter controls when page fullscreen is available.
 (() => {
   const doc = document;
   const root = doc.documentElement;
   const video = () => doc.querySelector('flutter-view video') || doc.querySelector('video');
+  const iphone = /iPhone|iPod/i.test(globalThis.navigator?.userAgent || '');
+  const pip = 'picture-in-picture';
   let presented = null;
   const element = () => doc.fullscreenElement || doc.webkitFullscreenElement;
   const active = () => element() === root || !!presented;
@@ -13,51 +15,97 @@
     doc.addEventListener(name, notify);
   }
 
+  function supportsMode(v, mode) {
+    try {
+      return typeof v?.webkitSetPresentationMode === 'function' &&
+        v.webkitSupportsPresentationMode?.(mode) === true;
+    } catch { return false; }
+  }
+
   function forgetVideo() {
     if (!presented) return;
     presented.removeEventListener('webkitendfullscreen', ended);
+    presented.removeEventListener('webkitpresentationmodechanged', modeChanged);
+    presented.removeEventListener('enterpictureinpicture', ended);
     presented.removeEventListener('emptied', ended);
     presented = null;
+  }
+  function modeChanged() {
+    if (presented?.webkitPresentationMode !== 'fullscreen') ended();
   }
   function ended() {
     forgetVideo();
     notify();
   }
+
+  function enterVideo(v) {
+    if (!v?.readyState) return false;
+    const enter = v.webkitEnterFullscreen || v.webkitEnterFullScreen;
+    const canEnter = typeof enter === 'function' && v.webkitSupportsFullscreen !== false;
+    if (!canEnter && !supportsMode(v, 'fullscreen')) return false;
+    presented = v;
+    v.addEventListener('webkitendfullscreen', ended);
+    v.addEventListener('webkitpresentationmodechanged', modeChanged);
+    v.addEventListener('enterpictureinpicture', ended);
+    v.addEventListener('emptied', ended);
+    try {
+      // Keep the original user gesture and the current playback session.
+      if (canEnter) enter.call(v);
+      else v.webkitSetPresentationMode('fullscreen');
+      return true;
+    } catch {
+      forgetVideo();
+      return false;
+    }
+  }
+
   async function setFullscreen(enabled) {
     if (enabled === active()) return active();
     try {
       if (!enabled) {
         if (presented) {
-          presented.webkitExitFullscreen();
+          const exit = presented.webkitExitFullscreen || presented.webkitExitFullScreen;
+          if (exit) exit.call(presented);
+          else presented.webkitSetPresentationMode('inline');
         } else if (element() === root) {
           await (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc);
         }
+      } else if (iphone && enterVideo(video())) {
+        return active();
       } else if (root.requestFullscreen && doc.fullscreenEnabled !== false) {
         await root.requestFullscreen();
       } else if (root.webkitRequestFullscreen && doc.webkitFullscreenEnabled !== false) {
         await root.webkitRequestFullscreen();
-      } else {
-        const v = video();
-        if (!v?.webkitEnterFullscreen || !v.readyState || v.webkitSupportsFullscreen === false) return false;
-        presented = v;
-        v.addEventListener('webkitendfullscreen', ended);
-        v.addEventListener('emptied', ended);
-        try { v.webkitEnterFullscreen(); }
-        catch (_) { forgetVideo(); }
+      } else if (!iphone) {
+        enterVideo(video());
       }
     } catch (_) {
       // A policy rejection or a lost user gesture must not flip the icon.
     }
     return active();
   }
-  const supportsPip = () => !!doc.pictureInPictureEnabled &&
+
+  const standardPip = () => !!doc.pictureInPictureEnabled &&
     typeof HTMLVideoElement.prototype.requestPictureInPicture === 'function';
-  async function togglePip() {
+  function supportsPip() {
     const v = video();
-    if (!v || !supportsPip() || !v.readyState || v.disablePictureInPicture) return false;
+    return !v?.disablePictureInPicture && (standardPip() || supportsMode(v, pip));
+  }
+  async function togglePip() {
+    const v = presented || video();
+    if (!v?.readyState || v.disablePictureInPicture) return false;
     try {
-      if (doc.pictureInPictureElement === v) await doc.exitPictureInPicture();
-      else await v.requestPictureInPicture();
+      if (doc.pictureInPictureElement === v && doc.exitPictureInPicture) {
+        await doc.exitPictureInPicture();
+      } else if (v.webkitPresentationMode === pip && v.webkitSetPresentationMode) {
+        v.webkitSetPresentationMode('inline');
+      } else if (standardPip()) {
+        await v.requestPictureInPicture();
+      } else if (supportsMode(v, pip)) {
+        v.webkitSetPresentationMode(pip);
+      } else {
+        return false;
+      }
       return true;
     } catch (_) { return false; }
   }
