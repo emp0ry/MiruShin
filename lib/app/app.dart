@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
@@ -220,8 +221,13 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     ref.watch(mirushinIdProvider);
     ref.watch(trackerReconciliationLifecycleProvider);
     ref.watch(streamSelectionMigrationProvider);
+    // Decoded posters compete with CanvasKit and addon VMs in WebKit.
+    // Limit the in-memory LRU separately from the user's storage budget.
+    final imageCacheMb = kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+        ? min(settings.cacheLimitMb, 64)
+        : settings.cacheLimitMb;
     PaintingBinding.instance.imageCache.maximumSizeBytes =
-        settings.cacheLimitMb * 1024 * 1024;
+        imageCacheMb * 1024 * 1024;
     configureMiruShinArtworkCache(
       maxCacheBytes: settings.cacheLimitMb * 1024 * 1024,
       retention: settings.cacheRetention.duration,

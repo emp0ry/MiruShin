@@ -11,12 +11,12 @@ const key=randomBytes(32).toString('hex');
 const env={PAIRING_KEY:key,ALLOWED_HOSTS:'raw.githubusercontent.com'};
 const target='https://raw.githubusercontent.com/emp0ry/MiruShin/main/sora-web-worker/example/demo.json';
 
-function browser(network,Worker) {
+function browser(network,Worker,navigator) {
   const store=new Map();
   function load() {
     const window={addEventListener(){}};
     runInNewContext(client,{
-      window,Worker,document:{baseURI:"https://mirushin.emp0ry.com/app/"},localStorage:{
+      window,Worker,navigator,document:{baseURI:"https://mirushin.emp0ry.com/app/"},localStorage:{
         getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k),
       },URL,Date,btoa,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
     });
@@ -66,7 +66,7 @@ test('unsigned success response never establishes a connection',async()=>{
   assert.equal(status(),'{}');
 });
 
-async function pool(direct,settings=env) {
+async function pool(direct,settings=env,navigator) {
   const started=[],running=new Set();
   class Sandbox {
     postMessage(cmd) {
@@ -81,11 +81,36 @@ async function pool(direct,settings=env) {
   }
   const load=browser(async(url,init)=>direct && url!==origin+'/v1/sora'?direct(url,init):worker.fetch(new Request(url,{
     ...init,headers:{...init.headers,Origin:'https://mirushin.emp0ry.com'},
-  }),settings),Sandbox);
+  }),settings),Sandbox,navigator);
   const page=load();
   assert.ok((await page.call('connect',{origin,key})).value);
   const run=(id,action='search')=>page.call('run',{id:String(id),action});
   return {...page,load,started,running,run};
+}
+
+for (const device of [
+  {userAgent:'iPhone AppleWebKit Mobile', standalone:true},
+  {userAgent:'Macintosh', platform:'MacIntel', maxTouchPoints:5},
+]) {
+  test('iOS limits simultaneous VMs, drains all addons and cancels queued searches '+device.userAgent,async()=>{
+    const {run,running,started,cancel}=await pool(undefined,env,device);
+    const batch=Array.from({length:9},(_,i)=>run(i));
+    for(let i=0;i<batch.length;i+=2) {
+      assert.equal(running.size,Math.min(2,batch.length-i));
+      for(const w of [...running])w.finish();
+      await Promise.all(batch.slice(i,i+2));
+    }
+    assert.deepEqual((await Promise.all(batch)).map(x=>x.value),Array.from({length:9},(_,i)=>String(i)));
+    const searches=[run('a'),run('b'),run('c')];
+    const episodes=run('picked','episodes');
+    cancel('',true);
+    for(const x of await Promise.all(searches))assert.equal(x.error,'cancel');
+    assert.equal(started.includes('c'),false);
+    assert.equal(running.size,1);
+    [...running][0].finish();
+    assert.equal((await episodes).value,'picked');
+    assert.equal(running.size,0);
+  });
 }
 
 test('eight searches drain in order without busy errors or leaked workers',async()=>{

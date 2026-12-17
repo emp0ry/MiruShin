@@ -6,7 +6,12 @@
   const hex = buffer => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2,'0')).join('');
   const active = new Map();
   const pending = [];
-  const maxActive = 6, maxWaiting = 64;
+  // Each job owns a Worker, a QuickJS WASM heap and response buffers. On
+  // iOS, let the queue drain in smaller batches, including in standalone PWAs.
+  const nav = globalThis.navigator;
+  const ios = /iPhone|iPad|iPod/.test(nav?.userAgent || '') ||
+    (nav?.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+  const maxActive = ios ? 2 : 6, maxWaiting = 64;
   const documents = new Set();
   // Offers and tab grants stay in memory. Only an explicit "always" choice is saved.
   const offers = new Map(), approvals = new Map();

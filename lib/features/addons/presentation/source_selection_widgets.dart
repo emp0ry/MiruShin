@@ -1,4 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -287,6 +288,67 @@ class _AddonSearchHeaderState extends State<AddonSearchHeader> {
   }
 }
 
+Widget _sourceArtwork(Widget child) =>
+    kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+    ? SourceArtworkWindow(child: child)
+    : child;
+
+/// A source search lays out every row so that addons keep searching while
+/// off screen. Only mount HTML images within two rows of the viewport.
+/// The parent reserves a fixed size, so swapping the image cannot move a row.
+class SourceArtworkWindow extends StatefulWidget {
+  const SourceArtworkWindow({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<SourceArtworkWindow> createState() => _SourceArtworkWindowState();
+}
+
+class _SourceArtworkWindowState extends State<SourceArtworkWindow> {
+  ScrollNotificationObserverState? _observer;
+  bool _visible = false;
+  bool _scheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final observer = ScrollNotificationObserver.maybeOf(context);
+    if (observer != _observer) {
+      _observer?.removeListener(_schedule);
+      _observer = observer;
+      observer?.addListener(_schedule);
+    }
+    _schedule();
+  }
+
+  @override
+  void dispose() {
+    _observer?.removeListener(_schedule);
+    super.dispose();
+  }
+
+  void _schedule([ScrollNotification? notification]) {
+    if (_scheduled || _observer == null) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted) return;
+      final box = context.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) return;
+      final top = box.localToGlobal(Offset.zero).dy;
+      const buffer = 144.0;
+      final visible =
+          top + box.size.height >= -buffer &&
+          top <= MediaQuery.sizeOf(context).height + buffer;
+      if (visible != _visible) setState(() => _visible = visible);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _observer == null || _visible ? widget.child : const SizedBox.expand();
+}
+
 class AddonLogo extends StatelessWidget {
   const AddonLogo({super.key, required this.url, this.name = ''});
 
@@ -294,8 +356,12 @@ class AddonLogo extends StatelessWidget {
   final String name;
 
   @override
-  Widget build(BuildContext context) =>
-      AddonIcon(url: url, size: 28, name: name, round: true);
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 28,
+    child: _sourceArtwork(
+      AddonIcon(url: url, size: 28, name: name, round: true),
+    ),
+  );
 }
 
 class SourceResultTile extends StatelessWidget {
@@ -339,9 +405,8 @@ class SourceResultTile extends StatelessWidget {
                   child: SizedBox(
                     width: narrow ? 60 : 72,
                     height: narrow ? 42 : 48,
-                    child: addonArtwork(
-                      image,
-                      _ThumbnailFallback(title: title),
+                    child: _sourceArtwork(
+                      addonArtwork(image, _ThumbnailFallback(title: title)),
                     ),
                   ),
                 ),

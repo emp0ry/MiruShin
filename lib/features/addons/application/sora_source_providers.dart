@@ -522,6 +522,16 @@ final soraSourceSearchProvider = FutureProvider.autoDispose
           // An outage/empty lookup must remain retryable after metadata or a
           // provider recovers, rather than becoming a permanent empty cache.
           if (results.isNotEmpty && uniqueErrors.isEmpty) {
+            // A home-screen app can stay alive across many different titles.
+            // Keep the latest successful rows without retaining every search.
+            if (kIsWeb) {
+              _soraSearchCompletedCache.remove(cacheKey);
+              if (_soraSearchCompletedCache.length >= 48) {
+                _soraSearchCompletedCache.remove(
+                  _soraSearchCompletedCache.keys.first,
+                );
+              }
+            }
             _soraSearchCompletedCache[cacheKey] = bundle;
           }
           debugPrint(

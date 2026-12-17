@@ -52,10 +52,12 @@ List<_Catalog> _searchable(NetworkAddon addon, MediaItem item) {
   }).toList();
 }
 
-// Each row yields independently. Limit discovery to four active requests and
-// leave capacity in the transport for metadata and explicit user actions.
+// Discovery runs alongside Sora. Leave capacity for explicit user actions.
 class _DiscoverySlots {
-  final _lanes = List.generate(4, (_) => Future<void>.value());
+  final _lanes = List.generate(
+    kIsWeb && defaultTargetPlatform == TargetPlatform.iOS ? 2 : 4,
+    (_) => Future<void>.value(),
+  );
   int _next = 0;
   Future<T> run<T>(AddonCancellation cancel, Future<T> Function() load) {
     final index = _next++ % _lanes.length;
