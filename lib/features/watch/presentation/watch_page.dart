@@ -40,6 +40,9 @@ import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../addons/presentation/network_source_row.dart';
 import '../../addons/presentation/sora_message.dart';
+import '../../addons/presentation/source_artwork_stub.dart'
+    if (dart.library.js_interop) '../../addons/presentation/source_artwork_web.dart'
+    show sourceArtworkLayer;
 import '../../addons/presentation/source_selection_widgets.dart';
 import '../../addons/presentation/stream_ready_sheet.dart';
 import '../../addons/protocol/addon_protocol.dart';
@@ -2028,13 +2031,15 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                         _visibleTab == 0)
                       KeyedSubtree(
                         key: _sourceKey,
-                        child: _SourceSearchSection(
-                          item: _seasonSearchItem(item, session),
-                          selectedHref: session.source?.href,
-                          onSourcePicked: _pickSource,
-                          onNetworkSourcePicked: _pickNetworkSource,
-                          networkItem: item,
-                          networkSource: _networkSource,
+                        child: sourceArtworkLayer(
+                          _SourceSearchSection(
+                            item: _seasonSearchItem(item, session),
+                            selectedHref: session.source?.href,
+                            onSourcePicked: _pickSource,
+                            onNetworkSourcePicked: _pickNetworkSource,
+                            networkItem: item,
+                            networkSource: _networkSource,
+                          ),
                         ),
                       ),
 

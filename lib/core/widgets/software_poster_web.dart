@@ -10,28 +10,15 @@ import 'package:web/web.dart' as web;
 @JS('mirushinSoftwareCanvas')
 external bool? get _softwareCanvas;
 
-typedef _Key = ({
-  String url,
-  int? width,
-  int? height,
-  BoxFit fit,
-  bool thumbnail,
-});
+typedef _Key = ({String url, int? width, int? height, BoxFit fit});
 
 ImageProvider? softwarePoster(
   String url,
   int? width,
   int? height,
-  BoxFit fit, {
-  bool thumbnail = false,
-}) => thumbnail || _softwareCanvas == true
-    ? _SoftwarePoster((
-        url: url,
-        width: width,
-        height: height,
-        fit: fit,
-        thumbnail: thumbnail,
-      ))
+  BoxFit fit,
+) => _softwareCanvas == true
+    ? _SoftwarePoster((url: url, width: width, height: height, fit: fit))
     : null;
 
 /// A texture-backed image can be successfully decoded but paint an empty
@@ -45,44 +32,9 @@ class _SoftwarePoster extends ImageProvider<_Key> {
   Future<_Key> obtainKey(ImageConfiguration configuration) =>
       SynchronousFuture(data);
 
-  // A remote poster can decode to several megapixels before cropping.
-  // Limit simultaneous full-size source decodes independently of the LRU.
-  static final _lanes = List.generate(2, (_) => Future<void>.value());
-  static int _next = 0;
-  static final _retryAfter = <_Key, DateTime>{};
-
-  Future<ImageInfo> _thumbnail(_Key key) {
-    // Row recycling must not keep retrying a CORS rejection on every scroll.
-    final retry = _retryAfter[key];
-    if (retry != null && DateTime.now().isBefore(retry)) {
-      return Future.error(const FormatException('Artwork unavailable'));
-    }
-    final lane = _next++ % _lanes.length;
-    final result = _lanes[lane].then((_) async {
-      try {
-        return await _load(key);
-      } catch (_) {
-        final until = DateTime.now().add(const Duration(minutes: 1));
-        _retryAfter.remove(key);
-        if (_retryAfter.length >= 100) {
-          _retryAfter.remove(_retryAfter.keys.first);
-        }
-        _retryAfter[key] = until;
-        Timer(const Duration(minutes: 1), () {
-          if (_retryAfter[key] == until) _retryAfter.remove(key);
-        });
-        rethrow;
-      }
-    });
-    _lanes[lane] = result.then<void>((_) {}, onError: (Object _) {});
-    return result;
-  }
-
   @override
   ImageStreamCompleter loadImage(_Key key, ImageDecoderCallback decode) {
-    final completer = OneFrameImageStreamCompleter(
-      key.thumbnail ? _thumbnail(key) : _load(key),
-    );
+    final completer = OneFrameImageStreamCompleter(_load(key));
     completer.addEphemeralErrorListener((_, _) {
       scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(key));
     });
@@ -96,9 +48,7 @@ class _SoftwarePoster extends ImageProvider<_Key> {
       ..src = key.url;
     final canvas = web.HTMLCanvasElement();
     try {
-      await image.decode().toDart.timeout(
-        Duration(seconds: key.thumbnail ? 6 : 15),
-      );
+      await image.decode().toDart.timeout(const Duration(seconds: 15));
       final w = image.naturalWidth, h = image.naturalHeight;
       if (w <= 0 || h <= 0) throw const FormatException('Empty artwork');
       final x = key.width == null ? null : key.width! / w;
@@ -117,25 +67,13 @@ class _SoftwarePoster extends ImageProvider<_Key> {
         math.min(scale, 1.0),
         math.min(2048 / math.max(w, h), math.sqrt(1048576 / (w * h))),
       );
-      final scaledWidth = math.max(1, (w * ratio).floor());
-      final scaledHeight = math.max(1, (h * ratio).floor());
-      final width = key.thumbnail
-          ? math.min(scaledWidth, key.width ?? scaledWidth)
-          : scaledWidth;
-      final height = key.thumbnail
-          ? math.min(scaledHeight, key.height ?? scaledHeight)
-          : scaledHeight;
+      final width = math.max(1, (w * ratio).floor());
+      final height = math.max(1, (h * ratio).floor());
       canvas
         ..width = width
         ..height = height;
       final ctx = canvas.getContext('2d')! as web.CanvasRenderingContext2D;
-      ctx.drawImage(
-        image,
-        (width - scaledWidth) ~/ 2,
-        (height - scaledHeight) ~/ 2,
-        scaledWidth,
-        scaledHeight,
-      );
+      ctx.drawImage(image, 0, 0, width, height);
       final pixels = ctx.getImageData(0, 0, width, height).data.toDart;
       final bytes = Uint8List.view(
         pixels.buffer,

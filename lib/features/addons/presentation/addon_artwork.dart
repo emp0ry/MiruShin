@@ -3,9 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_radius.dart';
-import '../../../core/widgets/software_poster_stub.dart'
-    if (dart.library.js_interop) '../../../core/widgets/software_poster_web.dart';
 import '../protocol/addon_urls.dart';
+import 'source_artwork_stub.dart'
+    if (dart.library.js_interop) 'source_artwork_web.dart';
 
 /// Display only public HTTPS icons. Never use a configured manifest's query
 /// or credentials as an implicit image URL.
@@ -44,22 +44,8 @@ Widget addonArtwork(
         uri.userInfo.isNotEmpty) {
       return fallback;
     }
-    // HTML platform views between Flutter tiles force extra full-screen
-    // surfaces in WebKit. Draw bounded pixels in the existing canvas instead.
     if (sourceRow && defaultTargetPlatform == TargetPlatform.iOS) {
-      final iconPixels = size == null ? null : (size * 3).ceil();
-      return Image(
-        image: softwarePoster(
-          url,
-          iconPixels ?? 216,
-          iconPixels ?? 144,
-          BoxFit.cover,
-          thumbnail: true,
-        )!,
-        fit: BoxFit.cover,
-        filterQuality: FilterQuality.low,
-        errorBuilder: (context, error, stack) => fallback,
-      );
+      return sourceThumbnail(url, fallback, size);
     }
     return Image.network(
       url,
