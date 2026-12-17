@@ -16,9 +16,9 @@ REQUIRED = {
     'airing-client.js', 'airing-store.js', 'airing-worker.js',
     'app-links.js', 'app-viewport.js', 'drift_worker.js', 'favicon.png', 'flutter.js',
     'flutter_bootstrap.js', 'id-callback.css', 'id-callback.html', 'id-callback.js',
-    'index.html', 'main.dart.js', 'manifest.json', 'player.js', 'sora-client.js',
-    'sqlite3.wasm', 'version.json', 'assets/NOTICES', 'canvaskit/canvaskit.wasm',
-    'sora/LICENSE.txt', 'sora/quickjs.wasm', 'sora/sandbox.js',
+    'index.html', 'main.dart.js', 'manifest.json', 'player.js', 'reader-tile.js',
+    'sora-client.js', 'sqlite3.wasm', 'version.json', 'assets/NOTICES',
+    'canvaskit/canvaskit.wasm', 'sora/LICENSE.txt', 'sora/quickjs.wasm', 'sora/sandbox.js',
 }
 ASSET = re.compile(
     r'(?:assets/(?:AssetManifest\.bin(?:\.json)?|FontManifest\.json|'

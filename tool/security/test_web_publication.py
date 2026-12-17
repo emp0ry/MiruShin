@@ -30,9 +30,20 @@ class PublicClientTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             web.validate(self.app, '3.2.2+161')
 
+    def test_publication_includes_checked_in_browser_scripts(self):
+        source = Path(__file__).resolve().parents[2] / 'web'
+        for script in source.glob('*.js'):
+            if script.name not in web.OMITTED:
+                with self.subTest(script=script.name):
+                    self.assertIn(script.name, web.REQUIRED)
+        (self.app / 'reader-tile.js').unlink()
+        with self.assertRaisesRegex(ValueError, r'Missing required files: reader-tile\.js'):
+            web.validate(self.app, '3.2.2+162')
+
     def test_refuses_archives_sources_hidden_files_and_links(self):
-        for name in ('MiruShin-web.zip', '.env', 'debug.js.map', 'source.dart',
-                     'app.pem', '.git/config', 'assets/assets/.private/key.js', 'notes.json'):
+        for name in ('MiruShin-web.zip', '.env', 'debug.js.map', 'unexpected.js',
+                     'source.dart', 'app.pem', '.git/config', 'assets/assets/.private/key.js',
+                     'notes.json'):
             file = self.app / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.touch()
