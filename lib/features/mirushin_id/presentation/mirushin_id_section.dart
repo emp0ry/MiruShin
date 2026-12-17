@@ -12,6 +12,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/compact_switch.dart';
+import '../../reader/reader_repository.dart';
 import '../../settings/presentation/mirushin_backup_file.dart';
 import '../../settings/presentation/widgets/settings_widgets.dart';
 import '../application/mirushin_id_controller.dart';
@@ -747,6 +748,31 @@ class _AccountFormState extends State<_AccountForm> {
             ),
         ],
       ],
+      if (model.syncEnabled && snapshot?['reader_sync_version'] == 1)
+        Consumer(
+          builder: (context, ref, _) {
+            final store = ref.watch(readerRepositoryProvider);
+            if (store == null || store.account != user.id) {
+              return const SizedBox.shrink();
+            }
+            return FutureBuilder<bool>(
+              future: store.consent,
+              builder: (context, state) => SettingsRow(
+                title: 'Sync reading position and settings',
+                subtitle: 'Bookmarks and history stay on this device.',
+                trailing: CompactSwitch(
+                  value: state.data ?? false,
+                  onChanged: _busy || !state.hasData
+                      ? null
+                      : (value) => _run(() async {
+                          await store.setConsent(value);
+                          if (value) await store.prepare('');
+                        }),
+                ),
+              ),
+            );
+          },
+        ),
       ConnectionSync(
         key: ValueKey('connections-${user.id}'),
         automatic: model.automatic!,

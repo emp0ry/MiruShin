@@ -323,17 +323,34 @@ class CanonicalLibraryDatabase extends _$CanonicalLibraryDatabase {
   }
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
+
+  // Device-only. Deliberately excluded from library replicas and outboxes.
+  Future<void> _createReaderState() async {
+    await customStatement("""
+      CREATE TABLE IF NOT EXISTS reader_state (
+        owner TEXT NOT NULL, book TEXT NOT NULL, kind TEXT NOT NULL,
+        slot TEXT NOT NULL, payload TEXT NOT NULL, changed INTEGER NOT NULL,
+        PRIMARY KEY(owner,book,kind,slot)
+      ) WITHOUT ROWID
+    """);
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS reader_recent '
+      'ON reader_state(owner,kind,changed DESC)',
+    );
+  }
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (Migrator migrator) async {
       await migrator.createAll();
+      await _createReaderState();
       await _createOperationDeliveryIndexes();
     },
     onUpgrade: (Migrator migrator, int from, int to) async {
       // v2 changes only the lookup path. Existing v1 rows, operation history,
       // and old Drive-file identity remain untouched.
+      if (from < 4) await _createReaderState();
       if (from < 2) await _createOperationDeliveryIndexes();
       if (from < 3) {
         final columns = await customSelect(

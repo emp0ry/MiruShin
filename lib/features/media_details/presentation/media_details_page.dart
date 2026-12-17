@@ -38,6 +38,7 @@ import '../../addons/application/addon_reader_resume.dart';
 import '../../addons/application/universal_addons.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
+import '../../addons/presentation/sora_reader_page.dart';
 import '../../addons/protocol/addon_protocol.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
@@ -1691,7 +1692,8 @@ class _ActionPanel extends ConsumerWidget {
     final addonPolicy = AddonContentPolicy.fromPolicy(
       ref.watch(metadataContentPolicyProvider),
     );
-    final reader = resume == null
+    final soraReader = availableReader(ref, resume);
+    final reader = resume == null || soraReader != null
         ? null
         : ref
               .watch(universalAddonsProvider)
@@ -1708,14 +1710,18 @@ class _ActionPanel extends ConsumerWidget {
       if (canRead)
         _DetailsActionButton(
           key: const ValueKey<String>('details-read-action'),
-          onPressed: () => openLibraryAddonReader(
-            context,
-            item,
-            resume: resume,
-            addon: reader,
-          ),
+          onPressed: () => soraReader != null
+              ? openSoraReader(context, soraReader, item: item, resume: resume)
+              : openLibraryAddonReader(
+                  context,
+                  item,
+                  resume: resume,
+                  addon: reader,
+                ),
           icon: Icons.menu_book_outlined,
-          label: context.t(reader == null ? 'Read' : 'Continue reading'),
+          label: context.t(
+            reader == null && soraReader == null ? 'Read' : 'Continue reading',
+          ),
           style: _DetailsActionStyle.primary,
         ),
       if (canWatch)

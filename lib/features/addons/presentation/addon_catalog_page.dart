@@ -17,6 +17,8 @@ import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
 import '../../player/application/player_settings.dart';
 import '../../player/domain/player_models.dart';
+import '../../reader/reader_document.dart';
+import '../../reader/reader_repository.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_chapter.dart';
@@ -604,14 +606,65 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
   bool get _busy => _playback != null;
   bool _resumeOpened = false;
 
-  late Future<List<String>?> _checkpoint = _readCheckpoint();
+  Future<List<String>?>? _checkpoint;
+  ReaderRepository? _checkpointRepo;
+  bool _hasExactPosition = false;
 
   String get _checkpointKey =>
       'network_addon_reader.${base64Url.encode(utf8.encode(jsonEncode([widget.addon.key, widget.preview.type, widget.preview.id])))}';
 
-  Future<List<String>?> _readCheckpoint() async {
+  Future<List<String>?> _checkpoints(
+    AddonMedia media,
+    List<AddonJson> chapters,
+    ReaderRepository? repo,
+  ) {
+    if (!identical(repo, _checkpointRepo)) {
+      _checkpointRepo = repo;
+      _checkpoint = null;
+    }
+    return _checkpoint ??= _readCheckpoint(media, chapters, repo);
+  }
+
+  Future<List<String>?> _readCheckpoint(
+    AddonMedia media,
+    List<AddonJson> chapters,
+    ReaderRepository? repo,
+  ) async {
+    _hasExactPosition = false;
+    if (repo != null) {
+      final book = readerId([
+        'extended',
+        widget.addon.key,
+        media.type,
+        media.id,
+      ]);
+      try {
+        if (repo.supported) {
+          await repo.prepare(book).timeout(const Duration(seconds: 2));
+        }
+        final latest = await repo.read(book, 'position');
+        final point = ReaderPosition.parse(latest);
+        if (point != null) {
+          final match = chapters
+              .where(
+                (row) =>
+                    row['id'] is String &&
+                    readerId(row['id'] as String) == latest?['slot'],
+              )
+              .singleOrNull;
+          if (match != null && identical(repo, _checkpointRepo)) {
+            _hasExactPosition = true;
+            return [match['id'] as String, '${point.page}'];
+          }
+        }
+      } on Object {
+        // Older clients and unavailable storage retain coarse checkpoints.
+      }
+    }
     final preferences = await SharedPreferences.getInstance();
-    return preferences.getStringList(_checkpointKey);
+    return preferences.getStringList(
+      repo?.checkpointKey(preferences, _checkpointKey) ?? _checkpointKey,
+    );
   }
 
   bool _canUseReader(AddonMedia media) {
@@ -667,100 +720,157 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         usable.where((chapter) => chapter['id'] == id).length != 1) {
       return;
     }
-    final trackerChapter = _trackerChapter(usable[index], chapters);
-    final part = _portableChapter(usable[index], chapters);
     final canonical = widget.libraryManga;
     final bool matches =
         canonical != null &&
         _matchesLibraryReadingTitle(canonical, media, widget.addon);
-    final step = await Navigator.of(context).push<int>(
-      MaterialPageRoute<int>(
-        builder: (readerContext) => _AddonReader(
-          addon: widget.addon,
-          media: media,
-          chapter: id,
-          chapterRating: AddonContentPolicy.rating(
-            usable[index]['classification'],
-          ),
-          libraryMedia: canonical,
-          verifiedLibraryTitle: matches,
-          label: label,
-          initialPage: page,
-          previousChapter: index > 0
-              ? () => Navigator.pop(readerContext, -1)
-              : null,
-          nextChapter: index + 1 < usable.length
-              ? () => Navigator.pop(readerContext, 1)
-              : null,
-          onFinish: matches && trackerChapter != null
-              ? (automatic) async {
-                  try {
-                    final saved = await ref
-                        .read(trackerSyncCoordinatorProvider)
-                        .markAddonChapterRead(canonical, trackerChapter);
-                    if (mounted && (!automatic || saved)) {
-                      _showError(
-                        context,
-                        saved
-                            ? 'Chapter marked read.'
-                            : 'Only the next chapter of an active tracker entry can be marked read here.',
-                      );
-                    }
-                    return saved;
-                  } on Object {
-                    if (mounted && !automatic) {
-                      _showError(context, 'Could not save tracker progress.');
-                    }
-                    return false;
-                  }
+    final checkpointOwner = ref.read(readerRepositoryProvider);
+    var current = index;
+    final entries = [
+      for (final c in usable)
+        ReaderChapter(
+          c['id'] as String,
+          addonText(c['name']) ?? c['id'] as String,
+          group: c['volume']?.toString() ?? '',
+          translation: addonText(c['language']) ?? '',
+        ),
+    ];
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        builder: (readerContext) => ReaderHost(
+          child: StatefulBuilder(
+            builder: (route, change) {
+              final selected = current;
+              final chapter = usable[selected];
+              final chapterId = chapter['id'] as String;
+              final trackerChapter = _trackerChapter(chapter, chapters);
+              final part = _portableChapter(chapter, chapters);
+              void select(int target) {
+                if (!mounted ||
+                    !route.mounted ||
+                    !_canUseReader(media) ||
+                    !_chapterAvailable(media, usable[target])) {
+                  return;
                 }
-              : null,
-          onPage: (int index) async {
-            final identity = ref.read(mirushinIdProvider);
-            final owner = identity?.user?.id;
-            final preferences = await SharedPreferences.getInstance();
-            await preferences.setStringList(_checkpointKey, [id, '$index']);
-            await rememberAddonReading((
-              addon: widget.addon.key,
-              type: media.type,
-              id: media.id,
-              title: media.title,
-              rating: media.rating.name,
-            ), libraryId: matches ? canonical.id : null);
-            if (mounted) {
-              ref.invalidate(lastAddonReadingProvider);
-              if (matches) {
-                ref.invalidate(libraryAddonReadingProvider(canonical.id));
-                if (part != null &&
-                    owner != null &&
-                    identity?.user?.id == owner &&
-                    identical(identity, ref.read(mirushinIdProvider))) {
-                  await identity?.recordPoint(
-                    resumeKey(canonical.type, canonical.externalIds),
-                    (season: 0, part: part, offset: index),
-                    sourceHint: widget.addon.sourceHint,
-                  );
-                }
+                change(() => current = target);
               }
-            }
-          },
+
+              return _AddonReader(
+                key: ValueKey(selected),
+                addon: widget.addon,
+                media: media,
+                chapter: chapterId,
+                source: ReaderSourceAdapter(
+                  identity: [
+                    'extended',
+                    widget.addon.key,
+                    media.type,
+                    media.id,
+                  ],
+                  title: media.title,
+                  chapters: entries,
+                  index: selected,
+                  select: select,
+                  sources: () => Navigator.pop(readerContext),
+                ),
+                chapterRating: AddonContentPolicy.rating(
+                  chapter['classification'],
+                ),
+                libraryMedia: canonical,
+                verifiedLibraryTitle: matches,
+                label: selected == index ? label : entries[selected].title,
+                initialPage: selected == index ? page : 0,
+                previousChapter: selected > 0
+                    ? () => select(selected - 1)
+                    : null,
+                nextChapter: selected + 1 < usable.length
+                    ? () => select(selected + 1)
+                    : null,
+                onFinish: matches && trackerChapter != null
+                    ? (automatic) async {
+                        try {
+                          final saved = await ref
+                              .read(trackerSyncCoordinatorProvider)
+                              .markAddonChapterRead(canonical, trackerChapter);
+                          if (mounted && (!automatic || saved)) {
+                            _showError(
+                              context,
+                              saved
+                                  ? 'Chapter marked read.'
+                                  : 'Only the next chapter of an active tracker entry can be marked read here.',
+                            );
+                          }
+                          return saved;
+                        } on Object {
+                          if (mounted && !automatic) {
+                            _showError(
+                              context,
+                              'Could not save tracker progress.',
+                            );
+                          }
+                          return false;
+                        }
+                      }
+                    : null,
+                onPage: (int index) async {
+                  if (!mounted ||
+                      !identical(
+                        ref.read(readerRepositoryProvider),
+                        checkpointOwner,
+                      )) {
+                    return;
+                  }
+                  final identity = ref.read(mirushinIdProvider);
+                  final owner = identity?.user?.id;
+                  final preferences = await SharedPreferences.getInstance();
+                  if (checkpointOwner != null) {
+                    await checkpointOwner.saveCheckpoint(
+                      preferences,
+                      _checkpointKey,
+                      [chapterId, '$index'],
+                    );
+                  } else {
+                    await preferences.setStringList(_checkpointKey, [
+                      chapterId,
+                      '$index',
+                    ]);
+                  }
+                  await rememberAddonReading(
+                    (
+                      addon: widget.addon.key,
+                      type: media.type,
+                      id: media.id,
+                      title: media.title,
+                      rating: media.rating.name,
+                    ),
+                    repository: checkpointOwner,
+                    libraryId: matches ? canonical.id : null,
+                  );
+                  if (mounted) {
+                    ref.invalidate(lastAddonReadingProvider);
+                    if (matches) {
+                      ref.invalidate(libraryAddonReadingProvider(canonical.id));
+                      if (part != null &&
+                          owner != null &&
+                          identity?.user?.id == owner &&
+                          identical(identity, ref.read(mirushinIdProvider))) {
+                        await identity?.recordPoint(
+                          resumeKey(canonical.type, canonical.externalIds),
+                          (season: 0, part: part, offset: index),
+                          sourceHint: widget.addon.sourceHint,
+                        );
+                      }
+                    }
+                  }
+                },
+              );
+            },
+          ),
         ),
       ),
     );
     if (!mounted) return;
-    setState(() {
-      _checkpoint = _readCheckpoint();
-    });
-    if (step == null) return;
-    final neighbor = usable[index + step];
-    final neighborId = neighbor['id']! as String;
-    await _openChapter(
-      media,
-      neighborId,
-      addonText(neighbor['name']) ?? neighborId,
-      0,
-      chapters: chapters,
-    );
+    setState(() => _checkpoint = null);
   }
 
   @override
@@ -918,6 +1028,9 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     final contentPolicy = ref.watch(metadataContentPolicyProvider);
     final policy = AddonContentPolicy.fromPolicy(contentPolicy);
     final library = widget.libraryManga;
+    final readerStore = widget.extended
+        ? ref.watch(readerRepositoryProvider)
+        : null;
     if (!policy.allowsTransport([widget.addon.rating]) ||
         (widget.preview.rating != AddonRating.unknown &&
             !policy.allows([widget.preview.rating])) ||
@@ -1006,11 +1119,20 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                   return Column(
                     children: [
                       FutureBuilder<List<String>?>(
-                        future: _checkpoint,
+                        future: _checkpoints(
+                          media,
+                          snapshot.data!,
+                          readerStore,
+                        ),
                         builder: (context, checkpoint) {
+                          if (checkpoint.connectionState !=
+                              ConnectionState.done) {
+                            return const SizedBox.shrink();
+                          }
                           var saved = checkpoint.data;
                           final canonical = widget.libraryManga;
-                          if (canonical != null &&
+                          if (!_hasExactPosition &&
+                              canonical != null &&
                               _matchesLibraryReadingTitle(
                                 canonical,
                                 media,
@@ -1224,6 +1346,8 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
 
 class _AddonReader extends ConsumerStatefulWidget {
   const _AddonReader({
+    super.key,
+    required this.source,
     required this.addon,
     required this.media,
     required this.chapter,
@@ -1241,6 +1365,7 @@ class _AddonReader extends ConsumerStatefulWidget {
   final NetworkAddon addon;
   final AddonMedia media;
   final String chapter;
+  final ReaderSourceAdapter source;
   final AddonRating chapterRating;
   final MediaItem? libraryMedia;
   final bool verifiedLibraryTitle;
@@ -1266,7 +1391,8 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
       ref.read(metadataContentPolicyProvider),
     ),
   );
-  late final Future<List<Uri>> _urls = addonChapterPages(
+  late Future<List<Uri>> _urls = _fetch();
+  Future<List<Uri>> _fetch() => addonChapterPages(
     _library,
     widget.media,
     widget.chapter,
@@ -1303,6 +1429,7 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
         ),
       );
     }
+    final repository = ref.watch(readerRepositoryProvider);
     final autoFinish =
         ref.watch(playerSettingsProvider).value?.autoAnilistSync == true;
     return FutureBuilder<List<Uri>>(
@@ -1325,14 +1452,32 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
             appBar: AppBar(title: Text(widget.label)),
             body: Center(
               child: snapshot.hasError
-                  ? Text(context.t('Could not open this chapter.'))
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(context.t('Could not open this chapter.')),
+                        FilledButton.tonalIcon(
+                          onPressed: () => setState(() => _urls = _fetch()),
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: Text(context.t('Retry')),
+                        ),
+                      ],
+                    )
                   : const CircularProgressIndicator(),
             ),
           );
         }
         return AddonPageReader(
           prefetch: true,
+          key: ObjectKey(repository),
+          source: widget.source,
+          repository: repository,
           title: widget.label,
+          load: (index, token) => _library.protocol.transport.image(
+            urls[index],
+            allowLocal: widget.addon.permitsLocal(urls[index]),
+            cancellation: token,
+          ),
           count: urls.length,
           rtl: widget.media.direction == 'rtl',
           initialPage: widget.initialPage,

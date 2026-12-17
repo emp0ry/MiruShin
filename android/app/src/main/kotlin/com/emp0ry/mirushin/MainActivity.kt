@@ -12,6 +12,9 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Rect
+import java.io.ByteArrayOutputStream
 import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -91,6 +94,40 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         bindPlatformAge(this, flutterEngine.dartExecutor.binaryMessenger)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mirushin/reader")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "crop") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val bytes = call.argument<ByteArray>("bytes")
+                val width = call.argument<Int>("width") ?: 0
+                val height = call.argument<Int>("height") ?: 0
+                val top = call.argument<Int>("top") ?: -1
+                if (bytes == null || top !in 0..100000 || width !in 1..4096 || height !in 1..2048) {
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                scope.launch {
+                    result.success(withContext(Dispatchers.Default) {
+                        try {
+                            @Suppress("DEPRECATION")
+                            val decoder = BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+                                ?: return@withContext null
+                            try {
+                                if (decoder.width != width || decoder.height < top + height) return@withContext null
+                                val image = decoder.decodeRegion(Rect(0, top, width, top + height), null)
+                                    ?: return@withContext null
+                                try {
+                                    val output = ByteArrayOutputStream()
+                                    if (image.compress(Bitmap.CompressFormat.PNG, 100, output)) output.toByteArray() else null
+                                } finally { image.recycle() }
+                            } finally { decoder.recycle() }
+                        } catch (_: Exception) { null }
+                    })
+                }
+            }
 
         // Media session channel
         val mch = MethodChannel(

@@ -5,6 +5,7 @@
 ## Начало работы
 
 - [О приложении и установке](../README.ru.md)
+- [Чтение манги и романов](reader.ru.md)
 - [Sora Web и личный Cloudflare Worker](../sora-web-worker/README.ru.md)
 - [Ретранслятор MiruShin для совместного просмотра](../watch-party-relay/README.ru.md)
 - [Полноэкранный режим плеера в macOS](macos-fullscreen.ru.md)

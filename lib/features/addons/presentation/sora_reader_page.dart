@@ -12,8 +12,11 @@ import '../../../core/content/content_safety_policy.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_content_policy.dart';
+import '../../reader/reader_document.dart';
+import '../../reader/reader_repository.dart';
 import '../../settings/application/content_safety_preferences.dart';
 import '../application/addon_capabilities.dart';
+import '../application/addon_reader_resume.dart';
 import '../application/legacy_addon_access.dart';
 import '../application/sora_addons_provider.dart';
 import '../data/addon_transport.dart';
@@ -49,7 +52,7 @@ class _Source {
     Widget child, {
     SoraSearchResult? result,
     AddonRating? chapter,
-  }) => Navigator.of(context).push<void>(
+  }) => Navigator.of(context, rootNavigator: true).push<void>(
     MaterialPageRoute(
       builder: (_) => Consumer(
         builder: (context, ref, _) {
@@ -85,9 +88,10 @@ Future<void> openSoraReader(
   BuildContext context,
   SoraInstalledAddon addon, {
   MediaItem? item,
+  AddonReaderResume? resume,
 }) {
   final source = _Source(addon, item);
-  return source.open(context, _Search(source));
+  return source.open(context, _Search(source, resume));
 }
 
 Widget _error(BuildContext context, Object? error, VoidCallback retry) =>
@@ -115,7 +119,8 @@ Widget _error(BuildContext context, Object? error, VoidCallback retry) =>
     );
 
 class _Search extends ConsumerStatefulWidget {
-  const _Search(this.source);
+  const _Search(this.source, this.resume);
+  final AddonReaderResume? resume;
   final _Source source;
   @override
   ConsumerState<_Search> createState() => _SearchState();
@@ -124,11 +129,42 @@ class _Search extends ConsumerStatefulWidget {
 class _SearchState extends ConsumerState<_Search> {
   bool expanded = false;
   SoraSearchResult? selected;
+  bool autoOpen = false;
   int tab = 0;
-  late final query = TextEditingController(text: widget.source.item?.title);
+  late final query = TextEditingController(
+    text: widget.resume?.title ?? widget.source.item?.title,
+  );
   late Future<List<SoraSearchResult>>? results = query.text.isEmpty
       ? null
       : search();
+
+  @override
+  void initState() {
+    super.initState();
+    final resume = widget.resume;
+    if (resume != null) {
+      final request = results;
+      request?.then((entries) {
+        if (!mounted || request != results) return;
+        final policy = AddonContentPolicy.fromPolicy(
+          ref.read(metadataContentPolicyProvider),
+        );
+        final matches = entries
+            .where(
+              (e) =>
+                  validReaderMatch(e, policy) && readerId(e.href) == resume.id,
+            )
+            .toList();
+        if (matches.length == 1) {
+          setState(() {
+            selected = matches.single;
+            tab = 1;
+            autoOpen = true;
+          });
+        }
+      }).ignore();
+    }
+  }
 
   Future<List<SoraSearchResult>> search() {
     final addon = widget.source.addon;
@@ -212,7 +248,11 @@ class _SearchState extends ConsumerState<_Search> {
                       addon: addon,
                       item: source.item,
                       match: match,
-                      onFindSources: () => setState(() => tab = 0),
+                      resumeOnOpen: autoOpen,
+                      onFindSources: () => setState(() {
+                        autoOpen = false;
+                        tab = 0;
+                      }),
                     )
                   : FutureBuilder<List<SoraSearchResult>>(
                       future: results,
@@ -287,12 +327,14 @@ class SoraChapterPicker extends ConsumerStatefulWidget {
     required this.addon,
     required this.match,
     required this.onFindSources,
+    this.resumeOnOpen = false,
     this.item,
   });
   final SoraInstalledAddon addon;
   final MediaItem? item;
   final SoraSearchResult match;
   final VoidCallback onFindSources;
+  final bool resumeOnOpen;
   @override
   ConsumerState<SoraChapterPicker> createState() => _ChaptersState();
 }
@@ -301,9 +343,24 @@ typedef _Loaded = ({Object? chapters, SharedPreferences prefs});
 
 class _ChaptersState extends ConsumerState<SoraChapterPicker> {
   late Future<_Loaded> data = load();
+  bool resumed = false;
+  String? recent;
+  String get book => readerId(['sora', widget.addon.id, widget.match.href]);
   late final key =
       'sora.reader.v1.${_digest(jsonEncode([widget.addon.id, widget.match.href]))}';
   Future<_Loaded> load() async {
+    final store = ref.read(readerRepositoryProvider);
+    if (store != null) {
+      try {
+        if (store.supported) {
+          await store.prepare(book).timeout(const Duration(seconds: 2));
+        }
+        recent = (await store.read(book, 'position'))?['slot'] as String?;
+      } on Object {
+        /* Legacy fallback. */
+      }
+    }
+    if (!mounted) throw const SoraAddonException('Reading stopped.');
     final value = await ref
         .read(soraJsRuntimeProvider)
         .readResource(widget.addon, widget.match.href, pages: false);
@@ -322,6 +379,7 @@ class _ChaptersState extends ConsumerState<SoraChapterPicker> {
     final policy = AddonContentPolicy.fromPolicy(
       ref.watch(metadataContentPolicyProvider),
     );
+    final store = ref.watch(readerRepositoryProvider);
     return FutureBuilder<_Loaded>(
       future: data,
       builder: (context, snapshot) {
@@ -336,29 +394,53 @@ class _ChaptersState extends ConsumerState<SoraChapterPicker> {
         } on SoraAddonException catch (e) {
           return _error(context, e, retry);
         }
-        final saved = value.prefs.getStringList(key);
-        final last = saved?.length == 2
+        final saved = value.prefs.getStringList(
+          store?.checkpointKey(value.prefs, key) ?? key,
+        );
+        final exact = recent == null
+            ? -1
+            : chapters.indexWhere((c) => readerId(c.href) == recent);
+        final last = exact >= 0
+            ? exact
+            : saved?.length == 2
             ? chapters.indexWhere((c) => _digest(c.href) == saved!.first)
             : -1;
         Future<void> open(int index) async {
           final source = _Source(widget.addon, widget.item);
           final selected = chapters[index];
-          final resume = index == last ? int.tryParse(saved!.last) ?? 0 : 0;
+          final resume =
+              saved?.length == 2 && _digest(selected.href) == saved!.first
+              ? int.tryParse(saved.last) ?? 0
+              : 0;
           await source.open(
             context,
-            _Read(
-              source,
-              widget.match,
-              chapters,
-              index,
-              resume,
-              key,
-              value.prefs,
+            ReaderHost(
+              child: _Read(
+                source,
+                widget.match,
+                chapters,
+                index,
+                resume,
+                key,
+                value.prefs,
+                widget.onFindSources,
+              ),
             ),
             result: widget.match,
             chapter: selected.rating,
           );
+          if (mounted && store != null) {
+            await store.ready();
+            recent = (await store.read(book, 'position'))?['slot'] as String?;
+          }
           if (mounted) setState(() {});
+        }
+
+        if (widget.resumeOnOpen && !resumed && last >= 0) {
+          resumed = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) open(last);
+          });
         }
 
         return ListView.separated(
@@ -428,6 +510,7 @@ class _Read extends ConsumerStatefulWidget {
     this.page,
     this.prefKey,
     this.prefs,
+    this.findSources,
   );
   final _Source source;
   final SoraSearchResult match;
@@ -435,6 +518,7 @@ class _Read extends ConsumerStatefulWidget {
   final int start, page;
   final String prefKey;
   final SharedPreferences prefs;
+  final VoidCallback findSources;
   @override
   ConsumerState<_Read> createState() => _ReadState();
 }
@@ -443,6 +527,29 @@ class _ReadState extends ConsumerState<_Read> {
   late int index = widget.start;
   late int initialPage = widget.page;
   late Future<Object?> raw = load();
+  int? ahead;
+  bool remembered = false;
+  Future<Object?>? future;
+  void preload(int next) {
+    if (next >= widget.chapters.length || ahead == next) return;
+    final policy = AddonContentPolicy.fromPolicy(
+      ref.read(metadataContentPolicyProvider),
+    );
+    if (!policy.allowsTransport([widget.chapters[next].rating])) return;
+    ahead = next;
+    future = ref
+        .read(soraJsRuntimeProvider)
+        .readResource(
+          widget.source.addon,
+          widget.chapters[next].href,
+          pages: true,
+        );
+    future!.ignore();
+  }
+
+  int? neighbor(int direction) =>
+      adjacentSoraChapter(widget.chapters, index, direction);
+
   AddonCancellation cancel = AddonCancellation();
   Future<Object?> load() => ref
       .read(soraJsRuntimeProvider)
@@ -463,7 +570,9 @@ class _ReadState extends ConsumerState<_Read> {
       cancel = AddonCancellation();
       if (index != next) initialPage = 0;
       index = next;
-      raw = load();
+      raw = ahead == next ? future! : load();
+      ahead = null;
+      future = null;
     });
   }
 
@@ -478,6 +587,7 @@ class _ReadState extends ConsumerState<_Read> {
     final policy = AddonContentPolicy.fromPolicy(
       ref.watch(metadataContentPolicyProvider),
     );
+    final repository = ref.watch(readerRepositoryProvider);
     final chapter = widget.chapters[index];
     final addon = widget.source.addon;
     if (!policy.allowsTransport([chapter.rating])) return _stopped(context);
@@ -507,17 +617,53 @@ class _ReadState extends ConsumerState<_Read> {
           );
         }
         final text = data.paragraphs.isNotEmpty;
-        final pages = text ? _textPages(data.paragraphs) : const <String>[];
+        final pages = data.paragraphs;
+        final sections = legacySections(pages);
+        final previous = neighbor(-1), next = neighbor(1);
+        final resume = text
+            ? sections.indexOf(initialPage).clamp(0, sections.length - 1)
+            : initialPage;
         final token = cancel;
         return AddonPageReader(
-          key: ObjectKey(token),
+          key: ValueKey((token, repository)),
+          repository: repository,
+          document: ReaderDocument(
+            blocks: data.blocks,
+            sizes: data.sizes,
+            illustration: (url) => soraReaderImage(url, token),
+          ),
+          source: ReaderSourceAdapter(
+            identity: ['sora', addon.id, widget.match.href],
+            title: widget.match.title,
+            chapters: [
+              for (final c in widget.chapters)
+                ReaderChapter(
+                  c.href,
+                  c.label,
+                  group: c.volume,
+                  translation: c.translation,
+                ),
+            ],
+            index: index,
+            select: go,
+            preload: next == null ? null : () => preload(next),
+            sources: () {
+              Navigator.pop(context);
+              widget.findSources();
+            },
+          ),
+          prefetch: !text,
+          load: text
+              ? null
+              : (i, cancellation) =>
+                    soraReaderImage(data.images[i], cancellation),
           title: chapter.label,
           rtl:
               !text &&
               (widget.match.raw['readingDirection'] ??
                       addon.manifest.raw['readingDirection']) ==
                   'rtl',
-          initialPage: initialPage,
+          initialPage: resume,
           asText: text,
           count: text ? pages.length : data.images.length,
           read: (page) async => text
@@ -525,33 +671,43 @@ class _ReadState extends ConsumerState<_Read> {
               : soraReaderImage(data.images[page], token),
           onPage: (page) async {
             if (token.isCancelled) return;
-            await widget.prefs.setStringList(widget.prefKey, [
+            final legacy = [
               _digest(chapter.href),
-              page.toString(),
-            ]);
+              (text ? sections[page] : page).toString(),
+            ];
+            if (repository == null) {
+              await widget.prefs.setStringList(widget.prefKey, legacy);
+              return;
+            }
+            await repository.saveCheckpoint(
+              widget.prefs,
+              widget.prefKey,
+              legacy,
+            );
+            if (remembered || !mounted || token.isCancelled) return;
+            remembered = true;
+            final library = widget.source.item?.id;
+            await rememberAddonReading(
+              (
+                addon: addon.id,
+                type: 'sora-reader',
+                id: readerId(widget.match.href),
+                title: widget.match.title,
+                rating: readerRating(widget.match.raw).name,
+              ),
+              libraryId: library,
+              repository: repository,
+            );
+            if (!mounted) return;
+            ref.invalidate(lastAddonReadingProvider);
+            if (library != null) {
+              ref.invalidate(libraryAddonReadingProvider(library));
+            }
           },
-          previousChapter: index > 0 ? () => go(index - 1) : null,
-          nextChapter: index + 1 < widget.chapters.length
-              ? () => go(index + 1)
-              : null,
+          previousChapter: previous == null ? null : () => go(previous),
+          nextChapter: next == null ? null : () => go(next),
         );
       },
     );
   }
-}
-
-// Paragraph boundaries stay stable across font and viewport changes.
-List<String> _textPages(List<String> paragraphs) {
-  final pages = <String>[];
-  final section = StringBuffer();
-  for (final paragraph in paragraphs) {
-    if (section.isNotEmpty && section.length + paragraph.length > 1600) {
-      pages.add(section.toString());
-      section.clear();
-    }
-    if (section.isNotEmpty) section.write('\n\n');
-    section.write(paragraph);
-  }
-  if (section.isNotEmpty) pages.add(section.toString());
-  return pages;
 }

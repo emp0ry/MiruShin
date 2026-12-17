@@ -7,11 +7,20 @@ import 'package:mirushin/features/addons/presentation/addon_page_reader.dart';
 import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// Browser widget tests have no asset server while setUpAll runs.
+class _Strings extends LocalizationsDelegate<AppLocalizations> {
+  const _Strings();
+  @override
+  bool isSupported(Locale locale) => true;
+  @override
+  Future<AppLocalizations> load(Locale locale) async =>
+      AppLocalizations(locale, const {}, const {});
+  @override
+  bool shouldReload(_Strings old) => false;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() async {
-    await AppLocalizations.load(const Locale('en'));
-  });
   testWidgets(
     'page picker previews without loading, cancels and confirms one destination',
     (t) async {
@@ -20,7 +29,7 @@ void main() {
       final seen = <int>[];
       await t.pumpWidget(
         MaterialApp(
-          localizationsDelegates: const [AppLocalizations.delegate],
+          localizationsDelegates: const [_Strings()],
           home: AddonPageReader(
             title: 'Chapter 8.5',
             count: 11,
@@ -96,7 +105,7 @@ void main() {
       }
 
       Widget reader() => MaterialApp(
-        localizationsDelegates: const [AppLocalizations.delegate],
+        localizationsDelegates: const [_Strings()],
         home: AddonPageReader(
           title: 'fixture',
           prefetch: true,
@@ -125,6 +134,23 @@ void main() {
       await t.pumpWidget(reader());
       await waitFor(1);
       expect(requests, [0, 1]);
+      // A square image is centered between 100px gutters in this viewport.
+      // Doubling it around the center should expose equal margins on both sides.
+      await t.tapAt(const Offset(400, 300));
+      await t.pump(const Duration(milliseconds: 80));
+      await t.tapAt(const Offset(400, 300));
+      await t.pump();
+      await t.pump();
+      final across = t
+          .widgetList<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .singleWhere((v) => v.scrollDirection == Axis.horizontal)
+          .controller!;
+      expect(across.offset, closeTo(across.position.maxScrollExtent / 2, 0.01));
+      expect(across.offset, greaterThan(0));
+      await t.sendKeyEvent(LogicalKeyboardKey.digit0);
+      await t.pump();
+      await t.pump();
+      expect(across.offset, 0);
       await t.tap(find.byTooltip('Next page'));
       await t.pump();
       await t.pump();

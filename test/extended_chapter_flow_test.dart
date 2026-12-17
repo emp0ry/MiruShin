@@ -13,6 +13,7 @@ import 'package:mirushin/features/addons/presentation/addon_catalog_shelf.dart';
 import 'package:mirushin/features/addons/presentation/addon_page_reader.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/addons/protocol/addon_urls.dart';
+import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -126,7 +127,7 @@ void main() {
                       for (int i = 1; i <= 5; i++)
                         {'url': 'https://demo.invalid/$i.png'},
                     ],
-                    'chapterId': 'c2',
+                    'chapterId': p.contains('c3') ? 'c3' : 'c2',
                     'classification': 'general',
                   };
             return AddonPayload(
@@ -138,6 +139,7 @@ void main() {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
+          readerRepositoryProvider.overrideWithValue(null),
           universalAddonsProvider.overrideWith(_Source.new),
           addonProtocolProvider.overrideWithValue(AddonProtocol(transport)),
         ],
@@ -162,6 +164,14 @@ void main() {
     await t.tap(find.text('Chapter 2'));
     await t.pumpAndSettle();
     expect(find.byType(AddonPageReader), findsOneWidget);
+    final route = ModalRoute.of(t.element(find.byType(AddonPageReader)));
+    t.widget<AddonPageReader>(find.byType(AddonPageReader)).nextChapter!();
+    await t.pumpAndSettle();
+    expect(
+      t.widget<AddonPageReader>(find.byType(AddonPageReader)).title,
+      'Chapter 3',
+    );
+    expect(ModalRoute.of(t.element(find.byType(AddonPageReader))), same(route));
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('Chapter 2'), findsOneWidget);

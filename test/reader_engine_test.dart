@@ -1,0 +1,435 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/features/addons/protocol/addon_urls.dart';
+import 'package:mirushin/features/reader/novel_layout.dart';
+import 'package:mirushin/features/reader/novel_parser.dart';
+import 'package:mirushin/features/reader/reader_actions.dart';
+import 'package:mirushin/features/reader/reader_document.dart';
+import 'package:mirushin/features/reader/reader_page.dart';
+import 'package:mirushin/features/reader/reader_resources.dart';
+import 'package:mirushin/features/reader/reader_session.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Strings extends LocalizationsDelegate<AppLocalizations> {
+  const _Strings();
+  @override
+  bool isSupported(Locale locale) => true;
+  @override
+  Future<AppLocalizations> load(Locale locale) async =>
+      AppLocalizations(locale, const {}, const {});
+  @override
+  bool shouldReload(_Strings old) => false;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('webtoon preserves aspect ratio and the same point after a resize', () {
+    final model = ReaderSessionController(
+      4,
+      ReaderPreferences(),
+      const ReaderDocument(),
+      2,
+    );
+    model.measure(2, const Size(690, 14300));
+    expect(model.mode, ReadingMode.webtoon);
+    for (final width in [390.0, 844.0, 1100.0]) {
+      model.layoutImages(Size(width, 740), false);
+      final page = model.rects[2];
+      expect(page.width, width.clamp(0, 960));
+      expect(page.height, closeTo(page.width * 14300 / 690, .01));
+      expect(model.rects[1].bottom, closeTo(page.top, .01));
+      expect(model.at(page.top + .75 * page.height, false), 2);
+      expect(model.at(page.bottom + 1, false), 3);
+    }
+  });
+  test('RTL spreads isolate cover and landscape artwork and flip order', () {
+    final prefs = ReaderPreferences()
+      ..[ReaderOption.mode] = ReadingMode.spread.index;
+    final model = ReaderSessionController(6, prefs, const ReaderDocument(), 1);
+    model.measure(3, const Size(1456, 1161));
+    expect(model.group(0, 1000), [0]);
+    expect(model.group(1, 1000), [1, 2]);
+    expect(model.group(3, 1000), [3]);
+    expect(model.group(4, 1000), [4, 5]);
+    expect(model.group(2, 390), [2]);
+    model.layoutImages(const Size(1200, 800), true);
+    expect(model.rects[1].left, greaterThan(model.rects[2].left));
+    prefs[ReaderOption.mode] = ReadingMode.horizontal.index;
+    model.layoutImages(const Size(600, 700), true);
+    expect(model.at(10, true), 0);
+    expect(model.at(540, true), 1);
+    model.layoutImages(const Size(600, 700), false);
+    expect(model.at(540, false), 1);
+  });
+  test('read dimensions from headers without a full decode', () {
+    final bytes = Uint8List.fromList([
+      255,
+      216,
+      255,
+      224,
+      0,
+      4,
+      0,
+      0,
+      255,
+      192,
+      0,
+      17,
+      8,
+      55,
+      220,
+      2,
+      178,
+    ]);
+    expect(readerImageSize(bytes), const Size(690, 14300));
+    for (int i = 0; i < bytes.length; i++) {
+      expect(readerImageSize(Uint8List.sublistView(bytes, 0, i)), isNull);
+    }
+    expect(readerImageSize(Uint8List(32)), isNull);
+  });
+  test(
+    'resource requests are coalesced, stale results cancelled, bad reads retried',
+    () async {
+      final loads = <int>[], seen = <int>[];
+      final gate = Completer<Uint8List>();
+      final header = Uint8List.fromList([71, 73, 70, 56, 57, 97, 10, 0, 10, 0]);
+      final manager = ReaderResourceManager(
+        (i, t) async {
+          loads.add(i);
+          if (i == 0) return gate.future;
+          if (i == 2 && loads.where((e) => e == 2).length == 1) {
+            throw StateError('offline');
+          }
+          return header;
+        },
+        (i, _) => seen.add(i),
+        budget: 12,
+      );
+      addTearDown(manager.dispose);
+      final a = manager.request(0);
+      expect(identical(a, manager.request(0)), isTrue);
+      manager.retain({1});
+      gate.complete(header);
+      await expectLater(a, throwsA(isA<AddonException>()));
+      await manager.request(1);
+      await manager.request(1);
+      await expectLater(manager.request(2), throwsStateError);
+      await manager.request(2);
+      expect(loads, [0, 1, 2, 2]);
+      expect(seen, [1, 2]);
+      expect(manager.cache.keys, [2]);
+    },
+  );
+  test(
+    'inert novel structure, block relocation and legacy section migration',
+    () {
+      final blocks = parseNovel(
+        '<h2>章</h2><p id="n">Мир <b>世界</b> <a href="#x">1</a></p>'
+        '<script>run()</script><iframe src="unsafe"></iframe><img src="bad"><aside id="x">Note</aside>',
+        (_) => null,
+      );
+      expect(blocks.map((b) => b.text), ['章', 'Мир 世界 1', 'Note']);
+      expect(blocks[1].runs[1].bold, true);
+      expect(blocks[1].runs.last.target, 'x');
+      final mark = ReaderPosition(
+        1,
+        character: 5,
+        contextHash: blocks[1].fingerprint,
+      );
+      final doc = ReaderDocument(blocks: [NovelBlock.plain('New'), ...blocks]);
+      expect(doc.restore(ReaderPosition.parse(mark.json())!, 4), 2);
+      expect(legacySections(['a' * 1500, 'b' * 30, 'c' * 100]), [0, 0, 1]);
+      expect(ReaderPosition.parse({...mark.json(), 'x': double.nan}), isNull);
+      expect(ReaderPosition.parse({...mark.json(), 'h': 'raw text'}), isNull);
+    },
+  );
+  test('key assignments survive a restart and conflicts are excluded', () {
+    final bindings = ReaderBindings();
+    expect(bindings.assign(ReaderAction.next, 'G'), false);
+    expect(bindings.assign(ReaderAction.next, 'Meta+K'), true);
+    bindings.remove(ReaderAction.jump, 'G');
+    bindings.assign(ReaderAction.next, 'G');
+    final restored = ReaderBindings()..restore(bindings.save());
+    expect(restored.lookup('G'), ReaderAction.next);
+    restored.reset(ReaderAction.jump);
+    expect(restored.lookup('G'), ReaderAction.jump);
+    restored.reset();
+    expect(restored.lookup('Meta+K'), isNull);
+  });
+  testWidgets(
+    'pagination has increasing line starts, independent of image mode',
+    (t) async {
+      final prefs = ReaderPreferences()
+        ..[ReaderOption.paged] = 1
+        ..[ReaderOption.mode] = 3;
+      final blocks = List.generate(40, (i) => NovelBlock.plain('第$i章 読書 NaN'));
+      final l = NovelLayout(
+        blocks,
+        prefs,
+        const Size(340, 500),
+        const TextStyle(),
+        TextScaler.noScaling,
+        const Locale('ja'),
+        Colors.blue,
+        (_) {},
+        '',
+      );
+      addTearDown(l.dispose);
+      expect(l.stops.length, greaterThan(2));
+      for (var i = 1; i < l.stops.length; i++) {
+        expect(l.page(l.stops[i]), i);
+        expect(l.stops[i], greaterThan(l.stops[i - 1]));
+      }
+      final s = ReaderSessionController(
+        blocks.length,
+        prefs,
+        ReaderDocument(blocks: blocks),
+        0,
+      );
+      expect(s.horizontal, false);
+    },
+  );
+  testWidgets(
+    'tapping a footnote opens its text without leaving the current paragraph',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final blocks = parseNovel(
+        '<p><a href="#n">Note</a> in a chapter</p><aside id="n">Explanation</aside>',
+        (_) => null,
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [_Strings()],
+          home: AddonPageReader(
+            title: 'Notes',
+            count: blocks.length,
+            rtl: false,
+            asText: true,
+            initialPage: 0,
+            document: ReaderDocument(blocks: blocks),
+            read: (_) async => throw StateError('No image'),
+            onPage: (_) async {},
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      final paragraph = find.byType(SelectableText).first;
+      final rect = t.getRect(paragraph);
+      await t.tapAt(rect.centerLeft + const Offset(10, 0));
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Explanation'),
+        ),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  test('queue caps downloads and skips queued work after a jump', () async {
+    final gate = Completer<void>();
+    final loads = <int>[];
+    final manager = ReaderResourceManager(
+      (i, token) async {
+        loads.add(i);
+        await gate.future;
+        return Uint8List.fromList([71, 73, 70, 56, 57, 97, 10, 0, 10, 0]);
+      },
+      (_, _) {},
+      parallel: 2,
+    );
+    addTearDown(manager.dispose);
+    final requests = List.generate(8, manager.request);
+    expect(loads, [0, 1]);
+    manager.retain({7});
+    gate.complete();
+    for (final task in requests.take(7)) {
+      await expectLater(task, throwsA(isA<AddonException>()));
+    }
+    await requests.last;
+    expect(loads, [0, 1, 7]);
+    manager.trim();
+    expect(manager.cache, isEmpty);
+  });
+
+  testWidgets(
+    'auto scroll pauses on input and does not resume after backgrounding',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final blocks = List.generate(90, (i) => NovelBlock.plain('Chapter $i'));
+      await t.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [_Strings()],
+          home: ReaderHost(
+            child: AddonPageReader(
+              title: 'Autoscroll',
+              count: blocks.length,
+              rtl: false,
+              asText: true,
+              initialPage: 0,
+              document: ReaderDocument(blocks: blocks),
+              read: (_) async => throw StateError('No image'),
+              onPage: (_) async {},
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      double offset() => t
+          .widgetList<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .firstWhere((v) => v.scrollDirection == Axis.vertical)
+          .controller!
+          .offset;
+      await t.sendKeyEvent(LogicalKeyboardKey.keyA);
+      for (int i = 0; i < 50; i++) {
+        await t.pump(const Duration(milliseconds: 20));
+      }
+      expect(offset(), closeTo(35, 2));
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(state);
+        await t.pump();
+      }
+      final stopped = offset();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(offset(), stopped);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(offset(), greaterThan(stopped));
+      final gesture = await t.startGesture(const Offset(130, 140));
+      await t.pump();
+      final paused = offset();
+      await t.pump(const Duration(milliseconds: 250));
+      expect(offset(), paused);
+      await gesture.cancel();
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('a gamepad can open the controls and return to reading', (
+    t,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [_Strings()],
+        home: AddonPageReader(
+          title: 'D-pad',
+          count: 1,
+          rtl: false,
+          asText: true,
+          initialPage: 0,
+          read: (_) async => Uint8List.fromList([65]),
+          onPage: (_) async {},
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    // The browser keyCode map has no gamepad keys. Exercise Flutter's focus
+    // callback directly with the same logical events that a controller emits.
+    final focus = FocusManager.instance.primaryFocus!;
+    void press(LogicalKeyboardKey key, PhysicalKeyboardKey physical) {
+      final event = KeyDownEvent(
+        physicalKey: physical,
+        logicalKey: key,
+        timeStamp: Duration.zero,
+      );
+      expect(focus.onKeyEvent!(focus, event), KeyEventResult.handled);
+    }
+
+    press(LogicalKeyboardKey.gameButtonA, PhysicalKeyboardKey.gameButtonA);
+    await t.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'Reader settings');
+    press(LogicalKeyboardKey.gameButtonB, PhysicalKeyboardKey.gameButtonB);
+    await t.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'Reader');
+    await t.pumpWidget(const SizedBox());
+  });
+  for (final size in [
+    const Size(320, 568),
+    const Size(390, 844),
+    const Size(844, 390),
+    const Size(1100, 740),
+  ]) {
+    testWidgets(
+      'novel at $size advances, searches and never auto-finishes on End',
+      (t) async {
+        SharedPreferences.setMockInitialValues({});
+        t.view.physicalSize = size;
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        final blocks = List.generate(
+          34,
+          (n) => NovelBlock.plain('Chapter $n — NaN'),
+        );
+        final seen = <int>[];
+        int finished = 0;
+        await t.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: const [_Strings()],
+            home: AddonPageReader(
+              title: 'Volume 2',
+              asText: true,
+              rtl: false,
+              count: blocks.length,
+              read: (_) async => throw StateError('no image'),
+              initialPage: 0,
+              onPage: (i) async {
+                seen.add(i);
+              },
+              previousChapter: () {},
+              nextChapter: () {},
+              document: ReaderDocument(blocks: blocks),
+              autoFinish: true,
+              onFinish: (_) async {
+                finished++;
+                return true;
+              },
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(seen, [0]);
+        expect(find.text('0%'), findsOneWidget);
+        await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await t.pumpAndSettle();
+        expect(seen.last, greaterThan(0));
+        await t.sendKeyEvent(LogicalKeyboardKey.end);
+        await t.pumpAndSettle();
+        await t.pump(const Duration(seconds: 1));
+        expect(finished, 0);
+        await t.sendKeyEvent(LogicalKeyboardKey.keyS);
+        await t.pumpAndSettle();
+        expect(find.text('Reader settings'), findsOneWidget);
+        await t.tap(find.text('Search'));
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField), 'Chapter 12');
+        await t.pumpAndSettle();
+        await t.tap(find.textContaining('Chapter 12').last);
+        await t.pumpAndSettle();
+        expect(seen.last, 12);
+        expect(finished, 0);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
+}

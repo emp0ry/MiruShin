@@ -25,6 +25,8 @@ import 'package:mirushin/features/addons/presentation/sora_reader_page.dart';
 import 'package:mirushin/features/addons/presentation/source_selection_widgets.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
+import 'package:mirushin/features/reader/reader_document.dart';
+import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/settings/application/mirushin_backup_service.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -137,6 +139,35 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const policy = AddonContentPolicy.fromPolicy(
     ContentSafetyPolicy(distribution: DistributionProfile.desktop),
+  );
+  test(
+    'chapter navigation preserves fractional chapters, volumes and translations',
+    () {
+      final chapters = soraChapters([
+        for (final (volume, number, translation) in [
+          (1, '0', 'A'),
+          (1, '0.5', ''),
+          (1, '1', 'A'),
+          (1, '1', 'B'),
+          (1, '2', 'B'),
+          (1, '2', 'A'),
+          (2, '2', 'C'),
+        ])
+          {
+            'href': '/$volume/$number/$translation',
+            'volume': volume,
+            'number': number,
+            'translation': translation,
+          },
+      ], policy);
+      expect(adjacentSoraChapter(chapters, 0, 1), 1);
+      expect(adjacentSoraChapter(chapters, 2, -1), 1);
+      expect(adjacentSoraChapter(chapters, 1, 1), isNull);
+      expect(adjacentSoraChapter(chapters, 2, 1), 5);
+      expect(adjacentSoraChapter(chapters, 4, -1), 3);
+      expect(adjacentSoraChapter(chapters, 5, 1), 6);
+      expect(adjacentSoraChapter(chapters, 6, -1), isNull);
+    },
   );
   SoraAddonManifest manifest(String type) => SoraAddonManifest.fromJson({
     'sourceName': 'Demo',
@@ -397,6 +428,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              readerRepositoryProvider.overrideWithValue(null),
               universalAddonsProvider.overrideWith(_NoNetwork.new),
               soraAddonsProvider.overrideWith(() => _Installed(addon)),
               soraJsRuntimeProvider.overrideWith((_) => catalog),
@@ -478,6 +510,7 @@ void main() {
     });
     final container = ProviderContainer(
       overrides: [
+        readerRepositoryProvider.overrideWithValue(null),
         soraAddonsProvider.overrideWith(() => _Installed(addon)),
         soraJsRuntimeProvider.overrideWith((_) => _ReaderRuntime()),
         metadataContentPolicyProvider.overrideWithValue(
@@ -494,9 +527,27 @@ void main() {
           localizationsDelegates: const [_Strings()],
           home: Scaffold(
             body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => openSoraReader(context, addon),
-                child: const Text('Browse'),
+              builder: (context) => Column(
+                children: [
+                  TextButton(
+                    onPressed: () => openSoraReader(context, addon),
+                    child: const Text('Browse'),
+                  ),
+                  TextButton(
+                    onPressed: () => openSoraReader(
+                      context,
+                      addon,
+                      resume: (
+                        addon: addon.id,
+                        type: 'sora-reader',
+                        id: readerId('demo'),
+                        title: 'Book',
+                        rating: 'general',
+                      ),
+                    ),
+                    child: const Text('From home'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -521,6 +572,12 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tap('Continue reading');
+    expect(find.text('Text two'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tap('From home');
     expect(find.text('Text two'), findsOneWidget);
     await container.read(legacyAddonAccessProvider.notifier).setEnabled(false);
     await tester.pumpAndSettle();

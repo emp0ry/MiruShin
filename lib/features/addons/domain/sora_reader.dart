@@ -1,3 +1,7 @@
+import 'dart:ui';
+
+import '../../reader/novel_parser.dart';
+import '../../reader/reader_document.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import 'sora_models.dart';
@@ -7,10 +11,14 @@ typedef SoraChapter = ({
   String href,
   String label,
   String? number,
+  String volume,
+  String translation,
   AddonRating rating,
 });
 typedef SoraReading = ({
   List<Uri> images,
+  Map<int, Size> sizes,
+  List<NovelBlock> blocks,
   List<String> paragraphs,
   Set<AddonRating> ratings,
 });
@@ -58,6 +66,11 @@ List<SoraChapter> soraChapters(Object? raw, AddonContentPolicy policy) {
         href: href,
         label: label,
         number: number,
+        volume: _value(entry['volume']?.toString(), 32) ?? '',
+        translation: [
+          _value(entry['language'], 48),
+          _value(entry['translation'], 200),
+        ].nonNulls.join(' · '),
         rating: readerRating(entry),
       ));
     }
@@ -66,6 +79,37 @@ List<SoraChapter> soraChapters(Object? raw, AddonContentPolicy policy) {
     throw const SoraAddonException('Invalid or restricted chapter list.');
   }
   return result;
+}
+
+/// Only consider variants of the immediately adjacent chapter. A group with
+/// several unfamiliar translations needs an explicit choice from the reader.
+int? adjacentSoraChapter(List<SoraChapter> chapters, int index, int direction) {
+  assert(direction == 1 || direction == -1);
+  bool same(SoraChapter a, SoraChapter b) =>
+      a.number != null && a.number == b.number && a.volume == b.volume;
+  final current = chapters[index];
+  int? candidate;
+  bool ambiguous = false;
+  for (
+    int i = index + direction;
+    i >= 0 && i < chapters.length;
+    i += direction
+  ) {
+    final other = chapters[i];
+    if (candidate == null) {
+      if (same(current, other)) continue;
+      candidate = i;
+    } else if (same(chapters[candidate], other)) {
+      ambiguous = true;
+    } else {
+      break;
+    }
+    if (current.translation.isNotEmpty &&
+        other.translation == current.translation) {
+      return i;
+    }
+  }
+  return ambiguous ? null : candidate;
 }
 
 const _invalid = SoraAddonException('Invalid or restricted reader pages.');
@@ -87,8 +131,60 @@ SoraReading soraReading(
     }
   }
 
+  final extra = manifest.raw['pageHosts'];
+  final hosts = {
+    Uri.tryParse(manifest.baseUrl)?.host,
+    if (extra is List) ...extra.whereType<String>().take(20),
+  };
+
+  final sizes = <int, Size>{};
+  Uri resource(String value) {
+    if (value.isEmpty || value.length > 4096 || value.contains('\\')) {
+      throw _invalid;
+    }
+    final parsed = Uri.parse(value);
+    final uri = addonHttpUri(
+      parsed.hasScheme
+          ? value
+          : Uri.parse(manifest.baseUrl).resolveUri(parsed).toString(),
+    );
+    if (uri.scheme != 'https' ||
+        uri.port != 443 ||
+        !hosts.contains(uri.host) ||
+        isLocalAddonHost(uri.host) ||
+        !RegExp(r'^(?:[a-z0-9-]+\.)+[a-z]{2,63}$').hasMatch(uri.host)) {
+      throw _invalid;
+    }
+
+    return uri;
+  }
+
   if (payload is Map) {
     check(payload);
+    final markup = payload['html'];
+    if (markup is String && markup.length <= 500000) {
+      try {
+        final blocks = parseNovel(markup, (value) {
+          try {
+            return resource(value);
+          } on Object {
+            return null;
+          }
+        });
+        if (blocks.isNotEmpty &&
+            blocks.where((b) => b.image != null).length <= 500) {
+          return (
+            images: const <Uri>[],
+            sizes: sizes,
+            blocks: blocks,
+            paragraphs: blocks.map((b) => b.text).toList(),
+            ratings: ratings,
+          );
+        }
+      } on FormatException {
+        if (!payload.containsKey('paragraphs')) throw _invalid;
+      }
+    }
     if (payload.containsKey('paragraphs')) {
       final paragraphs = payload['paragraphs'];
       if (paragraphs is! List ||
@@ -101,6 +197,8 @@ SoraReading soraReading(
       }
       return (
         images: const <Uri>[],
+        sizes: sizes,
+        blocks: paragraphs.cast<String>().map(NovelBlock.plain).toList(),
         paragraphs: paragraphs.cast<String>(),
         ratings: ratings,
       );
@@ -108,25 +206,25 @@ SoraReading soraReading(
   }
   final pages = payload is Map ? payload['pages'] : payload;
   if (pages is! List || pages.isEmpty || pages.length > 500) throw _invalid;
-  final extra = manifest.raw['pageHosts'];
-  final hosts = {
-    Uri.tryParse(manifest.baseUrl)?.host,
-    if (extra is List) ...extra.whereType<String>().take(20),
-  };
   final images = <Uri>[];
   for (final page in pages) {
     if (page is Map) check(page);
     final value = _value(page is Map ? page['url'] : page, 4096);
     if (value == null) throw _invalid;
-    final uri = addonHttpUri(value);
-    if (uri.scheme != 'https' ||
-        uri.port != 443 ||
-        !hosts.contains(uri.host) ||
-        isLocalAddonHost(uri.host) ||
-        !RegExp(r'^(?:[a-z0-9-]+\.)+[a-z]{2,63}$').hasMatch(uri.host)) {
-      throw _invalid;
+    final uri = resource(value);
+    if (page is Map) {
+      final w = page['width'], h = page['height'];
+      if (w is int && h is int && w > 0 && w <= 65535 && h > 0 && h <= 100000) {
+        sizes[images.length] = Size(w.toDouble(), h.toDouble());
+      }
     }
     images.add(uri);
   }
-  return (images: images, paragraphs: const <String>[], ratings: ratings);
+  return (
+    images: images,
+    sizes: sizes,
+    blocks: const <NovelBlock>[],
+    paragraphs: const <String>[],
+    ratings: ratings,
+  );
 }

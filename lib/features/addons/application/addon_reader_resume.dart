@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../reader/reader_repository.dart';
 import '../protocol/addon_download_target.dart';
 
 typedef AddonReaderResume = ({
@@ -16,24 +17,29 @@ typedef AddonReaderResume = ({
 const _key = 'network_addon_reader.last.v1';
 
 final lastAddonReadingProvider = FutureProvider<AddonReaderResume?>(
-  (_) => _read(_key),
+  (ref) => _read(_key, ref.watch(readerOwnerProvider)),
 );
 
 final libraryAddonReadingProvider = FutureProvider.autoDispose
     .family<AddonReaderResume?, String>(
-      (_, libraryId) => _read(_libraryKey(libraryId)),
+      (ref, libraryId) =>
+          _read(_libraryKey(libraryId), ref.watch(readerOwnerProvider)),
     );
 
 String _libraryKey(String id) =>
     '$_key.library.${base64Url.encode(utf8.encode(id))}';
 
-Future<AddonReaderResume?> _read(String key) async {
+Future<AddonReaderResume?> _read(String key, String owner) async {
   final preferences = await SharedPreferences.getInstance();
-  final saved = preferences.getStringList(key);
+  final saved = preferences.getStringList(
+    readerCheckpointKey(preferences, key, owner),
+  );
   if (saved == null ||
       (saved.length != 4 && saved.length != 5) ||
-      !downloadableAddonId(saved[2]) ||
-      !const {'manga', 'manhwa', 'manhua'}.contains(saved[1])) {
+      (saved[1] == 'sora-reader'
+          ? !RegExp(r'^[a-f0-9]{64}$').hasMatch(saved[2])
+          : !downloadableAddonId(saved[2]) ||
+                !const {'manga', 'manhwa', 'manhua'}.contains(saved[1]))) {
     return null;
   }
   return (
@@ -47,6 +53,7 @@ Future<AddonReaderResume?> _read(String key) async {
 
 Future<void> rememberAddonReading(
   AddonReaderResume reading, {
+  ReaderRepository? repository,
   String? libraryId,
 }) async {
   if (!downloadableAddonId(reading.id)) return;
@@ -58,8 +65,16 @@ Future<void> rememberAddonReading(
     reading.title,
     if (reading.rating != null) reading.rating!,
   ];
-  await preferences.setStringList(_key, data);
+  Future<void> save(String key) async {
+    if (repository == null) {
+      await preferences.setStringList(key, data);
+    } else {
+      await repository.saveCheckpoint(preferences, key, data);
+    }
+  }
+
+  await save(_key);
   if (libraryId != null) {
-    await preferences.setStringList(_libraryKey(libraryId), data);
+    await save(_libraryKey(libraryId));
   }
 }

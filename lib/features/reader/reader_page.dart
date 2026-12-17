@@ -1,0 +1,583 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../app/localization/app_localizations.dart';
+import '../../core/utils/app_wakelock.dart';
+import '../../core/utils/serial_async_executor.dart';
+import '../player/data/browser_display.dart';
+import 'novel_layout.dart';
+import 'reader_actions.dart';
+import 'reader_document.dart';
+import 'reader_repository.dart';
+import 'reader_resources.dart';
+import 'reader_session.dart';
+
+part 'reader_window.dart';
+part 'reader_surface.dart';
+part 'reader_controls.dart';
+part 'reader_settings.dart';
+
+class AddonPageReader extends StatefulWidget {
+  const AddonPageReader({
+    super.key,
+    required this.title,
+    required this.count,
+    required this.read,
+    required this.rtl,
+    required this.initialPage,
+    required this.onPage,
+    this.onFinish,
+    this.asText = false,
+    this.autoFinish = false,
+    this.prefetch = false,
+    this.previousChapter,
+    this.nextChapter,
+    this.source,
+    this.repository,
+    this.document = const ReaderDocument(),
+    this.load,
+  }) : assert(count > 0);
+  final String title;
+  final int count, initialPage;
+  final Future<Uint8List> Function(int) read;
+  final ReaderLoad? load;
+  final bool rtl, asText, autoFinish, prefetch;
+  final Future<void> Function(int) onPage;
+  final Future<bool> Function(bool)? onFinish;
+  final VoidCallback? previousChapter, nextChapter;
+  final ReaderSourceAdapter? source;
+  final ReaderRepository? repository;
+  final ReaderDocument document;
+  @override
+  State<AddonPageReader> createState() => _ReaderState();
+}
+
+class _ReaderState extends State<AddonPageReader>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  final prefs = ReaderPreferences();
+  final actions = ReaderBindings();
+  final _focus = FocusNode(debugLabel: 'Reader');
+  final _writes = SerialAsyncExecutor();
+  final scroll = ScrollController(keepScrollOffset: false);
+  final cross = ScrollController(keepScrollOffset: false);
+  late final _ReaderWindow display;
+  late final bool ownsDisplay;
+  bool get fullscreen => display.value;
+  bool get originalFullscreen => display.original;
+  final _settingsFocus = FocusNode(debugLabel: 'Reader settings');
+  late final session = ReaderSessionController(
+    widget.count,
+    prefs,
+    widget.document,
+    widget.initialPage.clamp(0, widget.count - 1),
+  );
+  late final resources = ReaderResourceManager(
+    widget.load ?? (i, token) => widget.read(i),
+    _measured,
+  );
+  late final Ticker ticker;
+  final rendered = <int>{};
+  final _visibleBands = <int, int>{};
+  final failed = <int>{};
+  final bookmarks = <ReaderMap>[];
+  final history = <ReaderMap>[];
+  final readChapters = <String>{};
+  final busyPages = <int, Future<Uint8List>>{};
+  final _pointers = <int, Offset>{};
+  Timer? hideTimer, saveTimer, turnTimer;
+  Duration elapsed = Duration.zero;
+  ReaderPosition? restore, undo, checkpoint, awaitingSize;
+  NovelLayout? layout;
+  Object? geometry;
+  bool loaded = false, visible = true, hover = false;
+  bool moving = false,
+      finishing = false,
+      completed = false,
+      personal = false,
+      auto = false,
+      preloaded = false;
+  bool menu = false, hasAdvanced = false, active = true, held = false;
+  int lastSaved = -1, epoch = 0, panelId = 0;
+  double? preview;
+  double pinch = 0, initialScale = 1;
+  String search = '';
+  Timer? _maxSaveDelay;
+  bool _hasInteraction = false;
+  Offset? _tap;
+  ReaderRepository? get repo => widget.repository;
+  ReaderSourceAdapter? get source => widget.source;
+  String get book => source?.book ?? '';
+  String get chapter => source?.chapter.id ?? '';
+  int get index => session.index;
+  bool get novel => widget.document.blocks.isNotEmpty;
+  bool get paged => novel && prefs.has(ReaderOption.paged);
+  bool get horizontal => !novel && session.horizontal;
+  bool get rtl =>
+      !widget.asText &&
+      (prefs[ReaderOption.direction] == 0 ? widget.rtl : session.rtl);
+  bool get reverse => horizontal && rtl;
+  double get pixels => scroll.hasClients ? scroll.offset : 0;
+  double get maximum =>
+      scroll.hasClients && scroll.position.hasContentDimensions
+      ? scroll.position.maxScrollExtent
+      : 0;
+  bool get last =>
+      index == widget.count - 1 ||
+      (!novel &&
+          !session.continuous &&
+          session.shown.contains(widget.count - 1));
+  bool get atEnd =>
+      pixels >= maximum - 1 && (novel || session.continuous || last);
+  bool get image => !widget.asText;
+  bool get pinned => prefs.has(ReaderOption.pinned);
+  int opt(ReaderOption k) => prefs[k];
+  bool yes(ReaderOption k) => prefs.has(k);
+  @override
+  void initState() {
+    super.initState();
+    ticker = createTicker(_tick);
+    WidgetsBinding.instance.addObserver(this);
+    scroll.addListener(_scrolled);
+    cross.addListener(_scrolled);
+    final host = context.findAncestorStateOfType<_ReaderHostState>();
+    ownsDisplay = host == null;
+    display = host?.display ?? _ReaderWindow();
+    display.addListener(_displayChanged);
+    _load();
+  }
+
+  void _displayChanged() => _rebuild(() {});
+  Future<void> _full(bool value) async {
+    if (!await display.change(value) && mounted) {
+      _message('Fullscreen unavailable');
+    }
+  }
+
+  void _rebuild(VoidCallback fn) {
+    if (mounted) setState(fn);
+  }
+
+  void _message(String key) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(context.t(key))));
+  }
+
+  Future<void> _load() async {
+    final store = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    prefs[ReaderOption.direction] =
+        const ['source', 'leftToRight', 'rightToLeft']
+            .indexOf(store.getString('addons.reader.direction.v1') ?? 'source')
+            .clamp(0, 2);
+    actions.restore(store.getString('reader.keys.v1'));
+    if (repo != null && source != null) {
+      final storage = repo!;
+      if (!loaded && storage.supported && !source!.offline) {
+        try {
+          await storage.prepare(book).timeout(const Duration(seconds: 2));
+        } on Object {
+          /* A slow connection never blocks offline reading. */
+        }
+        if (!mounted) return;
+      }
+      try {
+        final values = await Future.wait([
+          repo!.read('', 'options'),
+          repo!.read(book, 'options'),
+          repo!.read(book, 'position', chapter),
+          repo!.list(book, 'bookmark'),
+          repo!.list(book, 'history'),
+          repo!.list(book, 'done'),
+        ]);
+        if (!mounted) return;
+        bookmarks.clear();
+        history.clear();
+        readChapters.clear();
+        final dir = prefs[ReaderOption.direction];
+        prefs.reset();
+        prefs[ReaderOption.direction] = dir;
+        personal = values[1] != null;
+        prefs.apply((values[1] ?? values[0] ?? {}) as Map);
+        restore = ReaderPosition.parse(values[2]);
+        bookmarks.addAll(values[3] as List<ReaderMap>);
+        history.addAll(values[4] as List<ReaderMap>);
+        readChapters.addAll(
+          (values[5] as List<ReaderMap>).map((r) => r['slot'] as String),
+        );
+        completed = readChapters.contains(chapter);
+      } on Object {
+        if (mounted) _message('Could not restore reading position.');
+      }
+    }
+    if (!mounted) return;
+    restore ??= ReaderPosition(index);
+    session.index = widget.document.restore(restore!, widget.count);
+    session.zoom = restore!.zoom;
+    if (!novel && session.sizes[index] != null) {
+      session.measure(index, session.sizes[index]!);
+    }
+    _awake();
+    final openImmersive = !loaded && paged && !pinned;
+    setState(() {
+      loaded = true;
+      if (openImmersive) visible = false;
+    });
+    if (!openImmersive) _show();
+    if (repo?.conflict(book) == true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _message('Reading data changed on another device.');
+      });
+    }
+  }
+
+  void _awake() {
+    final value = active && yes(ReaderOption.awake);
+    if (held == value) return;
+    held = value;
+    (value ? AppWakelock.acquire(this) : AppWakelock.release(this)).ignore();
+  }
+
+  void _show() {
+    if (!mounted) return;
+    if (!visible) setState(() => visible = true);
+    hideTimer?.cancel();
+    if (!pinned && !menu && !hover) {
+      hideTimer = Timer(Duration(seconds: paged ? 2 : 4), () {
+        if (mounted && !menu && !hover && !pinned && _focus.hasPrimaryFocus) {
+          setState(() => visible = false);
+        }
+      });
+    }
+  }
+
+  void _toggle() {
+    if (!visible || pinned) {
+      _show();
+      return;
+    }
+    setState(() => visible = false);
+    _focus.requestFocus();
+  }
+
+  void _measured(int i, Size size) {
+    if (!mounted) return;
+    if (session.sizes[i] == size) {
+      if (session.shown.contains(i)) setState(() {});
+      return;
+    }
+    if (index == i && awaitingSize != null) {
+      restore = awaitingSize;
+      awaitingSize = null;
+    } else {
+      _anchor();
+    }
+    setState(() {
+      session.measure(i, size);
+      geometry = null;
+    });
+  }
+
+  bool _isReady(int page) {
+    if (!rendered.contains(page)) return false;
+    final band = _visibleBands[page];
+    if (band == null) return true;
+    final r = session.rects[page];
+    final size = session.sizes[page];
+    if (size == null || r.isEmpty) return false;
+    final top = math.max(0.0, screen.top - r.top);
+    return (top * size.height / r.height / 2048).floor() == band;
+  }
+
+  void _seen(int page, [int? band]) {
+    if (!mounted) return;
+    if (band != _visibleBands[page]) {
+      rendered.remove(page);
+      if (band == null) {
+        _visibleBands.remove(page);
+      } else {
+        _visibleBands[page] = band;
+      }
+    }
+    if (!rendered.add(page)) return;
+    if (page != index) {
+      failed.remove(page);
+      return;
+    }
+    setState(() {
+      failed.remove(page);
+    });
+    _savePage();
+    if (widget.prefetch &&
+        image &&
+        page + 1 < widget.count &&
+        !session.continuous) {
+      resources.request(page + 1).ignore();
+    }
+  }
+
+  void _savePage() {
+    if (!mounted ||
+        moving ||
+        !loaded ||
+        awaitingSize != null ||
+        !_isReady(index)) {
+      return;
+    }
+    final i = index;
+    if (lastSaved != i) {
+      lastSaved = i;
+      final callback = widget.onPage;
+      _writes.run(() => callback(i)).ignore();
+    }
+    checkpoint = _position();
+    saveTimer?.cancel();
+    saveTimer = Timer(const Duration(milliseconds: 350), _flush);
+    _maxSaveDelay ??= Timer(const Duration(seconds: 5), _flush);
+    if (display.resumeAuto) {
+      display.resumeAuto = false;
+      if (!_hasInteraction && !menu && yes(ReaderOption.autoNext)) _play();
+    }
+    if (!preloaded && _progress() >= 0.87 && yes(ReaderOption.autoNext)) {
+      preloaded = true;
+      source?.preload?.call();
+    }
+  }
+
+  void _flush() {
+    saveTimer?.cancel();
+    _maxSaveDelay?.cancel();
+    _maxSaveDelay = null;
+    final point = checkpoint;
+    if (point == null || repo == null || source == null) return;
+    checkpoint = null;
+    final target = source!, storage = repo!;
+    if (_hasInteraction) {
+      history.removeWhere((entry) => entry['slot'] == chapter);
+      history.insert(0, {'slot': chapter, ...point.json()});
+    }
+    storage.save(target, point, recordVisit: _hasInteraction).catchError((
+      Object _,
+    ) {
+      if (mounted) _message('Could not save reading position.');
+    });
+  }
+
+  Future<void> _finish(bool automatic) async {
+    if (finishing || completed || !_isReady(index)) return;
+    if (automatic &&
+        (!hasAdvanced ||
+            !atEnd ||
+            failed.isNotEmpty ||
+            (image && !_isReady(widget.count - 1)))) {
+      return;
+    }
+    if (automatic && widget.onFinish != null && !widget.autoFinish) return;
+    setState(() => finishing = true);
+    final finish = widget.onFinish;
+    try {
+      final saved =
+          finish == null || await _writes.run(() => finish(automatic));
+      if (saved && mounted) {
+        if (repo != null && source != null) {
+          await repo!.put(book, 'done', chapter, {});
+        }
+        if (mounted) {
+          setState(() {
+            completed = true;
+            readChapters.add(chapter);
+          });
+        }
+      }
+    } on Object {
+      _message('Could not save reading position.');
+    } finally {
+      if (mounted) setState(() => finishing = false);
+    }
+  }
+
+  void _pause() {
+    if (!auto) return;
+    ticker.stop();
+    elapsed = Duration.zero;
+    if (mounted) setState(() => auto = false);
+  }
+
+  void _play() {
+    if (auto) {
+      _pause();
+      return;
+    }
+    if (!active || !_isReady(index)) return;
+    setState(() => auto = true);
+    elapsed = Duration.zero;
+    ticker.start();
+  }
+
+  void _tick(Duration time) {
+    if (!active || menu || failed.contains(index)) {
+      _pause();
+      return;
+    }
+    if (moving || !_isReady(index)) {
+      elapsed = time;
+      return;
+    }
+    if (!paged && pixels < maximum - 0.1) {
+      final dt = (time - elapsed).inMicroseconds.clamp(0, 50000) / 1e6;
+      elapsed = time;
+      _jumpScroll(pixels + dt * opt(ReaderOption.speed));
+      hasAdvanced = true;
+    } else if (time - elapsed >=
+        Duration(
+          seconds: paged || maximum == 0 ? opt(ReaderOption.seconds) : 1,
+        )) {
+      elapsed = time;
+      _step(1, automatic: true);
+    }
+  }
+
+  void _chapter(VoidCallback? action) {
+    if (action == null || finishing) return;
+    turnTimer?.cancel();
+    _pause();
+    _flush();
+    action();
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    resources.trim();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    active = state == AppLifecycleState.resumed;
+    if (!active) {
+      _pause();
+      _flush();
+    }
+    _awake();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    hideTimer?.cancel();
+    turnTimer?.cancel();
+    _flush();
+    if (held) AppWakelock.release(this).ignore();
+    display.removeListener(_displayChanged);
+    if (ownsDisplay) display.dispose();
+    _settingsFocus.dispose();
+    resources.dispose();
+    layout?.dispose();
+    _focus.dispose();
+    scroll.dispose();
+    cross.dispose();
+    ticker.dispose();
+    if (source?.offline == false) repo?.schedule(book, now: true);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loaded) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return PopScope(
+      canPop: !fullscreen || originalFullscreen,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && fullscreen) _full(false);
+      },
+      child: Scaffold(
+        backgroundColor: _paper(context),
+        body: Focus(
+          focusNode: _focus,
+          autofocus: true,
+          onKeyEvent: _key,
+          onFocusChange: (focused) {
+            if (!focused) _pause();
+          },
+          child: MouseRegion(
+            onHover: (_) => _show(),
+            child: LayoutBuilder(
+              builder: (context, c) {
+                final narrow = c.maxWidth < 620;
+                final inset = MediaQuery.paddingOf(context);
+                final top = 52.0 + inset.top,
+                    bottom = (narrow ? 86.0 : 80.0) + inset.bottom;
+                final fix = pinned && c.maxHeight > top + bottom + 96;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      top: fix ? top : 0,
+                      bottom: fix ? bottom : 0,
+                      child: SafeArea(
+                        top: !fix,
+                        bottom: !fix,
+                        child: _surface(context),
+                      ),
+                    ),
+                    if (widget.onFinish != null &&
+                        visible &&
+                        last &&
+                        !completed &&
+                        _isReady(index))
+                      Positioned(
+                        bottom: bottom + 10,
+                        left: 12,
+                        child: FilledButton.tonal(
+                          onPressed: finishing ? null : () => _finish(false),
+                          child: Text(context.t('Mark chapter read')),
+                        ),
+                      ),
+                    if (undo != null &&
+                        visible &&
+                        c.maxHeight > 280 &&
+                        !(c.maxWidth < 540 &&
+                            widget.onFinish != null &&
+                            last &&
+                            !completed))
+                      Positioned(
+                        right: 16,
+                        bottom: bottom + 12,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () {
+                            final value = undo!;
+                            undo = null;
+                            _go(value);
+                          },
+                          icon: const Icon(Icons.undo_rounded),
+                          label: Text(context.t('Return to position')),
+                        ),
+                      ),
+                    if (preview != null)
+                      Positioned(
+                        bottom: bottom + 6,
+                        left: 16,
+                        right: 16,
+                        child: Center(child: _preview(preview!)),
+                      ),
+                    _bar(true, top, _top(narrow)),
+                    _bar(false, bottom, _bottom(narrow)),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

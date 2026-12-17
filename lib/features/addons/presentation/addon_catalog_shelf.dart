@@ -192,6 +192,24 @@ class AddonCatalogShelf extends ConsumerWidget {
   }
 }
 
+SoraInstalledAddon? availableReader(WidgetRef ref, AddonReaderResume? reading) {
+  if (reading == null ||
+      reading.type != 'sora-reader' ||
+      reading.rating == null) {
+    return null;
+  }
+  final content = ref.watch(metadataContentPolicyProvider);
+  if (!AddonContentPolicy.fromPolicy(
+        content,
+      ).allows([AddonContentPolicy.rating(reading.rating)]) ||
+      ref.watch(legacyAddonAccessProvider).value?.allows(reading.addon) !=
+          true) {
+    return null;
+  }
+  final addon = ref.watch(soraAddonsProvider).byId(reading.addon);
+  return addon != null && canBrowseSoraReader(addon, content) ? addon : null;
+}
+
 class AddonContinueReading extends ConsumerWidget {
   const AddonContinueReading({super.key});
 
@@ -206,6 +224,22 @@ class AddonContinueReading extends ConsumerWidget {
     );
     if (!policy.allows([AddonContentPolicy.rating(reading.rating)])) {
       return const SizedBox.shrink();
+    }
+    final sora = availableReader(ref, reading);
+    if (sora != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: AppSpacing.xl),
+          SectionHeader(title: context.t('Continue reading')),
+          ListTile(
+            title: Text(reading.title),
+            subtitle: Text(sora.manifest.sourceName),
+            leading: const Icon(Icons.menu_book_outlined),
+            onTap: () => openSoraReader(context, sora, resume: reading),
+          ),
+        ],
+      );
     }
     final addons =
         ref.watch(universalAddonsProvider).value ?? const <NetworkAddon>[];

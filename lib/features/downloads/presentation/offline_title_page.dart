@@ -36,6 +36,8 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../player/application/playback_controller.dart';
 import '../../player/domain/player_models.dart';
+import '../../reader/reader_document.dart';
+import '../../reader/reader_repository.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../application/download_episode_availability.dart';
 import '../application/download_episode_display.dart';
@@ -919,35 +921,127 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       }
       final preferences = await SharedPreferences.getInstance();
       if (!mounted) return;
-      final key = 'downloads.reader.v1.${ep.id}';
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => Consumer(
-            builder: (context, ref, _) {
-              if (!ref
-                  .watch(metadataContentPolicyProvider)
-                  .allowsRecordedSource(ep.media)) {
-                return Scaffold(
-                  appBar: AppBar(),
-                  body: Center(
-                    child: Text(
-                      context.t('Reading stopped due to content settings.'),
+      final available = moduleEpisodes
+          .where(
+            (row) =>
+                row.kind == DownloadKind.manga &&
+                row.mediaId == ep.mediaId &&
+                row.addonId == ep.addonId &&
+                row.status == DownloadStatus.completed,
+          )
+          .toList();
+      if (!available.any((e) => e.id == ep.id)) available.add(ep);
+      available.sort((a, b) {
+        final volume = a.seasonNumber.compareTo(b.seasonNumber);
+        return volume != 0
+            ? volume
+            : a.episodeNumber.compareTo(b.episodeNumber);
+      });
+      var position = available.indexWhere((e) => e.id == ep.id);
+      var opened = chapter;
+      var generation = 0;
+      await Navigator.of(context, rootNavigator: true).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => ReaderHost(
+            child: StatefulBuilder(
+              builder: (route, update) => Consumer(
+                builder: (context, ref, _) {
+                  final current = position;
+                  final selected = available[current];
+                  final key = 'downloads.reader.v1.${selected.id}';
+                  if (!ref
+                      .watch(metadataContentPolicyProvider)
+                      .allowsRecordedSource(selected.media)) {
+                    return Scaffold(
+                      appBar: AppBar(),
+                      body: Center(
+                        child: Text(
+                          context.t('Reading stopped due to content settings.'),
+                        ),
+                      ),
+                    );
+                  }
+                  final repository = ref.watch(readerRepositoryProvider);
+                  Future<void> select(int i) async {
+                    final next = available[i];
+                    if (!ref
+                        .read(metadataContentPolicyProvider)
+                        .allowsRecordedSource(next.media)) {
+                      return;
+                    }
+                    final request = ++generation;
+                    final data = await controller.chapterForReading(next);
+                    if (!route.mounted ||
+                        !context.mounted ||
+                        generation != request) {
+                      return;
+                    }
+                    if (data == null) {
+                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            context.t(
+                              'Download is incomplete or damaged. Retry to repair it.',
+                            ),
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    update(() {
+                      position = i;
+                      opened = data;
+                    });
+                  }
+
+                  return AddonPageReader(
+                    key: ValueKey((repository, selected.id)),
+                    repository: repository,
+                    source: ReaderSourceAdapter(
+                      identity: ['offline', ep.mediaId, ep.addonId],
+                      title: ep.media.title,
+                      chapters: [
+                        for (final row in available)
+                          ReaderChapter(
+                            row.id,
+                            row.episodeTitle,
+                            downloaded: true,
+                          ),
+                      ],
+                      index: current,
+                      select: select,
+                      offline: true,
                     ),
-                  ),
-                );
-              }
-              return AddonPageReader(
-                prefetch: true,
-                title: ep.episodeTitle,
-                count: chapter.sizes.length,
-                rtl: chapter.rtl,
-                initialPage: preferences.getInt(key) ?? 0,
-                read: chapter.readPage,
-                onPage: (index) async {
-                  await preferences.setInt(key, index);
+                    previousChapter: current > 0
+                        ? () => select(current - 1)
+                        : null,
+                    nextChapter: current + 1 < available.length
+                        ? () => select(current + 1)
+                        : null,
+                    prefetch: true,
+                    title: selected.episodeTitle,
+                    count: opened.sizes.length,
+                    rtl: opened.rtl,
+                    initialPage:
+                        preferences.getInt(
+                          repository?.checkpointKey(preferences, key) ?? key,
+                        ) ??
+                        0,
+                    read: opened.readPage,
+                    onPage: (index) async {
+                      if (repository != null) {
+                        await preferences.setInt(repository.scoped(key), index);
+                        await preferences.setString(
+                          '$key.owner',
+                          repository.owner,
+                        );
+                      }
+                      await preferences.setInt(key, index);
+                    },
+                  );
                 },
-              );
-            },
+              ),
+            ),
           ),
         ),
       );

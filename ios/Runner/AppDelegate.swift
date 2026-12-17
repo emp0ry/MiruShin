@@ -1,3 +1,4 @@
+import ImageIO
 import Flutter
 import UIKit
 import MediaPlayer
@@ -41,6 +42,37 @@ import DeclaredAgeRange
     guard let msReg = engineBridge.pluginRegistry.registrar(forPlugin: "MiruShinMediaSession") else {
       return
     }
+    let imageQueue = DispatchQueue(label: "mirushin.reader.crop", qos: .userInitiated)
+    FlutterMethodChannel(name: "mirushin/reader", binaryMessenger: msReg.messenger())
+      .setMethodCallHandler { call, result in
+        guard call.method == "crop" else { result(FlutterMethodNotImplemented); return }
+        guard let args = call.arguments as? [String: Any],
+              let input = args["bytes"] as? FlutterStandardTypedData,
+              let top = args["top"] as? Int, (0...100000).contains(top),
+              let width = args["width"] as? Int, (1...4096).contains(width),
+              let height = args["height"] as? Int, (1...2048).contains(height)
+        else { result(nil); return }
+        let data = input.data
+        imageQueue.async {
+          let output: Data? = autoreleasepool {
+            let options = [kCGImageSourceShouldCache: false] as CFDictionary
+            guard let source = CGImageSourceCreateWithData(data as CFData, options),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, options),
+                  image.width == width, image.height >= top + height,
+                  let band = image.cropping(to: CGRect(x: 0, y: top, width: width, height: height))
+            else { return nil }
+            let buffer = NSMutableData()
+            guard let sink = CGImageDestinationCreateWithData(buffer, "public.png" as CFString, 1, nil)
+            else { return nil }
+            CGImageDestinationAddImage(sink, band, nil)
+            return CGImageDestinationFinalize(sink) ? buffer as Data : nil
+          }
+          DispatchQueue.main.async {
+            result(output.map { FlutterStandardTypedData(bytes: $0) })
+          }
+        }
+      }
+
     let ch = FlutterMethodChannel(
       name: "mirushin/media_session",
       binaryMessenger: msReg.messenger()

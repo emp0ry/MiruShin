@@ -713,6 +713,20 @@ class MirushinIdClient {
     'changes': delta,
   });
 
+  Future<Map<String, dynamic>> reader(
+    String owner, {
+    String? book,
+    int? expected,
+    Map<String, dynamic>? data,
+    bool erase = false,
+  }) => _object('mirushin_reader_v1', {
+    'subject': owner,
+    'book_key': ?book,
+    'expected': ?expected,
+    'changes': ?data,
+    if (erase) 'erase': true,
+  });
+
   Future<Map<String, dynamic>> portable(
     String owner, {
     int? expected,

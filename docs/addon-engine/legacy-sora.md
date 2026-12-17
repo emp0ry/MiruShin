@@ -38,6 +38,10 @@ Return objects or JSON strings. Use `await fetchv2(url)` and `await response.jso
 
 Return up to 5,000 chapters. A chapter contains 1–500 HTTPS images on the base host or up to 20 exact `pageHosts` (JPEG, PNG, WebP, GIF or AVIF, at most 12 MiB each). Use `readingDirection: "rtl"` for right-to-left paging. For novels return `{"paragraphs":["First paragraph.","Next paragraph."]}` instead of `pages`. Supply plain text only, up to 5,000 nonempty paragraphs, 64,000 characters each and 500,000 total.
 
+A chapter can include optional `volume`, `language` and `translation` fields. Keep all variants of a numbered chapter together and use a stable unique `href` per translation. A page may also be an object such as `{"url":"https://img.example.org/01.jpg","width":690,"height":14300}`. Sizes are hints. The reader measures the returned image. Relative paths resolve against `baseUrl` and must pass the same HTTPS host checks.
+
+For rich text, add `html` alongside `paragraphs` for older clients. The reader extracts text, headings, emphasis, illustrations, internal fragment links and notes. It never mounts the HTML in a browser. Use an anchor such as `<a href="#note">1</a>` with `<aside id="note">Text</aside>`. Images must use an allowed host.
+
 ## Sora Web
 
 Native builds with Legacy support request pages directly. For Web, update the [personal Worker](../../sora-web-worker/README.md), add both exact hosts to `ALLOWED_HOSTS`, and save `READER_RULES` as a JSON text variable. Redeploy and reconnect. The example API expects one `site_id[]` query parameter matching a value in `sites`. Omit `sites` for an API without that header.

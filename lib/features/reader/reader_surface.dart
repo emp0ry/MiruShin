@@ -1,0 +1,805 @@
+part of 'reader_page.dart';
+
+extension _ReadingSurface on _ReaderState {
+  Color _paper(BuildContext context) => switch (opt(ReaderOption.paper)) {
+    1 => const Color(0xfffcfcfa),
+    2 => const Color(0xff18191c),
+    3 => Colors.black,
+    4 => const Color(0xfff4e7cb),
+    5 => Color(opt(ReaderOption.color)),
+    _ => image ? Colors.black : Theme.of(context).colorScheme.surface,
+  };
+  Color get ink => _paper(context).computeLuminance() > .35
+      ? const Color(0xff24211d)
+      : const Color(0xffe3e2e5);
+  double get side => cross.hasClients ? cross.offset : 0;
+  Rect get screen {
+    final s = session;
+    final x = horizontal
+        ? (reverse ? s.canvas.width - s.viewport.width - pixels : pixels)
+        : side;
+    return Offset(x, horizontal ? side : pixels) & s.viewport;
+  }
+
+  double _progress() {
+    if (novel && layout != null) {
+      final l = layout!;
+      if (maximum <= 0) return 0;
+      if (atEnd) return 1;
+      final p = _position();
+      return ((l.lengths[index] + p.character) / l.lengths.last).clamp(0, 1);
+    }
+    if (!image || session.rects.isEmpty) {
+      return index / math.max(1, widget.count - 1);
+    }
+    if (!session.continuous && maximum <= 0) {
+      return index / math.max(1, widget.count - 1);
+    }
+    if (atEnd && maximum > 0) return 1;
+    final p = _position();
+    return ((index + (horizontal ? p.x : p.y)) / widget.count).clamp(0, 1);
+  }
+
+  ReaderPosition _position() {
+    if (session.rects.isEmpty || index >= session.rects.length) {
+      return ReaderPosition(index);
+    }
+    final r = session.rects[index];
+    if (r.isEmpty) return ReaderPosition(index, zoom: session.zoom);
+    if (novel && layout != null) {
+      final l = layout!;
+      final y = (pixels + l.rects.first.top - r.top).clamp(
+        0.0,
+        math.max(0.0, r.height - 1),
+      );
+      return ReaderPosition(
+        index,
+        character: l.position(index, y.toDouble()),
+        contextHash: l.blocks[index].fingerprint,
+      );
+    }
+    if (!image) return ReaderPosition(index);
+    final v = screen;
+    return ReaderPosition(
+      index,
+      x: ((reverse ? r.right - v.right : v.left - r.left) / r.width).clamp(
+        0,
+        1,
+      ),
+      y: ((v.top - r.top) / r.height).clamp(0, 1),
+      zoom: session.zoom,
+    );
+  }
+
+  void _anchor() {
+    if (restore == null && loaded && session.rects.isNotEmpty) {
+      restore = _position();
+    }
+  }
+
+  void _jumpScroll(double value) {
+    if (scroll.hasClients) scroll.jumpTo(value.clamp(0, maximum));
+  }
+
+  void _restore(ReaderPosition point) {
+    final id = ++epoch;
+    // Preserve the original fractional offset through the provisional layout
+    // of old addons that do not supply pixel dimensions.
+    if (image && session.sizes[index] == null) awaitingSize ??= point;
+    moving = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          id != epoch ||
+          !scroll.hasClients ||
+          session.rects.isEmpty) {
+        return;
+      }
+      final r = session.rects[index];
+      double main, across;
+      if (novel) {
+        final l = layout!;
+        main = (l.offset(index, point.character) - l.rects.first.top).clamp(
+          0,
+          maximum,
+        );
+        if (paged) main = l.stops[l.page(main)];
+        across = 0;
+      } else {
+        final y = r.top + r.height * point.y;
+        final x =
+            (reverse ? session.canvas.width - r.right : r.left) +
+            r.width * point.x;
+        main = horizontal ? x : y;
+        across = horizontal ? y : x;
+      }
+      _jumpScroll(main);
+      if (cross.hasClients) {
+        cross.jumpTo(across.clamp(0, cross.position.maxScrollExtent));
+      }
+      moving = false;
+      restore = null;
+      if (novel) {
+        session.index = session.at(pixels + layout!.rects.first.top, false);
+        rendered.add(index);
+      }
+      _savePage();
+      _rebuild(() {});
+    });
+  }
+
+  void _scrolled() {
+    if (moving || !mounted || session.rects.isEmpty) return;
+    awaitingSize = null;
+    final start = pixels + (novel ? layout!.rects.first.top : 0);
+    final next = session.at(start, reverse);
+    _hasInteraction = true;
+    if (!pinned &&
+        visible &&
+        !hover &&
+        !menu &&
+        _focus.hasPrimaryFocus &&
+        !auto) {
+      visible = false;
+    }
+    if (index != next) {
+      session.index = next;
+      if (novel) rendered.add(index);
+    }
+    if (WidgetsBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      _rebuild(() {});
+    }
+    _savePage();
+  }
+
+  void _go(ReaderPosition p, {bool back = false, bool direct = false}) {
+    if (p.page < 0 || p.page >= widget.count) return;
+    turnTimer?.cancel();
+    _hasInteraction = true;
+    if (back) undo = _position();
+    if (!direct) {
+      hasAdvanced = false;
+      _pause();
+    }
+    _flush();
+    _rebuild(() {
+      session.index = widget.document.restore(p, widget.count);
+      session.zoom = p.zoom;
+      if (session.sizes[index] != null) {
+        session.measure(index, session.sizes[index]!);
+      }
+      awaitingSize = null;
+      restore = p;
+      geometry = null;
+      if (image) rendered.remove(index);
+    });
+    _focus.requestFocus();
+    if (!direct) _show();
+  }
+
+  void _move(int target, {bool direct = true}) {
+    if (target < 0 || target >= widget.count) return;
+    if (direct && target > index && _isReady(index)) {
+      hasAdvanced = true;
+    }
+    _go(ReaderPosition(target), direct: direct, back: !direct);
+  }
+
+  void _scrollBy(double amount) {
+    if (!scroll.hasClients) return;
+    if (amount > 0 && _isReady(index)) hasAdvanced = true;
+    final value = (pixels + amount).clamp(0.0, maximum);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _jumpScroll(value);
+      return;
+    }
+    scroll.animateTo(
+      value,
+      duration: const Duration(milliseconds: 190),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _step(int sign, {bool automatic = false}) {
+    if (moving || finishing) return;
+    if (yes(ReaderOption.haptics) && !automatic) {
+      HapticFeedback.selectionClick().ignore();
+    }
+    if (!automatic) _pause();
+    if (paged) {
+      final l = layout!;
+      final target = l.page(pixels) + sign;
+      if (target >= 0 && target < l.stops.length) {
+        if (sign > 0) hasAdvanced = true;
+        _jumpScroll(l.stops[target]);
+        return;
+      }
+    } else if ((sign > 0 && pixels < maximum - 1) || (sign < 0 && pixels > 1)) {
+      _scrollBy(
+        sign *
+            (horizontal ? session.viewport.width : session.viewport.height) *
+            .88,
+      );
+      return;
+    }
+    if (!novel && !session.continuous) {
+      final base = session.shown.length == 2
+          ? (sign < 0 ? session.shown.first : session.shown.last)
+          : index;
+      if (base + sign >= 0 && base + sign < widget.count) {
+        _move(base + sign);
+        return;
+      }
+    }
+    if (sign > 0 && atEnd) {
+      _pause();
+      if (hasAdvanced &&
+          _isReady(index) &&
+          (!image || _isReady(widget.count - 1)) &&
+          failed.isEmpty) {
+        _finish(true).then((_) {
+          if (mounted &&
+              active &&
+              !menu &&
+              widget.nextChapter != null &&
+              yes(ReaderOption.autoNext)) {
+            display.resumeAuto = automatic;
+            _chapter(widget.nextChapter);
+          }
+        });
+      }
+    }
+    _show();
+  }
+
+  void _jumpFraction(double value) {
+    if (novel && layout != null) {
+      final l = layout!;
+      final target = (value * l.lengths.last).round();
+      final i = (l.lengths.lastIndexWhere(
+        (e) => e <= target,
+      )).clamp(0, widget.count - 1);
+      _go(ReaderPosition(i, character: target - l.lengths[i]), back: true);
+    } else if (session.continuous || maximum > 0) {
+      final t = value * widget.count;
+      final i = t.floor().clamp(0, widget.count - 1);
+      _go(
+        ReaderPosition(i, x: horizontal ? t - i : 0, y: horizontal ? 0 : t - i),
+        back: true,
+      );
+    } else {
+      _move((value * (widget.count - 1)).round(), direct: false);
+    }
+  }
+
+  void _zoom(double value, {Offset? focal}) {
+    if (!image) return;
+    value = value.clamp(1, 5);
+    if (value == session.zoom) return;
+    if (session.rects.isEmpty || session.rects[index].isEmpty) return;
+    final f = focal ?? session.viewport.center(Offset.zero);
+    final view = screen;
+    final point = view.topLeft + f;
+    var page = index;
+    if (session.continuous) {
+      page = session.at(
+        pixels + (horizontal ? (reverse ? view.width - f.dx : f.dx) : f.dy),
+        reverse,
+      );
+    } else if (session.shown.length > 1) {
+      page =
+          session.shown
+              .where((i) => session.rects[i].contains(point))
+              .firstOrNull ??
+          index;
+    }
+    final r = session.rects[page];
+    if (r.isEmpty) return;
+    // Work from the actual page origin. The saved anchor clamps negative
+    // margins and would otherwise shift the focal point on centered artwork.
+    final factor = 1 - session.zoom / value;
+    final x = reverse
+        ? r.right - view.right + (view.width - f.dx) * factor
+        : view.left - r.left + f.dx * factor;
+    final y = view.top - r.top + f.dy * factor;
+    _rebuild(() {
+      session.index = page;
+      restore = ReaderPosition(
+        page,
+        x: (x / r.width).clamp(0, 1),
+        y: (y / r.height).clamp(0, 1),
+        zoom: value,
+      );
+      session.zoom = value;
+      geometry = null;
+    });
+  }
+
+  void _layout(BuildContext context, Size view) {
+    final theme = Theme.of(context);
+    final key = (
+      view,
+      MediaQuery.textScalerOf(context),
+      Localizations.localeOf(context),
+      theme.brightness,
+      search,
+    );
+    if (geometry != key) {
+      _anchor();
+      geometry = key;
+      if (novel) {
+        layout?.dispose();
+        final l = layout = NovelLayout(
+          widget.document.blocks,
+          prefs,
+          view,
+          theme.textTheme.bodyLarge!.copyWith(color: ink),
+          MediaQuery.textScalerOf(context),
+          Localizations.localeOf(context),
+          theme.colorScheme.primary,
+          _link,
+          search,
+        );
+        session
+          ..viewport = view
+          ..canvas = Size(view.width, l.height)
+          ..rects = l.rects
+          ..shown = List.generate(widget.count, (i) => i);
+      } else {
+        session.layoutImages(view, rtl);
+      }
+      _restore(restore ?? ReaderPosition(index));
+    }
+  }
+
+  Widget _surface(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      if (!image && !novel) return _legacy();
+      if (c.maxHeight < 1 || c.maxWidth < 1) return const SizedBox.shrink();
+      _layout(context, c.biggest);
+      final s = session;
+      final v = screen;
+      final main = horizontal ? s.viewport.width : s.viewport.height;
+      final start = s.at(math.max(0, pixels - main * .35), reverse);
+      final end = s.at(pixels + main * 1.35, reverse);
+      final live = (!novel && !s.continuous)
+          ? s.shown
+          : <int>[for (int i = start; i <= end; i++) i];
+      if (!live.contains(index)) live.add(index);
+      if (moving && s.continuous && !novel && !s.rects[index].overlaps(v)) {
+        live
+          ..clear()
+          ..add(index);
+      }
+      if (novel) busyPages.removeWhere((i, _) => !live.contains(i));
+      if (image) {
+        final keep = {...live, if (widget.prefetch) index + 1};
+        resources.retain(keep);
+        busyPages.removeWhere((k, _) => !keep.contains(k));
+        rendered.removeWhere((k) => !keep.contains(k));
+      }
+      Widget page = SizedBox(
+        width: s.canvas.width,
+        height: s.canvas.height,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            for (final i in live)
+              Positioned.fromRect(
+                key: ValueKey(i),
+                rect: s.rects[i],
+                child: RepaintBoundary(
+                  child: novel
+                      ? _block(i)
+                      : _page(
+                          i,
+                          v.intersect(s.rects[i]).shift(-s.rects[i].topLeft),
+                        ),
+                ),
+              ),
+          ],
+        ),
+      );
+      if (image) {
+        if (yes(ReaderOption.gray)) {
+          page = ColorFiltered(
+            colorFilter: const ColorFilter.matrix([
+              .2126,
+              .7152,
+              .0722,
+              0,
+              0,
+              .2126,
+              .7152,
+              .0722,
+              0,
+              0,
+              .2126,
+              .7152,
+              .0722,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
+            ]),
+            child: page,
+          );
+        }
+        if (yes(ReaderOption.invert)) {
+          page = ColorFiltered(
+            colorFilter: const ColorFilter.matrix([
+              -1,
+              0,
+              0,
+              0,
+              255,
+              0,
+              -1,
+              0,
+              0,
+              255,
+              0,
+              0,
+              -1,
+              0,
+              255,
+              0,
+              0,
+              0,
+              1,
+              0,
+            ]),
+            child: page,
+          );
+        }
+      }
+      final frozen = paged || _pointers.length > 1;
+      page = SingleChildScrollView(
+        controller: cross,
+        scrollDirection: horizontal ? Axis.vertical : Axis.horizontal,
+        physics: const ClampingScrollPhysics(),
+        child: page,
+      );
+      page = SingleChildScrollView(
+        controller: scroll,
+        reverse: reverse,
+        scrollDirection: horizontal ? Axis.horizontal : Axis.vertical,
+        physics: frozen
+            ? const NeverScrollableScrollPhysics()
+            : const ClampingScrollPhysics(),
+        child: page,
+      );
+      if (paged) {
+        final l = layout!,
+            n = layout!.page(pixels),
+            pad = layout!.rects.first.top;
+        page = ClipRect(
+          clipper: _PageClip(
+            pad,
+            n + 1 < l.stops.length ? l.stops[n + 1] - pixels : l.pageHeight,
+          ),
+          child: page,
+        );
+      }
+      return NotificationListener<ScrollNotification>(
+        onNotification: (n) {
+          if (n is ScrollStartNotification && n.dragDetails != null) {
+            _pause();
+            _focus.requestFocus();
+          }
+          if (n is ScrollUpdateNotification &&
+              n.depth == 0 &&
+              (n.scrollDelta ?? 0) > 0 &&
+              !moving &&
+              _isReady(index)) {
+            hasAdvanced = true;
+          }
+          if (n is ScrollEndNotification &&
+              !moving &&
+              atEnd &&
+              hasAdvanced &&
+              !auto &&
+              (widget.autoFinish || yes(ReaderOption.autoNext))) {
+            turnTimer?.cancel();
+            turnTimer = Timer(const Duration(milliseconds: 750), () {
+              if (mounted && active && !menu && atEnd && hasAdvanced) _step(1);
+            });
+          }
+          return false;
+        },
+        child: _gestures(
+          Stack(
+            fit: StackFit.expand,
+            children: [
+              page,
+              if (opt(ReaderOption.light) < 100)
+                IgnorePointer(
+                  child: ColoredBox(
+                    color: Colors.black.withValues(
+                      alpha: 1 - opt(ReaderOption.light) / 100,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _block(int i) {
+    final l = layout!, b = l.blocks[i];
+    if (b.image != null && widget.document.illustration != null) {
+      return FutureBuilder<Uint8List>(
+        future: busyPages.putIfAbsent(
+          i,
+          () => widget.document.illustration!(b.image!),
+        ),
+        builder: (context, s) {
+          if (s.hasError) return _error(i);
+          if (!s.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return GestureDetector(
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (context) => Dialog.fullscreen(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: InteractiveViewer(
+                        maxScale: 5,
+                        child: Image.memory(
+                          s.requireData,
+                          fit: BoxFit.contain,
+                          cacheWidth: 2048,
+                        ),
+                      ),
+                    ),
+                    const SafeArea(child: CloseButton()),
+                  ],
+                ),
+              ),
+            ),
+            child: Image.memory(
+              s.requireData,
+              cacheWidth: 1280,
+              semanticLabel: b.text,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => _error(i),
+            ),
+          );
+        },
+      );
+    }
+    final span = l.spans[i];
+    return span.children == null
+        ? SelectableText(
+            span.text!,
+            style: span.style,
+            textAlign: l.align,
+            textDirection: l.directions[i],
+            textScaler: l.scaler,
+            onTap: _textTap,
+            onSelectionChanged: (_, _) => _pause(),
+          )
+        : SelectableText.rich(
+            span,
+            textAlign: l.align,
+            textDirection: l.directions[i],
+            textScaler: l.scaler,
+            onTap: _textTap,
+            onSelectionChanged: (_, _) => _pause(),
+          );
+  }
+
+  Widget _legacy() => FutureBuilder<Uint8List>(
+    key: ValueKey(index),
+    future: busyPages.putIfAbsent(index, () => widget.read(index)),
+    builder: (context, s) {
+      if (s.hasError) return _error(index);
+      if (!s.hasData) return const Center(child: CircularProgressIndicator());
+      final i = index;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _seen(i));
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: SelectableText(
+          utf8.decode(s.requireData),
+          style: TextStyle(color: ink, fontSize: 19, height: 1.65),
+        ),
+      );
+    },
+  );
+  Widget _page(int i, Rect area) {
+    final request = busyPages.putIfAbsent(i, () => resources.request(i));
+    Widget centered(Widget child) {
+      if (area.isEmpty) return const SizedBox.shrink();
+      return Stack(
+        children: [
+          Positioned.fromRect(
+            rect: area,
+            child: Center(child: child),
+          ),
+        ],
+      );
+    }
+
+    return FutureBuilder<Uint8List>(
+      key: ObjectKey(request),
+      future: request,
+      builder: (context, s) {
+        if (s.hasError) return centered(_error(i));
+        if (!s.hasData) return centered(const CircularProgressIndicator());
+        return ReaderImage(
+          crop: yes(ReaderOption.crop) && !session.continuous,
+          index: i,
+          bytes: s.requireData,
+          resources: resources,
+          visible: area,
+          rendered: (band) {
+            if (busyPages[i] == request) _seen(i, band);
+          },
+          error: () => centered(_error(i)),
+          label: "${context.t('Page')} ${i + 1} / ${widget.count}",
+        );
+      },
+    );
+  }
+
+  Widget _error(int i) {
+    failed.add(i);
+    rendered.remove(i);
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.broken_image_outlined, color: ink, size: 32),
+          const SizedBox(height: 12),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              context.t('Could not load this page.'),
+              style: TextStyle(color: ink),
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.tonalIcon(
+            onPressed: () => _rebuild(() {
+              resources.discard(i);
+              failed.remove(i);
+              busyPages.remove(i);
+              rendered.remove(i);
+            }),
+            icon: const Icon(Icons.refresh),
+            label: Text(context.t('Retry')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _textTap() {
+    if (_tap == null || !mounted) return;
+    _tapAction(_tap!);
+    _tap = null;
+  }
+
+  void _tapAction(Offset point) {
+    _focus.requestFocus();
+    final x = point.dx / session.viewport.width;
+    if (yes(ReaderOption.taps) && (x < .25 || x > .75)) {
+      _step(
+        (x > .5 ? 1 : -1) *
+            (rtl ? -1 : 1) *
+            (opt(ReaderOption.taps) == 2 ? -1 : 1),
+      );
+    } else {
+      _toggle();
+    }
+  }
+
+  Widget _gestures(Widget child) {
+    void down(PointerDownEvent e) {
+      _tap = e.localPosition;
+      if (e.buttons != kMiddleMouseButton || opt(ReaderOption.mouse) != 1) {
+        _pause();
+      }
+      turnTimer?.cancel();
+      if (e.buttons == kMiddleMouseButton) {
+        switch (opt(ReaderOption.mouse)) {
+          case 0:
+            _toggle();
+          case 1:
+            _play();
+          case 2:
+            _bookmark();
+        }
+      }
+      _pointers[e.pointer] = e.localPosition;
+      if (_pointers.length == 2) {
+        pinch = (_pointers.values.first - _pointers.values.last).distance;
+        initialScale = session.zoom;
+      }
+    }
+
+    void end(PointerEvent e) {
+      _pointers.remove(e.pointer);
+      if (pinch > 0 && _pointers.length < 2) _rebuild(() => pinch = 0);
+    }
+
+    return Listener(
+      onPointerDown: down,
+      onPointerCancel: end,
+      onPointerUp: end,
+      onPointerMove: (e) {
+        if (!_pointers.containsKey(e.pointer)) return;
+        _pointers[e.pointer] = e.localPosition;
+        if (_pointers.length == 2 && pinch > 0) {
+          final a = _pointers.values.first, b = _pointers.values.last;
+          _zoom(initialScale * (a - b).distance / pinch, focal: (a + b) / 2);
+        } else if (e.kind == PointerDeviceKind.mouse && session.zoom > 1) {
+          _jumpScroll(pixels - (horizontal ? e.delta.dx : e.delta.dy));
+          if (cross.hasClients) {
+            cross.jumpTo(
+              (side - (horizontal ? e.delta.dy : e.delta.dx)).clamp(
+                0,
+                cross.position.maxScrollExtent,
+              ),
+            );
+          }
+        }
+      },
+      onPointerSignal: (e) {
+        if (e is! PointerScrollEvent) return;
+        _pause();
+        final dy = e.scrollDelta.dy;
+        if (dy == 0) return;
+        if (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed) {
+          _zoom(session.zoom - dy.sign * .2, focal: e.localPosition);
+        } else if (horizontal && e.scrollDelta.dx == 0) {
+          _scrollBy(dy);
+        } else if ((paged || (!novel && !session.continuous && maximum <= 0)) &&
+            turnTimer?.isActive != true) {
+          _step(dy.sign.toInt());
+          turnTimer = Timer(const Duration(milliseconds: 250), () {});
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTapUp: (d) => _tapAction(d.localPosition),
+        onDoubleTapDown: image
+            ? (d) => _zoom(session.zoom > 1 ? 1 : 2, focal: d.localPosition)
+            : null,
+        onDoubleTap: image ? () {} : null,
+        onHorizontalDragEnd: !horizontal && session.zoom == 1
+            ? (e) {
+                final v = e.primaryVelocity ?? 0;
+                if (v.abs() >= 100) _step((v < 0 ? 1 : -1) * (rtl ? -1 : 1));
+              }
+            : null,
+        onVerticalDragEnd:
+            (paged || session.mode == ReadingMode.verticalPage && maximum == 0)
+            ? (e) {
+                final v = e.primaryVelocity ?? 0;
+                if (v.abs() >= 100) _step(v < 0 ? 1 : -1);
+              }
+            : null,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _PageClip extends CustomClipper<Rect> {
+  _PageClip(this.pad, this.height);
+  final double pad, height;
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, pad - .1, size.width, height + .2);
+  @override
+  bool shouldReclip(_PageClip old) => pad != old.pad || height != old.height;
+}

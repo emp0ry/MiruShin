@@ -38,6 +38,10 @@ async function extractPages(chapter) {
 
 章数の上限は 5,000 です。各章には基本ホストまたは `pageHosts` のホスト（完全一致で最大 20 件）から HTTPS で取得する画像を 1～500 枚指定します。JPEG、PNG、WebP、GIF、AVIF に対応し、各画像は最大 12 MiB です。右から左に読む場合は `readingDirection: "rtl"` を指定します。小説は `pages` の代わりに `{"paragraphs":["最初の段落。","次の段落。"]}` を返します。空でないプレーンテキストを最大 5,000 段落、各 64,000 文字、合計 500,000 文字まで指定できます。
 
+章には `volume`、`language`、`translation` を追加できます。同じ章の翻訳は続けて並べてください。ページには `{"url":"https://img.example.org/01.jpg","width":690,"height":14300}` も使用できます。サイズはヒントとして扱い、読み込み時に確認します。相対パスは `baseUrl` を基準に解決し、同じ HTTPS とホストの制限を適用します。
+
+書式付きテキストには `html` を追加し、旧バージョン用に `paragraphs` も残してください。リーダーはテキスト、見出し、強調、挿絵、内部リンク、脚注を抽出します。HTML をブラウザで実行しません。脚注には `<a href="#note">1</a>` と `<aside id="note">本文</aside>` を使います。挿絵も許可されたホストに限定されます。
+
 ## Sora Web
 
 Legacy 対応のネイティブ版はページを直接取得します。Web 版では [個人用 Worker](../../sora-web-worker/README.ja.md) を更新し、両方のホスト名を `ALLOWED_HOSTS` に追加します。`READER_RULES` を JSON 形式のテキスト変数として保存し、再デプロイして再接続します。下の例では `site_id[]` を 1 つだけ指定し、`sites` の値と一致させます。このヘッダーが不要な API では `sites` を省略します。
