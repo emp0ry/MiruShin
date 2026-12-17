@@ -81,6 +81,23 @@ List<SoraChapter> soraChapters(Object? raw, AddonContentPolicy policy) {
   return result;
 }
 
+final _chapterNumber = RegExp(r'^\d{1,8}(?:\.\d+)?$');
+
+/// Return missing whole chapter numbers in source order. Labels, volume
+/// resets and extras such as 1.5 between 1 and 2 are not gaps.
+({int first, int last})? soraChapterGap(SoraChapter before, SoraChapter after) {
+  final a = before.number, b = after.number;
+  if (a == null ||
+      b == null ||
+      !_chapterNumber.hasMatch(a) ||
+      !_chapterNumber.hasMatch(b)) {
+    return null;
+  }
+  final start = double.parse(a), end = double.parse(b);
+  if (end - start <= 1) return null;
+  return (first: start.floor() + 1, last: end.ceil() - 1);
+}
+
 /// Only consider variants of the immediately adjacent chapter. A group with
 /// several unfamiliar translations needs an explicit choice from the reader.
 int? adjacentSoraChapter(List<SoraChapter> chapters, int index, int direction) {
@@ -98,6 +115,10 @@ int? adjacentSoraChapter(List<SoraChapter> chapters, int index, int direction) {
     final other = chapters[i];
     if (candidate == null) {
       if (same(current, other)) continue;
+      final gap = direction > 0
+          ? soraChapterGap(current, other)
+          : soraChapterGap(other, current);
+      if (gap != null) return null;
       candidate = i;
     } else if (same(chapters[candidate], other)) {
       ambiguous = true;

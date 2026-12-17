@@ -15,6 +15,8 @@ import '../../core/utils/serial_async_executor.dart';
 import '../player/data/browser_display.dart';
 import 'novel_layout.dart';
 import 'reader_actions.dart';
+import 'reader_browser_stub.dart'
+    if (dart.library.js_interop) 'reader_browser_web.dart';
 import 'reader_document.dart';
 import 'reader_repository.dart';
 import 'reader_resources.dart';
@@ -97,7 +99,7 @@ class _ReaderState extends State<AddonPageReader>
   ReaderPosition? restore, undo, checkpoint, awaitingSize;
   NovelLayout? layout;
   Object? geometry;
-  bool loaded = false, visible = true, hover = false;
+  bool loaded = false, visible = true;
   bool moving = false,
       finishing = false,
       completed = false,
@@ -107,7 +109,11 @@ class _ReaderState extends State<AddonPageReader>
   bool menu = false, hasAdvanced = false, active = true, held = false;
   int lastSaved = -1, epoch = 0, panelId = 0;
   double? preview;
+  final _surfaceKey = GlobalKey();
+  VoidCallback? _stopBrowserZoom;
   double pinch = 0, initialScale = 1;
+  double _layoutZoom = 1, _trackpadStart = 1;
+  bool _trackpadZooming = false;
   String search = '';
   Timer? _maxSaveDelay;
   bool _hasInteraction = false;
@@ -137,7 +143,8 @@ class _ReaderState extends State<AddonPageReader>
   bool get atEnd =>
       pixels >= maximum - 1 && (novel || session.continuous || last);
   bool get image => !widget.asText;
-  bool get pinned => prefs.has(ReaderOption.pinned);
+  bool get pinned => prefs.panelMode == ReaderPanelMode.pinned;
+  bool get autoHide => prefs.panelMode == ReaderPanelMode.autoHide;
   int opt(ReaderOption k) => prefs[k];
   bool yes(ReaderOption k) => prefs.has(k);
   @override
@@ -151,6 +158,9 @@ class _ReaderState extends State<AddonPageReader>
     ownsDisplay = host == null;
     display = host?.display ?? _ReaderWindow();
     display.addListener(_displayChanged);
+    if (image && kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
+      _stopBrowserZoom = listenReaderZoom(_browserZoom);
+    }
     _load();
   }
 
@@ -227,7 +237,9 @@ class _ReaderState extends State<AddonPageReader>
       session.measure(index, session.sizes[index]!);
     }
     _awake();
-    final openImmersive = !loaded && paged && !pinned;
+    final openImmersive =
+        !loaded &&
+        (prefs.panelMode == ReaderPanelMode.tapOnly || (paged && !pinned));
     setState(() {
       loaded = true;
       if (openImmersive) visible = false;
@@ -247,24 +259,35 @@ class _ReaderState extends State<AddonPageReader>
     (value ? AppWakelock.acquire(this) : AppWakelock.release(this)).ignore();
   }
 
-  void _show() {
-    if (!mounted) return;
-    if (!visible) setState(() => visible = true);
+  void _scheduleHide() {
     hideTimer?.cancel();
-    if (!pinned && !menu && !hover) {
-      hideTimer = Timer(Duration(seconds: paged ? 2 : 4), () {
-        if (mounted && !menu && !hover && !pinned && _focus.hasPrimaryFocus) {
-          setState(() => visible = false);
-        }
-      });
+    if (!autoHide || !visible || menu || preview != null) return;
+    hideTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted &&
+          !menu &&
+          autoHide &&
+          preview == null &&
+          _focus.hasPrimaryFocus) {
+        setState(() => visible = false);
+      }
+    });
+  }
+
+  void _show({bool explicit = false}) {
+    if (!mounted ||
+        (!explicit && !visible && prefs.panelMode == ReaderPanelMode.tapOnly)) {
+      return;
     }
+    if (!visible) setState(() => visible = true);
+    _scheduleHide();
   }
 
   void _toggle() {
     if (!visible || pinned) {
-      _show();
+      _show(explicit: true);
       return;
     }
+    hideTimer?.cancel();
     setState(() => visible = false);
     _focus.requestFocus();
   }
@@ -472,6 +495,7 @@ class _ReaderState extends State<AddonPageReader>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _stopBrowserZoom?.call();
     hideTimer?.cancel();
     turnTimer?.cancel();
     _flush();
@@ -508,73 +532,71 @@ class _ReaderState extends State<AddonPageReader>
           onFocusChange: (focused) {
             if (!focused) _pause();
           },
-          child: MouseRegion(
-            onHover: (_) => _show(),
-            child: LayoutBuilder(
-              builder: (context, c) {
-                final narrow = c.maxWidth < 620;
-                final inset = MediaQuery.paddingOf(context);
-                final top = 52.0 + inset.top,
-                    bottom = (narrow ? 86.0 : 80.0) + inset.bottom;
-                final fix = pinned && c.maxHeight > top + bottom + 96;
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Positioned.fill(
-                      top: fix ? top : 0,
-                      bottom: fix ? bottom : 0,
-                      child: SafeArea(
-                        top: !fix,
-                        bottom: !fix,
-                        child: _surface(context),
+          child: LayoutBuilder(
+            builder: (context, c) {
+              final inset = MediaQuery.paddingOf(context);
+              final width = c.maxWidth - inset.horizontal;
+              final narrow = width < (image ? 760 : 620);
+              final top = 60.0 + inset.top,
+                  bottom = (narrow && image ? 128.0 : 84.0) + inset.bottom;
+              final fix = pinned && c.maxHeight > top + bottom + 96;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fill(
+                    top: fix ? top : 0,
+                    bottom: fix ? bottom : 0,
+                    child: SafeArea(
+                      top: !fix,
+                      bottom: !fix,
+                      child: _surface(context),
+                    ),
+                  ),
+                  _bar(true, top, _top(narrow)),
+                  _bar(false, bottom, _bottom(narrow, width)),
+                  if (widget.onFinish != null &&
+                      visible &&
+                      last &&
+                      !completed &&
+                      _isReady(index))
+                    Positioned(
+                      bottom: bottom + 10,
+                      left: 12,
+                      child: FilledButton.tonal(
+                        onPressed: finishing ? null : () => _finish(false),
+                        child: Text(context.t('Mark chapter read')),
                       ),
                     ),
-                    if (widget.onFinish != null &&
-                        visible &&
-                        last &&
-                        !completed &&
-                        _isReady(index))
-                      Positioned(
-                        bottom: bottom + 10,
-                        left: 12,
-                        child: FilledButton.tonal(
-                          onPressed: finishing ? null : () => _finish(false),
-                          child: Text(context.t('Mark chapter read')),
-                        ),
+                  if (undo != null &&
+                      visible &&
+                      c.maxHeight > 280 &&
+                      !(c.maxWidth < 540 &&
+                          widget.onFinish != null &&
+                          last &&
+                          !completed))
+                    Positioned(
+                      right: 16,
+                      bottom: bottom + 12,
+                      child: FilledButton.tonalIcon(
+                        onPressed: () {
+                          final value = undo!;
+                          undo = null;
+                          _go(value);
+                        },
+                        icon: const Icon(Icons.undo_rounded),
+                        label: Text(context.t('Return to position')),
                       ),
-                    if (undo != null &&
-                        visible &&
-                        c.maxHeight > 280 &&
-                        !(c.maxWidth < 540 &&
-                            widget.onFinish != null &&
-                            last &&
-                            !completed))
-                      Positioned(
-                        right: 16,
-                        bottom: bottom + 12,
-                        child: FilledButton.tonalIcon(
-                          onPressed: () {
-                            final value = undo!;
-                            undo = null;
-                            _go(value);
-                          },
-                          icon: const Icon(Icons.undo_rounded),
-                          label: Text(context.t('Return to position')),
-                        ),
-                      ),
-                    if (preview != null)
-                      Positioned(
-                        bottom: bottom + 6,
-                        left: 16,
-                        right: 16,
-                        child: Center(child: _preview(preview!)),
-                      ),
-                    _bar(true, top, _top(narrow)),
-                    _bar(false, bottom, _bottom(narrow)),
-                  ],
-                );
-              },
-            ),
+                    ),
+                  if (visible && preview != null)
+                    Positioned(
+                      bottom: bottom + 6,
+                      left: 16,
+                      right: 16,
+                      child: Center(child: _preview(preview!)),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),

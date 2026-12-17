@@ -331,7 +331,11 @@ extension _ReaderPanels on _ReaderState {
                 TargetPlatform.android,
               ].contains(defaultTargetPlatform))
             toggle(ReaderOption.haptics, 'Haptic feedback'),
-          toggle(ReaderOption.pinned, 'Keep controls visible'),
+          choices(ReaderOption.pinned, 'Reader panels', [
+            'Auto-hide',
+            'Keep controls visible',
+            'Tap only',
+          ]),
           toggle(ReaderOption.awake, 'Keep screen awake'),
           choices(ReaderOption.taps, 'Tap zones', [
             'Off',
@@ -552,6 +556,15 @@ extension _ReaderPanels on _ReaderState {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (ch.gapBefore case final message?
+                        when !reverseOrder && filter == 0 && query.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                        child: Text(
+                          message,
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      ),
                     if (ch.group.isNotEmpty &&
                         (i == 0 || chapters[i - 1].value.group != ch.group))
                       Padding(

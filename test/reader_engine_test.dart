@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,159 @@ class _Strings extends LocalizationsDelegate<AppLocalizations> {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('panel settings preserve earlier pinned values and stay local', () {
+    final prefs = ReaderPreferences()..apply({'pinned': 1});
+    expect(prefs.panelMode, ReaderPanelMode.pinned);
+    prefs[ReaderOption.pinned] = ReaderPanelMode.tapOnly.index;
+    expect(
+      (ReaderPreferences()..apply(prefs.json())).panelMode,
+      ReaderPanelMode.tapOnly,
+    );
+    expect(prefs.json(portable: true), isEmpty);
+    prefs.reset();
+    expect(prefs.panelMode, ReaderPanelMode.autoHide);
+  });
+
+  Future<void> openManga(WidgetTester t, Size size) async {
+    SharedPreferences.setMockInitialValues({});
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [_Strings()],
+        home: AddonPageReader(
+          title: 'Manga',
+          count: 3,
+          initialPage: 1,
+          rtl: true,
+          document: const ReaderDocument(sizes: {1: Size(600, 900)}),
+          read: (_) async => throw StateError('offline'),
+          onPage: (_) async {},
+          previousChapter: () {},
+          nextChapter: () {},
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('panels hide after inactivity and only a click restores them', (
+    t,
+  ) async {
+    await openManga(t, const Size(1000, 720));
+    final controls = find.byTooltip('Reader settings').hitTestable();
+    expect(controls, findsOneWidget);
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(320, 150));
+    await t.pump(const Duration(seconds: 4));
+    await t.pumpAndSettle();
+    expect(controls, findsNothing);
+    await mouse.moveTo(const Offset(460, 160));
+    await t.pumpAndSettle();
+    expect(controls, findsNothing);
+    await mouse.down(const Offset(460, 160));
+    await mouse.up();
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pumpAndSettle();
+    expect(controls, findsOneWidget);
+    await t.tap(controls);
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('Tap only').hitTestable(),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Tap only'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(CloseButton));
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 6));
+    expect(controls, findsOneWidget);
+    await t.tapAt(const Offset(460, 160));
+    await t.pump(const Duration(milliseconds: 350));
+    await t.pumpAndSettle();
+    expect(controls, findsNothing);
+    await mouse.removePointer();
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'native cumulative and browser relative trackpad scales share an anchor',
+    (t) async {
+      await openManga(t, const Size(800, 600));
+      const center = Offset(400, 300);
+      final trackpad = await t.createGesture(kind: PointerDeviceKind.trackpad);
+      await trackpad.panZoomStart(center);
+      await trackpad.panZoomUpdate(center, scale: 1.5);
+      await trackpad.panZoomUpdate(center, scale: 2);
+      await trackpad.panZoomEnd();
+      await t.pumpAndSettle();
+      expect(find.text('200%'), findsOneWidget);
+      for (final scale in [1.25, 1.2]) {
+        t.binding.handlePointerEvent(
+          PointerScaleEvent(position: center, scale: scale),
+        );
+      }
+      await t.pumpAndSettle();
+      expect(find.text('300%'), findsOneWidget);
+      final across = t
+          .widgetList<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .singleWhere((v) => v.scrollDirection == Axis.horizontal)
+          .controller!;
+      expect(across.offset, closeTo(200, 0.01));
+      await t.tap(find.text('300%'));
+      await t.pumpAndSettle();
+      expect(across.offset, 0);
+      expect(find.text('100%'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  for (final size in [
+    const Size(320, 568),
+    const Size(390, 844),
+    const Size(844, 390),
+  ]) {
+    testWidgets(
+      'zoom buttons and a two-finger pinch keep the same page at $size',
+      (t) async {
+        await openManga(t, size);
+        await t.tap(find.byTooltip('Zoom in'));
+        await t.pumpAndSettle();
+        expect(find.text('125%'), findsOneWidget);
+        await t.tap(find.byTooltip('Zoom out'));
+        await t.pumpAndSettle();
+        expect(find.text('100%'), findsOneWidget);
+        final center = size.center(Offset.zero);
+        final a = await t.startGesture(center - const Offset(50, 0));
+        final b = await t.startGesture(center + const Offset(50, 0));
+        await t.pump();
+        await a.moveBy(const Offset(-50, 0));
+        await b.moveBy(const Offset(50, 0));
+        await t.pumpAndSettle();
+        expect(find.text('200%'), findsOneWidget);
+        await a.moveBy(const Offset(50, 0));
+        await b.moveBy(const Offset(-50, 0));
+        await t.pump();
+        await a.up();
+        await b.up();
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pumpAndSettle();
+        expect(find.text('100%').hitTestable(), findsOneWidget);
+        expect(find.text('2 / 3'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   test('webtoon preserves aspect ratio and the same point after a resize', () {
     final model = ReaderSessionController(

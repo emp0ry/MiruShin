@@ -394,6 +394,10 @@ class _ChaptersState extends ConsumerState<SoraChapterPicker> {
         } on SoraAddonException catch (e) {
           return _error(context, e, retry);
         }
+        final available = {
+          for (final c in chapters)
+            (c.volume, c.number, c.number == null ? c.href : null),
+        }.length;
         final saved = value.prefs.getStringList(
           store?.checkpointKey(value.prefs, key) ?? key,
         );
@@ -454,7 +458,13 @@ class _ChaptersState extends ConsumerState<SoraChapterPicker> {
                 children: [
                   readerArtworkLayer(
                     AddonSearchHeader(
-                      name: widget.addon.manifest.sourceName,
+                      name: [
+                        widget.addon.manifest.sourceName,
+                        if (available > 0)
+                          context.tf('Chapters in this edition · {count}', {
+                            'count': available,
+                          }),
+                      ].join('  •  '),
                       iconUrl: widget.addon.manifest.iconUrl,
                       status: widget.match.title,
                     ),
@@ -488,11 +498,42 @@ class _ChaptersState extends ConsumerState<SoraChapterPicker> {
             final resume = row == 1 && last >= 0;
             final index = resume ? last : row - (last >= 0 ? 2 : 1);
             final chapter = chapters[index];
-            return SourceChapterTile(
+            final tile = SourceChapterTile(
               label: chapter.label,
               number: chapter.number ?? (index + 1).toString(),
               resume: resume,
               onTap: () => open(index),
+            );
+            if (resume || index == 0) return tile;
+            final gap = soraChapterGap(chapters[index - 1], chapter);
+            if (gap == null) return tile;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(child: Text(_gapMessage(context, gap))),
+                      IconButton(
+                        tooltip: context.t('Find Sources'),
+                        icon: const Icon(Icons.manage_search_rounded),
+                        onPressed: widget.onFindSources,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                tile,
+              ],
             );
           },
         );
@@ -500,6 +541,16 @@ class _ChaptersState extends ConsumerState<SoraChapterPicker> {
     );
   }
 }
+
+String _gapMessage(BuildContext context, ({int first, int last}) gap) =>
+    gap.first == gap.last
+    ? context.tf('Chapter {n} is unavailable in this edition.', {
+        'n': gap.first,
+      })
+    : context.tf('Chapters {first}–{last} are unavailable in this edition.', {
+        'first': gap.first,
+        'last': gap.last,
+      });
 
 class _Read extends ConsumerStatefulWidget {
   const _Read(
@@ -636,12 +687,18 @@ class _ReadState extends ConsumerState<_Read> {
             identity: ['sora', addon.id, widget.match.href],
             title: widget.match.title,
             chapters: [
-              for (final c in widget.chapters)
+              for (final (i, c) in widget.chapters.indexed)
                 ReaderChapter(
                   c.href,
                   c.label,
                   group: c.volume,
                   translation: c.translation,
+                  gapBefore: i == 0
+                      ? null
+                      : switch (soraChapterGap(widget.chapters[i - 1], c)) {
+                          final gap? => _gapMessage(context, gap),
+                          null => null,
+                        },
                 ),
             ],
             index: index,

@@ -16,7 +16,7 @@ extension _ReaderControls on _ReaderState {
         (key == LogicalKeyboardKey.gameButtonA ||
             key == LogicalKeyboardKey.select)) {
       _pause();
-      _show();
+      _show(explicit: true);
       _settingsFocus.requestFocus();
       return KeyEventResult.handled;
     }
@@ -169,12 +169,46 @@ extension _ReaderControls on _ReaderState {
 
   Widget _bar(bool top, double height, Widget child) {
     final display = visible || pinned;
+    final edge = top ? Alignment.topCenter : Alignment.bottomCenter;
+    final theme = Theme.of(context);
+    final controls = Theme(
+      data: theme.copyWith(
+        iconTheme: const IconThemeData(color: Colors.white, size: 22),
+        iconButtonTheme: const IconButtonThemeData(
+          style: ButtonStyle(
+            foregroundColor: WidgetStatePropertyAll(Colors.white),
+          ),
+        ),
+        textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(foregroundColor: Colors.white),
+        ),
+      ),
+      child: SafeArea(
+        top: top,
+        bottom: !top,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: MediaQuery.sizeOf(context).width < 620 ? 6 : 14,
+          ),
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.3,
+            child: child,
+          ),
+        ),
+      ),
+    );
     return Positioned(
       top: top ? 0 : null,
       bottom: top ? null : 0,
       left: 0,
       right: 0,
-      height: height,
+      height:
+          height +
+          (pinned
+              ? 0
+              : top
+              ? 36
+              : 48),
       child: IgnorePointer(
         ignoring: !display,
         child: AnimatedOpacity(
@@ -182,50 +216,49 @@ extension _ReaderControls on _ReaderState {
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : const Duration(milliseconds: 180),
-          child: MouseRegion(
-            onEnter: (_) {
-              hover = true;
-              _show();
-            },
-            onExit: (_) {
-              hover = false;
-              _show();
-            },
-            child: Theme(
-              data: Theme.of(context).copyWith(
-                iconTheme: const IconThemeData(color: Colors.white, size: 22),
-                iconButtonTheme: const IconButtonThemeData(
-                  style: ButtonStyle(
-                    foregroundColor: WidgetStatePropertyAll(Colors.white),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Let taps through the transparent tail of each gradient.
+              IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: pinned ? const Color(0xff17181c) : null,
+                    gradient: pinned
+                        ? null
+                        : LinearGradient(
+                            begin: edge,
+                            end: -edge,
+                            colors: const [
+                              Colors.black87,
+                              Colors.black54,
+                              Colors.transparent,
+                            ],
+                            stops: const [0, .52, 1],
+                          ),
                   ),
-                ),
-                textButtonTheme: TextButtonThemeData(
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
                 ),
               ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: top ? Alignment.topCenter : Alignment.bottomCenter,
-                    end: top ? Alignment.bottomCenter : Alignment.topCenter,
-                    colors: novel || pinned
-                        ? const [Color(0xff17181c), Color(0xff17181c)]
-                        : const [Color(0xf5111216), Color(0xe0111216)],
-                  ),
-                ),
-                child: SafeArea(
-                  top: top,
-                  bottom: !top,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: 1.3,
-                      child: child,
+              Align(
+                alignment: edge,
+                child: SizedBox(
+                  height: height,
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: (_) => hideTimer?.cancel(),
+                    onPointerUp: (_) {
+                      _focus.requestFocus();
+                      _scheduleHide();
+                    },
+                    onPointerCancel: (_) => _scheduleHide(),
+                    child: ExcludeFocusTraversal(
+                      excluding: !display,
+                      child: controls,
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -252,28 +285,28 @@ extension _ReaderControls on _ReaderState {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(
+                source?.title ?? widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: small ? 15 : 17,
+                  fontWeight: FontWeight.w700,
+                  height: 1.25,
+                ),
+              ),
               if (source != null)
                 Text(
-                  source!.title,
+                  widget.title,
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 13,
                     color: Colors.white70,
-                    height: 1.2,
+                    height: 1.3,
                   ),
                 ),
-              Text(
-                widget.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  height: 1.4,
-                ),
-              ),
             ],
           ),
         ),
@@ -307,8 +340,7 @@ extension _ReaderControls on _ReaderState {
       ? '${(_progress() * 100).floor()}%'
       : '${index + 1} / ${widget.count}';
 
-  Widget _bottom(bool small) {
-    final w = MediaQuery.sizeOf(context).width;
+  Widget _bottom(bool small, double w) {
     final previous = widget.previousChapter, next = widget.nextChapter;
     final isTimer = paged || maximum == 0;
     final remaining = novel && layout != null
@@ -340,7 +372,8 @@ extension _ReaderControls on _ReaderState {
       return _icon(name, icon, () => _chapter(action));
     }
 
-    final arrows = !small || w >= 352 || previous == null || next == null;
+    final arrows =
+        image || !small || w >= 352 || previous == null || next == null;
     final center = Row(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
@@ -408,6 +441,47 @@ extension _ReaderControls on _ReaderState {
           ),
       ],
     );
+    final zoom = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _icon(
+          'Zoom out',
+          Icons.remove_rounded,
+          (image
+                  ? session.zoom <= 1
+                  : opt(ReaderOption.size) <= ReaderOption.size.min)
+              ? null
+              : () => _adjust(-1),
+        ),
+        Tooltip(
+          message: context.t('Reset zoom'),
+          child: TextButton(
+            onPressed: () => _adjust(0),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(60, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+            ),
+            child: Text(
+              image
+                  ? '${(session.zoom * 100).round()}%'
+                  : '${opt(ReaderOption.size)}',
+              style: const TextStyle(
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+        _icon(
+          'Zoom in',
+          Icons.add_rounded,
+          (image
+                  ? session.zoom >= 5
+                  : opt(ReaderOption.size) >= ReaderOption.size.max)
+              ? null
+              : () => _adjust(1),
+        ),
+      ],
+    );
     final left = Row(
       children: [
         chapters(rtl),
@@ -421,18 +495,7 @@ extension _ReaderControls on _ReaderState {
           ),
         if (image && w >= 910)
           _icon('Page overview', Icons.grid_view_rounded, _overview),
-        if (w >= 840) ...[
-          _icon('Zoom out', Icons.remove_rounded, () => _adjust(-1)),
-          TextButton(
-            onPressed: () => _adjust(0),
-            child: Text(
-              image
-                  ? '${(session.zoom * 100).round()}%'
-                  : '${opt(ReaderOption.size)}',
-            ),
-          ),
-          _icon('Zoom in', Icons.add_rounded, () => _adjust(1)),
-        ],
+        if (image || w >= 840) zoom,
       ],
     );
     return Column(
@@ -442,9 +505,29 @@ extension _ReaderControls on _ReaderState {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: _timeline(),
         ),
+        if (small && image)
+          SizedBox(
+            height: 48,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _icon('Page overview', Icons.grid_view_rounded, _overview),
+                if (!auto) zoom,
+                playback,
+              ],
+            ),
+          ),
         SizedBox(
           height: 48,
-          child: small
+          child: small && image
+              ? Row(
+                  children: [
+                    SizedBox(width: 48, child: chapters(rtl)),
+                    Expanded(child: center),
+                    SizedBox(width: 48, child: chapters(!rtl)),
+                  ],
+                )
+              : small
               ? Row(
                   children: [
                     if (!auto || w >= 370) chapters(rtl),
@@ -493,7 +576,6 @@ extension _ReaderControls on _ReaderState {
         if (p != null) _jumpFraction(p);
       }
 
-      final fill = Theme.of(context).colorScheme.primary;
       return Semantics(
         label: context.t('Reading progress'),
         value: '${(value * 100).round()}%',
@@ -505,7 +587,10 @@ extension _ReaderControls on _ReaderState {
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           onHover: (e) => _update(() => preview = fraction(e.localPosition)),
-          onExit: (_) => _update(() => preview = null),
+          onExit: (_) {
+            _update(() => preview = null);
+            _scheduleHide();
+          },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: (e) {
@@ -515,7 +600,10 @@ extension _ReaderControls on _ReaderState {
             onHorizontalDragStart: (e) => scrub(e.localPosition),
             onHorizontalDragUpdate: (e) => scrub(e.localPosition),
             onHorizontalDragEnd: (_) => done(),
-            onHorizontalDragCancel: () => _update(() => preview = null),
+            onHorizontalDragCancel: () {
+              _update(() => preview = null);
+              _scheduleHide();
+            },
             child: SizedBox(
               height: 30,
               child: Stack(
@@ -532,7 +620,7 @@ extension _ReaderControls on _ReaderState {
                         value: value,
                         minHeight: preview == null ? 4 : 6,
                         backgroundColor: Colors.white24,
-                        color: fill,
+                        color: Colors.white,
                       ),
                     ),
                   ),

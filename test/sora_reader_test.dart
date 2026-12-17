@@ -130,7 +130,12 @@ class _Catalog extends _ReaderRuntime {
     if (pages) return super.readResource(addon, href, pages: true);
     if (++attempts == 1) return [];
     return [
-      for (int i = 0; i < 1200; i++) {'number': i, 'id': i, 'name': 'Part $i'},
+      for (int i = 0; i < 1200; i++)
+        {
+          'number': i < 2 ? i : i + 105,
+          'id': i,
+          'name': 'Part ${i < 2 ? i : i + 105}',
+        },
     ];
   }
 }
@@ -169,6 +174,27 @@ void main() {
       expect(adjacentSoraChapter(chapters, 6, -1), isNull);
     },
   );
+  test('chapter navigation never jumps a gap or skips the available extra', () {
+    final chapters = soraChapters([
+      for (final n in [1, 107, 108, 108.5, 109])
+        {
+          'href': 'chapter-$n',
+          'number': n,
+          'volume': n == 1 ? 1 : 13,
+          'language': 'ru',
+        },
+      {'href': 'reset', 'volume': 14, 'number': 1},
+      {'href': 'unnumbered', 'title': 'Bonus'},
+    ], policy);
+    expect(soraChapterGap(chapters[0], chapters[1]), (first: 2, last: 106));
+    expect(adjacentSoraChapter(chapters, 0, 1), isNull);
+    expect(adjacentSoraChapter(chapters, 1, -1), isNull);
+    for (int i = 1; i < chapters.length - 1; i++) {
+      expect(adjacentSoraChapter(chapters, i, 1), i + 1);
+      expect(adjacentSoraChapter(chapters, i + 1, -1), i);
+    }
+  });
+
   SoraAddonManifest manifest(String type) => SoraAddonManifest.fromJson({
     'sourceName': 'Demo',
     'type': type,
@@ -464,10 +490,43 @@ void main() {
         await tester.tap(find.text('Retry'));
         await tester.pumpAndSettle();
         expect(find.text('Part 0'), findsOneWidget);
-        expect(find.byType(SourceEntryTile).evaluate().length, lessThan(30));
-        await tester.tap(find.text('Part 0'));
+        expect(
+          find.textContaining('Chapters in this edition · 1200'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Chapters 2–106 are unavailable in this edition.'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byTooltip('Find Sources'));
         await tester.pumpAndSettle();
-        expect(find.text('Text 0'), findsOneWidget);
+        expect(find.byType(SourceResultTile), findsOneWidget);
+        await tester.tap(find.text('Choose Chapter'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SourceEntryTile).evaluate().length, lessThan(30));
+        await tester.tap(find.text('Part 1'));
+        await tester.pumpAndSettle();
+        expect(find.text('Text 1'), findsOneWidget);
+        final reader = tester.widget<AddonPageReader>(
+          find.byType(AddonPageReader),
+        );
+        expect(reader.nextChapter, isNull);
+        expect(reader.source!.preload, isNull);
+        await tester.tap(find.text('Part 1'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Chapters 2–106 are unavailable in this edition.'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Part 107'));
+        await tester.pumpAndSettle();
+        expect(find.text('Text 2'), findsOneWidget);
+        expect(
+          tester
+              .widget<AddonPageReader>(find.byType(AddonPageReader))
+              .nextChapter,
+          isNotNull,
+        );
         await tester.pageBack();
         await tester.pumpAndSettle();
         expect(find.text('Continue reading'), findsOneWidget);

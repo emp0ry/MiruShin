@@ -19,6 +19,8 @@ enum ReadingMode {
 
 enum ReaderFit { automatic, width, height, screen, original }
 
+enum ReaderPanelMode { autoHide, pinned, tapOnly }
+
 enum ReaderOption {
   mode(0, 0, 6),
   fit(0, 0, 4),
@@ -46,7 +48,8 @@ enum ReaderOption {
   seconds(12, 3, 120),
   autoNext(0),
   crop(0),
-  pinned(0),
+  // Preserve the local storage key and existing 0/1 choices.
+  pinned(0, 0, 2),
   awake(0),
   taps(1, 0, 2),
   mouse(0, 0, 2),
@@ -64,6 +67,8 @@ class ReaderPreferences {
   void operator []=(ReaderOption key, int value) =>
       _values[key] = value.clamp(key.min, key.max);
   bool has(ReaderOption key) => this[key] != 0;
+  ReaderPanelMode get panelMode =>
+      ReaderPanelMode.values[this[ReaderOption.pinned]];
   void reset() => _values.clear();
   void apply(Map data, {bool portable = false}) {
     for (final k in ReaderOption.values) {
@@ -143,9 +148,11 @@ class ReaderChapter {
     this.group = '',
     this.translation = '',
     this.downloaded = false,
+    this.gapBefore,
   }) : id = readerId(sourceKey);
   final String id, title, group, translation;
   final bool downloaded;
+  final String? gapBefore;
 }
 
 class ReaderSourceAdapter {

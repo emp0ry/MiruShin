@@ -59,7 +59,9 @@ class NovelLayout {
     );
     final pad = math.min(view.height / 8, math.max(16.0, margin));
     pageHeight = view.height - 2 * pad;
-    height = !prefs.has(ReaderOption.pinned) && !prefs.has(ReaderOption.paged)
+    height =
+        prefs.panelMode != ReaderPanelMode.pinned &&
+            !prefs.has(ReaderOption.paged)
         ? math.max(pad, 66.0)
         : pad;
     var limit = pad + pageHeight;
@@ -172,7 +174,10 @@ class NovelLayout {
     }
     height = math.max(
       view.height,
-      height + (prefs.has(ReaderOption.pinned) ? pad : math.max(90.0, pad)),
+      height +
+          (prefs.panelMode == ReaderPanelMode.pinned
+              ? pad
+              : math.max(90.0, pad)),
     );
     if (prefs.has(ReaderOption.paged)) height = stops.last + view.height;
   }

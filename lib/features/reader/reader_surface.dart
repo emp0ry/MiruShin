@@ -133,9 +133,9 @@ extension _ReadingSurface on _ReaderState {
     final start = pixels + (novel ? layout!.rects.first.top : 0);
     final next = session.at(start, reverse);
     _hasInteraction = true;
-    if (!pinned &&
+    if (autoHide &&
         visible &&
-        !hover &&
+        preview == null &&
         !menu &&
         _focus.hasPrimaryFocus &&
         !auto) {
@@ -272,8 +272,27 @@ extension _ReadingSurface on _ReaderState {
     }
   }
 
+  bool _browserZoom(double scale, Offset? position) {
+    if (!mounted ||
+        !loaded ||
+        menu ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return false;
+    }
+    final box = _surfaceKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return false;
+    final focal = position == null
+        ? box.size.center(Offset.zero)
+        : box.globalToLocal(position);
+    if (!box.size.contains(focal)) return false;
+    _zoom(session.zoom * scale, focal: focal);
+    return true;
+  }
+
   void _zoom(double value, {Offset? focal}) {
-    if (!image) return;
+    if (!image || !value.isFinite) return;
+    turnTimer?.cancel();
+    _pause();
     value = value.clamp(1, 5);
     if (value == session.zoom) return;
     if (session.rects.isEmpty || session.rects[index].isEmpty) return;
@@ -297,7 +316,8 @@ extension _ReadingSurface on _ReaderState {
     if (r.isEmpty) return;
     // Work from the actual page origin. The saved anchor clamps negative
     // margins and would otherwise shift the focal point on centered artwork.
-    final factor = 1 - session.zoom / value;
+    // Several scale events may arrive before the next layout.
+    final factor = 1 - _layoutZoom / value;
     final x = reverse
         ? r.right - view.right + (view.width - f.dx) * factor
         : view.left - r.left + f.dx * factor;
@@ -347,6 +367,7 @@ extension _ReadingSurface on _ReaderState {
           ..shown = List.generate(widget.count, (i) => i);
       } else {
         session.layoutImages(view, rtl);
+        _layoutZoom = session.zoom;
       }
       _restore(restore ?? ReaderPosition(index));
     }
@@ -354,7 +375,13 @@ extension _ReadingSurface on _ReaderState {
 
   Widget _surface(BuildContext context) => LayoutBuilder(
     builder: (context, c) {
-      if (!image && !novel) return _legacy();
+      if (!image && !novel) {
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggle,
+          child: _legacy(),
+        );
+      }
       if (c.maxHeight < 1 || c.maxWidth < 1) return const SizedBox.shrink();
       _layout(context, c.biggest);
       final s = session;
@@ -456,11 +483,13 @@ extension _ReadingSurface on _ReaderState {
           );
         }
       }
-      final frozen = paged || _pointers.length > 1;
+      final frozen = paged || pinch > 0;
       page = SingleChildScrollView(
         controller: cross,
         scrollDirection: horizontal ? Axis.vertical : Axis.horizontal,
-        physics: const ClampingScrollPhysics(),
+        physics: frozen
+            ? const NeverScrollableScrollPhysics()
+            : const ClampingScrollPhysics(),
         child: page,
       );
       page = SingleChildScrollView(
@@ -608,6 +637,7 @@ extension _ReadingSurface on _ReaderState {
         padding: const EdgeInsets.all(24),
         child: SelectableText(
           utf8.decode(s.requireData),
+          onTap: _toggle,
           style: TextStyle(color: ink, fontSize: 19, height: 1.65),
         ),
       );
@@ -719,18 +749,36 @@ extension _ReadingSurface on _ReaderState {
         }
       }
       _pointers[e.pointer] = e.localPosition;
-      if (_pointers.length == 2) {
-        pinch = (_pointers.values.first - _pointers.values.last).distance;
+      if (image && _pointers.length == 2) {
+        _tap = null;
         initialScale = session.zoom;
+        _rebuild(() {
+          pinch = math.max(
+            1,
+            (_pointers.values.first - _pointers.values.last).distance,
+          );
+        });
       }
     }
 
     void end(PointerEvent e) {
       _pointers.remove(e.pointer);
-      if (pinch > 0 && _pointers.length < 2) _rebuild(() => pinch = 0);
+      // Keep page turns suspended until the last finger is lifted.
+      if (pinch > 0 && _pointers.isEmpty) _rebuild(() => pinch = 0);
     }
 
     return Listener(
+      key: _surfaceKey,
+      onPointerPanZoomStart: (_) {
+        _trackpadStart = session.zoom;
+        _trackpadZooming = false;
+      },
+      onPointerPanZoomUpdate: (e) {
+        // Native trackpads report cumulative scale, including 1 for plain pans.
+        if (e.scale == 1 && !_trackpadZooming) return;
+        _trackpadZooming = true;
+        _zoom(_trackpadStart * e.scale, focal: e.localPosition);
+      },
       onPointerDown: down,
       onPointerCancel: end,
       onPointerUp: end,
@@ -753,6 +801,11 @@ extension _ReadingSurface on _ReaderState {
         }
       },
       onPointerSignal: (e) {
+        if (e is PointerScaleEvent) {
+          // Browser pinch signals are relative to the preceding event.
+          _zoom(session.zoom * e.scale, focal: e.localPosition);
+          return;
+        }
         if (e is! PointerScrollEvent) return;
         _pause();
         final dy = e.scrollDelta.dy;
@@ -770,19 +823,21 @@ extension _ReadingSurface on _ReaderState {
       },
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onTapUp: (d) => _tapAction(d.localPosition),
-        onDoubleTapDown: image
+        onTapUp: pinch > 0 ? null : (d) => _tapAction(d.localPosition),
+        onDoubleTapDown: image && pinch == 0
             ? (d) => _zoom(session.zoom > 1 ? 1 : 2, focal: d.localPosition)
             : null,
-        onDoubleTap: image ? () {} : null,
-        onHorizontalDragEnd: !horizontal && session.zoom == 1
+        onDoubleTap: image && pinch == 0 ? () {} : null,
+        onHorizontalDragEnd: pinch == 0 && !horizontal && session.zoom == 1
             ? (e) {
                 final v = e.primaryVelocity ?? 0;
                 if (v.abs() >= 100) _step((v < 0 ? 1 : -1) * (rtl ? -1 : 1));
               }
             : null,
         onVerticalDragEnd:
-            (paged || session.mode == ReadingMode.verticalPage && maximum == 0)
+            pinch == 0 &&
+                (paged ||
+                    session.mode == ReadingMode.verticalPage && maximum == 0)
             ? (e) {
                 final v = e.primaryVelocity ?? 0;
                 if (v.abs() >= 100) _step(v < 0 ? 1 : -1);

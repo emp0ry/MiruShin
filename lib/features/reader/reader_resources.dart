@@ -365,6 +365,9 @@ class ReaderImage extends StatelessWidget {
           target,
           maxHeight: fallback ? 8192 : 4096,
         ),
+        // The request and tile keys keep the page identity stable. Keep its
+        // last frame visible while decoding a sharper size during a pinch.
+        gaplessPlayback: true,
         fit: BoxFit.fill,
         width: double.infinity,
         height: double.infinity,
