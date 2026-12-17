@@ -326,8 +326,13 @@ class _LibraryAddonReadingSourcesPageState
       }, priority),
       hint,
     );
-    final legacy = ref.watch(soraAddonsProvider);
-    final access = ref.watch(legacyAddonAccessProvider).value;
+    final consent = ref.watch(legacyAddonAccessProvider);
+    final access = consent.value;
+    // Extended readers do not depend on the Legacy Sora store.
+    final legacy = access != null && access.addonIds.any(access.allows)
+        ? ref.watch(soraAddonsProvider)
+        : const SoraAddonsState(loading: false);
+    final loading = installed.isLoading || consent.isLoading || legacy.loading;
     final readers = orderAddonEntries({
       for (final addon in legacy.enabledOrdered)
         if (access?.allows(addon.id) == true &&
@@ -380,10 +385,8 @@ class _LibraryAddonReadingSourcesPageState
                   : ListView(
                       padding: EdgeInsets.zero,
                       children: [
-                        if (installed.isLoading || legacy.loading)
-                          const LinearProgressIndicator(),
-                        if (!installed.isLoading &&
-                            !legacy.loading &&
+                        if (loading) const LinearProgressIndicator(),
+                        if (!loading &&
                             ((sources.isEmpty && readers.isEmpty) ||
                                 !isReadingMedia(item)))
                           ListTile(
