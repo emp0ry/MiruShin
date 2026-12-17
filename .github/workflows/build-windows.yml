@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
@@ -33,19 +33,9 @@ jobs:
         shell: bash
         run: bash .github/scripts/ensure-windows-unzip.sh
 
-      - name: Setup Flutter (stable)
-        uses: subosito/flutter-action@v2
+      - uses: ./.github/actions/setup-flutter
         with:
-          channel: stable
-          flutter-version: "3.41.6"
-          cache: false
-
-      - name: Select isolated package cache
-        shell: bash
-        run: echo "PUB_CACHE=$RUNNER_TEMP/qa-pub-cache" >> "$GITHUB_ENV"
-
-      - name: Flutter pub get
-        run: flutter pub get --enforce-lockfile
+          cache-policy: ${{ inputs.private_qa && 'off' || 'read-write' }}
 
       - name: Generate public build configuration
         uses: ./.github/actions/generate-env

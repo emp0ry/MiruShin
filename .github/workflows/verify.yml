@@ -2,27 +2,39 @@ name: Verify MiruShin
 
 on:
   workflow_call:
+  workflow_dispatch:
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  flutter:
+  checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/install-gitleaks
       - run: bash tool/security/scan-secrets.sh tree
       - run: python3 -m unittest discover -s tool/security
       - run: node --test tool/tests/*.test.mjs
-      - uses: subosito/flutter-action@v2
+
+  flutter:
+    runs-on: ubuntu-latest
+    strategy:
+      # Run analysis and all test files concurrently. No partial success can
+      # unblock publish.yml, even if another group has already failed.
+      fail-fast: false
+      matrix:
+        task: ['analyze', '0', '1', '2']
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          # Match the Dart SDK that resolved the committed pubspec.lock.
-          flutter-version: '3.41.6'
-          channel: stable
-          cache: false
-      - run: flutter pub get --enforce-lockfile
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+        with:
+          cache-policy: ${{ matrix.task == 'analyze' && 'read-write' || 'read' }}
       - name: Generate test settings
         shell: bash
         run: |
@@ -30,8 +42,13 @@ jobs:
           dart run build_runner build
       - name: Precache locked Linux SQLite library
         run: dart --disable-dart-dev tool/precache_sqlite_assets.dart libsqlite3.x64.linux.so
-      - run: flutter analyze --no-pub
+      - if: matrix.task == 'analyze'
+        run: flutter analyze --no-pub
       - name: Run Flutter tests with the bundled QuickJS bridge
+        if: matrix.task != 'analyze'
+        env:
+          SHARD: ${{ matrix.task }}
+          JOBS: ${{ strategy.job-total }}
         shell: bash
         run: |
           set -euo pipefail
@@ -51,7 +68,8 @@ jobs:
           PYTHON
           )"
           export LD_LIBRARY_PATH="$bridge_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          flutter test --no-pub --reporter expanded
+          # One matrix entry runs the analyzer.
+          python3 tool/ci/flutter_tests.py "$SHARD" "$((JOBS - 1))"
 
   workers:
     runs-on: ubuntu-latest
@@ -62,8 +80,10 @@ jobs:
       run:
         working-directory: ${{ matrix.package }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           cache: npm

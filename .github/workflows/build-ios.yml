@@ -17,19 +17,11 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
 
-      - name: Setup Flutter (stable)
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: "3.41.6"
-          cache: false
-
-      - name: Flutter pub get
-        run: flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/setup-flutter
 
       - name: Generate public build configuration
         uses: ./.github/actions/generate-env

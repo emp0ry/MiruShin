@@ -1,0 +1,93 @@
+name: Set up locked Flutter dependencies
+description: Restore clean SDK and pub.dev packages before any configuration, patching or signing.
+inputs:
+  cache-policy:
+    description: Use read-write for a cache producer, read for consumers or off for isolated QA.
+    required: false
+    default: read-write
+runs:
+  using: composite
+  steps:
+    - name: Select toolchain and cache scope
+      id: config
+      shell: bash
+      env:
+        LOCK_HASH: ${{ hashFiles('pubspec.lock') }}
+        SHARE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.cache-policy != 'off' }}
+      run: |
+        set -eu
+        test -n "$LOCK_HASH"
+        version=3.41.6
+        scope="mirushin-v1-$RUNNER_OS-$RUNNER_ARCH-$version"
+        {
+          echo "version=$version"
+          echo "share=$SHARE"
+          echo "sdk=$scope-sdk"
+          echo "pub=$scope-pub-$LOCK_HASH"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Restore Flutter SDK
+      if: steps.config.outputs.share == 'true'
+      id: sdk
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        key: ${{ steps.config.outputs.sdk }}
+        path: ${{ runner.temp }}/ms-sdk
+
+    - name: Restore locked public packages
+      if: steps.config.outputs.share == 'true'
+      id: pub
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        key: ${{ steps.config.outputs.pub }}
+        path: |
+          ${{ runner.temp }}/ms-pub/hosted/pub.dev
+          ${{ runner.temp }}/ms-pub/hosted-hashes/pub.dev
+
+    # A miss can include a prefix match or a partially extracted download.
+    # These paths belong exclusively to this action on the current runner.
+    - name: Use only exact cache hits
+      shell: bash
+      env:
+        SDK_HIT: ${{ steps.sdk.outputs.cache-hit }}
+        PUB_HIT: ${{ steps.pub.outputs.cache-hit }}
+      run: |
+        set -eu
+        if [[ "$SDK_HIT" != true ]]; then rm -rf -- "${RUNNER_TEMP:?}/ms-sdk"; fi
+        if [[ "$PUB_HIT" != true ]]; then rm -rf -- "${RUNNER_TEMP:?}/ms-pub"; fi
+
+    - name: Set up Flutter stable
+      uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+      with:
+        flutter-version: ${{ steps.config.outputs.version }}
+        channel: stable
+        cache-path: ${{ runner.temp }}/ms-sdk
+        pub-cache-path: ${{ runner.temp }}/ms-pub
+        # Never snapshot the SDK or pub cache at the end of a build.
+        cache: false
+        pub-cache: false
+
+    - name: Check pinned Flutter revision and resolve locked packages
+      shell: bash
+      run: |
+        set -eu
+        test "$(git -C "$FLUTTER_ROOT" rev-parse HEAD)" = db50e20168db8fee486b9abf32fc912de3bc5b6a
+        flutter pub get --enforce-lockfile
+
+    # Save immediately. Later steps modify hosted plugins, generate .env and
+    # write platform credentials. No workspace or pub credentials are cached.
+    - name: Save clean Flutter SDK
+      if: steps.config.outputs.share == 'true' && inputs.cache-policy == 'read-write' && steps.sdk.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        key: ${{ steps.config.outputs.sdk }}
+        path: ${{ runner.temp }}/ms-sdk
+
+    - name: Save clean public packages
+      if: steps.config.outputs.share == 'true' && inputs.cache-policy == 'read-write' && steps.pub.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        key: ${{ steps.config.outputs.pub }}
+        path: |
+          ${{ runner.temp }}/ms-pub/hosted/pub.dev
+          ${{ runner.temp }}/ms-pub/hosted-hashes/pub.dev

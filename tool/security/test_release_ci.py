@@ -1,0 +1,69 @@
+"""Invariants shared by the release checks and platform builds."""
+
+import ast
+import importlib.util
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / '.github/workflows'
+SETUP = ROOT / '.github/actions/setup-flutter/action.yml'
+spec = importlib.util.spec_from_file_location("flutter_tests", ROOT / "tool/ci/flutter_tests.py")
+flutter_tests = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(flutter_tests)
+
+
+class ReleaseChecksTest(unittest.TestCase):
+    def test_every_flutter_suite_runs_once(self):
+        workflow = (WORKFLOWS / 'verify.yml').read_text()
+        matrix = re.search(r"^        task: (\[.*\])$", workflow, re.M).group(1)
+        tasks = ast.literal_eval(matrix)
+        self.assertEqual(tasks.count('analyze'), 1)
+        self.assertIn('fail-fast: false', workflow)
+        self.assertIn("if: matrix.task == 'analyze'\n        run: flutter analyze --no-pub", workflow)
+        self.assertIn("if: matrix.task != 'analyze'", workflow)
+        self.assertIn('JOBS: ${{ strategy.job-total }}', workflow)
+        self.assertIn('python3 tool/ci/flutter_tests.py "$SHARD" "$((JOBS - 1))"', workflow)
+        tasks.remove('analyze')
+        self.assertEqual(sorted(map(int, tasks)), list(range(len(tasks))))
+        root = ROOT / 'test'
+        groups = [flutter_tests.shard(root, int(i), len(tasks)) for i in tasks]
+        self.assertCountEqual(
+            [file for files in groups for file in files],
+            [f for f in root.rglob('*_test.dart') if f.is_file()],
+        )
+        for index in [-1, len(tasks)]:
+            with self.assertRaises(ValueError):
+                flutter_tests.shard(root, index, len(tasks))
+
+    def test_release_cache_is_limited_to_clean_toolchain_and_packages(self):
+        action = SETUP.read_text()
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'", action)
+        self.assertIn("hashFiles('pubspec.lock')", action)
+        self.assertIn('$RUNNER_OS-$RUNNER_ARCH-$version', action)
+        self.assertIn('flutter pub get --enforce-lockfile', action)
+        self.assertNotIn('restore-keys:', action)
+        self.assertNotIn('secrets.', action)
+        for use in re.findall(r'uses: (\S+)', action):
+            self.assertRegex(use, r'@[0-9a-f]{40}$')
+        for step in action.split('    - name: ')[1:]:
+            if 'uses: actions/cache/' not in step:
+                continue
+            self.assertIn("steps.config.outputs.share == 'true'", step)
+            if 'actions/cache/save@' in step:
+                self.assertIn("inputs.cache-policy == 'read-write'", step)
+            paths = step.split('path: ', 1)[1].splitlines()
+            paths = [p.strip() for p in paths if p.strip() and not p.strip().startswith(('|', '#'))]
+            self.assertIn(paths, [
+                ['${{ runner.temp }}/ms-sdk'],
+                ['${{ runner.temp }}/ms-pub/hosted/pub.dev', '${{ runner.temp }}/ms-pub/hosted-hashes/pub.dev'],
+            ])
+        for workflow in WORKFLOWS.glob('build-*.yml'):
+            source = workflow.read_text()
+            if './.github/actions/generate-env' in source:
+                self.assertLess(source.index('./.github/actions/setup-flutter'),
+                                source.index('./.github/actions/generate-env'), workflow.name)
+                if 'inputs.private_qa' in source:
+                    self.assertIn("inputs.private_qa && 'off'", source)
