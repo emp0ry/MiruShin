@@ -120,6 +120,7 @@
   "This module could not run in Sora Web.": "このモジュールを Sora Web で実行できませんでした。",
   "Use the final HTTPS link without redirects.": "リダイレクトのない最終 HTTPS リンクを入力してください。",
   "The source returned an unsupported document type.": "配信元から非対応の形式が返されました。",
+  "Your Worker reached its browser limit. Wait a moment or choose another source.": "Worker のブラウザ利用上限に達しました。しばらく待つか、別の配信元を選んでください。",
   "The source returned HTTP 520 to your Worker. Try again later.": "配信元が Worker に HTTP 520 を返しました。後でもう一度お試しください。",
   "The Worker could not read the source.": "Worker が配信元を読み取れませんでした。",
   "Could not reach your Worker. Check the address and deployment.": "Worker に接続できません。アドレスとデプロイ状態を確認してください。",

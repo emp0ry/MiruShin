@@ -16,6 +16,13 @@
   // Offers and tab grants stay in memory. Only an explicit "always" choice is saved.
   const offers = new Map(), approvals = new Map();
   const episodeMedia = new Map();
+  // Reuse only the last Worker-rendered title, never a search or a form.
+  // A rapid episode selection should not need a second browser navigation.
+  let renderedTitle;
+  function forgetTitle() {
+    clearTimeout(renderedTitle?.timer);
+    renderedTitle=undefined;
+  }
   const missingHosts = new Set();
   const failure = code => { throw new Error(code); };
   function endpoint(input) {
@@ -158,23 +165,44 @@
   // Some addons return media in the episode list and perform no further
   // fetch when a user selects an episode. Retain exact URLs from the paired
   // Worker's JSON only, never from the addon's opaque episode payload.
-  function collectEpisodeMedia(urls,body,source) {
+  function collectEpisodeMedia(playlist,body,source) {
+    const {urls}=playlist;
+    // A long series can have two files per episode. Bound both the number
+    // of entries and their combined size across all documents of this job.
+    const full=()=>urls.size>=4096 || playlist.remaining<=0;
+    function add(value) {
+      if (full() || value.length>playlist.remaining || urls.has(value)) return;
+      playlist.remaining-=value.length;
+      urls.add(value);
+    }
     if (!/^\s*[\[{]/.test(body)) return;
     let doc;
     try {doc=JSON.parse(body);} catch {return;}
     let left=40000;
     function record(raw) {
-      if (raw.length>4096 || urls.size>=512) return;
+      if (raw.length>4096 || full()) return;
       try {
         const url=new URL(raw,source);
         if (url.href.length<=4096 && /\.(?:m3u8|mp4|webm)$/i.test(url.pathname) &&
-            checkedUrl(url.href,[url.hostname])===url.href) urls.add(url.href);
+            checkedUrl(url.href,[url.hostname])===url.href) add(url.href);
       } catch { /* Ignore unrelated fields. */ }
     }
+    // Legacy playlists can advertise ordinary MP4 files over HTTP. Keep
+    // the *original* for exact matching only. No insecure request is made.
+    function recordLegacyFile(raw) {
+      if (raw.length>4095) return;
+      try {
+        const secure='https:'+raw.slice(5);
+        const url=new URL(secure);
+        if (/\.mp4$/i.test(url.pathname) &&
+            checkedUrl(secure,[url.hostname])===secure) add(raw);
+      } catch { /* Ignore non-public or malformed URLs. */ }
+    }
     function visit(node,depth,field) {
-      if (--left<0 || depth>16 || urls.size>=512) return;
+      if (--left<0 || depth>16 || full()) return;
       if (typeof node==='string') {
         if (node.startsWith('https://')) record(node);
+        else if (node.startsWith('http://')) recordLegacyFile(node);
         // A playlist file field can bundle several labelled, relative paths.
         else if (field==='file' && node.length<=16384 && node.startsWith('[')) {
           for (const part of node.split(',',16)) {
@@ -184,7 +212,7 @@
         }
       } else if (node && typeof node==='object') {
         for (const key in node) {
-          if (left<=0 || urls.size>=512) break;
+          if (left<=0 || full()) break;
           if (Object.hasOwn(node,key)) visit(node[key],depth+1,key);
         }
       }
@@ -230,6 +258,7 @@
     const originals=new Map();
     if (known) {
       for (const raw of known) {
+        if (raw.startsWith('http://')) continue;
         const path=raw.split('?',1)[0];
         if (!originals.has(path)) originals.set(path,[]);
         originals.get(path).push(raw);
@@ -254,7 +283,13 @@
             restored=true;
           }
         }
-        if (known?.has(value) && stream.media.size<128) stream.media.add(value);
+        if (known?.has(value) && stream.media.size<128) {
+          if (value.startsWith('http://')) {
+            value=item[key]='https:'+value.slice(5);
+            restored=true;
+          }
+          stream.media.add(value);
+        }
         if (!stream.links.size ||
             !/^https:\/\/[!-~]+\.m3u8$/.test(value) || value.includes('?')) continue;
         try {
@@ -270,14 +305,23 @@
     }
     return restored && typeof input==='string' ? JSON.stringify(result) : input;
   }
-  async function request(conf, url, signal, method='GET', payload, moduleRequest=false, stream) {
+  async function request(conf, url, signal, method='GET', payload, moduleRequest=false, stream, page) {
     if (method!=='GET' && method!=='POST') failure('method');
     if (method==='POST' && (typeof payload!=='string'||!payload||payload.length>4096)) failure('limit');
     const destination=url===null ? null : await checkedTarget(conf,url,signal);
+    const saved=renderedTitle;
+    if (method==='GET' && page && saved && saved.url===destination &&
+        saved.expires>Date.now() && saved.id===page.cmd.id && saved.script===page.cmd.script &&
+        saved.origin===conf.origin && saved.key===conf.key) {
+      page.url=destination;
+      return {body:saved.body,status:200};
+    }
+    const title=method==='POST' && page?.url && new URL(page.url).origin===new URL(destination).origin
+      ?page.url:undefined;
     const address = conf.origin+'/v1/sora';
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
     const body = JSON.stringify({time:Date.now(),nonce,...(url===null ? {action:'ping'} :
-      {action:method==='POST'?'post':'get',url:destination,...(method==='POST'?{body:payload}:{})})});
+      {action:method==='POST'?'post':'get',url:destination,...(method==='POST'?{body:payload,title}:{})})});
     if (enc.encode(body).byteLength>8192) failure('limit');
     const signature = await sign(conf.key,address+'\n'+body);
     const response = await fetch(address,{
@@ -312,6 +356,7 @@
           (data.status===404 || (data.status>=500 && data.status<600))) {
         return {body:'',status:data.status};
       }
+      if (title && data?.error==='browserLimit') page.form=destination;
       if (method==='POST' && data?.error==='format') failure('update');
       failure(data?.error || 'network');
     }
@@ -321,6 +366,17 @@
       return data.hosts;
     }
     if(typeof data.body!=='string'||data.body.length>2097152) failure('response');
+    if (page && data.status===200 && !signal.aborted) {
+      if (method==='GET' && data.rendered==='title') {
+        page.url=destination;
+        forgetTitle();
+        const ttl=90000;
+        renderedTitle={id:page.cmd.id,script:page.cmd.script,origin:conf.origin,key:conf.key,
+          url:destination,body:data.body,expires:Date.now()+ttl,timer:setTimeout(forgetTitle,ttl)};
+      } else if (title && data.rendered==='form') {
+        page.form=destination;
+      }
+    }
     if (stream && data.status===200) {
       const player=method==='POST' && data.player===true;
       if (method==='GET' || player) {
@@ -355,6 +411,7 @@
       if ((!id || job.id===id) && (!searchOnly || job.search)) job.stop('cancel');
     }
     if(!searchOnly) {
+      if(!id || renderedTitle?.id===id) forgetTitle();
       if(id) {offers.delete(id);approvals.delete(id);forgetEpisodes(id);}
       else {
         offers.clear();
@@ -408,7 +465,9 @@
         active.set(worker,{stop,id:cmd.id,search:cmd.action==='search',timer});
         worker.onerror=()=>stop('sandbox');
         const stream=cmd.action==='streams'?{id:cmd.id,cmd,media:new Set(),links:new Set()}:null;
-        const episodes=cmd.action==='episodes' && cmd.id ? new Set():null;
+        const episodes=cmd.action==='episodes' && cmd.id
+          ? {urls:new Set(),remaining:2*1024*1024}:null;
+        const page=cmd.id && ['details','episodes','streams'].includes(cmd.action)?{cmd}:null;
         const deniedPosts=new Set();
         let pendingError;
         const reportFailure=()=>{
@@ -420,7 +479,7 @@
           if (abort.signal.aborted) return;
           if (data.type==='done') {
             if (pendingError && emptyStreams(data.value)) return reportFailure();
-            if (episodes) rememberEpisodes(cmd.id,episodes);
+            if (episodes) rememberEpisodes(cmd.id,episodes.urls);
             if (lastFailure && emptyStreams(data.value)) return stop(lastFailure===520?'upstream520':'upstream');
             const value=confirmPlayerMedia(stream,data.value);
             return resolve({value,media:stream?.media.size?[...stream.media]:undefined});
@@ -429,6 +488,12 @@
           if (data.type==='error' && lastFailure===520 && data.code!=='method') return stop('upstream520');
           if (data.type==='error') return stop(data.code==='method'?'method':'module');
           if (data.type!=='get' || busy || typeof data.url!=='string') return stop('module');
+          // A rendered lookup consumes a Browser Run request. Don't spend
+          // the account quota on extra voices during the same resolution.
+          if (data.method==='POST' && page?.form===data.url) {
+            worker.postMessage({body:'',status:429});
+            return;
+          }
           if (data.method==='POST' && deniedPosts.has(data.url)) {
             worker.postMessage({body:'',status:403});
             return;
@@ -442,7 +507,7 @@
           }
           busy=true;
           try {
-            const result=await request(conf,data.url,abort.signal,data.method,data.body,true,stream);
+            const result=await request(conf,data.url,abort.signal,data.method,data.body,true,stream,page);
             if (episodes && result.status===200) collectEpisodeMedia(episodes,result.body,data.url);
             if (!playerUrl && stream && result.player===true) {
               playerUrl=data.url;
@@ -457,7 +522,7 @@
             // never grants access, nor triggers an automatic direct fetch.
             if (abort.signal.aborted) return;
             if (e.message==='host' && e.host && missingHosts.size<16) missingHosts.add(e.host);
-            if (!stream || !['upstream403','direct','host','post','redirect','type','upstream'].includes(e.message)) {
+            if (!stream || !['upstream403','direct','host','post','redirect','type','upstream','browserLimit'].includes(e.message)) {
               return reject(e);
             }
             if (!pendingError || (e.directHost && !pendingError.directHost)) pendingError=e;
@@ -478,7 +543,7 @@
     }
   }
   const errors = new Set(['endpoint','storage','host','pairing','clock','setup','offline','cancel','limit',
-    'network','direct','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
+    'network','direct','browserLimit','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
     cancel(id,searchOnly=false) {
       cancel(id,searchOnly);
