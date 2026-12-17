@@ -1,6 +1,6 @@
 {
-  "commit": "33eb12a2ab247d452a2beb33a5b6961c46bb7d9e",
-  "version": "3.2.2+165",
+  "commit": "775e01b2c882917211bd76013a5bdd94829bf643",
+  "version": "3.2.2+166",
   "files": {
     "airing-client.js": "fcf6b33c38625ca5aeaa0700fac2b61824bf09522e7be329b4ff1199870b8e34",
     "airing-store.js": "301ac968b2b1b6f8b23062c59fc268b3bccbe20545b23c7493244bceaf80cac7",
@@ -69,7 +69,7 @@
     "id-callback.html": "4e031e67a1683483f4326c847347417b93b2b0c8117a567adc065dedfe0724ed",
     "id-callback.js": "5a08a758c90a218b0407e9cfd20fe5df07f91337d2dc384f7f805ff35f167b5e",
     "index.html": "a2f0e316dd0c8f46f7707d604561ee77a93670855a824b386076dc5c5b9f25c6",
-    "main.dart.js": "2f733ee895ab39781b9133207a20986a322cdfa9954093221880624d600e08ba",
+    "main.dart.js": "9b66627778442a6599ab900c31330fc98eefb8a77ca233d5b7d1370d8611d149",
     "manifest.json": "65a3f26cf3b4ec8aa0b7fdc901b9fb8bfe27cbe3abdd00bd297c391ce72b637c",
     "player.js": "6c91b91c325118109913453a04a98e4f4655234d1e3ae575792cd5930bd0f165",
     "sora/LICENSE.txt": "446a69ae534aa8612d8b16d3bfc670c5a5050597dca3ce9820441a60d5d04fbb",
@@ -90,6 +90,6 @@
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "0888867427a3ce367fb2f145011d698c1bd857da8c5f16e7a4ccb801b06f722d",
     "sqlite3.wasm": "c41558c74d0ad954c2ece9d8c40ae9c3f247b4ae1c022eeb9899de44b37b9a39",
-    "version.json": "c8ecba4144dbf14450029a7e228884c8f80338e04dc759f8a6b66047e5422304"
+    "version.json": "d5d52382944751a1a517536073407813dfefaa905d1a98c887c5f253bb750f14"
   }
 }
