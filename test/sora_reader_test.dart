@@ -6,20 +6,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/core/content/distribution_profile.dart';
 import 'package:mirushin/features/addons/application/addon_capabilities.dart';
 import 'package:mirushin/features/addons/application/legacy_addon_access.dart';
 import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
+import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/addons/data/sora_addon_store.dart';
 import 'package:mirushin/features/addons/data/sora_js_runtime.dart';
 import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/domain/sora_parsers.dart';
 import 'package:mirushin/features/addons/domain/sora_reader.dart';
+import 'package:mirushin/features/addons/presentation/addon_catalog_shelf.dart';
 import 'package:mirushin/features/addons/presentation/addon_page_reader.dart';
 import 'package:mirushin/features/addons/presentation/sora_reader_page.dart';
+import 'package:mirushin/features/addons/presentation/source_selection_widgets.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/settings/application/mirushin_backup_service.dart';
+import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Strings extends LocalizationsDelegate<AppLocalizations> {
@@ -75,6 +82,55 @@ class _ReaderRuntime extends SoraJsRuntime {
       : [
           for (final i in ['one', 'two']) {'href': i, 'title': 'Chapter $i'},
         ];
+}
+
+class _NoNetwork extends UniversalAddons {
+  @override
+  Future<List<NetworkAddon>> build() async => [];
+}
+
+class _Catalog extends _ReaderRuntime {
+  final searches = <String>[];
+  int attempts = 0;
+  @override
+  Future<List<SoraSearchResult>> searchResults({
+    required SoraInstalledAddon addon,
+    required String keyword,
+    required String languageCode,
+    required List<SoraTitleVariant> titleVariants,
+    bool Function()? shouldCancel,
+  }) async {
+    searches.add(keyword);
+    return parseSoraSearchResults(
+      payload: [
+        {'title': 'Filtered', 'classification': 'adult', 'href': 'blocked'},
+        {
+          'title': 'Edition',
+          'href': 'book',
+          'aliases': [keyword],
+          'subtitle': '2020',
+        },
+      ],
+      addonId: addon.id,
+      addonName: 'Demo',
+      languageCode: languageCode,
+      query: keyword,
+      titleVariants: titleVariants,
+    );
+  }
+
+  @override
+  Future<Object?> readResource(
+    SoraInstalledAddon addon,
+    String href, {
+    required bool pages,
+  }) async {
+    if (pages) return super.readResource(addon, href, pages: true);
+    if (++attempts == 1) return [];
+    return [
+      for (int i = 0; i < 1200; i++) {'number': i, 'id': i, 'name': 'Part $i'},
+    ];
+  }
 }
 
 void main() {
@@ -277,6 +333,137 @@ void main() {
       );
     },
   );
+  test(
+    'valid numeric IDs survive and invalid lists are not reported as empty',
+    () {
+      expect(
+        soraChapters([
+          {'id': 0},
+          {'id': 0, 'number': 0},
+        ], policy).single.href,
+        '0',
+      );
+      for (final entry in [
+        {'id': 'a'},
+        {'id': 'b', 'classification': 'adult', 'number': 1},
+      ]) {
+        expect(
+          () => soraChapters([entry], policy),
+          throwsA(isA<SoraAddonException>()),
+        );
+      }
+    },
+  );
+
+  for (final width in [360.0, 1100.0]) {
+    testWidgets(
+      'reading uses the Watch picker at ${width}px and recovers from empty chapters',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 800);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        SharedPreferences.setMockInitialValues({
+          'legacyAddons.enabled.v1': true,
+          'legacyAddons.acknowledgedIds.v1': <String>['book'],
+          'sora.sourceLanguages': <String>['ru', 'en'],
+        });
+        final addon = SoraInstalledAddon.fromJson({
+          'id': 'book',
+          'enabled': true,
+          'manifest': manifest('manga').toJson(),
+        });
+        final catalog = _Catalog();
+        const item = MediaItem(
+          id: 'anilist:manga:77',
+          title: 'Paper Moon',
+          originalTitle: 'Paper Moon',
+          aliases: ['Бумажная луна'],
+          overview: '',
+          type: MediaType.manga,
+          year: 2022,
+          posterUrl: '',
+          backdropUrl: '',
+          rating: 8,
+          genres: [],
+          sourceProvider: 'AniList Manga',
+          statusLabel: 'FINISHED',
+          externalIds: {
+            'anilist': '77',
+            'anilist_type': 'MANGA',
+            'anilist_is_adult': 'false',
+          },
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              universalAddonsProvider.overrideWith(_NoNetwork.new),
+              soraAddonsProvider.overrideWith(() => _Installed(addon)),
+              soraJsRuntimeProvider.overrideWith((_) => catalog),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: const [_Strings()],
+              theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+              home: const LibraryAddonReadingSourcesPage(item: item),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(catalog.searches, ['Бумажная луна']);
+        expect(find.byType(SourceMediaHeader), findsOneWidget);
+        expect(find.byType(SourceSelectionTabs), findsOneWidget);
+        expect(find.text('Search language priority'), findsOneWidget);
+        expect(find.text('Filtered'), findsNothing);
+        expect(find.byType(SourceResultTile), findsOneWidget);
+        expect(
+          tester.widget<SourceResultTile>(find.byType(SourceResultTile)).score,
+          1.0,
+        );
+        await tester.tap(find.byIcon(Icons.manage_search_rounded));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Custom');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        expect(catalog.searches.last, 'Custom');
+        await tester.tap(find.text('Edition'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('This edition'), findsOneWidget);
+        expect(find.text('Choose Chapter'), findsOneWidget);
+        await tester.tap(find.text('Retry'));
+        await tester.pumpAndSettle();
+        expect(find.text('Part 0'), findsOneWidget);
+        expect(find.byType(SourceEntryTile).evaluate().length, lessThan(30));
+        await tester.tap(find.text('Part 0'));
+        await tester.pumpAndSettle();
+        expect(find.text('Text 0'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.text('Continue reading'), findsOneWidget);
+        await tester.tap(find.text('Find Sources'));
+        await tester.pumpAndSettle();
+        expect(catalog.searches.last, 'Custom');
+        expect(
+          tester
+              .widget<SourceResultTile>(find.byType(SourceResultTile))
+              .selected,
+          isTrue,
+        );
+        await tester.tap(find.text('Choose Chapter'));
+        await tester.pumpAndSettle();
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(LibraryAddonReadingSourcesPage)),
+          listen: false,
+        );
+        await container
+            .read(legacyAddonAccessProvider.notifier)
+            .setEnabled(false);
+        await tester.pumpAndSettle();
+        expect(find.byType(SourceChapterTile), findsNothing);
+        expect(find.byType(SourceResultTile), findsNothing);
+      },
+    );
+  }
+
   testWidgets('browse, move between chapters, resume and revoke access', (
     tester,
   ) async {

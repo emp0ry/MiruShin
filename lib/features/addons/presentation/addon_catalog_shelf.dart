@@ -8,24 +8,33 @@ import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/adaptive_page.dart';
+import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
+import '../../settings/application/content_safety_preferences.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_reader_resume.dart';
 import '../application/legacy_addon_access.dart';
 import '../application/sora_addons_provider.dart';
+import '../application/sora_source_providers.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
+import '../domain/sora_models.dart';
+import '../domain/sora_reader.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import 'addon_catalog_page.dart';
 import 'network_source_row.dart';
 import 'sora_reader_page.dart';
+import 'sora_source_widgets.dart';
+import 'source_artwork_stub.dart'
+    if (dart.library.js_interop) 'source_artwork_web.dart'
+    show readerArtworkLayer;
 import 'source_selection_widgets.dart';
 
 typedef AddonCatalogResult = ({
@@ -290,9 +299,24 @@ class LibraryAddonReadingSourcesPage extends ConsumerStatefulWidget {
 class _LibraryAddonReadingSourcesPageState
     extends ConsumerState<LibraryAddonReadingSourcesPage> {
   AddonCatalogResult? _selected;
+  ({SoraInstalledAddon addon, SoraSearchResult match})? _reader;
+  final _expanded = <String>{};
+  final _queries = <String, String>{};
   int _tab = 0;
 
+  @override
+  void didUpdateWidget(LibraryAddonReadingSourcesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.id == widget.item.id) return;
+    _selected = null;
+    _reader = null;
+    _expanded.clear();
+    _queries.clear();
+    _tab = 0;
+  }
+
   void _pick(AddonCatalogResult result) => setState(() {
+    _reader = null;
     _selected = result;
     _tab = 1;
   });
@@ -332,10 +356,15 @@ class _LibraryAddonReadingSourcesPageState
     final legacy = access != null && access.addonIds.any(access.allows)
         ? ref.watch(soraAddonsProvider)
         : const SoraAddonsState(loading: false);
-    final loading = installed.isLoading || consent.isLoading || legacy.loading;
+    final checking =
+        legacy.enabledOrdered.isNotEmpty &&
+        ref.watch(contentSafetyPreferencesProvider).isLoading;
+    final loading =
+        installed.isLoading || consent.isLoading || legacy.loading || checking;
     final readers = orderAddonEntries({
       for (final addon in legacy.enabledOrdered)
-        if (access?.allows(addon.id) == true &&
+        if (!checking &&
+            access?.allows(addon.id) == true &&
             canBrowseSoraReader(addon, content))
           'legacy:${addon.id}': addon,
     }, priority);
@@ -350,30 +379,106 @@ class _LibraryAddonReadingSourcesPageState
               selected.availableFrom(addon) &&
               addon.canRead(selected.media.type),
         );
+    final reader = _reader;
+    final readerAvailable =
+        reader != null &&
+        readers.any(
+          (a) =>
+              a.id == reader.addon.id && a.updatedAt == reader.addon.updatedAt,
+        ) &&
+        validReaderMatch(reader.match, AddonContentPolicy.fromPolicy(content));
+    final hasSelection = selectedAvailable || readerAvailable;
+    final showChapters = hasSelection && _tab == 1;
+    final languages = !showChapters && readers.isNotEmpty
+        ? ref.watch(soraSourceLanguagesProvider)
+        : const <String>[];
+    final rows = orderAddonEntries<Widget>(
+      {
+        for (final addon in sources)
+          'network:${addon.key}': NetworkSourceRow(
+            key: ValueKey((addon.key, addon.url, item.id)),
+            addon: addon,
+            item: item,
+            selected: selected?.addon.key == addon.key,
+            selectedId: selected?.media.id,
+            onPick: (match) {
+              if (match != null) _pick(match);
+            },
+            onBrowse: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => AddonCatalogPage(
+                  addon: addon,
+                  libraryManga: item,
+                  readingOnly: true,
+                ),
+              ),
+            ),
+          ),
+        if (languages.isNotEmpty)
+          for (final addon in readers)
+            'legacy:${addon.id}': SoraAddonSearchRow(
+              key: ValueKey((addon.id, addon.updatedAt, item.id)),
+              addon: addon,
+              request: SoraSourceSearchRequest(
+                media: item,
+                languageCodes: languages,
+                addonId: addon.id,
+                customQuery: _queries[addon.id],
+              ),
+              showMore: _expanded.contains(addon.id),
+              selectedHref: readerAvailable && reader.addon.id == addon.id
+                  ? reader.match.href
+                  : null,
+              onToggleMore: () => setState(() {
+                if (!_expanded.remove(addon.id)) _expanded.add(addon.id);
+              }),
+              onCustomSearch: (query) => setState(() {
+                _queries[addon.id] = query;
+                _expanded.remove(addon.id);
+              }),
+              onResultTapped: (result) => setState(() {
+                _selected = null;
+                _reader = (addon: addon, match: result);
+                _tab = 1;
+              }),
+            ),
+      },
+      [
+        if (hint != null &&
+            sources.where((a) => a.sourceHint == hint).length == 1)
+          'network:${sources.first.key}',
+        ...priority,
+      ],
+    );
     return Scaffold(
       body: AdaptivePage(
         maxWidth: 930,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SourceMediaHeader(item: item),
-                  const SizedBox(height: AppSpacing.md),
-                  SourceSelectionTabs(
-                    selectedTab: selectedAvailable ? _tab : 0,
-                    hasEpisodes: selectedAvailable,
-                    reading: true,
-                    onTabSelected: (tab) => setState(() => _tab = tab),
-                  ),
-                ],
-              ),
+            SourceMediaHeader(item: item),
+            const SizedBox(height: AppSpacing.lg),
+            SourceSelectionTabs(
+              selectedTab: showChapters ? 1 : 0,
+              hasEpisodes: hasSelection,
+              reading: true,
+              onTabSelected: (tab) => setState(() => _tab = tab),
             ),
+            const SizedBox(height: AppSpacing.lg),
             Expanded(
-              child: selectedAvailable && _tab == 1
+              child: showChapters && readerAvailable
+                  ? SoraChapterPicker(
+                      key: ValueKey((
+                        reader.addon.id,
+                        reader.addon.updatedAt,
+                        reader.match.href,
+                      )),
+                      addon: reader.addon,
+                      item: item,
+                      match: reader.match,
+                      onFindSources: () => setState(() => _tab = 0),
+                    )
+                  : showChapters && selectedAvailable
                   ? AddonTitlePage(
                       key: ValueKey((selected.addon.key, selected.media.id)),
                       addon: selected.addon,
@@ -382,68 +487,72 @@ class _LibraryAddonReadingSourcesPageState
                       libraryManga: item,
                       embedded: true,
                     )
-                  : ListView(
-                      padding: EdgeInsets.zero,
-                      children: [
-                        if (loading) const LinearProgressIndicator(),
-                        if (!loading &&
-                            ((sources.isEmpty && readers.isEmpty) ||
-                                !isReadingMedia(item)))
-                          ListTile(
-                            title: Text(
-                              context.t(
-                                'No compatible reading addons installed.',
-                              ),
-                            ),
-                            trailing: TextButton(
-                              onPressed: () => context.go(AppRoutes.addons),
-                              child: Text(context.t('Manage addons')),
-                            ),
-                          )
-                        else ...[
-                          for (final addon in readers)
-                            ListTile(
-                              leading: const Icon(Icons.menu_book_outlined),
-                              title: Text(addon.manifest.sourceName),
-                              subtitle: Text(context.t('Legacy Sora')),
-                              trailing: const Icon(Icons.search),
-                              onTap: () =>
-                                  openSoraReader(context, addon, item: item),
-                            ),
-                          if (matches.length > 1)
-                            ListTile(
-                              title: Text(context.t('Automatic')),
-                              leading: const Icon(Icons.auto_awesome_rounded),
-                              onTap: () => _pick(matches.first),
-                            ),
-                          for (final addon in sources)
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                bottom: AppSpacing.md,
-                              ),
-                              child: NetworkSourceRow(
-                                key: ValueKey((addon.key, addon.url, item.id)),
-                                addon: addon,
-                                item: item,
-                                selected: selected?.addon.key == addon.key,
-                                selectedId: selected?.media.id,
-                                onPick: (match) {
-                                  if (match != null) _pick(match);
-                                },
-                                onBrowse: () =>
-                                    Navigator.of(context).push<void>(
-                                      MaterialPageRoute(
-                                        builder: (_) => AddonCatalogPage(
-                                          addon: addon,
-                                          libraryManga: item,
-                                          readingOnly: true,
-                                        ),
-                                      ),
+                  : SingleChildScrollView(
+                      child: readerArtworkLayer(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (loading ||
+                                (readers.isNotEmpty && languages.isEmpty))
+                              const LinearProgressIndicator(),
+                            if (!loading &&
+                                ((sources.isEmpty && readers.isEmpty) ||
+                                    !isReadingMedia(item)))
+                              NeutralPlaceholder(
+                                title: context.t(
+                                  'No compatible reading addons installed.',
+                                ),
+                                message: context.t(
+                                  'Install an addon to search for sources.',
+                                ),
+                                icon: Icons.extension_off_rounded,
+                                action: FilledButton.tonalIcon(
+                                  onPressed: () => context.go(AppRoutes.addons),
+                                  icon: const Icon(Icons.extension_rounded),
+                                  label: Text(context.t('Manage addons')),
+                                ),
+                              )
+                            else ...[
+                              if (languages.isNotEmpty) ...[
+                                SourceLanguagePriorityRow(
+                                  languages: languages,
+                                  onMove: ref
+                                      .read(
+                                        soraSourceLanguagesProvider.notifier,
+                                      )
+                                      .move,
+                                  onToggle: ref
+                                      .read(
+                                        soraSourceLanguagesProvider.notifier,
+                                      )
+                                      .toggle,
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                              ],
+                              if (matches.length > 1) ...[
+                                SourceSelectionTile(
+                                  selected: false,
+                                  onTap: () => _pick(matches.first),
+                                  child: ListTile(
+                                    title: Text(context.t('Automatic')),
+                                    leading: const Icon(
+                                      Icons.auto_awesome_rounded,
                                     ),
-                              ),
-                            ),
-                        ],
-                      ],
+                                    trailing: const Icon(
+                                      Icons.chevron_right_rounded,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                              ],
+                              for (final row in rows) ...[
+                                row,
+                                const SizedBox(height: AppSpacing.md),
+                              ],
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
             ),
           ],

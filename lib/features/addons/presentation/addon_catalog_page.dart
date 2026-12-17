@@ -952,7 +952,9 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           return const SizedBox.shrink();
         }
         return ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
+          padding: widget.embedded
+              ? EdgeInsets.zero
+              : const EdgeInsets.all(AppSpacing.lg),
           children: [
             if (!widget.embedded && media.description.isNotEmpty)
               Text(media.description),
@@ -969,164 +971,183 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             if (widget.extended && widget.addon.canRead(media.type))
               FutureBuilder<List<AddonJson>>(
                 future: _chapters,
-                builder:
-                    (
-                      BuildContext context,
-                      AsyncSnapshot<List<AddonJson>> snapshot,
-                    ) {
-                      if (snapshot.hasError) {
-                        return TextButton.icon(
-                          icon: const Icon(Icons.refresh_rounded),
-                          label: Text(context.t('Retry')),
+                builder: (BuildContext context, AsyncSnapshot<List<AddonJson>> snapshot) {
+                  if (snapshot.hasError) {
+                    return TextButton.icon(
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: Text(context.t('Retry')),
+                      onPressed: () => setState(() {
+                        _chapters = _loadChapters(refresh: true);
+                      }),
+                    );
+                  }
+                  if (!snapshot.hasData) {
+                    return const LinearProgressIndicator();
+                  }
+                  if (snapshot.requireData.isEmpty) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.t(
+                            'This edition has no available chapters. Try another result or source.',
+                          ),
+                        ),
+                        TextButton.icon(
                           onPressed: () => setState(() {
                             _chapters = _loadChapters(refresh: true);
                           }),
-                        );
-                      }
-                      if (!snapshot.hasData) {
-                        return const LinearProgressIndicator();
-                      }
-                      return Column(
-                        children: [
-                          FutureBuilder<List<String>?>(
-                            future: _checkpoint,
-                            builder: (context, checkpoint) {
-                              var saved = checkpoint.data;
-                              final canonical = widget.libraryManga;
-                              if (canonical != null &&
-                                  _matchesLibraryReadingTitle(
-                                    canonical,
-                                    media,
-                                    widget.addon,
-                                  )) {
-                                final point = ref
-                                    .read(mirushinIdProvider)
-                                    ?.resumePoint(
-                                      resumeKey(
-                                        canonical.type,
-                                        canonical.externalIds,
-                                      ),
-                                    );
-                                if (point != null) {
-                                  final candidates = snapshot.data!.where(
-                                    (row) =>
-                                        _portableChapter(row, snapshot.data!) ==
-                                        point.part,
-                                  );
-                                  if (candidates.length == 1) {
-                                    saved = [
-                                      '${candidates.single["id"]}',
-                                      '${point.offset}',
-                                    ];
-                                  }
-                                }
-                              }
-                              final selected = saved;
-                              if (selected == null || selected.length != 2) {
-                                return const SizedBox.shrink();
-                              }
-                              final int? page = int.tryParse(selected[1]);
-                              final matches = snapshot.data!.where(
-                                (chapter) =>
-                                    chapter['id'] == selected[0] &&
-                                    safeAddonRouteValue(selected[0]) &&
-                                    _library.allows([
-                                      media.rating,
-                                      AddonContentPolicy.rating(
-                                        chapter['classification'],
-                                      ),
-                                    ]),
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: Text(context.t('Retry')),
+                        ),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      FutureBuilder<List<String>?>(
+                        future: _checkpoint,
+                        builder: (context, checkpoint) {
+                          var saved = checkpoint.data;
+                          final canonical = widget.libraryManga;
+                          if (canonical != null &&
+                              _matchesLibraryReadingTitle(
+                                canonical,
+                                media,
+                                widget.addon,
+                              )) {
+                            final point = ref
+                                .read(mirushinIdProvider)
+                                ?.resumePoint(
+                                  resumeKey(
+                                    canonical.type,
+                                    canonical.externalIds,
+                                  ),
+                                );
+                            if (point != null) {
+                              final candidates = snapshot.data!.where(
+                                (row) =>
+                                    _portableChapter(row, snapshot.data!) ==
+                                    point.part,
                               );
-                              if (page == null ||
-                                  page < 0 ||
-                                  matches.length != 1) {
-                                return const SizedBox.shrink();
+                              if (candidates.length == 1) {
+                                saved = [
+                                  '${candidates.single["id"]}',
+                                  '${point.offset}',
+                                ];
                               }
-                              if (widget.resumeOnOpen && !_resumeOpened) {
-                                _resumeOpened = true;
-                                WidgetsBinding.instance.addPostFrameCallback((
-                                  _,
-                                ) {
-                                  if (mounted) {
-                                    _openChapter(
-                                      media,
-                                      selected[0],
-                                      addonText(matches.single['name']) ??
-                                          selected[0],
-                                      page,
-                                      chapters: snapshot.data!,
-                                    );
-                                  }
-                                });
-                              }
-                              return ListTile(
-                                title: Text(context.t('Continue reading')),
-                                onTap: () => _openChapter(
+                            }
+                          }
+                          final selected = saved;
+                          if (selected == null || selected.length != 2) {
+                            return const SizedBox.shrink();
+                          }
+                          final int? page = int.tryParse(selected[1]);
+                          final matches = snapshot.data!.where(
+                            (chapter) =>
+                                chapter['id'] == selected[0] &&
+                                safeAddonRouteValue(selected[0]) &&
+                                _library.allows([
+                                  media.rating,
+                                  AddonContentPolicy.rating(
+                                    chapter['classification'],
+                                  ),
+                                ]),
+                          );
+                          if (page == null || page < 0 || matches.length != 1) {
+                            return const SizedBox.shrink();
+                          }
+                          if (widget.resumeOnOpen && !_resumeOpened) {
+                            _resumeOpened = true;
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) {
+                                _openChapter(
                                   media,
                                   selected[0],
                                   addonText(matches.single['name']) ??
                                       selected[0],
                                   page,
                                   chapters: snapshot.data!,
-                                ),
-                              );
-                            },
-                          ),
-                          for (final (ordinal, chapter)
-                              in snapshot.data!.indexed)
-                            if (_library.allows([
-                              media.rating,
-                              AddonContentPolicy.rating(
-                                chapter['classification'],
+                                );
+                              }
+                            });
+                          }
+                          return SourceChapterTile(
+                            label:
+                                addonText(matches.single['name']) ??
+                                selected[0],
+                            number: matches.single['number']?.toString() ?? '',
+                            resume: true,
+                            onTap: () => _openChapter(
+                              media,
+                              selected[0],
+                              addonText(matches.single['name']) ?? selected[0],
+                              page,
+                              chapters: snapshot.data!,
+                            ),
+                          );
+                        },
+                      ),
+                      for (final (ordinal, chapter) in snapshot.data!.indexed)
+                        if (_library.allows([
+                          media.rating,
+                          AddonContentPolicy.rating(chapter['classification']),
+                        ]))
+                          if (addonText(chapter['id']) case final String id
+                              when safeAddonRouteValue(id))
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: AppSpacing.sm,
                               ),
-                            ]))
-                              if (addonText(chapter['id']) case final String id
-                                  when safeAddonRouteValue(id))
-                                ListTile(
-                                  title: Text(addonText(chapter['name']) ?? id),
-                                  trailing:
-                                      policy.distribution
-                                              .allowsAddonDownloadClaim(
-                                                sourceAllows:
-                                                    chapter['downloadAllowed'] ==
-                                                    true,
-                                                sourceDenies:
-                                                    chapter['downloadAllowed'] ==
-                                                    false,
-                                              ) &&
-                                          !kIsWeb &&
-                                          downloadableAddonId(media.id) &&
-                                          downloadableAddonId(id)
-                                      ? IconButton(
-                                          icon: const Icon(
-                                            Icons.download_outlined,
-                                          ),
-                                          tooltip: context.t(
-                                            'Download chapter',
-                                          ),
-                                          onPressed: () => _downloadChapter(
-                                            media,
-                                            id,
-                                            addonText(chapter['name']) ?? id,
-                                            ordinal + 1,
-                                            switch (chapter['downloadAllowed']) {
-                                              final bool allowed => allowed,
-                                              _ => null,
-                                            },
-                                          ),
-                                        )
-                                      : const Icon(Icons.menu_book_outlined),
-                                  onTap: () => _openChapter(
-                                    media,
-                                    id,
-                                    addonText(chapter['name']) ?? id,
-                                    0,
-                                    chapters: snapshot.data!,
-                                  ),
+                              child: SourceChapterTile(
+                                label: addonText(chapter['name']) ?? id,
+                                number:
+                                    (chapter['number'] ??
+                                            chapter['trackerChapter'] ??
+                                            ordinal + 1)
+                                        .toString(),
+                                trailing:
+                                    policy.distribution
+                                            .allowsAddonDownloadClaim(
+                                              sourceAllows:
+                                                  chapter['downloadAllowed'] ==
+                                                  true,
+                                              sourceDenies:
+                                                  chapter['downloadAllowed'] ==
+                                                  false,
+                                            ) &&
+                                        !kIsWeb &&
+                                        downloadableAddonId(media.id) &&
+                                        downloadableAddonId(id)
+                                    ? IconButton(
+                                        icon: const Icon(
+                                          Icons.download_outlined,
+                                        ),
+                                        tooltip: context.t('Download chapter'),
+                                        onPressed: () => _downloadChapter(
+                                          media,
+                                          id,
+                                          addonText(chapter['name']) ?? id,
+                                          ordinal + 1,
+                                          switch (chapter['downloadAllowed']) {
+                                            final bool allowed => allowed,
+                                            _ => null,
+                                          },
+                                        ),
+                                      )
+                                    : null,
+                                onTap: () => _openChapter(
+                                  media,
+                                  id,
+                                  addonText(chapter['name']) ?? id,
+                                  0,
+                                  chapters: snapshot.data!,
                                 ),
-                        ],
-                      );
-                    },
+                              ),
+                            ),
+                    ],
+                  );
+                },
               )
             else if (isAddonVideoType(media.type)) ...[
               if (AddonEpisode.fromMedia(media).isEmpty)

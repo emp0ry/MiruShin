@@ -3,9 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
-import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../core/widgets/app_text.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/domain/sora_models.dart';
@@ -67,11 +65,11 @@ class WatchEpisodeTile extends StatelessWidget {
 
     final bool highlight = isSelected || (downloadMode && selectedForDownload);
     final hasBadge = episode.number != 0 && (isWatched || isContinue);
-    final compact = MediaQuery.sizeOf(context).width < 520;
     Widget thumbnail(int index) {
       if (index >= imageUrls.length) {
-        return _EpisodeThumbFallback(
-          number: episode.number,
+        final n = episode.number.round();
+        return SourceEntryNumber(
+          number: n > 0 ? n.toString().padLeft(2, '0') : '▶',
           hasBadge: hasBadge,
         );
       }
@@ -84,93 +82,68 @@ class WatchEpisodeTile extends StatelessWidget {
       );
     }
 
-    return SourceSelectionTile(
+    Widget? trailing() {
+      if (downloadMode) {
+        return Icon(
+          selectedForDownload
+              ? Icons.check_box_rounded
+              : Icons.check_box_outline_blank_rounded,
+          color: selectedForDownload
+              ? Theme.of(context).colorScheme.primary
+              : null,
+          size: 22,
+        );
+      }
+      if (downloadStatus == DownloadStatus.completed) {
+        return Icon(
+          Icons.download_done_rounded,
+          color: Theme.of(context).colorScheme.primary,
+          size: 20,
+        );
+      }
+      if (downloadStatus == DownloadStatus.failed) {
+        return const Icon(Icons.error_outline_rounded, size: 20);
+      }
+      if (downloadStatus != null) {
+        return const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        );
+      }
+      if (isSelected) {
+        return Icon(
+          Icons.radio_button_checked,
+          color: Theme.of(context).colorScheme.primary,
+          size: 20,
+        );
+      }
+      return null;
+    }
+
+    return SourceEntryTile(
+      header: header,
+      subtitle: subtitle,
       selected: highlight,
       onTap: onTap,
-      child: Row(
+      trailing: trailing(),
+      thumbnail: Stack(
+        fit: StackFit.expand,
         children: <Widget>[
-          ClipRRect(
-            borderRadius: AppRadius.all(AppRadius.md),
-            child: SizedBox(
-              width: compact ? 88 : 112,
-              height: compact ? 50 : 63,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  thumbnail(0),
-                  if (hasBadge) WatchEpisodeBadge(isContinue: isContinue),
-                  if (showProgressBar)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: LinearProgressIndicator(
-                        value: progressFraction,
-                        minHeight: 3,
-                        backgroundColor: Colors.black38,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                ],
+          thumbnail(0),
+          if (hasBadge) WatchEpisodeBadge(isContinue: isContinue),
+          if (showProgressBar)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: LinearProgressIndicator(
+                value: progressFraction,
+                minHeight: 3,
+                backgroundColor: Colors.black38,
+                color: Theme.of(context).colorScheme.primary,
               ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  header,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                if (subtitle.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: AppSpacing.xs),
-                  AppText(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          if (downloadMode)
-            Icon(
-              selectedForDownload
-                  ? Icons.check_box_rounded
-                  : Icons.check_box_outline_blank_rounded,
-              color: selectedForDownload
-                  ? Theme.of(context).colorScheme.primary
-                  : null,
-              size: 22,
-            )
-          else if (downloadStatus == DownloadStatus.completed)
-            Icon(
-              Icons.download_done_rounded,
-              color: Theme.of(context).colorScheme.primary,
-              size: 20,
-            )
-          else if (downloadStatus == DownloadStatus.failed)
-            const Icon(Icons.error_outline_rounded, size: 20)
-          else if (downloadStatus != null)
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          else if (isSelected)
-            Icon(
-              Icons.radio_button_checked,
-              color: Theme.of(context).colorScheme.primary,
-              size: 20,
-            )
-          else
-            const Icon(Icons.chevron_right, size: 20),
         ],
       ),
     );
@@ -207,42 +180,6 @@ class WatchEpisodeBadge extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _EpisodeThumbFallback extends StatelessWidget {
-  const _EpisodeThumbFallback({required this.number, required this.hasBadge});
-
-  final double number;
-  final bool hasBadge;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final int n = number.round();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            scheme.primary.withValues(alpha: 0.18),
-            scheme.secondary.withValues(alpha: 0.12),
-          ],
-        ),
-      ),
-      child: hasBadge
-          ? null
-          : Center(
-              child: Text(
-                n > 0 ? n.toString().padLeft(2, '0') : '▶',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: scheme.primary,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
     );
   }
 }

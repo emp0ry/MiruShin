@@ -2,7 +2,7 @@
 
 **English** · [Русский](legacy-sora.ru.md) · [日本語](legacy-sora.ja.md)
 
-Enable the Legacy engine and approve the individual addon. Choose **Addons → ⋯ → Browse**, or open a manga and choose **Read → source**. The second route submits the title to the selected addon. Edit the query to search in another language. **Continue reading** in the chapter list resumes the last rendered page for this addon and title on this device. This reader does not update tracker progress or download chapters.
+Enable the Legacy engine and approve only trusted addons. Open **Read → Find Sources** on a manga to search enabled, approved readers in your language order. Use **Custom Search** to change the query for one source, then choose an edition and open **Choose Chapter**. If it has no available chapters, retry or return to **Find Sources** to choose a different edition. **Addons → ⋯ → Browse** searches a single reader manually. **Continue reading** reopens the last page saved on this device for that addon and title. Legacy readers do not update trackers or download chapters.
 
 ## Manifest and script
 

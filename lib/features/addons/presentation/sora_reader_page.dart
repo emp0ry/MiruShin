@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/theme/app_spacing.dart';
 import '../../../core/content/content_safety_policy.dart';
+import '../../../core/widgets/adaptive_page.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../settings/application/content_safety_preferences.dart';
@@ -21,6 +23,11 @@ import '../domain/sora_reader.dart';
 import '../protocol/addon_protocol.dart';
 import 'addon_page_reader.dart';
 import 'sora_message.dart';
+import 'sora_source_widgets.dart';
+import 'source_artwork_stub.dart'
+    if (dart.library.js_interop) 'source_artwork_web.dart'
+    show readerArtworkLayer;
+import 'source_selection_widgets.dart';
 
 bool canBrowseSoraReader(
   SoraInstalledAddon addon,
@@ -40,7 +47,7 @@ class _Source {
   Future<void> open(
     BuildContext context,
     Widget child, {
-    Map? result,
+    SoraSearchResult? result,
     AddonRating? chapter,
   }) => Navigator.of(context).push<void>(
     MaterialPageRoute(
@@ -56,7 +63,7 @@ class _Source {
               consent?.allows(addon.id) != true ||
               !canBrowseSoraReader(installed, content) ||
               (item != null && !content.allowsInstalledAddonSources(item!)) ||
-              (result != null && !readerAllows(policy, result)) ||
+              (result != null && !validReaderMatch(result, policy)) ||
               (chapter != null && !policy.allowsTransport([chapter]))) {
             return _stopped(context);
           }
@@ -115,6 +122,9 @@ class _Search extends ConsumerStatefulWidget {
 }
 
 class _SearchState extends ConsumerState<_Search> {
+  bool expanded = false;
+  SoraSearchResult? selected;
+  int tab = 0;
   late final query = TextEditingController(text: widget.source.item?.title);
   late Future<List<SoraSearchResult>>? results = query.text.isEmpty
       ? null
@@ -145,6 +155,7 @@ class _SearchState extends ConsumerState<_Search> {
     final next = search();
     setState(() {
       results = next;
+      expanded = false;
     });
   }
 
@@ -160,89 +171,108 @@ class _SearchState extends ConsumerState<_Search> {
     final policy = AddonContentPolicy.fromPolicy(
       ref.watch(metadataContentPolicyProvider),
     );
+    final match = selected;
+    final available = match != null && validReaderMatch(match, policy);
+    final chapters = available && tab == 1;
+    final addon = source.addon;
     return Scaffold(
-      appBar: AppBar(title: Text(source.addon.manifest.sourceName)),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 850),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: TextField(
-                    controller: query,
-                    autofocus: source.item == null,
-                    maxLength: 160,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => submit(),
-                    decoration: InputDecoration(
-                      hintText: context.t('Search'),
-                      counterText: '',
-                      suffixIcon: IconButton(
-                        onPressed: submit,
-                        tooltip: context.t('Search'),
-                        icon: const Icon(Icons.search),
-                      ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: FutureBuilder<List<SoraSearchResult>>(
-                    future: results,
-                    builder: (context, snapshot) {
-                      if (results == null) return const SizedBox.shrink();
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        return const Center(child: CircularProgressIndicator());
-                      }
-                      if (snapshot.hasError) {
-                        return _error(context, snapshot.error, submit);
-                      }
-                      final items = snapshot.requireData
-                          .where(
-                            (r) =>
-                                r.href.length <= 4096 &&
-                                r.title.length <= 300 &&
-                                readerAllows(policy, r.raw),
-                          )
-                          .take(100)
-                          .toList();
-                      if (items.isEmpty) {
-                        return Center(
-                          child: Text(context.t('No results found.')),
-                        );
-                      }
-                      return ListView.builder(
-                        itemCount: items.length,
-                        itemBuilder: (context, index) {
-                          final match = items[index];
-                          final subtitle = match.raw['subtitle'];
-                          return ListTile(
-                            leading: const Icon(Icons.menu_book_outlined),
-                            title: Text(
-                              match.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle:
-                                subtitle is String && subtitle.length <= 160
-                                ? Text(subtitle)
-                                : null,
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => source.open(
-                              context,
-                              _Chapters(source, match),
-                              result: match.raw,
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                ),
-              ],
+      appBar: AppBar(title: Text(addon.manifest.sourceName)),
+      body: AdaptivePage(
+        maxWidth: 930,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SourceSelectionTabs(
+              selectedTab: chapters ? 1 : 0,
+              hasEpisodes: available,
+              reading: true,
+              onTabSelected: (i) => setState(() => tab = i),
             ),
-          ),
+            const SizedBox(height: AppSpacing.lg),
+            if (!chapters && results == null)
+              TextField(
+                controller: query,
+                autofocus: true,
+                maxLength: 160,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => submit(),
+                decoration: InputDecoration(
+                  hintText: context.t('Search'),
+                  counterText: '',
+                  suffixIcon: IconButton(
+                    onPressed: submit,
+                    tooltip: context.t('Search'),
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+                ),
+              ),
+            Expanded(
+              child: chapters
+                  ? SoraChapterPicker(
+                      addon: addon,
+                      item: source.item,
+                      match: match,
+                      onFindSources: () => setState(() => tab = 0),
+                    )
+                  : FutureBuilder<List<SoraSearchResult>>(
+                      future: results,
+                      builder: (context, snapshot) {
+                        if (results == null) return const SizedBox.shrink();
+                        if (snapshot.connectionState != ConnectionState.done) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        void customSearch(String text) {
+                          query.text = text;
+                          submit();
+                        }
+
+                        final items =
+                            (snapshot.data ?? const <SoraSearchResult>[])
+                                .where((r) => validReaderMatch(r, policy))
+                                .take(100)
+                                .toList();
+                        return SingleChildScrollView(
+                          child: readerArtworkLayer(
+                            items.isEmpty
+                                ? AddonSearchHeader(
+                                    name: addon.manifest.sourceName,
+                                    iconUrl: addon.manifest.iconUrl,
+                                    onSearch: customSearch,
+                                    status: snapshot.hasError
+                                        ? soraMessage(
+                                            context,
+                                            snapshot.error is SoraAddonException
+                                                ? (snapshot.error!
+                                                          as SoraAddonException)
+                                                      .message
+                                                : 'Could not load sources.',
+                                          )
+                                        : context.t('No results'),
+                                    onRetry: snapshot.hasError ? submit : null,
+                                  )
+                                : SoraResultGroup(
+                                    reading: true,
+                                    addonName: addon.manifest.sourceName,
+                                    iconUrl: addon.manifest.iconUrl,
+                                    results: items,
+                                    selectedHref: match?.href,
+                                    showMore: expanded,
+                                    onToggleMore: () =>
+                                        setState(() => expanded = !expanded),
+                                    onCustomSearch: customSearch,
+                                    onResultTapped: (result) => setState(() {
+                                      selected = result;
+                                      tab = 1;
+                                    }),
+                                  ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
         ),
       ),
     );
@@ -251,24 +281,32 @@ class _SearchState extends ConsumerState<_Search> {
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
 
-class _Chapters extends ConsumerStatefulWidget {
-  const _Chapters(this.source, this.match);
-  final _Source source;
+class SoraChapterPicker extends ConsumerStatefulWidget {
+  const SoraChapterPicker({
+    super.key,
+    required this.addon,
+    required this.match,
+    required this.onFindSources,
+    this.item,
+  });
+  final SoraInstalledAddon addon;
+  final MediaItem? item;
   final SoraSearchResult match;
+  final VoidCallback onFindSources;
   @override
-  ConsumerState<_Chapters> createState() => _ChaptersState();
+  ConsumerState<SoraChapterPicker> createState() => _ChaptersState();
 }
 
 typedef _Loaded = ({Object? chapters, SharedPreferences prefs});
 
-class _ChaptersState extends ConsumerState<_Chapters> {
+class _ChaptersState extends ConsumerState<SoraChapterPicker> {
   late Future<_Loaded> data = load();
   late final key =
-      'sora.reader.v1.${_digest(jsonEncode([widget.source.addon.id, widget.match.href]))}';
+      'sora.reader.v1.${_digest(jsonEncode([widget.addon.id, widget.match.href]))}';
   Future<_Loaded> load() async {
     final value = await ref
         .read(soraJsRuntimeProvider)
-        .readResource(widget.source.addon, widget.match.href, pages: false);
+        .readResource(widget.addon, widget.match.href, pages: false);
     return (chapters: value, prefs: await SharedPreferences.getInstance());
   }
 
@@ -284,90 +322,99 @@ class _ChaptersState extends ConsumerState<_Chapters> {
     final policy = AddonContentPolicy.fromPolicy(
       ref.watch(metadataContentPolicyProvider),
     );
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.match.title)),
-      body: SafeArea(
-        child: FutureBuilder<_Loaded>(
-          future: data,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return _error(context, snapshot.error, retry);
-            }
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final value = snapshot.requireData;
-            final List<SoraChapter> chapters;
-            try {
-              chapters = soraChapters(value.chapters, policy);
-            } on SoraAddonException catch (e) {
-              return _error(context, e, retry);
-            }
-            if (chapters.isEmpty) {
-              return Center(child: Text(context.t('No chapters available.')));
-            }
-            final saved = value.prefs.getStringList(key);
-            final last = saved?.length == 2
-                ? chapters.indexWhere((c) => _digest(c.href) == saved!.first)
-                : -1;
-            Future<void> open(int index) async {
-              final source = widget.source;
-              final selected = chapters[index];
-              final resume = index == last ? int.tryParse(saved!.last) ?? 0 : 0;
-              await source.open(
-                context,
-                _Read(
-                  source,
-                  widget.match,
-                  chapters,
-                  index,
-                  resume,
-                  key,
-                  value.prefs,
-                ),
-                result: widget.match.raw,
-                chapter: selected.rating,
-              );
-              if (mounted) setState(() {});
-            }
+    return FutureBuilder<_Loaded>(
+      future: data,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) return _error(context, snapshot.error, retry);
+        final value = snapshot.requireData;
+        final List<SoraChapter> chapters;
+        try {
+          chapters = soraChapters(value.chapters, policy);
+        } on SoraAddonException catch (e) {
+          return _error(context, e, retry);
+        }
+        final saved = value.prefs.getStringList(key);
+        final last = saved?.length == 2
+            ? chapters.indexWhere((c) => _digest(c.href) == saved!.first)
+            : -1;
+        Future<void> open(int index) async {
+          final source = _Source(widget.addon, widget.item);
+          final selected = chapters[index];
+          final resume = index == last ? int.tryParse(saved!.last) ?? 0 : 0;
+          await source.open(
+            context,
+            _Read(
+              source,
+              widget.match,
+              chapters,
+              index,
+              resume,
+              key,
+              value.prefs,
+            ),
+            result: widget.match,
+            chapter: selected.rating,
+          );
+          if (mounted) setState(() {});
+        }
 
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 850),
-                child: Column(
-                  children: [
-                    if (last >= 0)
-                      ListTile(
-                        title: Text(context.t('Continue reading')),
-                        subtitle: Text(
-                          chapters[last].label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        leading: Icon(
-                          Icons.bookmark,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                        onTap: () => open(last),
-                      ),
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: chapters.length,
-                        itemBuilder: (context, i) => ListTile(
-                          selected: i == last,
-                          title: Text(chapters[i].label),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => open(i),
-                        ),
+        return ListView.separated(
+          padding: EdgeInsets.zero,
+          itemCount: 1 + chapters.length + (last >= 0 ? 1 : 0),
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+          itemBuilder: (context, row) {
+            if (row == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  readerArtworkLayer(
+                    AddonSearchHeader(
+                      name: widget.addon.manifest.sourceName,
+                      iconUrl: widget.addon.manifest.iconUrl,
+                      status: widget.match.title,
+                    ),
+                  ),
+                  if (chapters.isEmpty) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      context.t(
+                        'This edition has no available chapters. Try another result or source.',
                       ),
                     ),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: widget.onFindSources,
+                          icon: const Icon(Icons.search_rounded),
+                          label: Text(context.t('Find Sources')),
+                        ),
+                        TextButton.icon(
+                          onPressed: retry,
+                          icon: const Icon(Icons.refresh),
+                          label: Text(context.t('Retry')),
+                        ),
+                      ],
+                    ),
                   ],
-                ),
-              ),
+                ],
+              );
+            }
+            final resume = row == 1 && last >= 0;
+            final index = resume ? last : row - (last >= 0 ? 2 : 1);
+            final chapter = chapters[index];
+            return SourceChapterTile(
+              label: chapter.label,
+              number: chapter.number ?? (index + 1).toString(),
+              resume: resume,
+              onTap: () => open(index),
             );
           },
-        ),
-      ),
+        );
+      },
     );
   }
 }

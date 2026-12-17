@@ -9,11 +9,15 @@ import '../../../features/settings/application/settings_state.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../library/application/canonical_library_repository.dart';
+import '../../metadata/application/metadata_content_policy.dart';
+import '../../settings/application/content_safety_preferences.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../data/anime_titles_service.dart';
 import '../data/sora_js_runtime.dart';
 import '../domain/sora_models.dart';
 import '../domain/sora_parsers.dart';
+import '../domain/sora_reader.dart';
+import '../protocol/addon_protocol.dart';
 import 'addon_capabilities.dart';
 import 'legacy_addon_access.dart';
 import 'sora_addons_provider.dart';
@@ -258,6 +262,114 @@ void cancelAllSoraSearches([SoraJsRuntime? runtime]) {
     '[Addons] Search loading cancel requested epoch=$_soraSearchEpoch',
   );
 }
+
+// Readers share the video picker UI, but never query video modules, send
+// manga IDs to anime metadata services, or reuse cached video matches.
+final soraReaderSearchProvider = FutureProvider.autoDispose
+    .family<SoraSourceSearchBundle, SoraSourceSearchRequest>((
+      ref,
+      request,
+    ) async {
+      const empty = SoraSourceSearchBundle(
+        variants: [],
+        results: [],
+        errors: [],
+      );
+      final id = request.addonId;
+      final content = ref.watch(metadataContentPolicyProvider);
+      if (id == null ||
+          !isReadingMedia(request.media) ||
+          ref.watch(contentSafetyPreferencesProvider).isLoading ||
+          !content.allowsInstalledAddonSources(request.media) ||
+          ref.watch(legacyAddonAccessProvider).value?.allows(id) != true) {
+        return empty;
+      }
+      final addon = ref.watch(soraAddonsProvider).byId(id);
+      final policy = AddonContentPolicy.fromPolicy(content);
+      if (addon == null ||
+          !addon.enabled ||
+          legacyReadingTypes(addon.manifest).isEmpty ||
+          !readerAllows(policy, addon.manifest.raw)) {
+        return empty;
+      }
+      final runtime = ref.watch(soraJsRuntimeProvider);
+      final codes = request.languageCodes.isEmpty
+          ? SoraSearchLanguage.defaultPriority
+          : request.languageCodes;
+      final custom = request.customQuery?.trim();
+      final variants = custom == null
+          ? await _buildTitleVariants(
+              media: request.media,
+              languageCodes: codes,
+              settings: ref.watch(settingsProvider),
+              catalogMode: ref.watch(catalogModeProvider),
+              resolveNetwork: false,
+            )
+          : [
+              SoraTitleVariant(
+                languageCode: _detectLanguageCode(custom, codes.first),
+                title: custom,
+              ),
+            ];
+      final queries = <String, SoraTitleVariant>{};
+      // Try the best title in each preferred language before the extra aliases.
+      for (final code in codes) {
+        final localized = variants.where((v) => v.languageCode == code);
+        final first =
+            localized.where((v) => v.source != 'alias').firstOrNull ??
+            localized.firstOrNull;
+        if (first != null) queries[first.title.toLowerCase()] = first;
+      }
+      for (final v in variants) {
+        if (queries.isEmpty || codes.contains(v.languageCode)) {
+          queries.putIfAbsent(v.title.toLowerCase(), () => v);
+        }
+      }
+      final hits = <String, SoraSearchResult>{};
+      for (final v in queries.values.take(3)) {
+        if (!ref.mounted) return empty;
+        try {
+          final rows = await runtime.searchResults(
+            addon: addon,
+            keyword: v.title,
+            languageCode: v.languageCode,
+            titleVariants: variants,
+            shouldCancel: () => !ref.mounted,
+          );
+          for (final row
+              in rows.where((r) => validReaderMatch(r, policy)).take(100)) {
+            hits.putIfAbsent(row.href, () => row);
+          }
+          if (hits.values.any((r) => r.score >= 0.85)) break;
+        } on SoraAddonException catch (e) {
+          if (hits.isEmpty) {
+            return SoraSourceSearchBundle(
+              variants: variants,
+              results: const [],
+              errors: [
+                SoraSourceError(
+                  addonId: id,
+                  addonName: addon.manifest.sourceName,
+                  message: e.message,
+                ),
+              ],
+            );
+          }
+          break;
+        }
+      }
+      // Preserve the provider's order for equal scores (editions, spin-offs).
+      final ranked = hits.values.indexed.toList()
+        ..sort((a, b) {
+          final score = b.$2.score.compareTo(a.$2.score);
+          return score == 0 ? a.$1.compareTo(b.$1) : score;
+        });
+      return SoraSourceSearchBundle(
+        variants: variants,
+        results: [for (final row in ranked.take(100)) row.$2],
+        errors: const [],
+      );
+    });
 
 final soraSourceSearchProvider = FutureProvider.autoDispose
     .family<SoraSourceSearchBundle, SoraSourceSearchRequest>((

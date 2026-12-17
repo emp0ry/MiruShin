@@ -12,8 +12,16 @@ import '../../../app/theme/app_radius.dart';
 Widget sourceArtworkLayer(Widget child) =>
     defaultTargetPlatform == TargetPlatform.iOS ? _Layer(child) : child;
 
-Widget sourceThumbnail(String url, Widget fallback, double? size) => _Thumbnail(
-  key: ValueKey((url, size)),
+Widget readerArtworkLayer(Widget child) => _Layer(child);
+
+Widget sourceThumbnail(
+  String url,
+  Widget fallback,
+  double? size, {
+  bool readerCover = false,
+}) => _Thumbnail(
+  key: ValueKey((url, size, readerCover)),
+  readerCover: readerCover,
   url: url,
   fallback: fallback,
   size: size,
@@ -107,9 +115,11 @@ class _Thumbnail extends StatefulWidget {
     required super.key,
     required this.url,
     required this.fallback,
+    required this.readerCover,
     this.size,
   });
   final String url;
+  final bool readerCover;
   final Widget fallback;
   final double? size;
 
@@ -141,7 +151,12 @@ class _ThumbnailState extends State<_Thumbnail> {
     // Cross-origin artwork can be displayed without permission to read its
     // pixels. Never set crossOrigin, call getImageData or export the canvas.
     final image = _loading = web.HTMLImageElement()
-      ..referrerPolicy = 'no-referrer'
+      // Reader artwork can require the same public origin as chapter images.
+      // Never expose a page path, query, local development host or token.
+      ..referrerPolicy =
+          widget.readerCover && Uri.base.origin == 'https://mirushin.emp0ry.com'
+          ? 'origin'
+          : 'no-referrer'
       ..src = widget.url;
     try {
       await image.decode().toDart.timeout(const Duration(seconds: 6));

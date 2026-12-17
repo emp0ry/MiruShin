@@ -3,7 +3,12 @@ import '../protocol/addon_urls.dart';
 import 'sora_models.dart';
 import 'sora_parsers.dart';
 
-typedef SoraChapter = ({String href, String label, AddonRating rating});
+typedef SoraChapter = ({
+  String href,
+  String label,
+  String? number,
+  AddonRating rating,
+});
 typedef SoraReading = ({
   List<Uri> images,
   List<String> paragraphs,
@@ -21,6 +26,15 @@ AddonRating readerRating(Map data) =>
 bool readerAllows(AddonContentPolicy policy, Map data) =>
     !data.containsKey('classification') || policy.allows([readerRating(data)]);
 
+bool validReaderMatch(SoraSearchResult match, AddonContentPolicy policy) =>
+    _value(match.href) != null &&
+    _value(match.title, 300) != null &&
+    readerAllows(policy, match.raw) &&
+    (!match.raw.containsKey('artworkClassification') ||
+        policy.allows([
+          AddonContentPolicy.rating(match.raw['artworkClassification']),
+        ]));
+
 List<SoraChapter> soraChapters(Object? raw, AddonContentPolicy policy) {
   final payload = decodeSoraPayload(raw);
   final chapters = payload is Map ? payload['chapters'] : payload;
@@ -32,15 +46,24 @@ List<SoraChapter> soraChapters(Object? raw, AddonContentPolicy policy) {
   final seen = <String>{};
   final result = <SoraChapter>[];
   for (final entry in chapters.whereType<Map>()) {
-    final href = _value(entry['href'] ?? entry['url'] ?? entry['id']);
-    if (href == null || !readerAllows(policy, entry) || !seen.add(href)) {
+    final id = entry['href'] ?? entry['url'] ?? entry['id'];
+    final href = _value(id is int ? id.toString() : id);
+    if (href == null || !readerAllows(policy, entry)) {
       continue;
     }
     final number = _value(entry['number']?.toString(), 32);
     final label = _value(entry['title'] ?? entry['name'], 300) ?? number;
-    if (label != null) {
-      result.add((href: href, label: label, rating: readerRating(entry)));
+    if (label != null && seen.add(href)) {
+      result.add((
+        href: href,
+        label: label,
+        number: number,
+        rating: readerRating(entry),
+      ));
     }
+  }
+  if (chapters.isNotEmpty && result.isEmpty) {
+    throw const SoraAddonException('Invalid or restricted chapter list.');
   }
   return result;
 }

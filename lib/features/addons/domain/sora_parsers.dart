@@ -58,6 +58,18 @@ List<SoraSearchResult> parseSoraSearchResults({
         fallback: _string(json['poster'], fallback: _string(json['thumbnail'])),
       ),
     );
+    final aliases = json['aliases'];
+    double score = soraBestTitleSimilarity(title, titleVariants);
+    if (aliases is List) {
+      for (final alias in aliases.whereType<String>().take(5)) {
+        if (alias.length <= 300) {
+          score = math.max(
+            score,
+            soraBestTitleSimilarity(alias, titleVariants),
+          );
+        }
+      }
+    }
     results.add(
       SoraSearchResult(
         addonId: addonId,
@@ -69,7 +81,7 @@ List<SoraSearchResult> parseSoraSearchResults({
         href: href,
         languageCode: languageCode,
         query: query,
-        score: soraBestTitleSimilarity(title, titleVariants),
+        score: score,
         raw: json,
       ),
     );

@@ -103,6 +103,148 @@ class SourceSelectionTile extends StatelessWidget {
   }
 }
 
+/// Identical card geometry for episodes and chapters, including compact screens.
+class SourceEntryTile extends StatelessWidget {
+  const SourceEntryTile({
+    super.key,
+    required this.header,
+    this.subtitle = '',
+    required this.thumbnail,
+    required this.onTap,
+    this.selected = false,
+    this.trailing,
+  });
+  final String header, subtitle;
+  final Widget thumbnail;
+  final Widget? trailing;
+  final bool selected;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 520;
+    return SourceSelectionTile(
+      selected: selected,
+      onTap: onTap,
+      child: Row(
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: AppRadius.all(AppRadius.md),
+            child: SizedBox(
+              width: compact ? 88 : 112,
+              height: compact ? 50 : 63,
+              child: thumbnail,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  header,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                if (subtitle.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: AppSpacing.xs),
+                  AppText(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          trailing ?? const Icon(Icons.chevron_right, size: 20),
+        ],
+      ),
+    );
+  }
+}
+
+class SourceEntryNumber extends StatelessWidget {
+  const SourceEntryNumber({
+    super.key,
+    required this.number,
+    this.hasBadge = false,
+  });
+
+  final String number;
+  final bool hasBadge;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            scheme.primary.withValues(alpha: 0.18),
+            scheme.secondary.withValues(alpha: 0.12),
+          ],
+        ),
+      ),
+      child: hasBadge
+          ? null
+          : Center(
+              child: Text(
+                number,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: scheme.primary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class SourceChapterTile extends StatelessWidget {
+  const SourceChapterTile({
+    super.key,
+    required this.label,
+    required this.number,
+    required this.onTap,
+    this.resume = false,
+    this.trailing,
+  });
+  final String label;
+  final String number;
+  final VoidCallback onTap;
+  final bool resume;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final separated = label.split(' — ');
+    return SourceEntryTile(
+      header: resume
+          ? context.t('Continue reading')
+          : label == number
+          ? context.tf('Chapter {n}', {'n': number})
+          : separated.first,
+      subtitle: resume ? label : separated.skip(1).join(' — '),
+      selected: resume,
+      thumbnail: resume
+          ? Icon(
+              Icons.bookmark_rounded,
+              color: Theme.of(context).colorScheme.primary,
+            )
+          : SourceEntryNumber(number: number.padLeft(2, '0')),
+      trailing: trailing,
+      onTap: onTap,
+    );
+  }
+}
+
 class SourceMediaHeader extends ConsumerWidget {
   const SourceMediaHeader({super.key, required this.item});
 
@@ -378,6 +520,7 @@ class SourceResultTile extends StatelessWidget {
     super.key,
     required this.title,
     this.image = '',
+    this.readerCover = false,
     this.score,
     this.languageCode = '',
     this.subtitle,
@@ -386,6 +529,7 @@ class SourceResultTile extends StatelessWidget {
   });
 
   final String title, image, languageCode;
+  final bool readerCover;
   final double? score;
   final String? subtitle;
   final bool selected;
@@ -418,6 +562,7 @@ class SourceResultTile extends StatelessWidget {
                       addonArtwork(
                         image,
                         _ThumbnailFallback(title: title),
+                        readerCover: readerCover,
                         sourceRow: true,
                       ),
                     ),

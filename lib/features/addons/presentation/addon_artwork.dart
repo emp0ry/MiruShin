@@ -34,6 +34,7 @@ Widget addonArtwork(
   Widget fallback, {
   double? size,
   bool sourceRow = false,
+  bool readerCover = false,
 }) {
   if (url.trim().isEmpty) return fallback;
   if (kIsWeb) {
@@ -44,8 +45,9 @@ Widget addonArtwork(
         uri.userInfo.isNotEmpty) {
       return fallback;
     }
-    if (sourceRow && defaultTargetPlatform == TargetPlatform.iOS) {
-      return sourceThumbnail(url, fallback, size);
+    if (sourceRow &&
+        (readerCover || defaultTargetPlatform == TargetPlatform.iOS)) {
+      return sourceThumbnail(url, fallback, size, readerCover: readerCover);
     }
     return Image.network(
       url,
@@ -58,6 +60,9 @@ Widget addonArtwork(
   }
   return CachedNetworkImage(
     imageUrl: url,
+    httpHeaders: readerCover
+        ? const {'Referer': 'https://mirushin.emp0ry.com/'}
+        : null,
     width: size,
     height: size,
     fit: BoxFit.cover,
