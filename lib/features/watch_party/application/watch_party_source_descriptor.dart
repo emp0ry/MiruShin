@@ -1,14 +1,60 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+import '../../addons/application/sora_addons_provider.dart';
+import '../../addons/data/sora_addon_store.dart';
+import '../../addons/domain/sora_models.dart';
 import '../../downloads/domain/download_identity.dart';
 import '../../player/application/playback_controller.dart';
 import '../../player/domain/player_models.dart';
 import '../domain/watch_party_models.dart';
 
-SourceDescriptor? watchPartySourceDescriptorFor(PlaybackState playback) {
+// The same manifest can be installed from the catalog, a mirror or a file.
+// Keep install URLs, Worker settings and the module itself on this device.
+String? _fingerprint(SoraAddonManifest manifest) {
+  if (manifest.sourceName.isEmpty || manifest.scriptUrl.isEmpty) return null;
+  if (manifest.author.name.isEmpty &&
+      manifest.baseUrl.isEmpty &&
+      Uri.tryParse(manifest.scriptUrl)?.hasAuthority != true) {
+    return null;
+  }
+  final fields = [
+    manifest.sourceName,
+    manifest.author.name,
+    manifest.baseUrl,
+    manifest.searchBaseUrl,
+    manifest.scriptUrl,
+    manifest.type,
+    manifest.language,
+  ];
+  return sha256.convert(utf8.encode(jsonEncode(fields))).toString();
+}
+
+/// Prefer the exact install. Older peers only supply the installation ID.
+SourceDescriptor watchPartyLocalSource(
+  SourceDescriptor source,
+  SoraAddonsState addons,
+) {
+  if (addons.byId(source.soraAddonId) != null) return source;
+  final fingerprint = source.soraAddonFingerprint;
+  final match = addons.installed.where((addon) {
+    if (fingerprint != null) return _fingerprint(addon.manifest) == fingerprint;
+    return SoraAddonStore.matchesInstallationId(addon, source.soraAddonId);
+  }).singleOrNull;
+  return match == null ? source : source.withAddonId(match.id);
+}
+
+SourceDescriptor? watchPartySourceDescriptorFor(
+  PlaybackState playback, {
+  SoraAddonsState? addons,
+}) {
   final MediaPlaybackItem? item = playback.item;
   if (item == null) return null;
   final String addonId = item.externalIds['sora_addon_id']?.trim() ?? '';
   final String href = item.externalIds['sora_episode_href']?.trim() ?? '';
   if (addonId.isEmpty || href.isEmpty) return null;
+  final addon = addons?.byId(addonId);
 
   final bool offline = playback.server?.id == 'offline';
   final String? serverId =
@@ -41,6 +87,7 @@ SourceDescriptor? watchPartySourceDescriptorFor(PlaybackState playback) {
           entry.key: entry.value,
     },
     soraAddonId: addonId,
+    soraAddonFingerprint: addon == null ? null : _fingerprint(addon.manifest),
     soraEpisodeHref: href,
     seasonNumber: item.seasonNumber,
     episodeNumber: item.episodeNumber,

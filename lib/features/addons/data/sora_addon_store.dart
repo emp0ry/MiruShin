@@ -231,11 +231,7 @@ class SoraAddonStore {
     if (scriptCode.trim().isEmpty) {
       throw const SoraAddonException('Addon script is empty.');
     }
-    final String identity = '${manifest.sourceName}\n${manifest.author.name}'
-        .trim()
-        .toLowerCase();
-    final String manifestUrl =
-        'mirushin-local-addon://clipboard/${_fnv1a(identity)}';
+    final String manifestUrl = _localManifestUrl(manifest);
     return SoraAddonPreview(
       manifestUrl: manifestUrl,
       manifest: manifest,
@@ -1103,20 +1099,56 @@ class SoraAddonStore {
     return null;
   }
 
-  String _addonId(String manifestUrl, SoraAddonManifest manifest) {
+  // Web installations made before the JS precision fix retain their IDs for
+  // consent and progress. Only accept the two IDs for this exact installation.
+  static bool matchesInstallationId(SoraInstalledAddon addon, String id) {
+    if (addon.id == id) return true;
+    if (addon.manifestUrl.isEmpty) return false;
+    String derivedId(bool legacyWeb) => _addonId(
+      addon.isLocal
+          ? _localManifestUrl(addon.manifest, legacyWeb: legacyWeb)
+          : addon.manifestUrl,
+      addon.manifest,
+      legacyWeb: legacyWeb,
+    );
+    final current = derivedId(false);
+    if (addon.id != current && id != current) return false;
+    final legacy = derivedId(true);
+    return (addon.id == current && id == legacy) ||
+        (addon.id == legacy && id == current);
+  }
+
+  static String _localManifestUrl(
+    SoraAddonManifest manifest, {
+    bool legacyWeb = false,
+  }) {
+    final identity = '${manifest.sourceName}\n${manifest.author.name}'
+        .trim()
+        .toLowerCase();
+    return 'mirushin-local-addon://clipboard/${_fnv1a(identity, legacyWeb: legacyWeb)}';
+  }
+
+  static String _addonId(
+    String manifestUrl,
+    SoraAddonManifest manifest, {
+    bool legacyWeb = false,
+  }) {
     final String slug = manifest.sourceName
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
         .replaceAll(RegExp(r'^-+|-+$'), '');
-    return '${slug.isEmpty ? 'sora-addon' : slug}-${_fnv1a(manifestUrl)}';
+    return '${slug.isEmpty ? 'sora-addon' : slug}-${_fnv1a(manifestUrl, legacyWeb: legacyWeb)}';
   }
 
-  String _fnv1a(String value) {
+  static String _fnv1a(String value, {bool legacyWeb = false}) {
     int hash = 0x811c9dc5;
     for (final int codeUnit in value.codeUnits) {
       hash ^= codeUnit;
-      // Split the FNV prime to keep JS products below 2^53.
-      hash = (hash * 0x193 + ((hash & 0xff) << 24)) & 0xffffffff;
+      // Reproduce the old JS double rounding only when comparing IDs.
+      // New IDs split the FNV prime to keep JS products below 2^53.
+      hash = legacyWeb
+          ? (hash.toDouble() * 0x01000193).toInt() & 0xffffffff
+          : (hash * 0x193 + ((hash & 0xff) << 24)) & 0xffffffff;
     }
     return hash.toRadixString(16).padLeft(8, '0');
   }

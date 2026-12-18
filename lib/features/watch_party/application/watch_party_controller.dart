@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../addons/application/sora_addons_provider.dart';
 import '../../player/application/playback_controller.dart';
 import '../data/default_watch_party_transport.dart';
 import '../data/self_hosted_relay_transport.dart';
@@ -391,9 +392,17 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         (!userInitiated || !state.permissions.canChangeStream)) {
       return;
     }
-    final SourceDescriptor? descriptor = _currentDescriptor();
+    SourceDescriptor? descriptor = _currentDescriptor();
     if (descriptor == null) return;
     if (state.isGuest) {
+      // The host checks stream requests against its original episode ID.
+      final host = _lastAppliedSource;
+      if (host != null &&
+          descriptor.sameEpisodeAs(
+            watchPartyLocalSource(host, ref.read(soraAddonsProvider)),
+          )) {
+        descriptor = descriptor.withAddonId(host.soraAddonId);
+      }
       _pendingGuestStreamRequest = descriptor;
     }
     final PlaybackController playback = ref.read(
@@ -828,7 +837,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   }
 
   SourceDescriptor? _currentDescriptor() {
-    return watchPartySourceDescriptorFor(ref.read(playbackControllerProvider));
+    return watchPartySourceDescriptorFor(
+      ref.read(playbackControllerProvider),
+      addons: ref.read(soraAddonsProvider),
+    );
   }
 
   // Signaling polling

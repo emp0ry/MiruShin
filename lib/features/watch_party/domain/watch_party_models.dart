@@ -79,6 +79,7 @@ class SourceDescriptor {
     required this.mediaType,
     required this.externalIds,
     required this.soraAddonId,
+    this.soraAddonFingerprint,
     required this.soraEpisodeHref,
     required this.seasonNumber,
     required this.episodeNumber,
@@ -96,6 +97,7 @@ class SourceDescriptor {
   final MediaType mediaType;
   final Map<String, String> externalIds;
   final String soraAddonId;
+  final String? soraAddonFingerprint;
   final String soraEpisodeHref;
   final int seasonNumber;
   final double episodeNumber;
@@ -103,6 +105,28 @@ class SourceDescriptor {
   final String? voiceoverId;
   final String? qualityId;
   final int? episodeCount;
+
+  SourceDescriptor withAddonId(String id) {
+    if (id == soraAddonId) return this;
+    return SourceDescriptor(
+      mediaId: mediaId,
+      title: title,
+      originalTitle: originalTitle,
+      posterUrl: posterUrl,
+      backdropUrl: backdropUrl,
+      mediaType: mediaType,
+      externalIds: {...externalIds, 'sora_addon_id': id},
+      soraAddonId: id,
+      soraAddonFingerprint: soraAddonFingerprint,
+      soraEpisodeHref: soraEpisodeHref,
+      seasonNumber: seasonNumber,
+      episodeNumber: episodeNumber,
+      serverId: serverId,
+      voiceoverId: voiceoverId,
+      qualityId: qualityId,
+      episodeCount: episodeCount,
+    );
+  }
 
   bool sameEpisodeAs(SourceDescriptor? other) {
     if (other == null) return false;
@@ -154,6 +178,8 @@ class SourceDescriptor {
     'mediaType': mediaType.name,
     'externalIds': externalIds,
     'soraAddonId': soraAddonId,
+    if (soraAddonFingerprint != null)
+      'soraAddonFingerprint': soraAddonFingerprint,
     'soraEpisodeHref': soraEpisodeHref,
     'seasonNumber': seasonNumber,
     'episodeNumber': episodeNumber,
@@ -187,6 +213,9 @@ class SourceDescriptor {
       mediaType: type,
       externalIds: ids,
       soraAddonId: '${json['soraAddonId'] ?? ''}',
+      soraAddonFingerprint: json['soraAddonFingerprint'] is String
+          ? json['soraAddonFingerprint'] as String
+          : null,
       soraEpisodeHref: '${json['soraEpisodeHref'] ?? ''}',
       seasonNumber: (json['seasonNumber'] as num?)?.toInt() ?? 1,
       episodeNumber: (json['episodeNumber'] as num?)?.toDouble() ?? 1.0,

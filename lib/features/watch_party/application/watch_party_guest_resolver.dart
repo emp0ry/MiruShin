@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/router.dart';
 import '../../../shared/models/media_item.dart';
+import '../../addons/application/legacy_addon_access.dart';
 import '../../addons/application/sora_addons_provider.dart';
 import '../../addons/application/sora_source_providers.dart';
 import '../../addons/domain/sora_models.dart';
@@ -20,9 +21,12 @@ import '../../player/domain/player_models.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../domain/watch_party_models.dart';
 import 'watch_party_download_matcher.dart';
+import 'watch_party_source_descriptor.dart';
 
 const String watchPartyMissingAddonError =
     'Install the same module as the host, then retry.';
+const String watchPartyDisabledAddonError =
+    'The host’s module is installed. Review and enable it in Addons, then retry.';
 const String watchPartySourceUnavailableError =
     "The host's selected stream is not available on this device.";
 const String watchPartyPlaybackFailedError =
@@ -67,7 +71,7 @@ class WatchPartyGuestResolver {
   final WatchPartyResolutionGuard _guard = WatchPartyResolutionGuard();
 
   Future<bool> apply(
-    SourceDescriptor descriptor, {
+    SourceDescriptor source, {
     required Duration position,
     required double speed,
     required bool temporarySpeedActive,
@@ -76,20 +80,26 @@ class WatchPartyGuestResolver {
     bool forceReload = false,
   }) async {
     final int generation = _guard.begin();
+    // An invite can arrive before IndexedDB has restored the addon registry.
+    final addons = _ref.read(soraAddonsProvider.notifier);
+    final DownloadController downloads = _ref.read(downloadsProvider.notifier);
+    await Future.wait([addons.ensureLoaded(), downloads.ensureLoaded()]);
+    if (!_isCurrent(generation)) return false;
+    final descriptor = watchPartyLocalSource(
+      source,
+      _ref.read(soraAddonsProvider),
+    );
     final PlaybackController playback = _ref.read(
       playbackControllerProvider.notifier,
     );
 
-    PlaybackState currentState = _ref.read(playbackControllerProvider);
-    final MediaPlaybackItem? current = currentState.item;
+    final MediaPlaybackItem? current = _ref
+        .read(playbackControllerProvider)
+        .item;
     if (current != null && _isSameEpisode(current, descriptor)) {
       playback.setCurrentItemProgressIgnored(false);
-      currentState = _ref.read(playbackControllerProvider);
     }
 
-    final DownloadController downloads = _ref.read(downloadsProvider.notifier);
-    await downloads.ensureLoaded();
-    if (!_isCurrent(generation)) return false;
     final String? rootPath = downloads.rootPath;
     final List<DownloadedEpisode> snapshot = _ref.read(downloadsProvider);
     final DownloadStore store = _ref.read(downloadStoreProvider);
@@ -101,7 +111,7 @@ class WatchPartyGuestResolver {
             isPlayable: (DownloadedEpisode episode) =>
                 store.hasPlayableFile(rootPath, episode),
           );
-    currentState = _ref.read(playbackControllerProvider);
+    final currentState = _ref.read(playbackControllerProvider);
     final bool sameCurrentSource = _isSameSource(currentState, descriptor);
     final bool currentSourceIsOffline = currentState.server?.id == 'offline';
 
@@ -178,6 +188,15 @@ class WatchPartyGuestResolver {
 
     late final MediaPlaybackItem onlineItem;
     try {
+      final access = await _ref.read(legacyAddonAccessProvider.future);
+      if (!_isCurrent(generation)) return false;
+      final addon = _ref.read(soraAddonsProvider).byId(descriptor.soraAddonId);
+      if (addon == null) {
+        throw const WatchPartySourceUnavailable(watchPartyMissingAddonError);
+      }
+      if (!addon.enabled || !access.allows(addon.id)) {
+        throw const WatchPartySourceUnavailable(watchPartyDisabledAddonError);
+      }
       onlineItem = await _buildOnlinePlaybackItem(
         descriptor,
         startPosition: position,
@@ -272,9 +291,6 @@ class WatchPartyGuestResolver {
     required Duration startPosition,
     required String? initialQualityId,
   }) async {
-    if (_ref.read(soraAddonsProvider).byId(descriptor.soraAddonId) == null) {
-      throw const WatchPartySourceUnavailable(watchPartyMissingAddonError);
-    }
     final MediaItem media = MediaItem(
       id: descriptor.mediaId,
       title: descriptor.title,

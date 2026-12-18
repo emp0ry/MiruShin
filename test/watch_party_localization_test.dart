@@ -15,6 +15,7 @@ void main() {
       'Join a room',
       'You are the host',
       'You joined as a guest',
+      'The host’s module is installed. Review and enable it in Addons, then retry.',
       'Room',
       'Leave party',
       'Share this code or QR with your friend.',

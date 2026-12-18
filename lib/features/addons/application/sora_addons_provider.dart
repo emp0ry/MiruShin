@@ -108,13 +108,20 @@ class SoraAddonsState {
 }
 
 class SoraAddonsController extends Notifier<SoraAddonsState> {
+  Future<void>? _pendingLoad;
+
   @override
   SoraAddonsState build() {
-    scheduleMicrotask(() => load(autoUpdate: true));
+    _pendingLoad = Future.microtask(() => _load(autoUpdate: true));
     return const SoraAddonsState();
   }
 
-  Future<void> load({bool autoUpdate = false}) async {
+  Future<void> ensureLoaded() => _pendingLoad ?? Future.value();
+
+  Future<void> load({bool autoUpdate = false}) =>
+      _pendingLoad = _load(autoUpdate: autoUpdate);
+
+  Future<void> _load({required bool autoUpdate}) async {
     state = state.copyWith(loading: true, clearError: true);
     try {
       final SoraAddonStore store = ref.read(soraAddonStoreProvider);
