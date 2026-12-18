@@ -280,10 +280,10 @@ class SourceMediaHeader extends ConsumerWidget {
           child: Semantics(
             button: true,
             child: Material(
-              color: palette.surfaceSoftColor,
-              borderRadius: AppRadius.all(AppRadius.lg),
-              clipBehavior: Clip.antiAlias,
+              type: MaterialType.transparency,
               child: InkWell(
+                borderRadius: AppRadius.all(AppRadius.md),
+                hoverColor: Colors.transparent,
                 onTap: () {
                   final target = detailsItem ?? item;
                   context.push(
@@ -291,60 +291,57 @@ class SourceMediaHeader extends ConsumerWidget {
                     extra: target,
                   );
                 },
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  child: Row(
-                    children: [
-                      if (item.posterUrl.isNotEmpty) ...<Widget>[
-                        ClipRRect(
-                          borderRadius: AppRadius.all(AppRadius.md),
-                          child: SizedBox(
-                            width: 48,
-                            height: 72,
-                            child: CachedNetworkImage(
-                              imageUrl: item.posterUrl,
-                              fit: BoxFit.cover,
-                              memCacheWidth:
-                                  (48 * MediaQuery.devicePixelRatioOf(context))
-                                      .ceil(),
-                              errorWidget: (_, _, _) =>
-                                  ColoredBox(color: palette.surfaceSoftColor),
-                            ),
+                child: Row(
+                  children: [
+                    if (item.posterUrl.isNotEmpty) ...<Widget>[
+                      ClipRRect(
+                        borderRadius: AppRadius.all(AppRadius.md),
+                        child: SizedBox(
+                          width: 48,
+                          height: 72,
+                          child: CachedNetworkImage(
+                            imageUrl: item.posterUrl,
+                            fit: BoxFit.cover,
+                            memCacheWidth:
+                                (48 * MediaQuery.devicePixelRatioOf(context))
+                                    .ceil(),
+                            errorWidget: (_, _, _) =>
+                                ColoredBox(color: palette.surfaceSoftColor),
                           ),
                         ),
-                        const SizedBox(width: AppSpacing.md),
-                      ],
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Semantics(
-                              header: true,
-                              child: AppText(
-                                localizedCatalogTitle(ref, item),
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppFonts.forMediaTitle(
-                                  item,
-                                  type.headlineMedium,
-                                ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                    ],
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Semantics(
+                            header: true,
+                            child: AppText(
+                              localizedCatalogTitle(ref, item),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppFonts.forMediaTitle(
+                                item,
+                                type.headlineMedium,
                               ),
                             ),
-                            if (facts.isNotEmpty) ...[
-                              const SizedBox(height: AppSpacing.xs),
-                              Text(facts.join(' · '), style: type.bodyMedium),
-                            ],
+                          ),
+                          if (facts.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(facts.join(' · '), style: type.bodyMedium),
                           ],
-                        ),
+                        ],
                       ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: palette.textSecondaryColor,
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: palette.textSecondaryColor,
+                    ),
+                  ],
                 ),
               ),
             ),

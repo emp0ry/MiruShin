@@ -159,6 +159,23 @@ void main() {
         final facts = find.textContaining(
           item.type == MediaType.anime ? '25 min' : '7 chapters',
         );
+        final link = find
+            .ancestor(of: facts, matching: find.byType(InkWell))
+            .first;
+        expect(tester.widget<InkWell>(link).hoverColor, Colors.transparent);
+        final surface = find
+            .ancestor(of: link, matching: find.byType(Material))
+            .first;
+        expect(
+          tester.widget<Material>(surface).type,
+          MaterialType.transparency,
+        );
+        if (item.posterUrl.isNotEmpty) {
+          expect(
+            tester.getSize(find.byType(ClipRRect).last),
+            const Size(48, 72),
+          );
+        }
         for (final target in [
           find.text(display.title),
           facts,
