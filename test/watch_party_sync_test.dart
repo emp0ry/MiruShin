@@ -115,6 +115,28 @@ void main() {
     );
   });
 
+  test('seek-only correction needs sustained drift and a new host sample', () {
+    final monitor = PartyDriftMonitor();
+    PartyCorrection sample(int ms, int sentAt, int drift) => monitor.sample(
+      Duration(milliseconds: drift),
+      now: Duration(milliseconds: ms),
+      sentAt: sentAt,
+      supportsSeamlessRateChanges: false,
+    );
+    expect(sample(0, 0, 1700), PartyCorrection.none);
+    expect(sample(250, 250, 1700), PartyCorrection.none);
+    expect(sample(500, 500, 1499), PartyCorrection.none);
+    expect(sample(1000, 1000, 1600), PartyCorrection.none);
+    expect(sample(3000, 1000, 5100), PartyCorrection.none);
+    expect(sample(4000, 4000, -1600), PartyCorrection.none);
+    expect(sample(5000, 5000, -1500), PartyCorrection.seek);
+    expect(sample(5250, 5000, -1500), PartyCorrection.none);
+    monitor.reset();
+    expect(sample(6500, 6500, -1600), PartyCorrection.none);
+    expect(sample(23000, 23000, -1600), PartyCorrection.none);
+    expect(sample(33000, 33000, -1600), PartyCorrection.seek);
+  });
+
   test('drift boundaries and adjustment directions', () {
     for (final sign in [1, -1]) {
       expect(

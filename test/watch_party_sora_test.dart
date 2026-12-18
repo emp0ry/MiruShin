@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,6 +78,18 @@ class _Downloads extends DownloadController {
 }
 
 class _Engine extends Fake implements PlayerEngine, PausedBufferProbe {
+  _Engine({this.supportsSeamlessRateChanges = true});
+
+  @override
+  final bool supportsSeamlessRateChanges;
+
+  final rates = <double>[];
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    rates.add(speed);
+    state.value = state.value.copyWith(playbackSpeed: speed);
+  }
+
   int probes = 0;
   @override
   Future<void> refreshBufferedRanges() async {
@@ -108,12 +122,14 @@ NormalizedStreamBundle _guestBundle(SoraStreamRequest request) {
 }
 
 class _Playback extends PlaybackController {
+  _Playback({this.engine});
+  final _Engine? engine;
   int loads = 0;
   final opening = Completer<void>();
   Completer<void>? openGate;
   Duration? lastSeek;
   @override
-  PlaybackState build() => PlaybackState(item: _OldItem());
+  PlaybackState build() => PlaybackState(item: _OldItem(), engine: engine);
   @override
   Future<void> load(
     MediaPlaybackItem item, {
@@ -240,6 +256,90 @@ void main() {
   );
 
   for (final mode in WatchPartyConnectionMode.values) {
+    test(
+      '$mode WebKit guest keeps a steady rate between host commands',
+      () => fakeAsync((time) {
+        SharedPreferences.setMockInitialValues({});
+        final engine = _Engine(supportsSeamlessRateChanges: false);
+        final player = _Playback(engine: engine);
+        final container = ProviderContainer.test(
+          overrides: [
+            playbackControllerProvider.overrideWith(() => player),
+            watchPartyProvider.overrideWith(
+              () => WatchPartyController(stopwatch: clock.stopwatch()),
+            ),
+          ],
+        );
+        final room = container.read(watchPartyProvider.notifier);
+        final line = _Transport();
+        room.debugConnect(line, WatchPartyRole.guest, mode: mode);
+        final interval = mode == WatchPartyConnectionMode.selfHostedRelay
+            ? 10000
+            : 1000;
+        var ms = 0;
+        // A clock ahead of the guest keeps wall-clock transit out of this test.
+        final origin = DateTime.now().millisecondsSinceEpoch + 60000;
+        void heartbeat(int driftMs) {
+          line.receive(
+            WatchPartyEvent(
+              type: WatchPartyEventType.positionSync,
+              sentAt: origin + ms,
+              position: Duration(milliseconds: 30000 + ms + driftMs),
+              isPlaying: true,
+            ),
+          );
+          for (var i = 0; i < interval; i += 250) {
+            ms += 250;
+            engine.state.value = engine.state.value.copyWith(
+              position: Duration(milliseconds: 30000 + ms),
+              isPlaying: true,
+            );
+            time.elapse(const Duration(milliseconds: 250));
+          }
+        }
+
+        try {
+          // Reproduce repeated crossings of the old one-second rate threshold.
+          while (ms < 210000) {
+            heartbeat(ms ~/ interval % 2 == 0 ? 1100 : 900);
+          }
+          expect(engine.rates, isEmpty);
+          expect(player.lastSeek, isNull);
+          heartbeat(4200);
+          expect(player.lastSeek, isNull, reason: 'one late host update');
+          heartbeat(0);
+          heartbeat(2200);
+          expect(player.lastSeek, isNull);
+          final expected = Duration(milliseconds: 30000 + ms + 2200 + 250);
+          heartbeat(2200);
+          expect(player.lastSeek, expected);
+          expect(engine.rates, isEmpty);
+
+          // An explicit seek is immediate, even during automatic seek cooldown.
+          line.receive(
+            WatchPartyEvent(
+              type: WatchPartyEventType.seek,
+              position: const Duration(seconds: 12),
+              isPlaying: false,
+            ),
+          );
+          expect(player.lastSeek, const Duration(seconds: 12));
+          time.flushMicrotasks();
+          expect(
+            container.read(playbackControllerProvider).desiredPlaying,
+            isFalse,
+          );
+          expect(
+            line.sent.where((e) => e.type == WatchPartyEventType.seek),
+            isEmpty,
+          );
+        } finally {
+          unawaited(room.leave());
+          time.flushMicrotasks();
+        }
+      }),
+    );
+
     test(
       '$mode keeps personal audio across snapshots, retry and episodes',
       () async {

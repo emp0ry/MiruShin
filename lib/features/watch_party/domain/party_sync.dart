@@ -90,3 +90,44 @@ PartyCorrection partyCorrection(Duration delta) {
   if (delta.abs() < const Duration(seconds: 1)) return PartyCorrection.none;
   return delta.isNegative ? PartyCorrection.slower : PartyCorrection.faster;
 }
+
+/// Some engines have to stop and refill their render pipelines to change
+/// speed. On those engines only seek for sustained drift in one direction.
+/// Repeated local ticks extrapolating one host message are not confirmation.
+class PartyDriftMonitor {
+  static const maxAnchorAge = Duration(seconds: 15);
+  static const _seekThreshold = Duration(milliseconds: 1500);
+  static const _confirmationTime = Duration(seconds: 1);
+
+  ({Duration since, int sentAt, bool negative})? _candidate;
+
+  void reset() => _candidate = null;
+
+  PartyCorrection sample(
+    Duration delta, {
+    required Duration now,
+    required int sentAt,
+    required bool supportsSeamlessRateChanges,
+  }) {
+    if (supportsSeamlessRateChanges) {
+      reset();
+      return partyCorrection(delta);
+    }
+    if (delta.abs() < _seekThreshold) {
+      reset();
+      return PartyCorrection.none;
+    }
+    final first = _candidate;
+    if (first == null ||
+        first.negative != delta.isNegative ||
+        now - first.since > maxAnchorAge) {
+      _candidate = (since: now, sentAt: sentAt, negative: delta.isNegative);
+      return PartyCorrection.none;
+    }
+    if (sentAt <= first.sentAt || now - first.since < _confirmationTime) {
+      return PartyCorrection.none;
+    }
+    reset();
+    return PartyCorrection.seek;
+  }
+}

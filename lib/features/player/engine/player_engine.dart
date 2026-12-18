@@ -211,6 +211,10 @@ abstract class PlayerEngine implements Listenable {
   /// decoding before its first timestamps are ready.
   bool get managesStartupPlaybackSpeed => false;
 
+  /// Whether small automatic speed changes can be made without interrupting
+  /// playback. Explicit speed commands remain available on every backend.
+  bool get supportsSeamlessRateChanges => true;
+
   /// Whether the backend has finished applying [open]'s `startAt` value.
   ///
   /// A backend may briefly expose frames from the beginning while its native

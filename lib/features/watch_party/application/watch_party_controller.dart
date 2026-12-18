@@ -66,10 +66,14 @@ WatchPartySourceApplyPolicy watchPartySourceApplyPolicy({
 class WatchPartyController extends Notifier<WatchPartyRoomState>
     with WidgetsBindingObserver
     implements PlaybackSyncSink {
+  WatchPartyController({Stopwatch? stopwatch})
+    : _clock = (stopwatch ?? Stopwatch())..start();
+
   final _preferences = PartyStreamPreferences();
   final _waitGroup = PartyWaitGroup();
   final _buffer = PartyBufferMonitor();
-  final _clock = Stopwatch()..start();
+  final _drift = PartyDriftMonitor();
+  final Stopwatch _clock;
   Timer? _syncTimer;
   Duration? _lastCorrection;
   Duration _receivedAt = Duration.zero;
@@ -609,6 +613,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   }
 
   void _onTransportUpdate(WatchPartyTransportUpdate update) {
+    if (update.status != WatchPartyConnectionStatus.connected) _drift.reset();
     if (state.status == WatchPartyConnectionStatus.error ||
         state.status == WatchPartyConnectionStatus.idle) {
       return;
@@ -723,6 +728,12 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     if (event.type != WatchPartyEventType.permissionsChanged &&
         event.type != WatchPartyEventType.helloRequest &&
         event.type != WatchPartyEventType.streamChangeRequested) {
+      if (event.type != WatchPartyEventType.positionSync ||
+          !event.isPlaying ||
+          state.waiting ||
+          event.speed != _timeline?.speed) {
+        _drift.reset();
+      }
       _timeline = event;
       _receivedAt = _clock.elapsed;
       _anchor = _expectedPosition(event);
@@ -978,12 +989,19 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         status.temporarySpeedActive ||
         !playback.isEnginePlaying ||
         !event.isPlaying ||
-        now - _receivedAt > const Duration(seconds: 15)) {
+        now - _receivedAt > PartyDriftMonitor.maxAnchorAge) {
+      _drift.reset();
       playback.correctPartyDrift(1);
       return;
     }
     if (_correcting) return;
-    switch (partyCorrection(_targetPosition - playback.currentEnginePosition)) {
+    final correction = _drift.sample(
+      _targetPosition - playback.currentEnginePosition,
+      now: now,
+      sentAt: event.sentAt,
+      supportsSeamlessRateChanges: status.engine!.supportsSeamlessRateChanges,
+    );
+    switch (correction) {
       case PartyCorrection.none:
         playback.correctPartyDrift(1);
       case PartyCorrection.faster:
@@ -1112,6 +1130,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     final token = ++_request;
     _loadingSource = true;
     _sourceFailed = false;
+    _drift.reset();
     _lastCorrection = null;
     final sameEpisode = descriptor.sameEpisodeAs(_lastAppliedSource);
     state = state.copyWith(
@@ -1363,6 +1382,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     _lastReport = null;
     _waitGroup.clear();
     _buffer.reset();
+    _drift.reset();
   }
 
   Future<void> _disposePeerAfterFailure() async {

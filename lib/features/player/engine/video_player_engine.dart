@@ -1,3 +1,5 @@
+import 'dart:ui_web' as ui_web;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
@@ -24,6 +26,11 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   double _volume = 1;
   double _playbackSpeed = 1;
   bool _disposed = false;
+
+  // WebKit can rebuild its audio and video pipelines when crossing 1x,
+  // even with a full buffer. This affects both native video and MSE.
+  @override
+  bool get supportsSeamlessRateChanges => !ui_web.browser.isSafari;
 
   @override
   ValueListenable<PlayerEngineState> get state => _state;
