@@ -807,9 +807,8 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         _sourceRevision = revision;
       }
     }
-    if (event.waiting != null && state.waiting != event.waiting) {
-      state = state.copyWith(waiting: event.waiting);
-    }
+    final waitChanged = event.waiting != null && state.waiting != event.waiting;
+    if (waitChanged) state = state.copyWith(waiting: event.waiting);
     if (event.type != WatchPartyEventType.permissionsChanged &&
         event.type != WatchPartyEventType.helloRequest &&
         event.type != WatchPartyEventType.streamChangeRequested) {
@@ -867,7 +866,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
               ),
         );
       case WatchPartyEventType.positionSync:
-        unawaited(_applyPositionSync(event));
+        unawaited(_applyPositionSync(event, waitChanged: waitChanged));
       case WatchPartyEventType.sourceChanged:
       case WatchPartyEventType.episodeChanged:
       case WatchPartyEventType.stateSnapshot:
@@ -1075,7 +1074,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     return _anchor + age * event.speed;
   }
 
-  Future<void> _applyPositionSync(WatchPartyEvent event) async {
+  Future<void> _applyPositionSync(
+    WatchPartyEvent event, {
+    bool waitChanged = false,
+  }) async {
     final playback = ref.read(playbackControllerProvider.notifier);
     if (_loadingSource || _sourceFailed) return;
     final localTemporary = ref
@@ -1089,6 +1091,33 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       );
     }
     if (!ref.mounted || _timeline != event) return;
+    // During stall detection one player can advance several seconds past
+    // another. Align once while paused, or on release for a recovering guest.
+    // Ordinary heartbeats must never turn into repeated seeks.
+    if (waitChanged && !_buffer.stalled && !playback.partySeeking) {
+      if (state.waiting && playback.isEnginePlaying) {
+        await playback.applyRemotePause();
+        if (!ref.mounted || _timeline != event) return;
+      }
+      final engine = ref.read(playbackControllerProvider).engine?.state.value;
+      if (engine != null && engine.isInitialized && !engine.isBuffering) {
+        final delta = (_anchor - engine.position).abs();
+        if (delta >= const Duration(milliseconds: 1500)) {
+          if (delta > const Duration(seconds: 8)) {
+            _requestSnapshot();
+            return;
+          }
+          _note('waitAlignment', _anchor, sequence: event.sequence);
+          _lastCorrection = _clock.elapsed;
+          await playback.applyRemoteSeek(_anchor);
+          if (!ref.mounted || _timeline != event) return;
+          if (!playback.lastPartySeekConfirmed) {
+            _requestSnapshot();
+            return;
+          }
+        }
+      }
+    }
     if ((event.isPlaying && !state.waiting) != playback.isEnginePlaying) {
       await _applyPlayPause(event);
     }

@@ -224,6 +224,18 @@ class _RealSeek extends PlaybackController {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('a late registry read cannot update a disposed guest', () async {
+    final store = _Store();
+    final container = ProviderContainer(
+      overrides: [soraAddonStoreProvider.overrideWithValue(store)],
+    );
+    final loading = container.read(soraAddonsProvider.notifier).ensureLoaded();
+    await Future<void>.delayed(Duration.zero);
+    container.dispose();
+    store.registry.complete([]);
+    await loading;
+  });
+
   test(
     'authorized guest seek via host: compare broadcast with requested position while engine seeking',
     () => fakeAsync((time) {
@@ -366,6 +378,50 @@ void main() {
   );
 
   for (final mode in WatchPartyConnectionMode.values) {
+    test('$mode a stall aligns guests while paused, once per wait', () async {
+      SharedPreferences.setMockInitialValues({});
+      final engine = _Engine();
+      engine.state.value = engine.state.value.copyWith(
+        position: const Duration(seconds: 32),
+        isPlaying: true,
+      );
+      final player = _Playback(engine: engine);
+      final container = ProviderContainer.test(
+        overrides: [playbackControllerProvider.overrideWith(() => player)],
+      );
+      final room = container.read(watchPartyProvider.notifier);
+      final line = _Transport();
+      room.debugConnect(line, WatchPartyRole.guest, mode: mode);
+      void report(int index, bool waiting) => line.receive(
+        WatchPartyEvent(
+          type: WatchPartyEventType.positionSync,
+          epoch: 'host-session-test',
+          sequence: index,
+          position: const Duration(seconds: 28),
+          waiting: waiting,
+          isPlaying: !waiting,
+          advancing: false,
+        ),
+      );
+      report(1, true);
+      await Future<void>.delayed(Duration.zero);
+      expect(player.lastSeek, const Duration(seconds: 28));
+      expect(container.read(watchPartyProvider).waiting, isTrue);
+      player.lastSeek = null;
+      report(2, true);
+      await Future<void>.delayed(Duration.zero);
+      expect(player.lastSeek, isNull);
+      engine.state.value = engine.state.value.copyWith(
+        isPlaying: false,
+        position: const Duration(seconds: 28),
+      );
+      report(3, false);
+      await Future<void>.delayed(Duration.zero);
+      expect(player.lastSeek, isNull);
+      expect(container.read(playbackControllerProvider).desiredPlaying, isTrue);
+      await room.leave();
+    });
+
     for (final speed in [1.0, 2.0]) {
       test(
         '$mode frozen timestamps never rewind a moving guest at ${speed}x',

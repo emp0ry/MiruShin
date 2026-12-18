@@ -22,6 +22,7 @@ extension type _Envelope._(JSObject _) implements JSObject {
 class IdSessionStore {
   const IdSessionStore();
   static const _store = 'sessions';
+  static const _storageTimeout = Duration(seconds: 10);
 
   Future<web.IDBDatabase> _open() {
     final result = Completer<web.IDBDatabase>();
@@ -45,7 +46,7 @@ class IdSessionStore {
     bool write = false,
     _Envelope? data,
   }) async {
-    final db = await _open();
+    final db = await _open().timeout(_storageTimeout);
     try {
       final tx = db.transaction(_store.toJS, write ? 'readwrite' : 'readonly');
       final store = tx.objectStore(_store);
@@ -62,7 +63,20 @@ class IdSessionStore {
       tx.onabort = ((web.Event _) {
         done.completeError(StateError('Sign-in storage transaction failed'));
       }).toJS;
-      return await done.future;
+      // WebKit may wait indefinitely for the OS to allow persisting a
+      // non-extractable key. Abort the write instead of leaving a late commit
+      // pending after the settings page reports failure.
+      return await done.future.timeout(
+        _storageTimeout,
+        onTimeout: () {
+          try {
+            tx.abort();
+          } on Object {
+            // A completed transaction cannot be aborted.
+          }
+          throw TimeoutException('Protected browser storage unavailable');
+        },
+      );
     } finally {
       db.close();
     }

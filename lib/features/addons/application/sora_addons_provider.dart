@@ -122,15 +122,18 @@ class SoraAddonsController extends Notifier<SoraAddonsState> {
       _pendingLoad = _load(autoUpdate: autoUpdate);
 
   Future<void> _load({required bool autoUpdate}) async {
+    if (!ref.mounted) return;
     state = state.copyWith(loading: true, clearError: true);
     try {
       final SoraAddonStore store = ref.read(soraAddonStoreProvider);
       final List<SoraInstalledAddon> installed = await store.loadInstalled();
+      if (!ref.mounted) return;
       state = state.copyWith(installed: installed, loading: false);
       if (!kIsWeb && autoUpdate && installed.isNotEmpty && _legacyEnabled) {
         unawaited(autoUpdateStale());
       }
     } on Object catch (error) {
+      if (!ref.mounted) return;
       state = state.copyWith(loading: false, error: _friendlyError(error));
     }
   }
