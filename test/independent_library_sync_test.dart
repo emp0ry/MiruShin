@@ -260,6 +260,139 @@ void main() {
     expect(adapter.applied, isEmpty);
   });
 
+  for (final undo in [false, true]) {
+    test(
+      'guest favorite allows read-only first import (undo: $undo)',
+      () async {
+        const source = TrackerSource.anilist;
+        final repo = memory();
+        final guest = LocalFirstSyncEngine(
+          store: CanonicalTrackingSyncStore(repository: repo),
+          adapters: const {},
+        );
+        final title = sample();
+        for (final value in [true, if (undo) false]) {
+          await guest.recordMutation(
+            identity: title.identity,
+            mediaItem: title.mediaItem,
+            patch: UserMediaPatch(favorite: value),
+            targets: const {},
+            backgroundDelivery: true,
+          );
+        }
+        expect(await repo.loadTrackingStates(), isEmpty);
+        expect(
+          (await repo.loadJournal()).every((job) => job.isSettled),
+          isTrue,
+        );
+
+        // A review left by the previous Web build must clear on a full read.
+        if (undo) {
+          await repo.reconcileProviderSnapshot(
+            source: source,
+            accountId: '1',
+            mediaKind: 'anime',
+            remote: [title],
+            journal: const [],
+            propagationTargets: const {},
+            completeSnapshot: true,
+          );
+          expect(
+            (await repo.pendingAccountPreviews()).single.localEntryCount,
+            0,
+          );
+        }
+        final adapter = Adapter(
+          source,
+          accountId: '1',
+          entries: [
+            title,
+            sample(id: 12, kind: 'manga'),
+          ],
+        );
+        final sync = await coordinator(repo, {
+          source: adapter,
+        }, authoritativeSource: source);
+        await sync.recheckAniListSession();
+        expect(await repo.pendingAccountPreviews(), isEmpty);
+        expect(
+          (await repo.loadTrackingStates()).map((s) => s.identity.anilistId),
+          unorderedEquals([10, 12]),
+        );
+        expect((await repo.loadFavorites()).single.favorite, !undo);
+        expect(
+          (await repo.loadJournal()).every((job) => job.isSettled),
+          isTrue,
+        );
+        expect(adapter.applied, isEmpty);
+      },
+    );
+  }
+
+  test('first import preserves a guest playback position', () async {
+    final repo = memory();
+    final title = sample();
+    await repo.saveEpisodeProgress(
+      mediaId: title.mediaItem.id,
+      mediaItem: title.mediaItem,
+      season: 1,
+      episode: 2,
+      positionSeconds: 95,
+      durationSeconds: 1440,
+    );
+    expect(await repo.loadTrackingStates(), isEmpty);
+    final result = await ingest(repo, TrackerSource.anilist, [
+      title,
+    ], followCatalog: true);
+    expect(result.requiresAccountApproval, isFalse);
+    expect(result.states.single.identity.anilistId, title.identity.anilistId);
+    expect(result.journal, isEmpty);
+    final episodes = await repo.database
+        .select(repo.database.episodeStateRecords)
+        .get();
+    expect(episodes.single.positionSeconds, 95);
+  });
+
+  test(
+    'first import respects a removed title even after the library looks empty',
+    () async {
+      final repo = memory();
+      final local = sample();
+      await repo.upsertLocalState(local);
+      await repo.removeLocalState(local.identity);
+      final result = await ingest(repo, TrackerSource.anilist, [
+        local,
+      ], followCatalog: true);
+      expect(result.requiresAccountApproval, isTrue);
+      expect(await repo.loadTrackingStates(), isEmpty);
+    },
+  );
+
+  test('a favorite awaiting tracker delivery still requires review', () async {
+    final repo = memory();
+    final title = sample();
+    final engine = LocalFirstSyncEngine(
+      store: CanonicalTrackingSyncStore(repository: repo),
+      adapters: const {},
+    );
+    await engine.recordMutation(
+      identity: title.identity,
+      mediaItem: title.mediaItem,
+      patch: UserMediaPatch(favorite: true),
+      targets: const {TrackerSource.anilist},
+      backgroundDelivery: true,
+    );
+    final result = await ingest(repo, TrackerSource.anilist, [
+      title,
+    ], followCatalog: true);
+    expect(result.requiresAccountApproval, isTrue);
+    expect(
+      (await repo.loadJournal()).single.tracks(TrackerSource.anilist),
+      isTrue,
+    );
+    expect(await repo.loadTrackingStates(), isEmpty);
+  });
+
   test(
     'first import waits for review before syncing to a second tracker',
     () async {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -18,9 +19,11 @@ import 'package:mirushin/shared/models/anime_airing.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/library_test_labels.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() => AppLocalizations.load(const Locale('en')));
+  if (!kIsWeb) setUpAll(() => AppLocalizations.load(const Locale('en')));
   for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
     testWidgets(
       'Library refreshes each tab by gesture and only reports confirmed failures ($platform)',
@@ -85,7 +88,7 @@ void main() {
               ),
               supportedLocales: AppLocalizations.supportedLocales,
               localizationsDelegates: const [
-                AppLocalizations.delegate,
+                if (kIsWeb) LibraryTestLabels() else AppLocalizations.delegate,
                 GlobalMaterialLocalizations.delegate,
                 GlobalWidgetsLocalizations.delegate,
                 GlobalCupertinoLocalizations.delegate,

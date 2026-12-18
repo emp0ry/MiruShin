@@ -251,6 +251,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   bool _foreground = true;
   final _manualRefreshes = <String, LibraryRefreshRequest>{};
   LibraryRefreshController? _openedWorkspace;
+  bool _firstRefreshPending = false;
 
   // A restored browser session can finish signing in after the initial
   // reconciliation ran. Join any running refresh and re-read each tab as
@@ -258,6 +259,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   void _refreshOnFirstOpen(LibraryRefreshController controller) {
     if (identical(controller, _openedWorkspace)) return;
     _openedWorkspace = controller;
+    _firstRefreshPending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await ref.read(settingsProvider.notifier).ready;
@@ -267,17 +269,21 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           identical(ref.read(libraryRefreshControllerProvider), controller) &&
           ref.read(catalogModeProvider) == CatalogMode.anilist;
       if (!current()) return;
-      await Future.wait([
-        for (final kind in ['anime', 'manga'])
-          controller.refreshInBackground(kind, force: false).then((_) {
-            if (!current()) return;
-            ref.invalidate(
-              kind == 'anime'
-                  ? trackerLocalAnimeLibraryProvider
-                  : trackerLocalMangaLibraryProvider,
-            );
-          }),
-      ]);
+      try {
+        await Future.wait([
+          for (final kind in ['anime', 'manga'])
+            controller.refreshInBackground(kind, force: false).then((_) {
+              if (!current()) return;
+              ref.invalidate(
+                kind == 'anime'
+                    ? trackerLocalAnimeLibraryProvider
+                    : trackerLocalMangaLibraryProvider,
+              );
+            }),
+        ]);
+      } finally {
+        if (current()) setState(() => _firstRefreshPending = false);
+      }
     });
   }
 
@@ -419,6 +425,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     );
 
     if (mode == CatalogMode.tmdb) {
+      _openedWorkspace = null;
+      _firstRefreshPending = false;
       final localLibrary = ref
           .watch(localLibraryProvider)
           .where(
@@ -448,6 +456,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       _refreshOnFirstOpen(ref.watch(libraryRefreshControllerProvider));
     } else {
       _openedWorkspace = null;
+      _firstRefreshPending = false;
     }
 
     // The visible Library is always the reactive canonical SQLite view.
@@ -469,6 +478,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final hasManga = ref.watch(
       trackerLocalMangaLibraryProvider.select(hasTitles),
     );
+    // Never cover cached titles. An empty local snapshot alone does not
+    // mean the selected tracker has returned an empty list.
+    final waitingForList = _firstRefreshPending && !hasAnime && !hasManga;
     final showTabs = hasAnime && hasManga;
     final preferManga = widget.initialManga == true;
 
@@ -479,6 +491,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         _AniListDataTab(
           key: ValueKey<String>('$kind-library:$workspaceId'),
           connected: false,
+          waitingForList: waitingForList,
           mediaType: manga ? 'MANGA' : 'ANIME',
           defaultPage: settings.anilistLibraryDefaultPage,
           emptyMessage: manga
@@ -506,7 +519,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           horizontalInset: AppSpacing.lg,
           noticeProvider: libraryOfflineNoticeProvider,
         ),
-        const _LibraryAccountReviewBanner(),
+        if (!waitingForList) const _LibraryAccountReviewBanner(),
         if (showTabs)
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -623,12 +636,14 @@ class _AniListDataTab extends ConsumerStatefulWidget {
   const _AniListDataTab({
     super.key,
     required this.connected,
+    required this.waitingForList,
     required this.mediaType,
     required this.defaultPage,
     required this.emptyMessage,
   });
 
   final bool connected;
+  final bool waitingForList;
   final String mediaType;
   final AniListLibraryDefaultPage defaultPage;
   final String emptyMessage;
@@ -788,16 +803,8 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
           : ref.watch(trackerLibraryOptimisticMutationsProvider);
       return local.when(
         skipLoadingOnReload: true,
-        loading: () => _AniListTabContent(
-          state: const _AniListTabViewState(
-            phase: _AniListTabPhase.loading,
-            loadingTitle: 'Loading your MiruShin Library...',
-            loadingMessage: 'Reading the local library database.',
-          ),
-          mediaType: widget.mediaType,
-          defaultPage: widget.defaultPage,
-          emptyMessage: widget.emptyMessage,
-        ),
+        loading: () =>
+            _AniListLoadingState(title: context.t('Loading library…')),
         error: (Object error, StackTrace stackTrace) => _AniListTabContent(
           state: _AniListTabViewState(
             phase: _AniListTabPhase.offline,
@@ -827,6 +834,10 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
             effectiveFolders,
             ref.watch(metadataContentPolicyProvider).allowsMedia,
           );
+          if (filtered.folders.isEmpty &&
+              (widget.waitingForList || (kIsWeb && local.isLoading))) {
+            return _AniListLoadingState(title: context.t('Loading library…'));
+          }
           final List<AniListAnimeListEntry> unavailable = _visibleUnavailable(
             filtered.hiddenEntries,
           );

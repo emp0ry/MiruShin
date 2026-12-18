@@ -798,6 +798,7 @@
   "Legacy FVP / MDK backend with improved buffering fallback.": "改善されたバッファリングフォールバック付きの従来のFVP / MDKバックエンドです。",
   "Legal notices": "法的表示",
   "Library": "ライブラリ",
+  "Loading library…": "ライブラリを読み込んでいます…",
   "Library is empty": "ライブラリは空です",
   "Add anime to your MiruShin Library to see it here.": "アニメをMiruShinライブラリに追加すると、ここに表示されます。",
   "Add manga to your MiruShin Library to see it here.": "マンガをMiruShinライブラリに追加すると、ここに表示されます。",

@@ -2577,13 +2577,22 @@ class CanonicalLibraryRepository {
     });
   }
 
+  // Favorites and playback checkpoints can exist before a title ever joins
+  // the list. Neither is a local deletion or a competing list edit.
+  bool _isHiddenPreference(CanonicalLibraryRecord row) {
+    if (row.inLibrary || row.tombstonedAtMs != null) return false;
+    final fields = _jsonMap(row.fieldRevisionsJson).keys;
+    return fields.isNotEmpty &&
+        fields.every(
+          (key) => key == 'favorite' || _isPlaybackRevisionField(key),
+        );
+  }
+
   Future<bool> _canImportIntoEmptyWorkspace(String accountScope) async {
-    // A removed entry still represents a local decision, and an already
-    // trusted account may own this workspace even if its lists were empty.
-    final localRow = await (database.select(
-      database.canonicalLibraryRecords,
-    )..limit(1)).getSingleOrNull();
-    if (localRow != null) return false;
+    // Called only when no active tracking states were found. Keep tombstones
+    // and unknown history protected even when the visible count is zero.
+    final rows = await database.select(database.canonicalLibraryRecords).get();
+    if (!rows.every(_isHiddenPreference)) return false;
     final previousAccount =
         await (database.select(database.syncCursorRecords)
               ..where(
@@ -2743,7 +2752,14 @@ class CanonicalLibraryRepository {
           source == authoritativeSource &&
           propagationTargets.isEmpty &&
           states.isEmpty &&
-          liveJournal.isEmpty &&
+          // Guest hearts have no tracker destination, even when toggled off.
+          liveJournal.every(
+            (job) =>
+                job.isSettled &&
+                !job.patch.delete &&
+                job.patch.touches(UserMediaField.favorite) &&
+                !job.patch.touchesLibraryState,
+          ) &&
           await _canImportIntoEmptyWorkspace(accountScope);
       if (autoApprove) {
         // An empty workspace can read its selected catalog without making
@@ -2886,7 +2902,10 @@ class CanonicalLibraryRepository {
           final deleted = await (database.select(
             database.canonicalLibraryRecords,
           )..where((table) => table.localId.equals(localId))).getSingleOrNull();
-          if (!followCatalog && deleted != null && !deleted.inLibrary) {
+          if (!followCatalog &&
+              deleted != null &&
+              !deleted.inLibrary &&
+              !_isHiddenPreference(deleted)) {
             final remoteMs =
                 (incoming.providerStates[source]?.updatedAt ??
                         incoming.updatedAt)
