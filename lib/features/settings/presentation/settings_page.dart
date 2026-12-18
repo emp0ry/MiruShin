@@ -27,6 +27,7 @@ import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
+import '../../../core/widgets/worker_pairing_form.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../addons/application/addon_sources_provider.dart';
 import '../../addons/application/sora_addons_provider.dart';
@@ -419,86 +420,69 @@ class _WatchPartySection extends ConsumerStatefulWidget {
 }
 
 class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
-  final TextEditingController _relayController = TextEditingController();
-  final _pairing = TextEditingController();
   WatchPartyConnectionMode _mode = WatchPartyConnectionMode.defaultConnection;
   WatchPartyConnectionSettings? _shown;
   bool _testing = false;
   String? _result;
   bool _resultIsError = false;
 
-  @override
-  void dispose() {
-    _pairing.dispose();
-    _relayController.dispose();
-    super.dispose();
+  void _notice(String? message, {bool error = false}) {
+    if (!mounted) return;
+    setState(() {
+      _result = message;
+      _resultIsError = error;
+    });
   }
 
-  Future<void> _verifyRelay({required bool save}) async {
+  Future<bool> _run(Future<void> Function() action, String success) async {
     setState(() {
       _testing = true;
       _result = null;
     });
     try {
-      final store = ref.read(watchPartyConnectionSettingsProvider.notifier);
-      final uri = WatchPartyRelayUrl.parse(_relayController.text);
-      final key = _pairing.text.trim();
-      if (save) {
-        await store.saveRelay(uri.toString(), key);
-      } else {
-        await ref
-            .read(partyRelayApiProvider)
-            .testConnection(
-              uri.toString(),
-              key.isEmpty ? await store.keyFor(uri) : key,
-            );
-      }
-      if (!mounted) return;
-      if (save) _pairing.clear();
-      setState(() {
-        _result = context.t(
-          save ? 'Relay settings saved.' : 'Worker verified.',
-        );
-        _resultIsError = false;
-      });
+      await action();
+      _notice(success);
+      return true;
     } on Object catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _result = context.t(switch (error) {
-          FormatException e => e.message,
-          WatchPartyRelayException e => e.message,
-          _ => 'Could not save the Worker connection.',
-        });
-        _resultIsError = true;
-      });
+      _notice(switch (error) {
+        FormatException e => e.message,
+        WatchPartyRelayException e => e.message,
+        _ => 'Could not save the Worker connection.',
+      }, error: true);
+      return false;
     } finally {
       if (mounted) setState(() => _testing = false);
     }
   }
 
-  Future<void> _reset() async {
-    await ref
-        .read(watchPartyConnectionSettingsProvider.notifier)
-        .resetToDefault();
-    if (!mounted) return;
-    setState(() {
-      _mode = WatchPartyConnectionMode.defaultConnection;
-      _relayController.clear();
-      _pairing.clear();
-      _result = context.t('Default connection restored.');
-      _resultIsError = false;
-    });
-  }
+  Future<bool> _connect(String address, String key) => _run(() async {
+    final store = ref.read(watchPartyConnectionSettingsProvider.notifier);
+    if (key.isEmpty) {
+      final uri = WatchPartyRelayUrl.parse(address);
+      await ref
+          .read(partyRelayApiProvider)
+          .testConnection(address, await store.keyFor(uri));
+    } else {
+      await store.saveRelay(address, key);
+    }
+  }, key.isEmpty ? 'Worker verified.' : 'Relay settings saved.');
 
-  Future<void> _useDefault() async {
-    _pairing.clear();
-    await ref.read(watchPartyConnectionSettingsProvider.notifier).useDefault();
-    if (!mounted) return;
+  Future<void> _changeMode(WatchPartyConnectionMode? value) async {
+    if (value == null || value == _mode) return;
     setState(() {
-      _mode = WatchPartyConnectionMode.defaultConnection;
-      _result = context.t('Default connection selected.');
-      _resultIsError = false;
+      _mode = value;
+      _result = null;
     });
+    // A new relay is activated only after verification.
+    if (_shown?.paired != true) return;
+    final store = ref.read(watchPartyConnectionSettingsProvider.notifier);
+    final saved = await _run(
+      () => store.setMode(value),
+      value == WatchPartyConnectionMode.defaultConnection
+          ? 'Default connection selected.'
+          : 'Relay settings saved.',
+    );
+    if (!saved && mounted) setState(() => _mode = _shown!.mode);
   }
 
   @override
@@ -509,9 +493,7 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
     final WatchPartyConnectionSettings? loaded = settings.value;
     if (loaded != null && _shown != loaded) {
       _shown = loaded;
-      _pairing.clear();
       _mode = loaded.mode;
-      _relayController.text = loaded.relayUrl ?? '';
     }
     final ColorScheme colors = Theme.of(context).colorScheme;
     return SettingsSection(
@@ -549,104 +531,43 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
                 child: Text(context.t('Self-hosted Relay')),
               ),
             ],
-            onChanged: settings.isLoading || _testing
-                ? null
-                : (WatchPartyConnectionMode? value) {
-                    if (value == null) return;
-                    setState(() => _mode = value);
-                    if (value == WatchPartyConnectionMode.defaultConnection) {
-                      _useDefault();
-                    }
-                  },
+            onChanged: loaded == null || _testing ? null : _changeMode,
           ),
         ),
         if (_mode == WatchPartyConnectionMode.selfHostedRelay)
           SettingsRow(
-            title: context.t('Worker address'),
+            title: context.t('Worker connection'),
             subtitle: context.t(
               'Pair your own Worker to create rooms. Guests only need the invite link.',
             ),
             fullWidthTrailing: true,
-            trailing: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                TextField(
-                  controller: _relayController,
-                  enabled: !_testing,
-                  autocorrect: false,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    hintText: 'https://example.workers.dev',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                TextField(
-                  controller: _pairing,
-                  enabled: !_testing,
-                  obscureText: true,
-                  enableSuggestions: false,
-                  autocorrect: false,
-                  decoration: InputDecoration(
-                    labelText: context.t('Pairing key'),
-                    hintText: loaded?.paired == true ? '••••••••' : null,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Expanded(
-                      child: Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: <Widget>[
-                          FilledButton.icon(
-                            onPressed: _testing
-                                ? null
-                                : () => _verifyRelay(save: true),
-                            icon: const Icon(Icons.save_rounded),
-                            label: Text(context.t('Save')),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _testing
-                                ? null
-                                : () => _verifyRelay(save: false),
-                            icon: _testing
-                                ? const SizedBox.square(
-                                    dimension: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.wifi_rounded),
-                            label: Text(context.t('Test Connection')),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                            ),
-                            onPressed: _testing ? null : _reset,
-                            child: Text(context.t('Reset to Default')),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    const SelfHostedRelayInfoButton(),
-                  ],
-                ),
-                if (_result != null) ...<Widget>[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    _result!,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: _resultIsError ? colors.error : colors.primary,
-                    ),
-                  ),
-                ],
-              ],
+            trailing: WorkerPairingForm(
+              sora: false,
+              address: loaded?.relayUrl,
+              connected: loaded?.paired == true,
+              busy: _testing,
+              onConnect: _connect,
+              onDisconnect: () => _run(
+                ref
+                    .read(watchPartyConnectionSettingsProvider.notifier)
+                    .resetToDefault,
+                'Worker disconnected.',
+              ),
+              onNotice: _notice,
+              guide: const SelfHostedRelayInfoButton(),
+            ),
+          ),
+        if (_mode == WatchPartyConnectionMode.defaultConnection &&
+            loaded?.paired == true)
+          Text(context.t('Pairing key saved on this device.')),
+        if (_result != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              context.t(_result!),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: _resultIsError ? colors.error : colors.primary,
+              ),
             ),
           ),
       ],

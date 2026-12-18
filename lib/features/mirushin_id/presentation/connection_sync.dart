@@ -7,6 +7,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../core/widgets/compact_switch.dart';
 import '../../library/presentation/google_drive_login_flow.dart';
 import '../application/automatic_connections.dart';
+import '../application/connection_copy.dart';
 import '../application/connection_transfer.dart';
 import '../data/mirushin_id_client.dart';
 import '../data/sealed_connections.dart';
@@ -18,9 +19,11 @@ class ConnectionSync extends ConsumerStatefulWidget {
     required this.client,
     required this.owner,
     required this.automatic,
+    this.partyAutomatic,
   });
   final MirushinIdClient client;
   final AutomaticConnections automatic;
+  final AutomaticConnections? partyAutomatic;
   final String owner;
   @override
   ConsumerState<ConnectionSync> createState() => _ConnectionSyncState();
@@ -30,14 +33,49 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   final _key = TextEditingController();
   final _selected = <ConnectionGroup>{};
   final _messages = <String>[];
-  int? _revision;
-  String? _sealed;
+  final _otherKey = TextEditingController();
+  final _copies = <AutomaticConnections, ConnectionCopy>{};
+  bool _expanded = false;
+  late final _binding = widget.client.connectionBinding;
   bool _saved = false, _visible = false, _busy = false, _login = false;
-  bool get _current => mounted && widget.client.user?.id == widget.owner;
-  AutomaticConnections get _auto => widget.automatic;
-  bool get _new => _sealed == null;
+  bool get _current =>
+      mounted &&
+      widget.client.user?.id == widget.owner &&
+      widget.client.connectionBinding == _binding;
+
+  List<AutomaticConnections> get _sources => [
+    widget.automatic,
+    ?widget.partyAutomatic,
+  ];
+  bool get _automatic => _sources.any((a) => a.enabled);
+  Set<ConnectionGroup> get _active => {
+    for (final a in _sources)
+      if (a.enabled) ...a.groups,
+  };
+  bool get _new => !_copies.values.any((c) => c.exists);
+
+  // Installations that enrolled the two sections separately may have two
+  // recovery keys. Remembered keys stay in their own protected stores.
+  AutomaticConnections? get _alternate {
+    if (!_automatic && !_selected.any(widget.automatic.accepts)) return null;
+    for (final copy in _copies.values) {
+      final source = copy.sync;
+      if (copy.exists &&
+          !source.enabled &&
+          _selected.any(source.accepts) &&
+          (_automatic ||
+              (source.partyOnly &&
+                  _copies[widget.automatic]?.exists == true))) {
+        return source;
+      }
+    }
+    return null;
+  }
+
   @override
   void dispose() {
+    _otherKey.clear();
+    _otherKey.dispose();
     _key.clear();
     _key.dispose();
     super.dispose();
@@ -71,6 +109,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     } finally {
       if (mounted) {
         setState(() {
+          if (!_expanded) _clear();
           _busy = false;
         });
       }
@@ -79,21 +118,93 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
 
   String contextIfActive(String label) => mounted ? context.t(label) : '';
 
-  void _load(ConnectionData response) {
-    if (!_current) return;
-    _revision = response['revision'] as int;
-    _sealed = response['sealed'] as String?;
-    _visible = false;
-    _saved = false;
-    _selected
-      ..clear()
-      ..addAll(_auto.groups);
-    _key.text = _new && !_auto.enabled ? SealedConnections.generateKey() : '';
+  void _clear() {
+    _key.clear();
+    _otherKey.clear();
+    _copies.clear();
+    _selected.clear();
+    _visible = _saved = false;
   }
 
   Future<void> _refresh() async {
-    _load(await _auto.snapshotFor(widget.owner));
+    _clear();
+    for (final source in _sources) {
+      try {
+        final copy = await ConnectionCopy.read(source, widget.owner);
+        if (!_current || !_expanded) return;
+        _copies[source] = copy;
+      } on Object {
+        if (!_current || !_expanded) return;
+        // An unreachable copy must never be treated as an empty one.
+        _messages.add(
+          [
+            _name(source),
+            contextIfActive('Could not load this cloud copy.'),
+          ].join(' · '),
+        );
+      }
+    }
+    _selected.addAll(
+      _active.where((g) => _copies.keys.any((a) => a.accepts(g))),
+    );
+    if (_copies.isNotEmpty && _new && !_automatic) {
+      _key.text = SealedConnections.generateKey();
+    }
   }
+
+  String _name(AutomaticConnections source) => contextIfActive(
+    source.partyOnly ? 'Watch with Friends' : 'Other connections',
+  );
+
+  Future<List<OpenConnectionCopy>> _prepare() async {
+    final result = <OpenConnectionCopy>[];
+    final remembered = _sources.where((a) => a.enabled).firstOrNull;
+    final alternate = _alternate;
+    final selected = Set.of(_selected);
+    for (final entry in _copies.entries) {
+      final source = entry.key;
+      final groups = selected.where(source.accepts).toSet();
+      if (groups.isEmpty) continue;
+      if (!_current) throw StateError('Account changed');
+      final key = source.enabled
+          ? await source.savedKey()
+          : source == alternate && _otherKey.text.trim().isNotEmpty
+          ? _otherKey.text.trim()
+          : remembered != null
+          ? await remembered.savedKey()
+          : _key.text.trim();
+      final copy = source.enabled
+          ? await ConnectionCopy.read(source, widget.owner)
+          : entry.value;
+      if (!copy.exists &&
+          (entry.value.exists || entry.value.revision != copy.revision)) {
+        throw StateError('Copy deleted');
+      }
+      final data = await copy.open(key);
+      result.add(OpenConnectionCopy(copy, groups, key, data));
+    }
+    if (result.isEmpty) throw StateError('No selection');
+    return result;
+  }
+
+  List<String> _summary(
+    List<OpenConnectionCopy> copies, {
+    bool restore = true,
+  }) => [
+    for (final item in copies)
+      for (final g in item.groups) ...[
+        _title(g),
+        if (restore && item.data.containsKey(g)) ...[
+          if (g == ConnectionGroup.watchParty)
+            item.data[g]!['relayUrl'] as String,
+          if (g == ConnectionGroup.sora) item.data[g]!['origin'] as String,
+          if (g == ConnectionGroup.drive)
+            item.data[g]!['email'] as String? ?? '',
+        ],
+        if (restore && g == ConnectionGroup.drive)
+          contextIfActive('Connecting Drive can start library sync.'),
+      ],
+  ];
 
   Future<bool> _confirm(String message, String action) async {
     final result = await showDialog<bool>(
@@ -118,32 +229,13 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
 
   Future<void> _configure(bool value) async {
     if (!value) {
-      await _auto.disable();
-      _key.clear();
-      _selected.clear();
-      _revision = null;
-      await _refresh();
+      await Future.wait([for (final source in _sources) source.disable()]);
+      if (_current) await _refresh();
       return;
     }
-    final owner = widget.owner;
-    final key = _auto.enabled ? await _auto.savedKey() : _key.text.trim();
-    final groups = Set.of(_selected);
-    final snapshot = await _auto.snapshotFor(owner);
+    final items = await _prepare();
     if (!_current) return;
-    final revision = snapshot['revision'] as int;
-    final sealed = snapshot['sealed'] as String?;
-    if (sealed == null && (!_new || _revision != revision)) {
-      throw StateError('Copy deleted');
-    }
-    final data = sealed == null
-        ? <ConnectionGroup, ConnectionData>{}
-        : await SealedConnections.open(
-            key,
-            _auto.scope(owner),
-            revision,
-            sealed,
-          );
-    if (!_current) return;
+    final removed = _active.difference(_selected);
     final message = [
       contextIfActive(
         'Remember the key on this device and sync the selected groups while MiruShin is open? Only enable this on a trusted device.',
@@ -152,30 +244,56 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
         'Existing cloud connections are restored first. Missing groups are uploaded from this device.',
       ),
       '',
-      for (final g in groups) _title(g),
-      if (groups.contains(ConnectionGroup.watchParty) &&
-          data.containsKey(ConnectionGroup.watchParty))
-        data[ConnectionGroup.watchParty]!['relayUrl'] as String,
-      if (groups.contains(ConnectionGroup.sora) &&
-          data.containsKey(ConnectionGroup.sora))
-        data[ConnectionGroup.sora]!['origin'] as String,
-      if (groups.contains(ConnectionGroup.drive)) ...[
-        data[ConnectionGroup.drive]?['email'] as String? ?? '',
-        contextIfActive('Connecting Drive can start library sync.'),
+      ..._summary(items),
+      if (removed.isNotEmpty) ...[
+        '',
+        contextIfActive('Stop automatic sync for these groups'),
+        for (final g in removed) _title(g),
       ],
     ].join('\n');
     if (!await _confirm(message, 'Enable automatic sync')) return;
-    await _auto.enable(key, groups, revision);
-    if (!_current) return;
-    _key.clear();
-    _visible = false;
-    await _refresh();
+    await Future.wait(items.map((item) => item.copy.checkCurrent()));
+    for (final item in items) {
+      if (!_current) return;
+      final source = item.copy.sync;
+      if (!setEquals(source.groups, item.groups)) {
+        await source.enable(item.key, item.groups, item.copy.revision);
+      }
+    }
+    for (final source in _copies.keys) {
+      if (!_current) return;
+      if (source.enabled && !_selected.any(source.accepts)) {
+        await source.disable();
+      }
+    }
+    if (_current) await _refresh();
   }
 
-  Future<void> _erase() async {
+  Future<void> _erase(List<ConnectionCopy> copies) async {
+    final copy = copies.length == 1
+        ? copies.single
+        : await showDialog<ConnectionCopy>(
+            context: context,
+            builder: (c) => SimpleDialog(
+              title: Text(c.t('Delete cloud copy')),
+              children: [
+                for (final item in copies)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(c, item),
+                    child: Text(_name(item.sync)),
+                  ),
+                SimpleDialogOption(
+                  onPressed: () => Navigator.pop(c),
+                  child: Text(c.t('Cancel')),
+                ),
+              ],
+            ),
+          );
+    if (!_current || copy == null) return;
+    final source = copy.sync;
     if (!await _confirm(
-      context.t(
-        _auto.partyOnly
+      contextIfActive(
+        source.partyOnly
             ? 'Remove the Watch with Friends connection from MiruShin ID?'
             : 'Remove these encrypted connections from MiruShin ID? Devices stay signed in.',
       ),
@@ -183,60 +301,36 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     )) {
       return;
     }
-    final result = await _auto.snapshotFor(
-      widget.owner,
-      expected: _revision,
-      erase: true,
-    );
+    await copy.erase();
     if (!_current) return;
-    await _auto.disable();
+    await source.disable();
     if (!_current) return;
-    _load(result);
+    await _refresh();
     _messages.add(contextIfActive('Cloud copy deleted.'));
   }
 
   Future<void> _sync(bool upload) async {
-    final owner = widget.owner;
-    final key = _auto.enabled ? await _auto.savedKey() : _key.text.trim();
-    if (_auto.enabled) {
-      final latest = await _auto.snapshotFor(owner);
-      if (!_current || !_auto.enabled) return;
-      _sealed = latest['sealed'] as String?;
-      _revision = latest['revision'] as int;
-      if (_sealed == null) throw StateError('Copy deleted');
-    }
+    final items = await _prepare();
     if (!_current) return;
-    final revision = _revision!;
-    final transfer = ref.read(connectionTransferProvider);
-    final data = _new
-        ? <ConnectionGroup, ConnectionData>{}
-        : await SealedConnections.open(
-            key,
-            _auto.scope(owner),
-            revision,
-            _sealed!,
-          );
-    if (!_current) return;
-    final items = <ConnectionGroup>[];
-    for (final group in _selected) {
-      if (upload) {
-        final local = await transfer.capture(group);
-        if (!_current) return;
-        if (local == null) {
-          _messages.add(
-            '${_title(group)} · ${contextIfActive("No saved connection")}',
-          );
+    for (final item in items) {
+      for (final group in item.groups.toList()) {
+        if (upload) {
+          final local = await item.copy.sync.transfer.capture(group);
+          if (!_current) return;
+          if (local != null) {
+            item.data[group] = local;
+            continue;
+          }
+        } else if (item.data.containsKey(group)) {
           continue;
         }
-        data[group] = local;
-      } else if (!data.containsKey(group)) {
+        item.groups.remove(group);
         _messages.add(
-          '${_title(group)} · ${contextIfActive("No saved connection")}',
+          [_title(group), contextIfActive('No saved connection')].join(' · '),
         );
-        continue;
       }
-      items.add(group);
     }
+    items.removeWhere((item) => item.groups.isEmpty);
     if (items.isEmpty || !_current) return;
     final summary = [
       contextIfActive(
@@ -245,15 +339,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
             : 'Apply these connections to this device? Matching credentials may be replaced.',
       ),
       '',
-      for (final g in items) _title(g),
-      if (!upload && items.contains(ConnectionGroup.watchParty))
-        data[ConnectionGroup.watchParty]!['relayUrl'] as String,
-      if (!upload && items.contains(ConnectionGroup.sora))
-        data[ConnectionGroup.sora]!['origin'] as String,
-      if (!upload && items.contains(ConnectionGroup.drive)) ...[
-        data[ConnectionGroup.drive]!['email'] as String? ?? '',
-        contextIfActive('Connecting Drive can start library sync.'),
-      ],
+      ..._summary(items, restore: !upload),
     ].join('\n');
     if (!await _confirm(
       summary,
@@ -261,64 +347,72 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     )) {
       return;
     }
-    if (upload) {
-      final envelope = await SealedConnections.seal(
-        key,
-        _auto.scope(owner),
-        revision + 1,
-        data,
-      );
+    // Check both revisions before the first mutation. Each write also uses
+    // compare-and-swap, since the two RPCs are independent.
+    final envelopes = upload
+        ? await Future.wait(items.map((item) => item.seal()))
+        : <String>[];
+    await Future.wait(items.map((item) => item.copy.checkCurrent()));
+    for (final (index, item) in items.indexed) {
       if (!_current) return;
-      final result = await _auto.snapshotFor(
-        owner,
-        expected: revision,
-        sealed: envelope,
-      );
-      if (!_current) return;
-      _revision = result['revision'] as int;
-      _sealed = result['sealed'] as String;
-      _visible = false;
-      _messages.add(contextIfActive('Encrypted copy saved.'));
-    } else {
-      // Reject stale reads as well as stale writes.
-      final latest = await _auto.snapshotFor(owner);
-      if (latest['revision'] != revision || latest['sealed'] != _sealed) {
-        throw StateError('Stale');
-      }
-      for (final g in items) {
+      final source = item.copy.sync;
+      if (upload) {
+        final result = await item.copy.save(envelopes[index]);
         if (!_current) return;
-        String status;
-        try {
-          await transfer.restore(g, data[g]!, () => _current);
-          status = 'Restored';
-        } on DriveLoginRequired {
-          status = 'Sign in again to renew access.';
-          _login = true;
-        } on Object {
-          status = 'Could not restore. Check the account or reconnect.';
+        _copies[source] = result;
+        _messages.add(
+          [
+            if (items.length > 1) _name(source),
+            contextIfActive('Encrypted copy saved.'),
+          ].join(' · '),
+        );
+      } else {
+        for (final g in item.groups) {
+          if (!_current) return;
+          String status;
+          try {
+            await source.transfer.restore(g, item.data[g]!, () => _current);
+            status = 'Restored';
+          } on DriveLoginRequired {
+            status = 'Sign in again to renew access.';
+            _login = true;
+          } on Object {
+            status = 'Could not restore. Check the account or reconnect.';
+          }
+          _messages.add([_title(g), contextIfActive(status)].join(' · '));
         }
-        _messages.add('${_title(g)} · ${contextIfActive(status)}');
       }
     }
+    if (!_current) return;
     _selected
       ..clear()
-      ..addAll(_auto.groups);
+      ..addAll(_active);
     _key.clear();
-    if (_auto.enabled) await _auto.sync();
+    _otherKey.clear();
+    _visible = false;
+    for (final item in items) {
+      if (_current && item.copy.sync.enabled) await item.copy.sync.sync();
+    }
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _auto,
+    listenable: Listenable.merge(_sources),
     builder: (context, _) => _buildSection(context),
   );
 
   Widget _buildSection(BuildContext context) {
-    final automatic = _auto.enabled;
-    final busy = _busy || _auto.running;
+    final automatic = _automatic;
+    final busy = _busy || _sources.any((a) => a.running);
+    final complete = _copies.length == _sources.length;
+    final groups = ConnectionGroup.values
+        .where((g) => _copies.keys.any((a) => a.accepts(g)))
+        .toSet();
+    final all = _selected.containsAll(groups);
+    final existing = _copies.values.where((c) => c.exists).toList();
     final enabled =
         !busy &&
-        _revision != null &&
+        _copies.isNotEmpty &&
         _selected.isNotEmpty &&
         (automatic || (_new ? _saved : _key.text.trim().isNotEmpty));
     final toggle = CompactSwitchTile(
@@ -334,18 +428,15 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
       value: automatic,
       onChanged: automatic
           ? (_busy ? null : (_) => _run(() => _configure(false)))
-          : enabled
+          : enabled && complete
           ? (_) => _run(() => _configure(true))
           : null,
     );
     return ExpansionTile(
+      key: PageStorageKey('encrypted-connections-${widget.owner}'),
       tilePadding: EdgeInsets.zero,
       leading: const Icon(Icons.enhanced_encryption_outlined),
-      title: Text(
-        context.t(
-          _auto.partyOnly ? 'Watch with Friends' : 'Encrypted connections',
-        ),
-      ),
+      title: Text(context.t('Encrypted connections')),
       subtitle: Text(
         context.t(
           automatic
@@ -354,14 +445,15 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
         ),
       ),
       onExpansionChanged: (open) {
+        _expanded = open;
         if (_busy) return;
         if (open) {
-          _run(_refresh);
+          // PageStorage can restore the expanded state during build.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_current && _expanded) _run(_refresh);
+          });
         } else {
-          _key.clear();
-          _selected.clear();
-          _revision = null;
-          _sealed = null;
+          _clear();
           _messages.clear();
           _visible = false;
           _login = false;
@@ -377,38 +469,40 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
               ),
             ),
             if (automatic) toggle,
-            if (_auto.needsKey)
+            if (_sources.any((a) => a.needsKey))
               Text(
                 context.t(
                   'The cloud key changed. Reopen this section to enter the new key.',
                 ),
               ),
-            if (_auto.failed)
+            if (_sources.any((a) => a.failed))
               Text(
                 context.t(
                   'Automatic sync could not finish. Check your connection.',
                 ),
               ),
-            for (final entry in _auto.issues.entries)
-              Text(
-                [
-                  _title(entry.key),
-                  context.t(switch (entry.value) {
-                    ConnectionIssue.conflict =>
-                      'Both copies changed. Choose Save or Restore below.',
-                    ConnectionIssue.disconnected =>
-                      'Disconnected locally. Reconnect or restore to resume.',
-                    ConnectionIssue.driveLogin =>
-                      'Sign in again to renew access.',
-                    ConnectionIssue.unavailable =>
-                      'Could not restore. Check the account or reconnect.',
-                  }),
-                ].join(' · '),
-              ),
-            if (_revision != null) ...[
+            for (final source in _sources)
+              for (final entry in source.issues.entries)
+                Text(
+                  [
+                    _title(entry.key),
+                    context.t(switch (entry.value) {
+                      ConnectionIssue.conflict =>
+                        'Both copies changed. Choose Save or Restore below.',
+                      ConnectionIssue.disconnected =>
+                        'Disconnected locally. Reconnect or restore to resume.',
+                      ConnectionIssue.driveLogin =>
+                        'Sign in again to renew access.',
+                      ConnectionIssue.unavailable =>
+                        'Could not restore. Check the account or reconnect.',
+                    }),
+                  ].join(' · '),
+                ),
+            if (_copies.isNotEmpty) ...[
               if (!automatic) ...[
                 const SizedBox(height: 14),
                 TextField(
+                  key: const PageStorageKey('recovery-key'),
                   controller: _key,
                   readOnly: _new,
                   obscureText: !_visible,
@@ -467,43 +561,86 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                 ],
               ],
               const Divider(),
-              for (final g in ConnectionGroup.values)
-                if (_auto.accepts(g))
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: _selected.contains(g),
-                    title: Text(_title(g)),
-                    subtitle: switch (g) {
-                      ConnectionGroup.trackers => Text(
-                        context.t(
-                          'All saved tracker accounts, tokens and custom OAuth settings',
-                        ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                          _selected.clear();
+                          if (!all) _selected.addAll(groups);
+                          if (_alternate == null) _otherKey.clear();
+                        }),
+                  icon: Icon(all ? Icons.deselect : Icons.select_all),
+                  label: Text(context.t(all ? 'Deselect all' : 'Select all')),
+                ),
+              ),
+              for (final g in groups)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _selected.contains(g),
+                  title: Text(_title(g)),
+                  subtitle: switch (g) {
+                    ConnectionGroup.trackers => Text(
+                      context.t(
+                        'All saved tracker accounts, tokens and custom OAuth settings',
                       ),
-                      ConnectionGroup.drive => Text(
-                        context.t(
-                          'Drive login only. Google may ask you to sign in again.',
-                        ),
+                    ),
+                    ConnectionGroup.drive => Text(
+                      context.t(
+                        'Drive login only. Google may ask you to sign in again.',
                       ),
-                      ConnectionGroup.watchParty || ConnectionGroup.sora =>
-                        Text(context.t('Worker address and pairing key only')),
-                      ConnectionGroup.tvdb => Text(
-                        context.t('Personal API key and subscriber PIN'),
+                    ),
+                    ConnectionGroup.watchParty => Text(
+                      context.t(
+                        'Worker address, pairing key and connection mode',
                       ),
-                      _ => Text(context.t('Personal API key')),
-                    },
-                    onChanged: _busy
-                        ? null
-                        : (v) => setState(() {
-                            if (v == true) {
-                              _selected.add(g);
-                            } else {
-                              _selected.remove(g);
-                            }
-                          }),
+                    ),
+                    ConnectionGroup.sora => Text(
+                      context.t('Worker address and pairing key only'),
+                    ),
+                    ConnectionGroup.tvdb => Text(
+                      context.t('Personal API key and subscriber PIN'),
+                    ),
+                    _ => Text(context.t('Personal API key')),
+                  },
+                  onChanged: _busy
+                      ? null
+                      : (v) => setState(() {
+                          if (v == true) {
+                            _selected.add(g);
+                          } else {
+                            _selected.remove(g);
+                          }
+                          if (_alternate == null) _otherKey.clear();
+                        }),
+                ),
+              if (_alternate case final source?)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: TextField(
+                    key: const PageStorageKey('alternate-recovery-key'),
+                    controller: _otherKey,
+                    enabled: !_busy,
+                    obscureText: true,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    enableIMEPersonalizedLearning: false,
+                    decoration: InputDecoration(
+                      labelText: [
+                        _name(source),
+                        context.t('Recovery key'),
+                      ].join(' · '),
+                      helperText: context.t(
+                        'Leave empty if you used the same recovery key.',
+                      ),
+                      helperMaxLines: 3,
+                    ),
                   ),
+                ),
               if (!automatic) toggle,
-              if (automatic && !setEquals(_selected, _auto.groups))
+              if (automatic && complete && !setEquals(_selected, _active))
                 FilledButton.tonal(
                   onPressed: enabled
                       ? () => _run(() => _configure(true))
@@ -525,14 +662,21 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                           : null,
                       child: Text(context.t('Restore selected')),
                     ),
-                  if (!_new)
+                  if (existing.isNotEmpty)
                     TextButton(
-                      onPressed: busy ? null : () => _run(_erase),
+                      onPressed: busy
+                          ? null
+                          : () => _run(() => _erase(existing)),
                       child: Text(context.t('Delete cloud copy')),
                     ),
                 ],
               ),
             ],
+            if (!busy && !complete)
+              TextButton(
+                onPressed: () => _run(_refresh),
+                child: Text(context.t('Retry')),
+              ),
             if (busy) const LinearProgressIndicator(),
             for (final msg in _messages)
               Padding(
@@ -540,7 +684,9 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                 child: Semantics(liveRegion: true, child: Text(msg)),
               ),
             if (_login ||
-                _auto.issues.containsValue(ConnectionIssue.driveLogin))
+                _sources.any(
+                  (a) => a.issues.containsValue(ConnectionIssue.driveLogin),
+                ))
               OutlinedButton(
                 onPressed: _busy
                     ? null

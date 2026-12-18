@@ -65,12 +65,11 @@ Generate a new key with `openssl rand -hex 32`. Save it in your password manager
 
 ## Configure MiruShin
 
-1. Open **Settings → Watch with Friends**.
+1. Open **Settings → Playback → Watch with Friends**.
 2. Set **Connection Mode** to **Self-hosted Relay**.
-3. Paste the HTTPS Worker address and pairing key. Guests only need their invitation. To move the pairing to another device, enable the separate encrypted Watch with Friends connection in MiruShin ID and save its sync key.
-4. Select **Test Connection**. It verifies relay identity, protocol version,
-   HTTP reachability, and the WebSocket probe.
-5. Save the relay and create a room.
+3. Enter the HTTPS address and pairing key or choose **Import pairing file**. Check the address before selecting **Test and connect**. MiruShin verifies the Worker, pairing proof and WebSocket before saving. Guests only need the invitation.
+4. **Test connection** reuses the saved key. **Change connection** lets you replace it. Switching to **Default** keeps the pairing. **Disconnect** removes it from this device.
+5. To transfer the pairing, open **MiruShin ID → Encrypted connections** and select **Watch with Friends** or **Select all**. Save the recovery key outside MiruShin. Never share the pairing file or either key with guests.
 
 The default P2P Watch with Friends connection remains selected for existing
 installs. MiruShin never automatically falls back to a public relay.

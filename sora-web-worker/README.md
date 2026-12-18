@@ -4,7 +4,7 @@
 
 [Legacy Sora readers](../docs/addon-engine/legacy-sora.md) · `READER_RULES`
 
-[Open MiruShin Web → Addons](https://mirushin.emp0ry.com/app/#/addons), choose **Sora Web** and press **Deploy to Cloudflare**. This generates and copies a random key and opens Cloudflare setup. Keep the MiruShin tab open.
+[Open MiruShin Web → Addons](https://mirushin.emp0ry.com/app/#/addons), choose **Sora Web → Set up a new Worker → Deploy to Cloudflare**. This generates and copies a random key and opens Cloudflare setup. Keep the MiruShin tab open.
 
 ## First connection
 
@@ -58,7 +58,7 @@ MiruShin tries the alternatives supplied by the addon. For up to 30 minutes, thi
 
 **Connection failed** — check the address, matching secret, device clock and at least one valid allowed domain. The root URL is intentionally unavailable. Use the in-app connection test.
 
-**Disconnect or rotate** — **Disconnect** clears the browser connection and retains installed modules. Other devices need the same address and key entered manually. If the key is lost, generate a new one in the app, close the deployment tab, change the existing Worker secret and reconnect each browser. Delete the Worker in Cloudflare to remove the deployment.
+**Disconnect or rotate** — **Disconnect** clears the browser connection and retains installed modules. On another browser, use **Import pairing file**, enter the address and key manually or restore **Sora Web** from **MiruShin ID → Encrypted connections**. Import fills the fields for review. **Test and connect** verifies the Worker before saving. If the key is lost, generate a new one in the app, close the deployment tab, change the existing Worker secret and reconnect each browser. Delete the Worker in Cloudflare to remove the deployment.
 
 ## Developer checks
 
@@ -82,7 +82,7 @@ For an episode lookup that submits a signed player form, assign `signedPlayer` t
 
 ## Encrypted connections (optional)
 
-In Settings → Connections → MiruShin ID, open Encrypted connections. Save your recovery key outside the app, select the groups you want and confirm Save encrypted copy. To restore, sign in to the same MiruShin ID, enter the key and choose Restore selected. Manual transfers affect only the selected groups.
+In Settings → Connections → MiruShin ID, open Encrypted connections. Save your recovery key outside the app, select the groups you want and confirm Save encrypted copy. To restore, sign in to the same MiruShin ID, enter the key and choose Restore selected. Manual transfers affect only the selected groups. **Select all** includes both Sora Web and Watch with Friends in the browser. The two Workers use separate pairing keys and can share one recovery key.
 
 For automatic updates, choose the groups on each trusted device and enable **Sync connections automatically**. Enter your recovery key once per device or browser profile. The first sync restores existing cloud groups and uploads missing ones. While MiruShin is open, it checks for changes after edits, on resume and every two minutes. If both copies changed, choose which one to save or restore.
 

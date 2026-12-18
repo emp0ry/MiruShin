@@ -103,6 +103,14 @@ void main() {
         owner.keyFor(Uri.parse('https://other.example.com')),
         throwsFormatException,
       );
+      await owner.setMode(WatchPartyConnectionMode.defaultConnection);
+      expect(
+        restored.read(watchPartyConnectionSettingsProvider).value?.paired,
+        isTrue,
+      );
+      expect(await owner.keyFor(Uri.parse(value.relayUrl!)), key);
+      await owner.setMode(WatchPartyConnectionMode.selfHostedRelay);
+      expect((await owner.capture())?['mode'], 'selfHostedRelay');
       api.fail = true;
       await expectLater(
         owner.saveRelay('https://other.example.com', key),
@@ -119,6 +127,11 @@ void main() {
       await restored
           .read(watchPartyConnectionSettingsProvider.notifier)
           .resetToDefault();
+      expect(await owner.capture(), isNull);
+      await expectLater(
+        owner.setMode(WatchPartyConnectionMode.selfHostedRelay),
+        throwsStateError,
+      );
       expect(
         restored.read(watchPartyConnectionSettingsProvider).value?.mode,
         WatchPartyConnectionMode.defaultConnection,

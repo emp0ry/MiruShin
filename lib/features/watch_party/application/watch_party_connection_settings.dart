@@ -149,14 +149,16 @@ class WatchPartyConnectionSettingsController
   }
 
   Future<void> resetToDefault() => _save(null);
-  Future<void> useDefault() async {
+  // Switching transport never replaces the verified endpoint or forgets its key.
+  Future<void> setMode(WatchPartyConnectionMode mode) async {
     final saved = await capture();
-    if (saved != null) {
-      await _save({
-        ...saved,
-        'mode': WatchPartyConnectionMode.defaultConnection.name,
-      });
+    if (saved == null) {
+      if (mode == WatchPartyConnectionMode.selfHostedRelay) {
+        throw StateError('Pair the Worker first');
+      }
+      return;
     }
+    if (saved['mode'] != mode.name) await _save({...saved, 'mode': mode.name});
   }
 
   Future<void> _save(Map<String, dynamic>? data) async {

@@ -724,6 +724,7 @@ class _AccountFormState extends State<_AccountForm> {
             ),
           if (model.resumes.isNotEmpty)
             ExpansionTile(
+              key: PageStorageKey('saved-positions-${user.id}'),
               tilePadding: EdgeInsets.zero,
               title: Text(context.t('Saved positions')),
               children: [
@@ -776,16 +777,10 @@ class _AccountFormState extends State<_AccountForm> {
       ConnectionSync(
         key: ValueKey('connections-${user.id}'),
         automatic: model.automatic!,
+        partyAutomatic: model.partyAutomatic,
         client: client,
         owner: user.id,
       ),
-      if (model.partyAutomatic case final party?)
-        ConnectionSync(
-          key: ValueKey('party-connections-${user.id}'),
-          automatic: party,
-          client: client,
-          owner: user.id,
-        ),
       if (!model.syncError && snapshot?['settings_enabled'] == true)
         Text(
           context.t(

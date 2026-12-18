@@ -1,10 +1,21 @@
 import 'dart:async';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:cryptography/dart.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/features/mirushin_id/application/automatic_connections.dart';
 import 'package:mirushin/features/mirushin_id/application/connection_transfer.dart';
 import 'package:mirushin/features/mirushin_id/data/mirushin_id_client.dart';
 import 'package:mirushin/features/mirushin_id/data/sealed_connections.dart';
+import 'package:mirushin/features/mirushin_id/presentation/connection_sync.dart';
 import 'package:supabase/supabase.dart';
+
+import 'support/library_test_labels.dart';
 
 const fan = ConnectionGroup.fanart, tmdb = ConnectionGroup.tmdb;
 const first = {'key': 'first'}, second = {'key': 'second'};
@@ -13,7 +24,7 @@ class _Cloud {
   int reads = 0, revision = 0;
   String? sealed;
   Completer<void>? block;
-  bool rejectWrite = false;
+  bool rejectWrite = false, rejectRead = false;
   Future<ConnectionSet> open(String key) =>
       SealedConnections.open(key, 'owner', revision, sealed!);
 }
@@ -70,6 +81,7 @@ class _Client implements MirushinIdClient {
       cloud.sealed = sealed;
     } else {
       cloud.reads++;
+      if (cloud.rejectRead) throw StateError('Unavailable');
       await cloud.block?.future;
     }
     return {'revision': cloud.revision, 'sealed': cloud.sealed};
@@ -120,6 +132,262 @@ void main() {
   tearDown(() {
     one.dispose();
     two.dispose();
+  });
+
+  group('Encrypted connections', () {
+    // Widget tests use a fake clock that cannot advance WebCrypto promises.
+    // encrypted_connections_test.dart exercises the browser provider directly.
+    if (kIsWeb) {
+      setUpAll(() => Cryptography.instance = DartCryptography.defaultInstance);
+      tearDownAll(() => Cryptography.instance = Cryptography.defaultInstance);
+    }
+    late AutomaticConnections party;
+    const pair = ConnectionGroup.watchParty;
+    const pairing = {'relayUrl': 'https://relay.example', 'key': 'test-only'};
+    setUp(() async {
+      party = AutomaticConnections(a, local, partyOnly: true);
+      await party.bind();
+      local.values[pair] = pairing;
+    });
+    tearDown(() => party.dispose());
+
+    Future<void> tap(WidgetTester tester, String label) async {
+      final button = find.text(label).last;
+      await tester.ensureVisible(button);
+      await tester.pump();
+      await tester.tap(button);
+      // The underlying progress bar runs while the confirmation is open.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      if (find.byType(Dialog).evaluate().isEmpty) {
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> open(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              LibraryTestLabels(),
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: Scaffold(
+              body: SingleChildScrollView(
+                key: const PageStorageKey('settings-connections'),
+                child: ConnectionSync(
+                  client: a,
+                  owner: 'owner',
+                  automatic: one,
+                  partyAutomatic: party,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, 'Encrypted connections');
+      expect(find.byType(ExpansionTile), findsOneWidget);
+    }
+
+    Future<void> enter(WidgetTester tester, String key, {int field = 0}) async {
+      await tester.enterText(find.byType(TextField).at(field), key);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'select all toggles only available groups and confirms one save for both copies',
+      (tester) async {
+        await open(tester);
+        expect(find.text('Watch with Friends'), findsOneWidget);
+        expect(find.text('Sora Web'), kIsWeb ? findsOneWidget : findsNothing);
+        const sora = {'origin': 'https://sora.example', 'key': 'dummy-sora'};
+        local.values[ConnectionGroup.sora] = sora;
+        final generated = tester
+            .widget<TextField>(find.byType(TextField))
+            .controller!
+            .text;
+        await tap(tester, 'Select all');
+        expect(
+          tester
+              .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+              .where((w) => w.value == true)
+              .length,
+          kIsWeb ? 7 : 6,
+        );
+        expect(cloud.sealed, isNull);
+        expect(a.party.sealed, isNull);
+        await tap(tester, 'Deselect all');
+        expect(
+          tester
+              .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+              .every((w) => w.value == false),
+          isTrue,
+        );
+        await tap(tester, 'I saved the key outside MiruShin.');
+        await tap(tester, 'Select all');
+        await tap(tester, 'Save encrypted copy');
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(cloud.sealed, isNull);
+        await tap(tester, 'Save encrypted copy');
+        expect(await cloud.open(generated), {
+          fan: first,
+          tmdb: local.values[tmdb],
+          if (kIsWeb) ConnectionGroup.sora: sora,
+        });
+        expect(
+          await SealedConnections.open(
+            generated,
+            party.scope('owner'),
+            1,
+            a.party.sealed!,
+          ),
+          {pair: pairing},
+        );
+        expect(a.storage, isEmpty);
+        local.values.clear();
+        await enter(tester, generated);
+        await tap(tester, 'Select all');
+        await tap(tester, 'Restore selected');
+        expect(find.textContaining('https://relay.example'), findsOneWidget);
+        expect(find.textContaining('test-only'), findsNothing);
+        await tap(tester, 'Restore selected');
+        expect(local.values[pair], pairing);
+        expect(local.values[ConnectionGroup.sora], kIsWeb ? sora : null);
+        expect(local.values[fan], first);
+      },
+    );
+
+    testWidgets(
+      'two old keys work and an incorrect second key cannot partially restore',
+      (tester) async {
+        final oldParty = SealedConnections.generateKey();
+        cloud.revision = a.party.revision = 1;
+        cloud.sealed = await SealedConnections.seal(key, 'owner', 1, {
+          fan: first,
+        });
+        a.party.sealed = await SealedConnections.seal(
+          oldParty,
+          party.scope('owner'),
+          1,
+          {pair: pairing},
+        );
+        local.values.clear();
+        await open(tester);
+        await enter(tester, key);
+        await tap(tester, 'Select all');
+        await tap(tester, 'Restore selected');
+        expect(local.values, isEmpty);
+        expect(find.byType(AlertDialog), findsNothing);
+        await enter(tester, oldParty, field: 1);
+        await tap(tester, 'Restore selected');
+        expect(find.byType(AlertDialog), findsOneWidget);
+        a.party.revision++;
+        await tap(tester, 'Restore selected');
+        expect(
+          local.values,
+          isEmpty,
+          reason: 'Second copy changed during confirmation',
+        );
+        a.party.revision--;
+        await tap(tester, 'Restore selected');
+        await tap(tester, 'Restore selected');
+        expect(local.values, {fan: first, pair: pairing});
+      },
+    );
+
+    testWidgets(
+      'one consent enrolls both, changing groups preserves the other enrollment',
+      (tester) async {
+        await open(tester);
+        await tap(tester, 'I saved the key outside MiruShin.');
+        await tap(tester, 'Select all');
+        await tap(tester, 'Sync connections automatically');
+        expect(one.enabled || party.enabled, isFalse);
+        await tap(tester, 'Enable automatic sync');
+        expect(one.enabled && party.enabled, isTrue);
+        expect(await one.savedKey(), await party.savedKey());
+        expect(one.groups.contains(pair), isFalse);
+        expect(party.groups, {pair});
+        final enrollment = a.storage['owner.session'];
+        await tap(tester, 'Watch with Friends');
+        await tap(tester, 'Update automatic sync groups');
+        await tap(tester, 'Enable automatic sync');
+        expect(party.enabled, isFalse);
+        expect(a.storage['owner.session'], enrollment);
+        expect(a.party.sealed, isNotNull);
+        await tap(tester, 'Sync connections automatically');
+        expect(one.enabled, isFalse);
+        expect(a.storage, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'deleting a pairing copy preserves other connections and local credentials',
+      (tester) async {
+        cloud.revision = a.party.revision = 1;
+        cloud.sealed = await SealedConnections.seal(key, 'owner', 1, {
+          fan: first,
+        });
+        a.party.sealed = await SealedConnections.seal(
+          key,
+          party.scope('owner'),
+          1,
+          {pair: pairing},
+        );
+        await open(tester);
+        await tap(tester, 'Delete cloud copy');
+        await tap(tester, 'Watch with Friends');
+        expect(a.party.sealed, isNotNull);
+        await tap(tester, 'Delete cloud copy');
+        expect(a.party.sealed, isNull);
+        expect(await cloud.open(key), {fan: first});
+        expect(local.values[pair], pairing);
+      },
+    );
+
+    testWidgets('account changes during confirmation cancel both uploads', (
+      tester,
+    ) async {
+      await open(tester);
+      await tap(tester, 'I saved the key outside MiruShin.');
+      await tap(tester, 'Select all');
+      await tap(tester, 'Save encrypted copy');
+      a.connectionBinding = 'owner.newSession';
+      await tap(tester, 'Save encrypted copy');
+      expect(cloud.revision, 0);
+      expect(a.party.revision, 0);
+    });
+
+    testWidgets(
+      'missing party endpoint does not break manual sync or imply an empty copy',
+      (tester) async {
+        a.party.rejectRead = true;
+        await open(tester);
+        expect(
+          find.textContaining('Could not load this cloud copy.'),
+          findsOneWidget,
+        );
+        expect(find.text('Watch with Friends'), findsNothing);
+        await tap(tester, 'I saved the key outside MiruShin.');
+        await tap(tester, 'Select all');
+        await tap(tester, 'Save encrypted copy');
+        await tap(tester, 'Save encrypted copy');
+        expect(cloud.revision, 1);
+        expect(a.party.revision, 0);
+        a.party.rejectRead = false;
+        await tap(tester, 'Retry');
+        expect(find.text('Watch with Friends'), findsOneWidget);
+      },
+    );
   });
 
   test(
