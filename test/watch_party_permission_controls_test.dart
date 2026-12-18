@@ -5,13 +5,87 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/core/widgets/compact_switch.dart';
+import 'package:mirushin/features/addons/application/legacy_addon_access.dart';
+import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
+import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
 import 'package:mirushin/features/watch_party/presentation/watch_party_permission_controls.dart';
+import 'package:mirushin/features/watch_party/presentation/watch_party_screen.dart';
+import 'package:mirushin/shared/models/media_item.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'guest sees the direct playback prompt once and can reopen after cancel',
+    (tester) async {
+      final controller = _GuestController();
+      final addon = SoraInstalledAddon.fromJson({
+        'id': 'guest',
+        'manifest': {'sourceName': 'Demo'},
+      });
+      final offer = WatchPartyDirectPlaybackOffer(
+        addon,
+        MediaItem.fromJson({
+          'id': 'anilist:1',
+          'externalIds': {'anilist_is_adult': 'false'},
+        }),
+        'video.example.org',
+      );
+      tester.view.physicalSize = const Size(375, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            watchPartyProvider.overrideWith(() => controller),
+            soraAddonsProvider.overrideWithBuild(
+              (ref, _) => SoraAddonsState(installed: [addon], loading: false),
+            ),
+            legacyAddonAccessProvider.overrideWithBuild(
+              (ref, _) async =>
+                  const LegacyAddonConsent(enabled: true, addonIds: {'guest'}),
+            ),
+            metadataContentPolicyProvider.overrideWithValue(
+              ContentSafetyPolicy.current,
+            ),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: [_TestLocalizationsDelegate()],
+            home: WatchPartyScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      controller.denied(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      controller.denied(offer);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.textContaining('video.example.org'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.tap(find.text('Connect directly?'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      controller.denied(null);
+      await tester.pump();
+      await tester.tap(find.text('Allow in this tab'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Connect directly?'), findsNothing);
+      expect(controller.retries, 0);
+      await tester.tap(find.text('Retry'));
+      expect(controller.retries, 1);
+    },
+  );
 
   testWidgets('host can grant the change stream permission', (
     WidgetTester tester,
@@ -93,6 +167,25 @@ void main() {
     expect(find.text('Change stream'), findsOneWidget);
     expect(find.byIcon(Icons.dns_rounded), findsOneWidget);
   });
+}
+
+class _GuestController extends WatchPartyController {
+  int retries = 0;
+  @override
+  WatchPartyRoomState build() => const WatchPartyRoomState(
+    role: WatchPartyRole.guest,
+    status: WatchPartyConnectionStatus.connected,
+    peerConnected: true,
+  );
+  void denied(WatchPartyDirectPlaybackOffer? offer) {
+    state = state.copyWith(
+      lastError: 'Denied (HTTP 403).',
+      directPlayback: offer,
+    );
+  }
+
+  @override
+  void retryHostSource() => retries++;
 }
 
 class _PermissionTestApp extends ConsumerWidget {

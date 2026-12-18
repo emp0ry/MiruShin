@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
 import 'package:mirushin/features/addons/application/sora_source_providers.dart';
 import 'package:mirushin/features/addons/data/sora_addon_store.dart';
+import 'package:mirushin/features/addons/data/sora_js_runtime.dart';
 import 'package:mirushin/features/addons/domain/sora_models.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
@@ -60,6 +61,8 @@ class _Store extends SoraAddonStore {
   @override
   Future<List<SoraInstalledAddon>> loadInstalled() => registry.future;
 }
+
+class _Runtime extends Fake implements SoraJsRuntime {}
 
 class _Downloads extends DownloadController {
   @override
@@ -175,6 +178,87 @@ void main() {
       }
     },
   );
+
+  for (final directHost in [null, 'video.example.org']) {
+    test(
+      'a guest retries both Sora layers after 403 (offer: $directHost)',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'legacyAddons.enabled.v1': true,
+          'legacyAddons.acknowledgedIds.v1': [_current],
+        });
+        final store = _Store()..registry.complete([_addon(_current)]);
+        var attempts = 0;
+        final container = ProviderContainer.test(
+          overrides: [
+            soraAddonStoreProvider.overrideWithValue(store),
+            soraJsRuntimeProvider.overrideWithValue(_Runtime()),
+            downloadsProvider.overrideWith(_Downloads.new),
+            playbackControllerProvider.overrideWith(_Playback.new),
+            soraStreamResolveProvider.overrideWith((ref, request) async {
+              expect(request.addonId, _current);
+              if (++attempts == 1) {
+                throw SoraAddonException(
+                  'Denied (HTTP 403).',
+                  directHost: directHost,
+                );
+              }
+              return SoraResolvedStreams(
+                addonId: request.addonId,
+                episode: request.episode,
+                candidates: const [
+                  SoraStreamCandidate(
+                    title: 'Server',
+                    url: 'https://guest.example.org/1.mp4',
+                  ),
+                ],
+                raw: const {},
+              );
+            }),
+          ],
+        );
+        final resolver = container.read(Provider(WatchPartyGuestResolver.new));
+        Future<bool> apply() => resolver.apply(
+          _host,
+          position: Duration.zero,
+          speed: 1,
+          temporarySpeedActive: false,
+          playing: true,
+        );
+        try {
+          await apply();
+          fail('Expected the first attempt to report HTTP 403');
+        } on WatchPartySourceUnavailable catch (error) {
+          expect(error.message, 'Denied (HTTP 403).');
+          expect(error.directPlayback?.host, kIsWeb ? directHost : null);
+          if (kIsWeb && directHost != null) {
+            expect(error.directPlayback!.addon.id, _current);
+            final room = WatchPartyRoomState(
+              status: WatchPartyConnectionStatus.connected,
+              lastError: error.message,
+              directPlayback: error.directPlayback,
+            );
+            expect(room.copyWith(clearError: true).directPlayback, isNull);
+            expect(
+              room.copyWith(lastError: 'another error').directPlayback,
+              isNull,
+            );
+            expect(
+              room
+                  .copyWith(status: WatchPartyConnectionStatus.closed)
+                  .directPlayback,
+              isNull,
+            );
+          }
+        }
+        expect(attempts, 1);
+        expect(await apply(), isTrue);
+        expect(attempts, 2);
+        expect(await apply(), isTrue);
+        expect(attempts, 2);
+      },
+    );
+  }
 
   for (final mode in ['enabled', 'disabled', 'unapproved', 'missing']) {
     test(

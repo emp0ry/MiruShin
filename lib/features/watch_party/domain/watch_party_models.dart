@@ -1,4 +1,5 @@
 import '../../../shared/models/media_item.dart';
+import '../../addons/domain/sora_models.dart';
 
 /// Who controls global playback. The room creator is always [host] for the
 /// room's lifetime; everyone else is a [guest] that only receives and applies
@@ -365,6 +366,15 @@ class WatchPartyEvent {
   }
 }
 
+/// A local Sora Web offer. Never serialized into a room event.
+class WatchPartyDirectPlaybackOffer {
+  const WatchPartyDirectPlaybackOffer(this.addon, this.media, this.host);
+
+  final SoraInstalledAddon addon;
+  final MediaItem media;
+  final String host;
+}
+
 /// Immutable UI-facing state of the current watch party.
 class WatchPartyRoomState {
   const WatchPartyRoomState({
@@ -373,6 +383,7 @@ class WatchPartyRoomState {
     this.status = WatchPartyConnectionStatus.idle,
     this.peerConnected = false,
     this.lastError,
+    this.directPlayback,
     this.permissions = WatchPartyPermissions.locked,
     this.connectionMode = WatchPartyConnectionMode.defaultConnection,
     this.relayUrl,
@@ -386,6 +397,7 @@ class WatchPartyRoomState {
   final WatchPartyConnectionStatus status;
   final bool peerConnected;
   final String? lastError;
+  final WatchPartyDirectPlaybackOffer? directPlayback;
   final WatchPartyPermissions permissions;
   final WatchPartyConnectionMode connectionMode;
   final String? relayUrl;
@@ -405,6 +417,7 @@ class WatchPartyRoomState {
     WatchPartyConnectionStatus? status,
     bool? peerConnected,
     String? lastError,
+    WatchPartyDirectPlaybackOffer? directPlayback,
     WatchPartyPermissions? permissions,
     WatchPartyConnectionMode? connectionMode,
     String? relayUrl,
@@ -420,6 +433,13 @@ class WatchPartyRoomState {
       status: status ?? this.status,
       peerConnected: peerConnected ?? this.peerConnected,
       lastError: clearError ? null : lastError ?? this.lastError,
+      directPlayback:
+          clearError ||
+              (status != null && status != WatchPartyConnectionStatus.connected)
+          ? null
+          : lastError == null
+          ? this.directPlayback
+          : directPlayback,
       permissions: permissions ?? this.permissions,
       connectionMode: connectionMode ?? this.connectionMode,
       relayUrl: relayUrl ?? this.relayUrl,

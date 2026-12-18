@@ -33,9 +33,10 @@ const String watchPartyPlaybackFailedError =
     "Could not play the host's source on this device.";
 
 class WatchPartySourceUnavailable implements Exception {
-  const WatchPartySourceUnavailable(this.message);
+  const WatchPartySourceUnavailable(this.message, {this.directPlayback});
 
   final String message;
+  final WatchPartyDirectPlaybackOffer? directPlayback;
 
   @override
   String toString() => message;
@@ -199,6 +200,7 @@ class WatchPartyGuestResolver {
       }
       onlineItem = await _buildOnlinePlaybackItem(
         descriptor,
+        addon: addon,
         startPosition: position,
         initialQualityId: syncQuality ? descriptor.qualityId : null,
       );
@@ -288,6 +290,7 @@ class WatchPartyGuestResolver {
 
   Future<MediaPlaybackItem> _buildOnlinePlaybackItem(
     SourceDescriptor descriptor, {
+    required SoraInstalledAddon addon,
     required Duration startPosition,
     required String? initialQualityId,
   }) async {
@@ -317,15 +320,29 @@ class WatchPartyGuestResolver {
       raw: <String, dynamic>{'season': descriptor.seasonNumber},
     );
 
-    NormalizedStreamBundle bundle = await _ref.read(
-      soraStreamBundleProvider(
-        SoraStreamRequest(
-          addonId: descriptor.soraAddonId,
-          episode: episode,
-          voiceover: descriptor.voiceoverId,
-        ),
-      ).future,
+    final request = SoraStreamRequest(
+      addonId: addon.id,
+      episode: episode,
+      voiceover: descriptor.voiceoverId,
     );
+    final provider = soraStreamBundleProvider(request);
+    // Both layers cache failures. Retry only the failed guest selection,
+    // keeping healthy bundles and unrelated playback intact.
+    if (_ref.exists(provider) && _ref.read(provider).hasError) {
+      invalidateSoraStreamCaches(_ref.invalidate, request);
+    }
+    NormalizedStreamBundle bundle;
+    try {
+      bundle = await _ref.read(provider.future);
+    } on SoraAddonException catch (error) {
+      final host = error.directHost;
+      throw WatchPartySourceUnavailable(
+        error.message,
+        directPlayback: soraWebAvailable && host != null && host.isNotEmpty
+            ? WatchPartyDirectPlaybackOffer(addon, media, host)
+            : null,
+      );
+    }
     final String? requestedServerId = _cleanId(descriptor.serverId);
     if (requestedServerId != null) {
       final NormalizedServer? selectedServer = _serverById(

@@ -756,6 +756,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     );
     if (!policy.shouldApply) return;
     _pendingGuestStreamRequest = null;
+    if (state.directPlayback != null) state = state.copyWith(clearError: true);
     try {
       final bool applied = await resolver.apply(
         descriptor,
@@ -766,12 +767,16 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         syncQuality: policy.syncInitialQuality,
         forceReload: policy.forceReload,
       );
-      if (!applied) return;
+      if (!applied || !ref.mounted || _resolver != resolver) return;
       _lastAppliedSource = descriptor;
       state = state.copyWith(clearError: true);
     } on Object catch (error) {
       // Non-fatal: the party stays connected, the host keeps playing.
+      if (!ref.mounted || _resolver != resolver || !state.isConnected) return;
       state = state.copyWith(
+        directPlayback: error is WatchPartySourceUnavailable
+            ? error.directPlayback
+            : null,
         lastError: error is WatchPartySourceUnavailable
             ? error.message
             : 'Could not load the host\'s source: $error',

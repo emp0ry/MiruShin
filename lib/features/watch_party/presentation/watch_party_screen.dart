@@ -5,6 +5,13 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
+import '../../addons/application/legacy_addon_access.dart';
+import '../../addons/application/sora_addons_provider.dart';
+import '../../addons/data/sora_bridge.dart';
+import '../../addons/domain/sora_models.dart';
+import '../../addons/presentation/sora_message.dart';
+import '../../metadata/application/metadata_content_policy.dart';
+import '../../watch/presentation/direct_playback_dialog.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
 import 'watch_party_permission_controls.dart';
@@ -34,7 +41,7 @@ class WatchPartyScreen extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: party.isActive
-                ? _ActivePartyCard(party: party)
+                ? SingleChildScrollView(child: _ActivePartyCard(party: party))
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -82,13 +89,80 @@ class WatchPartyScreen extends ConsumerWidget {
   }
 }
 
-class _ActivePartyCard extends ConsumerWidget {
+class _ActivePartyCard extends ConsumerStatefulWidget {
   const _ActivePartyCard({required this.party});
 
   final WatchPartyRoomState party;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ActivePartyCard> createState() => _ActivePartyCardState();
+}
+
+class _ActivePartyCardState extends ConsumerState<_ActivePartyCard> {
+  WatchPartyDirectPlaybackOffer? _shown;
+
+  Future<void> _offerDirectPlayback(WatchPartyDirectPlaybackOffer offer) async {
+    bool current() {
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+        return false;
+      }
+      final room = ref.read(watchPartyProvider);
+      return room.isGuest &&
+          room.isConnected &&
+          room.directPlayback == offer &&
+          ref.read(soraAddonsProvider).byId(offer.addon.id) == offer.addon &&
+          offer.addon.enabled &&
+          ref.read(legacyAddonAccessProvider).value?.allows(offer.addon.id) ==
+              true &&
+          ref.read(metadataContentPolicyProvider).allowsSources(offer.media);
+    }
+
+    if (!current()) return;
+    final permission = await showDirectPlaybackDialog(
+      context,
+      addon: offer.addon.manifest.sourceName,
+      host: offer.host,
+    );
+    if (permission == null || !current()) return;
+    try {
+      final ok = await soraRequest('allowDirect', {
+        'id': offer.addon.id,
+        'host': offer.host,
+        'remember': permission == DirectPlaybackPermission.always,
+      });
+      if (ok == true && current()) {
+        ref.read(watchPartyProvider.notifier).retryHostSource();
+      }
+    } on SoraAddonException catch (error) {
+      if (mounted && current()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(soraMessage(context, error.message))),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final party = widget.party;
+    final offer = party.directPlayback;
+    final canOffer =
+        offer != null &&
+        party.isGuest &&
+        party.isConnected &&
+        offer.addon.enabled &&
+        ref.watch(soraAddonsProvider).byId(offer.addon.id) == offer.addon &&
+        ref.watch(legacyAddonAccessProvider).value?.allows(offer.addon.id) ==
+            true &&
+        ref.watch(metadataContentPolicyProvider).allowsSources(offer.media);
+    if (canOffer &&
+        _shown != offer &&
+        ModalRoute.isCurrentOf(context) == true) {
+      _shown = offer;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _offerDirectPlayback(offer),
+      );
+    }
     final ColorScheme colors = Theme.of(context).colorScheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -131,7 +205,7 @@ class _ActivePartyCard extends ConsumerWidget {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              context.t(party.lastError!),
+              soraMessage(context, party.lastError!),
               textAlign: TextAlign.center,
               style: Theme.of(
                 context,
@@ -139,6 +213,11 @@ class _ActivePartyCard extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
+          if (canOffer)
+            FilledButton(
+              onPressed: () => _offerDirectPlayback(offer),
+              child: Text(context.t('Connect directly?')),
+            ),
           OutlinedButton.icon(
             onPressed: () =>
                 ref.read(watchPartyProvider.notifier).retryHostSource(),
