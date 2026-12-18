@@ -56,15 +56,14 @@ class AppLogo extends StatelessWidget {
                     letterSpacing: -0.65,
                   ),
                 ),
-                if (taglineOverride != null)
-                  Text(
-                    taglineOverride!,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w400,
-                      color: colors.onSurfaceVariant,
-                    ),
+                Text(
+                  taglineOverride ?? context.t('app_tagline'),
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w400,
+                    color: colors.onSurfaceVariant,
                   ),
+                ),
               ],
             ),
           ),

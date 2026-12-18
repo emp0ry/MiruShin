@@ -89,7 +89,7 @@ def build_release_body(latest_body: str, previous_tag: str, whats_new: str) -> s
         old_history = ""
         trailing = body[current_end:].strip()
 
-    introduction = body[: heading.start()].strip()
+    introduction = "**MiruShin** · A New Way to Watch."
     current_notes = normalize_bullets(
         body[heading.end() : current_end], "latest release What's New"
     )

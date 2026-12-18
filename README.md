@@ -3,6 +3,7 @@
 </p>
 
 <h1 align="center">MiruShin</h1>
+<p align="center"><strong>A New Way to Watch.</strong></p>
 
 <p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a> · <a href="README.ja.md">日本語</a> · <a href="docs/README.md">Documentation</a></p>
 

@@ -3347,10 +3347,13 @@ class _AboutSection extends StatelessWidget {
       icon: Icons.info_rounded,
       children: <Widget>[
         SettingsRow(
-          title: 'MiruShin',
-          subtitle: context.t(
-            'Discover movies, shows, anime and manga. Track your library and use sources you choose.',
-          ),
+          title: AppConstants.appName,
+          subtitle: [
+            context.t('app_tagline'),
+            context.t(
+              'Discover movies, shows, anime and manga. Track your library and use sources you choose.',
+            ),
+          ].join('\n'),
         ),
         SettingsRow(
           title: context.t('App version'),
