@@ -672,6 +672,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                 episode: failedEpisode,
               ),
             );
+            if (error is SoraUnverifiedVideoLink) {
+              unawaited(_retryWithFreshPlaylist(failedSource, failedEpisode));
+              return;
+            }
             _pickEpisode(failedEpisode);
           };
     setState(() {
@@ -697,6 +701,39 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     } else {
       _scrollToKey(_streamErrorKey);
     }
+  }
+
+  Future<void> _retryWithFreshPlaylist(
+    SoraSearchResult source,
+    SoraEpisode previous,
+  ) async {
+    // Re-run the local addon. Retrying an opaque episode alone cannot
+    // restore the browser's expired proof of the original media URL.
+    _retryPendingAdvance = null;
+    _pickSource(source);
+    final future = _sourceEpisodesFuture!;
+    final List<SoraEpisode> episodes;
+    try {
+      episodes = await future;
+    } on Object {
+      return; // The episode picker already reports failures of this future.
+    }
+    if (!mounted ||
+        _sourceEpisodesFuture != future ||
+        _session?.source != source ||
+        _networkSource != null ||
+        _session?.episode != null ||
+        _session?.step != WatchStep.pickEpisode ||
+        _visibleTab != 1) {
+      return;
+    }
+    final fresh = refreshedSoraEpisode(previous, episodes);
+    if (fresh == null) return;
+    invalidateSoraStreamCaches(
+      ref.invalidate,
+      SoraStreamRequest(addonId: source.addonId, episode: fresh),
+    );
+    _pickEpisode(fresh);
   }
 
   Future<void> _offerDirectPlayback(

@@ -256,6 +256,13 @@ bool _browserHints(Map<String, String> headers) {
       ref.origin == normalized['origin'];
 }
 
+class SoraUnverifiedVideoLink extends SoraAddonException {
+  const SoraUnverifiedVideoLink()
+    : super(
+        'Could not verify the video link. Retry to reload the episode list.',
+      );
+}
+
 /// The browser can play direct HTTPS URLs without addon-supplied headers.
 /// Explain why all options were rejected without exposing the original URLs.
 List<SoraStreamCandidate> parseSoraWebStreams(
@@ -263,6 +270,7 @@ List<SoraStreamCandidate> parseSoraWebStreams(
   Set<String> directMedia = const {},
 }) {
   final playable = <SoraStreamCandidate>[];
+  var unverified = false;
   var requiresHeaders = false;
   var insecure = false;
   for (final candidate in parseSoraStreamCandidates(payload)) {
@@ -271,8 +279,11 @@ List<SoraStreamCandidate> parseSoraWebStreams(
     if (uri.scheme == 'http') insecure = true;
     if (uri.scheme != 'https') continue;
     if (candidate.headers.isNotEmpty) {
-      if (directMedia.contains(candidate.url) &&
-          _browserHints(candidate.headers)) {
+      if (!_browserHints(candidate.headers)) {
+        requiresHeaders = true;
+        continue;
+      }
+      if (directMedia.contains(candidate.url)) {
         playable.add(
           SoraStreamCandidate(
             title: candidate.title,
@@ -289,12 +300,13 @@ List<SoraStreamCandidate> parseSoraWebStreams(
         );
         continue;
       }
-      requiresHeaders = true;
+      unverified = true;
       continue;
     }
     playable.add(candidate);
   }
   if (playable.isNotEmpty) return playable;
+  if (unverified) throw const SoraUnverifiedVideoLink();
   if (requiresHeaders) {
     throw const SoraAddonException(
       'This source requires custom video headers. Choose another source or use the desktop app.',

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/addons/domain/sora_models.dart';
 import 'package:mirushin/features/addons/domain/sora_parsers.dart';
 import 'package:mirushin/features/metadata/domain/anime_episode_metadata.dart';
+import 'package:mirushin/features/watch/application/watch_session.dart';
 import 'package:mirushin/features/watch/presentation/watch_episode_tile.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 
@@ -28,6 +29,47 @@ void main() {
       );
     },
   );
+  test('only missing document proof requests a new playlist', () {
+    expect(
+      () => parseSoraWebStreams([direct]),
+      throwsA(isA<SoraUnverifiedVideoLink>()),
+    );
+    expect(
+      () => parseSoraWebStreams([
+        {
+          ...direct,
+          'headers': {...nativeHints, 'Cookie': 'private'},
+        },
+      ]),
+      throwsA(
+        allOf(isA<SoraAddonException>(), isNot(isA<SoraUnverifiedVideoLink>())),
+      ),
+    );
+  });
+
+  test(
+    'a playlist retry retains the episode and refuses an ambiguous replacement',
+    () {
+      final episode = parseSoraEpisodes([
+        {'href': 'old', 'number': 5, 'season': 2},
+      ]).single.copyWith(metadataTitle: 'Title');
+      final rotated = episode.copyWith(href: 'new', metadataTitle: '');
+      final other = rotated.copyWith(raw: {'season': 1});
+      expect(refreshedSoraEpisode(episode, [other]), isNull);
+      final selected = refreshedSoraEpisode(episode, [other, rotated]);
+      expect(selected?.href, 'new');
+      expect(selected?.metadataTitle, 'Title');
+      expect(
+        refreshedSoraEpisode(episode, [
+          rotated,
+          rotated.copyWith(href: 'third'),
+        ]),
+        isNull,
+      );
+      expect(refreshedSoraEpisode(episode, [rotated, episode])?.href, 'old');
+    },
+  );
+
   test('a native origin hint must match the referring site', () {
     for (final origin in ['https://example.org', 'https://other.example.org']) {
       final candidate = {

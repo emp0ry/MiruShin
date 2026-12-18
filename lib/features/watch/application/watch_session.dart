@@ -491,6 +491,25 @@ String normalizeEpisodeHref(String value) {
       .toString();
 }
 
+/// A refreshed playlist may rotate its URLs. Never guess between episodes
+/// with the same number (for example, two seasons without season metadata).
+SoraEpisode? refreshedSoraEpisode(
+  SoraEpisode previous,
+  List<SoraEpisode> episodes,
+) {
+  final matches = episodes.where(
+    (e) => e.number == previous.number && e.season == previous.season,
+  );
+  final fresh =
+      matches.where((e) => sameSoraPlaybackEpisode(previous, e)).singleOrNull ??
+      matches.singleOrNull;
+  return fresh?.copyWith(
+    metadataTitle: previous.metadataTitle,
+    metadataImage: previous.metadataImage,
+    tvdbTitle: previous.tvdbTitle,
+  );
+}
+
 bool sameSoraPlaybackEpisode(SoraEpisode expected, SoraEpisode actual) {
   return expected.href.trim() == actual.href.trim() &&
       expected.number == actual.number &&

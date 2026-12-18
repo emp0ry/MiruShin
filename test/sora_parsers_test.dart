@@ -17,7 +17,16 @@ void main() {
 
     for (final (payload, reason) in [
       ([insecure], 'HTTP video'),
-      ([headers], 'custom video headers'),
+      ([headers], 'Could not verify the video link'),
+      (
+        [
+          {
+            ...headers,
+            'headers': {'Authorization': 'secret'},
+          },
+        ],
+        'custom video headers',
+      ),
       ([], 'No playable video'),
       (
         [

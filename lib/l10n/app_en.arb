@@ -975,6 +975,7 @@
   "Repeating": "Repeating",
   "Reset": "Reset",
   "Reset app": "Reset app",
+  "Could not verify the video link. Retry to reload the episode list.": "Could not verify the video link. Retry to reload the episode list.",
   "This source requires custom video headers. Choose another source or use the desktop app.": "This source requires custom video headers. Choose another source or use the desktop app.",
   "This source only offers HTTP video. Choose a source with HTTPS video.": "This source only offers HTTP video. Choose a source with HTTPS video.",
   "No playable video was found. Try another source.": "No playable video was found. Try another source.",

@@ -975,6 +975,7 @@
   "Repeating": "再視聴中",
   "Reset": "リセット",
   "Reset app": "アプリをリセット",
+  "Could not verify the video link. Retry to reload the episode list.": "動画のリンクを確認できませんでした。「再試行」でエピソード一覧を再読み込みしてください。",
   "This source requires custom video headers. Choose another source or use the desktop app.": "この動画には専用のHTTPヘッダーが必要です。別の配信元を選ぶか、デスクトップアプリをお使いください。",
   "This source only offers HTTP video. Choose a source with HTTPS video.": "この配信元はHTTPでのみ動画を配信しています。HTTPS対応の配信元を選んでください。",
   "No playable video was found. Try another source.": "再生できる動画が見つかりません。別の配信元をお試しください。",

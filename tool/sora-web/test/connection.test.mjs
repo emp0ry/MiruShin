@@ -405,9 +405,19 @@ test('only signed response matches can relax native media hints, scoped to one p
     ref:'',ref_sign:sig,bad_user:'false',cdn_is_working:'true',type:'seria',
     hash:'b'.repeat(32),id:'789',info:'{}'}).toString();
   const media='https://video.example.org/a.m3u8';
-  const value=JSON.stringify({streams:[{url720:media,url480:media.replace('a.m3u8','b.m3u8')}]});
+  const signed='https://video.example.org/b.m3u8?token=a%2Fb';
+  const relative='https://video.example.org/c.m3u8?key=value';
+  const value=JSON.stringify({streams:[
+    {url720:media,url480:signed,url360:relative},
+    {url720:signed.split('?')[0],url480:signed+'x',url360:'https://video.example.org/script.js?text=.m3u8'},
+  ]});
   const network=t.mock.method(globalThis,'fetch',async()=>Response.json({
-    links:{720:[{src:'iPZ0kPU6Tg92iEZtjg5tmONbkOftTu9gHg9pTu0hlBo='}]},player:true,
+    links:{
+      720:[{src:'iPZ0kPU6Tg92iEZtjg5tmONbkOftTu9gHg9pTu0hlBo='}],
+      480:[{src:'iPZ0kPU6Tg92iEZtjg5tmONbkOftTu9gHg9qTu0hlBo/lO9zHE49GACgZuQ='}],
+      360:[{src:'Tg92iEZtjg5tmONbkOftTu9gHg9rTu0hlBo/i2D5XFHpjPDt'}],
+      240:[{src:'iPZ0kPU6Tg92iEZtjg5tmONbkOftTu9gHg9hG3RxkPYcivU/lOD4lL0cjBV1WI=='}],
+    },player:true,
   }));
   const {run,running}=await pool(null,settings);
   const result=run('one','streams');
@@ -423,7 +433,7 @@ test('only signed response matches can relax native media hints, scoped to one p
   }
   assert.equal(network.mock.callCount(),24);
   await vm.onmessage({data:{type:'done',value}});
-  assert.deepEqual(await result,{value,media:[media]});
+  assert.deepEqual(await result,{value,media:[media,signed,relative]});
   const next=run('one','streams');
   const second=[...running][0];
   await second.onmessage({data:{type:'get',url,method:'GET'}});
@@ -627,4 +637,89 @@ test('paired reader returns only the signed Worker image bytes',async t=>{
   await call('disconnect');
   await assert.rejects(readerImage(url,ac.signal));
   assert.equal(upstream.mock.callCount(),1);
+});
+
+test('returning to an episode list uses just its own verified links', async t=>{
+  const a='https://video.example.org/one.m3u8', b='https://video.example.org/two.m3u8';
+  let doc;
+  t.mock.method(globalThis,'fetch',async()=>Response.json(doc));
+  const {call,running,cancel}=await pool();
+  t.after(()=>cancel());
+  async function list(title,href,url) {
+    doc={episodes:[{hls_720:url}]};
+    const task=call('run',{id:'addon',script:'v1',action:'episodes',args:[title]});
+    const vm=[...running][0];
+    await vm.onmessage({data:{type:'get',url:target}});
+    await vm.onmessage({data:{type:'done',value:JSON.stringify([{href}])}});
+    await task;
+  }
+  async function play(href,script='v1'){
+    const task=call('run',{id:'addon',script,action:'streams',args:[href]});
+    await [...running][0].onmessage({data:{type:'done',value:{streams:[{url720:a,url480:b}]}}});
+    return (await task).media;
+  }
+  await list('title A','episode A',a);
+  await list('title B','episode B',b);
+  assert.deepEqual(await play('episode A'),[a]);
+  assert.deepEqual(await play('episode B'),[b]);
+  assert.equal(await play('episode A','v2'),undefined);
+  await list('title A','new episode A',b);
+  assert.equal(await play('episode A'),undefined);
+  cancel('addon');
+  assert.equal(await play('new episode A'),undefined);
+  assert.equal(await play('episode B'),undefined);
+});
+
+test('the exact HLS response survives optional playlist flags without changing signed fields',async t=>{
+  const path='https://video.example.org/episode.m3u8';
+  const original=path+'?isWithVideoAds=true&token=a%2Fb&ads=1&quality=720';
+  const simple=path.replace('episode','simple');
+  const ambiguous=path.replace('episode','duplicate');
+  const doc={episodes:[
+    {hls_720:original,hls_480:simple+'?isWithVideoAds=true'},
+    {hls_720:ambiguous+'?ads=1',hls_480:ambiguous+'?ads=2'},
+  ]};
+  t.mock.method(globalThis,'fetch',async()=>Response.json(doc));
+  const {run,running,cancel}=await pool();
+  t.after(()=>cancel());
+  const list=run('one','episodes');
+  const vm=[...running][0];
+  await vm.onmessage({data:{type:'get',url:target}});
+  await vm.onmessage({data:{type:'done',value:[]}});
+  await list;
+  const result=run('one','streams');
+  const entries={url720:path+'?token=a%2Fb&quality=720',url480:simple,url360:ambiguous,
+    url240:path+'?token=other&quality=720',url144:path};
+  await [...running][0].onmessage({data:{type:'done',value:JSON.stringify({streams:[entries]})}});
+  const resolved=await result;
+  assert.deepEqual(resolved.media,[original,doc.episodes[0].hls_480]);
+  assert.deepEqual(JSON.parse(resolved.value).streams,[{...entries,url720:original,url480:doc.episodes[0].hls_480}]);
+});
+
+test('media fields are trimmed the same way as module and Dart stream URLs',async t=>{
+  const url='https://video.example.org/one.mp4';
+  t.mock.method(globalThis,'fetch',async()=>Response.json({sources:{mpegHighUrl:' '+url+' '}}));
+  const {run,running}=await pool();
+  const result=run('one','streams');
+  const vm=[...running][0];
+  await vm.onmessage({data:{type:'get',url:target}});
+  await vm.onmessage({data:{type:'done',value:{streamUrl:url}}});
+  assert.deepEqual((await result).media,[url]);
+});
+
+test('only explicit playlist fields can confirm extensionless HTTPS media',async t=>{
+  const hd='https://video.example.org/clip?id=1';
+  const image=hd+'2',local='https://127.0.0.1/clip';
+  t.mock.method(globalThis,'fetch',async()=>Response.json([{hd,preview:image,std:local}]));
+  const {run,running,cancel}=await pool();
+  t.after(()=>cancel());
+  const list=run('one','episodes');
+  const vm=[...running][0];
+  await vm.onmessage({data:{type:'get',url:target}});
+  await vm.onmessage({data:{type:'done',value:[]}});
+  await list;
+  const result=run('one','streams');
+  const value={streams:[{url720:hd,url480:image,url360:local,url240:hd+'x'}]};
+  await [...running][0].onmessage({data:{type:'done',value}});
+  assert.deepEqual((await result).media,[hd]);
 });
