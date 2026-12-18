@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,11 +15,14 @@ import 'package:mirushin/features/profile/domain/anilist_profile_models.dart';
 import 'package:mirushin/features/profile/presentation/profile_page.dart';
 import 'package:mirushin/features/tracking/application/anilist_favorite_provider.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
+import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/library_test_labels.dart';
+
 void main() {
-  setUpAll(() async => AppLocalizations.load(const Locale('en')));
+  if (!kIsWeb) setUpAll(() async => AppLocalizations.load(const Locale('en')));
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
@@ -123,7 +127,7 @@ void main() {
       await tester.tap(find.widgetWithText(ChoiceChip, 'Studios'));
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(search).controller!.text, isEmpty);
-      expect(find.byTooltip('Filters'), findsNothing);
+      expect(find.byTooltip('Filter'), findsNothing);
       expect(find.text('Studio'), findsOneWidget);
       expect(find.text('2026'), findsNothing);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Anime'));
@@ -159,28 +163,28 @@ void main() {
           .widgetList<MediaPosterCard>(find.byType(MediaPosterCard))
           .map((card) => card.item.title);
       expect(titles(), ['A', 'B', 'C']);
-      await tester.tap(find.byTooltip('Sort by'));
+      await tester.tap(find.byTooltip('Sort'));
       await tester.pumpAndSettle();
-      await tester.tap(_sortOption('Personal score'));
+      await tester.tap(find.text('Score ↓'));
       await tester.pumpAndSettle();
       expect(titles(), ['B', 'A', 'C']);
 
-      await tester.tap(find.byTooltip('Sort by'));
+      await tester.tap(find.byTooltip('Sort'));
       await tester.pumpAndSettle();
-      await tester.tap(_sortOption('Ascending'));
+      await tester.tap(find.text('Score ↑'));
       await tester.pumpAndSettle();
       expect(titles(), ['A', 'B', 'C']);
 
-      await tester.tap(find.byTooltip('Filters'));
+      await tester.tap(find.byTooltip('Filter'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilterChip, 'Action'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
       expect(titles(), ['B', 'C']);
-      expect(find.byTooltip('Filters (active)'), findsOneWidget);
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
 
-      await tester.tap(find.byTooltip('Filters (active)'));
+      await tester.tap(find.byTooltip('Filter'));
       await tester.pumpAndSettle();
       await tester.longPress(find.widgetWithText(FilterChip, 'Action'));
       await tester.pumpAndSettle();
@@ -190,21 +194,85 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'other favourites use public owner progress across pages and ignore viewer changes',
+    (tester) async {
+      final first = _item(1, 'Low', genre: 'Drama', personalScore: 95);
+      final second = _item(2, 'High', genre: 'Adventure', personalScore: 30);
+      final third = _item(3, 'Unknown', genre: 'Mystery', personalScore: 99);
+      final client =
+          _Client({
+              (AniListFavouriteKind.anime, 1): _page([first], more: true),
+              (AniListFavouriteKind.anime, 2): _page([second, third]),
+            })
+            ..entries = [
+              AniListAnimeListEntry(
+                id: 11,
+                status: AniListListStatus.completed,
+                progress: 1,
+                score: 2,
+                mediaItem: first,
+              ),
+              AniListAnimeListEntry(
+                id: 12,
+                status: AniListListStatus.current,
+                progress: 9,
+                score: 9,
+                mediaItem: second,
+              ),
+              AniListAnimeListEntry(
+                id: 13,
+                status: AniListListStatus.current,
+                progress: 12,
+                score: 10,
+                mediaItem: third,
+                private: true,
+              ),
+            ];
+      final container = await _pumpPage(tester, client, userId: 73);
+      (container.read(anilistFavoriteProvider.notifier) as _LocalFavourites)
+          .set({'anilist:2': false});
+      container
+          .read(aniListRecentlyFavouritedItemsProvider.notifier)
+          .record(_item(4, 'Local', genre: 'Local genre'), true);
+      expect(client.entryCalls, isEmpty);
+      List<String> titles() => tester
+          .widgetList<MediaPosterCard>(find.byType(MediaPosterCard))
+          .map((card) => card.item.title)
+          .toList();
+      await tester.tap(find.byTooltip('Sort'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Score ↓'));
+      await tester.pumpAndSettle();
+      expect(client.entryCalls, [(73, true)]);
+      expect(titles(), ['High', 'Low', 'Unknown']);
+      await tester.tap(find.byTooltip('Filter'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(FilterChip, 'Local genre'), findsNothing);
+      await tester.tap(find.widgetWithText(FilterChip, 'Adventure'));
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(titles(), ['High']);
+      expect(client.entryCalls, hasLength(1));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
-Finder _sortOption(String label) => find.ancestor(
-  of: find.text(label),
-  matching: find.byWidgetPredicate((widget) => widget is CheckedPopupMenuItem),
-);
-
-Future<ProviderContainer> _pumpPage(WidgetTester tester, _Client client) async {
+Future<ProviderContainer> _pumpPage(
+  WidgetTester tester,
+  _Client client, {
+  int? userId,
+}) async {
   final router = GoRouter(
     initialLocation: AppRoutes.profileFavourites,
     overridePlatformDefaultLocation: true,
     routes: [
       GoRoute(
         path: AppRoutes.profileFavourites,
-        builder: (_, _) => const Scaffold(body: ProfileFavouritesPage()),
+        builder: (_, _) =>
+            Scaffold(body: ProfileFavouritesPage(userId: userId)),
       ),
       GoRoute(
         path: AppRoutes.mediaDetails,
@@ -227,7 +295,7 @@ Future<ProviderContainer> _pumpPage(WidgetTester tester, _Client client) async {
         locale: const Locale('en'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: const [
-          AppLocalizations.delegate,
+          if (kIsWeb) LibraryTestLabels() else AppLocalizations.delegate,
           GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
@@ -283,6 +351,17 @@ class _Client extends AniListApiClient {
   final Map<(AniListFavouriteKind, int), FutureOr<AniListPagedChunk<MediaItem>>>
   pages;
   final List<(AniListFavouriteKind, int)> calls = [];
+  final entryCalls = <(int, bool)>[];
+  List<AniListAnimeListEntry> entries = [];
+
+  @override
+  Future<List<AniListAnimeListEntry>> fetchFavouriteListEntries({
+    required int userId,
+    required bool anime,
+  }) async {
+    entryCalls.add((userId, anime));
+    return entries;
+  }
 
   @override
   Future<AniListPagedChunk<MediaItem>> fetchFavouritePage({

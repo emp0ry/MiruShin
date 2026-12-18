@@ -54,21 +54,14 @@ import '../application/canonical_library_repository.dart';
 import '../application/google_drive_sync_controller.dart';
 import '../application/library_refresh_controller.dart';
 import '../application/local_library_provider.dart';
+import 'library_collection.dart';
+import 'library_collection_controls.dart';
 import 'library_import_flow.dart';
 import 'local_library_editor.dart';
 
 // Constants
 
 const Duration _kSlowFullListThreshold = Duration(seconds: 4);
-
-const List<AniListListStatus> _kStatusOrder = <AniListListStatus>[
-  AniListListStatus.current,
-  AniListListStatus.planning,
-  AniListListStatus.completed,
-  AniListListStatus.paused,
-  AniListListStatus.dropped,
-  AniListListStatus.repeating,
-];
 
 const Set<AniListListStatus> _kPreviewStatuses = <AniListListStatus>{
   AniListListStatus.current,
@@ -81,7 +74,7 @@ List<AniListAnimeListFolder> _orderedFolders(List<AniListAnimeListFolder> src) {
   for (final AniListAnimeListFolder f in src) {
     if (f.status != null) byStatus[f.status!] = f;
   }
-  final List<AniListAnimeListFolder> ordered = _kStatusOrder
+  final List<AniListAnimeListFolder> ordered = libraryStatusOrder
       .where(byStatus.containsKey)
       .map((AniListListStatus s) => byStatus[s]!)
       .where((AniListAnimeListFolder f) => f.entries.isNotEmpty)
@@ -90,7 +83,8 @@ List<AniListAnimeListFolder> _orderedFolders(List<AniListAnimeListFolder> src) {
       .where(
         (AniListAnimeListFolder folder) =>
             folder.entries.isNotEmpty &&
-            (folder.status == null || !_kStatusOrder.contains(folder.status)),
+            (folder.status == null ||
+                !libraryStatusOrder.contains(folder.status)),
       )
       .toList(growable: false);
   if (extras.isEmpty) {
@@ -155,42 +149,6 @@ String _unavailableEntryKey(AniListAnimeListEntry entry) => jsonEncode(
     mediaId: entry.mediaItem.id,
   ).toJson(),
 );
-
-// Sort
-
-enum _Sort {
-  titleAZ('Title A–Z'),
-  titleZA('Title Z–A'),
-  scoreHigh('Score ↓'),
-  scoreLow('Score ↑'),
-  progressHigh('Progress ↓'),
-  progressLow('Progress ↑'),
-  updatedNewest('Updated Newest'),
-  updatedOldest('Updated Oldest'),
-  addedNewest('Added Newest'),
-  addedOldest('Added Oldest'),
-  repeatHigh('Rewatches ↓'),
-  repeatLow('Rewatches ↑'),
-  airingNearest('Airing Next'),
-  avgScoreHigh('Avg Score ↓'),
-  avgScoreLow('Avg Score ↑');
-
-  const _Sort(this.label);
-  final String label;
-}
-
-enum _LibraryFlag {
-  airingSoon('Airing soon'),
-  behind('Behind'),
-  hasNotes('Has notes'),
-  repeating('Repeating'),
-  unscored('Unscored'),
-  unstarted('Not started'),
-  finishedProgress('Finished progress');
-
-  const _LibraryFlag(this.label);
-  final String label;
-}
 
 enum _AniListTabPhase { loading, content, previewEmpty, empty, offline }
 
@@ -1697,24 +1655,8 @@ class _FolderViewState extends ConsumerState<_FolderView>
   bool get wantKeepAlive => true;
 
   final TextEditingController _search = TextEditingController();
-  _Sort _sort = _Sort.titleAZ;
-  final Set<AniListListStatus> _statuses = {};
-  final Set<AniListListStatus> _statusExcludes = {};
-  final Set<String> _mediaStatuses = {};
-  final Set<String> _mediaStatusExcludes = {};
-  final Set<String> _genres = {};
-  final Set<String> _genreExcludes = {};
-  final Set<String> _formats = {};
-  final Set<String> _formatExcludes = {};
-  final Set<String> _sources = {};
-  final Set<String> _sourceExcludes = {};
-  final Set<String> _tags = {};
-  final Set<String> _tagExcludes = {};
-  final Set<_LibraryFlag> _flags = {};
-  final Set<_LibraryFlag> _flagExcludes = {};
-  bool? _adultFilter;
-  bool? _licensedFilter;
-  double _minScore = 0;
+  LibrarySort _sort = LibrarySort.titleAZ;
+  LibraryFilters _filters = LibraryFilters();
   bool _isGrid = false;
   int _preferenceLoadGeneration = 0;
 
@@ -1820,8 +1762,8 @@ class _FolderViewState extends ConsumerState<_FolderView>
     }
 
     final String? sortName = savedValue<String>('sort');
-    final _Sort savedSort = _Sort.values.firstWhere(
-      (_Sort sort) => sort.name == sortName,
+    final LibrarySort savedSort = LibrarySort.values.firstWhere(
+      (LibrarySort sort) => sort.name == sortName,
       orElse: () => _sort,
     );
     final List<String> savedGenres = savedStringList('genres');
@@ -1858,59 +1800,32 @@ class _FolderViewState extends ConsumerState<_FolderView>
     setState(() {
       _sort = savedSort;
       _isGrid = savedGrid;
-      _statuses
-        ..clear()
-        ..addAll(
-          savedStatuses.map(_statusFromName).whereType<AniListListStatus>(),
-        );
-      _statusExcludes
-        ..clear()
-        ..addAll(
-          savedStatusExcludes
-              .map(_statusFromName)
-              .whereType<AniListListStatus>(),
-        );
-      _mediaStatuses
-        ..clear()
-        ..addAll(savedMediaStatuses);
-      _mediaStatusExcludes
-        ..clear()
-        ..addAll(savedMediaStatusExcludes);
-      _genres
-        ..clear()
-        ..addAll(savedGenres);
-      _genreExcludes
-        ..clear()
-        ..addAll(savedGenreExcludes);
-      _formats
-        ..clear()
-        ..addAll(savedFormats);
-      _formatExcludes
-        ..clear()
-        ..addAll(savedFormatExcludes);
-      _sources
-        ..clear()
-        ..addAll(savedSources);
-      _sourceExcludes
-        ..clear()
-        ..addAll(savedSourceExcludes);
-      _tags
-        ..clear()
-        ..addAll(savedTags);
-      _tagExcludes
-        ..clear()
-        ..addAll(savedTagExcludes);
-      _flags
-        ..clear()
-        ..addAll(savedFlags.map(_flagFromName).whereType<_LibraryFlag>());
-      _flagExcludes
-        ..clear()
-        ..addAll(
-          savedFlagExcludes.map(_flagFromName).whereType<_LibraryFlag>(),
-        );
-      _adultFilter = savedAdultFilter;
-      _licensedFilter = savedLicensedFilter;
-      _minScore = savedMinScore.clamp(0, 10).toDouble();
+      _filters = LibraryFilters();
+      _filters.statuses.included.addAll(
+        savedStatuses.map(_statusFromName).whereType<AniListListStatus>(),
+      );
+      _filters.statuses.excluded.addAll(
+        savedStatusExcludes.map(_statusFromName).whereType<AniListListStatus>(),
+      );
+      _filters.mediaStatuses.included.addAll(savedMediaStatuses);
+      _filters.mediaStatuses.excluded.addAll(savedMediaStatusExcludes);
+      _filters.genres.included.addAll(savedGenres);
+      _filters.genres.excluded.addAll(savedGenreExcludes);
+      _filters.formats.included.addAll(savedFormats);
+      _filters.formats.excluded.addAll(savedFormatExcludes);
+      _filters.sources.included.addAll(savedSources);
+      _filters.sources.excluded.addAll(savedSourceExcludes);
+      _filters.tags.included.addAll(savedTags);
+      _filters.tags.excluded.addAll(savedTagExcludes);
+      _filters.flags.included.addAll(
+        savedFlags.map(_flagFromName).whereType<LibraryFlag>(),
+      );
+      _filters.flags.excluded.addAll(
+        savedFlagExcludes.map(_flagFromName).whereType<LibraryFlag>(),
+      );
+      _filters.adultFilter = savedAdultFilter;
+      _filters.licensedFilter = savedLicensedFilter;
+      _filters.minScore = savedMinScore.clamp(0, 10).toDouble();
     });
   }
 
@@ -1923,33 +1838,43 @@ class _FolderViewState extends ConsumerState<_FolderView>
       '$prefix.sort': _sort.name,
       '$prefix.grid': _isGrid,
       '$prefix.statuses':
-          _statuses.map((AniListListStatus value) => value.name).toList()
+          _filters.statuses.included
+              .map((AniListListStatus value) => value.name)
+              .toList()
             ..sort(),
       '$prefix.statuses.excluded':
-          _statusExcludes.map((AniListListStatus value) => value.name).toList()
+          _filters.statuses.excluded
+              .map((AniListListStatus value) => value.name)
+              .toList()
             ..sort(),
-      '$prefix.mediaStatuses': _mediaStatuses.toList()..sort(),
-      '$prefix.mediaStatuses.excluded': _mediaStatusExcludes.toList()..sort(),
-      '$prefix.genres': _genres.toList()..sort(),
-      '$prefix.genres.excluded': _genreExcludes.toList()..sort(),
-      '$prefix.formats': _formats.toList()..sort(),
-      '$prefix.formats.excluded': _formatExcludes.toList()..sort(),
-      '$prefix.sources': _sources.toList()..sort(),
-      '$prefix.sources.excluded': _sourceExcludes.toList()..sort(),
-      '$prefix.tags': _tags.toList()..sort(),
-      '$prefix.tags.excluded': _tagExcludes.toList()..sort(),
-      '$prefix.flags': _flags.map((_LibraryFlag value) => value.name).toList()
+      '$prefix.mediaStatuses': _filters.mediaStatuses.included.toList()..sort(),
+      '$prefix.mediaStatuses.excluded': _filters.mediaStatuses.excluded.toList()
         ..sort(),
-      '$prefix.flags.excluded':
-          _flagExcludes.map((_LibraryFlag value) => value.name).toList()
+      '$prefix.genres': _filters.genres.included.toList()..sort(),
+      '$prefix.genres.excluded': _filters.genres.excluded.toList()..sort(),
+      '$prefix.formats': _filters.formats.included.toList()..sort(),
+      '$prefix.formats.excluded': _filters.formats.excluded.toList()..sort(),
+      '$prefix.sources': _filters.sources.included.toList()..sort(),
+      '$prefix.sources.excluded': _filters.sources.excluded.toList()..sort(),
+      '$prefix.tags': _filters.tags.included.toList()..sort(),
+      '$prefix.tags.excluded': _filters.tags.excluded.toList()..sort(),
+      '$prefix.flags':
+          _filters.flags.included
+              .map((LibraryFlag value) => value.name)
+              .toList()
             ..sort(),
-      '$prefix.adultFilter': _adultFilter == null
+      '$prefix.flags.excluded':
+          _filters.flags.excluded
+              .map((LibraryFlag value) => value.name)
+              .toList()
+            ..sort(),
+      '$prefix.adultFilter': _filters.adultFilter == null
           ? 'any'
-          : (_adultFilter! ? 'include' : 'exclude'),
-      '$prefix.licensedFilter': _licensedFilter == null
+          : (_filters.adultFilter! ? 'include' : 'exclude'),
+      '$prefix.licensedFilter': _filters.licensedFilter == null
           ? 'any'
-          : (_licensedFilter! ? 'include' : 'exclude'),
-      '$prefix.minScore': _DoublePreferenceValue(_minScore),
+          : (_filters.licensedFilter! ? 'include' : 'exclude'),
+      '$prefix.minScore': _DoublePreferenceValue(_filters.minScore),
     };
     await writeLibraryPreferences(() async {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -1962,35 +1887,20 @@ class _FolderViewState extends ConsumerState<_FolderView>
 
   List<AniListAnimeListEntry>? _cachedEntries;
   Map<int, String>? _cachedAliases;
-  String? _cachedFilterKey;
+  (String, LibrarySort, LibraryFilters, int?)? _cachedFilterKey;
   List<AniListAnimeListEntry>? _cachedFiltered;
 
   List<AniListAnimeListEntry> get _filtered {
     final String q = _search.text.toLowerCase().trim();
     final Map<int, String> russianAliasesByMalId = _russianAliasesByMalId;
-    final filterKey = jsonEncode([
+    final filterKey = (
       q,
-      _sort.name,
-      _adultFilter,
-      _licensedFilter,
-      _minScore,
-      if (_sort == _Sort.airingNearest)
-        DateTime.now().millisecondsSinceEpoch ~/ 60000,
-      (_statuses.map((value) => value.toString()).toList()..sort()),
-      (_statusExcludes.map((value) => value.toString()).toList()..sort()),
-      (_mediaStatuses.map((value) => value.toString()).toList()..sort()),
-      (_mediaStatusExcludes.map((value) => value.toString()).toList()..sort()),
-      (_genres.map((value) => value.toString()).toList()..sort()),
-      (_genreExcludes.map((value) => value.toString()).toList()..sort()),
-      (_formats.map((value) => value.toString()).toList()..sort()),
-      (_formatExcludes.map((value) => value.toString()).toList()..sort()),
-      (_sources.map((value) => value.toString()).toList()..sort()),
-      (_sourceExcludes.map((value) => value.toString()).toList()..sort()),
-      (_tags.map((value) => value.toString()).toList()..sort()),
-      (_tagExcludes.map((value) => value.toString()).toList()..sort()),
-      (_flags.map((value) => value.toString()).toList()..sort()),
-      (_flagExcludes.map((value) => value.toString()).toList()..sort()),
-    ]);
+      _sort,
+      _filters,
+      _sort == LibrarySort.airingNearest || _filters.flags.count > 0
+          ? DateTime.now().millisecondsSinceEpoch ~/ 60000
+          : null,
+    );
     if (identical(_cachedEntries, widget.folder.entries) &&
         identical(_cachedAliases, russianAliasesByMalId) &&
         _cachedFilterKey == filterKey) {
@@ -2011,8 +1921,8 @@ class _FolderViewState extends ConsumerState<_FolderView>
               ...e.mediaItem.aliases,
               russianAlias,
               ...e.mediaItem.genres,
-              _humanizeAniListSource(_anilistSourceValue(e.mediaItem)),
-              ..._anilistTagNames(e.mediaItem),
+              humanizeAniListSource(LibraryTitle.fromEntry(e).source),
+              ...LibraryTitle.fromEntry(e).tags,
               e.format ?? '',
               e.status.label,
               _humanizeMediaStatus(e.mediaItem.statusLabel),
@@ -2024,182 +1934,13 @@ class _FolderViewState extends ConsumerState<_FolderView>
           .toList(growable: false);
     }
 
-    if (_statuses.isNotEmpty) {
-      list = list
-          .where((AniListAnimeListEntry e) => _statuses.contains(e.status))
-          .toList(growable: false);
-    }
-    if (_statusExcludes.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) => !_statusExcludes.contains(e.status),
-          )
-          .toList(growable: false);
-    }
-
-    if (_mediaStatuses.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) => _mediaStatuses.contains(
-              _humanizeMediaStatus(e.mediaItem.statusLabel),
-            ),
-          )
-          .toList(growable: false);
-    }
-    if (_mediaStatusExcludes.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) => !_mediaStatusExcludes.contains(
-              _humanizeMediaStatus(e.mediaItem.statusLabel),
-            ),
-          )
-          .toList(growable: false);
-    }
-
-    if (_genres.isNotEmpty) {
-      list = list
-          .where((e) => _genres.any(e.mediaItem.genres.contains))
-          .toList(growable: false);
-    }
-    if (_genreExcludes.isNotEmpty) {
-      list = list
-          .where((e) => !_genreExcludes.any(e.mediaItem.genres.contains))
-          .toList(growable: false);
-    }
-
-    if (_formats.isNotEmpty) {
-      list = list
-          .where((e) => e.format != null && _formats.contains(e.format))
-          .toList(growable: false);
-    }
-    if (_formatExcludes.isNotEmpty) {
-      list = list
-          .where((e) => e.format == null || !_formatExcludes.contains(e.format))
-          .toList(growable: false);
-    }
-
-    if (_sources.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) =>
-                _sources.contains(_anilistSourceValue(e.mediaItem)),
-          )
-          .toList(growable: false);
-    }
-    if (_sourceExcludes.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) =>
-                !_sourceExcludes.contains(_anilistSourceValue(e.mediaItem)),
-          )
-          .toList(growable: false);
-    }
-
-    if (_tags.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) =>
-                _tags.any(_anilistTagNames(e.mediaItem).contains),
-          )
-          .toList(growable: false);
-    }
-    if (_tagExcludes.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) =>
-                !_tagExcludes.any(_anilistTagNames(e.mediaItem).contains),
-          )
-          .toList(growable: false);
-    }
-
-    if (_adultFilter != null) {
-      list = list
-          .where((AniListAnimeListEntry e) {
-            final bool isAdult =
-                _anilistBoolMetadata(e.mediaItem, 'anilist_is_adult') == true;
-            return _adultFilter == true ? isAdult : !isAdult;
-          })
-          .toList(growable: false);
-    }
-
-    if (_licensedFilter != null) {
-      list = list
-          .where((AniListAnimeListEntry e) {
-            final bool isLicensed =
-                _anilistBoolMetadata(e.mediaItem, 'anilist_is_licensed') ==
-                true;
-            return _licensedFilter == true ? isLicensed : !isLicensed;
-          })
-          .toList(growable: false);
-    }
-
-    if (_minScore > 0) {
-      list = list
-          .where((AniListAnimeListEntry e) => (e.score ?? 0) >= _minScore)
-          .toList(growable: false);
-    }
-
-    if (_flags.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) =>
-                _flags.every((_LibraryFlag flag) => _matchesFlag(e, flag)),
-          )
-          .toList(growable: false);
-    }
-    if (_flagExcludes.isNotEmpty) {
-      list = list
-          .where(
-            (AniListAnimeListEntry e) => !_flagExcludes.any(
-              (_LibraryFlag flag) => _matchesFlag(e, flag),
-            ),
-          )
-          .toList(growable: false);
-    }
-
-    list = List<AniListAnimeListEntry>.from(list);
-    switch (_sort) {
-      case _Sort.titleAZ:
-        list.sort((a, b) => a.mediaItem.title.compareTo(b.mediaItem.title));
-      case _Sort.titleZA:
-        list.sort((a, b) => b.mediaItem.title.compareTo(a.mediaItem.title));
-      case _Sort.scoreHigh:
-        list.sort((a, b) => (b.score ?? 0).compareTo(a.score ?? 0));
-      case _Sort.scoreLow:
-        list.sort((a, b) => (a.score ?? 0).compareTo(b.score ?? 0));
-      case _Sort.progressHigh:
-        list.sort((a, b) => b.progress.compareTo(a.progress));
-      case _Sort.progressLow:
-        list.sort((a, b) => a.progress.compareTo(b.progress));
-      case _Sort.updatedNewest:
-        list.sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
-      case _Sort.updatedOldest:
-        list.sort((a, b) => (a.updatedAt ?? 0).compareTo(b.updatedAt ?? 0));
-      case _Sort.addedNewest:
-        list.sort((a, b) => (b.createdAt ?? 0).compareTo(a.createdAt ?? 0));
-      case _Sort.addedOldest:
-        list.sort((a, b) => (a.createdAt ?? 0).compareTo(b.createdAt ?? 0));
-      case _Sort.repeatHigh:
-        list.sort((a, b) => b.repeat.compareTo(a.repeat));
-      case _Sort.repeatLow:
-        list.sort((a, b) => a.repeat.compareTo(b.repeat));
-      case _Sort.airingNearest:
-        list.sort((a, b) {
-          final now = DateTime.now();
-          final aSchedule = _libraryAiringSchedule(a, now: now);
-          final bSchedule = _libraryAiringSchedule(b, now: now);
-          final aAt = aSchedule.isUpcoming(now) ? aSchedule.airingAt : null;
-          final bAt = bSchedule.isUpcoming(now) ? bSchedule.airingAt : null;
-          if (aAt == null && bAt == null) return 0;
-          if (aAt == null) return 1;
-          if (bAt == null) return -1;
-          return aAt.compareTo(bAt);
-        });
-      case _Sort.avgScoreHigh:
-        list.sort((a, b) => (b.avgScore ?? 0).compareTo(a.avgScore ?? 0));
-      case _Sort.avgScoreLow:
-        list.sort((a, b) => (a.avgScore ?? 0).compareTo(b.avgScore ?? 0));
-    }
+    final titles = list.map(LibraryTitle.fromEntry);
+    list = [
+      for (final title in _sort.sorted(
+        _filters.count == 0 ? titles : titles.where(_filters.accepts),
+      ))
+        title.entry!,
+    ];
     _cachedEntries = widget.folder.entries;
     _cachedAliases = russianAliasesByMalId;
     _cachedFilterKey = filterKey;
@@ -2243,645 +1984,22 @@ class _FolderViewState extends ConsumerState<_FolderView>
         );
   }
 
-  int get _activeFilterCount {
-    int count =
-        _statuses.length +
-        _statusExcludes.length +
-        _mediaStatuses.length +
-        _mediaStatusExcludes.length +
-        _genres.length +
-        _genreExcludes.length +
-        _formats.length +
-        _formatExcludes.length +
-        _sources.length +
-        _sourceExcludes.length +
-        _tags.length +
-        _tagExcludes.length +
-        _flags.length +
-        _flagExcludes.length;
-    if (_minScore > 0) count += 1;
-    if (_adultFilter != null) count += 1;
-    if (_licensedFilter != null) count += 1;
-    return count;
-  }
-
   List<AniListAnimeListEntry> _upcomingEntries(
     List<AniListAnimeListEntry> entries,
   ) => libraryUpcomingEntries(entries);
 
-  void _openSortSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      builder: (ctx) => AniListSheetSurface(
-        child: SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
-            ),
-            child: ListView(
-              shrinkWrap: true,
-              children: _Sort.values
-                  .map(
-                    (_Sort s) => ListTile(
-                      title: Text(context.t(s.label)),
-                      trailing: _sort == s
-                          ? Icon(
-                              Icons.check_rounded,
-                              color: Theme.of(context).colorScheme.primary,
-                            )
-                          : null,
-                      onTap: () {
-                        setState(() => _sort = s);
-                        unawaited(_savePreferences());
-                        Navigator.pop(ctx);
-                      },
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-        ),
+  Future<void> _openFilterSheet() async {
+    final result = await showLibraryFilters(
+      context,
+      initial: _filters,
+      choices: Future.value(
+        widget.folder.entries.map(LibraryTitle.fromEntry).toList(),
       ),
+      manga: widget.mediaType == 'MANGA',
     );
-  }
-
-  void _openFilterSheet() {
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    final List<AniListListStatus> allStatuses = _kStatusOrder
-        .where(
-          (AniListListStatus status) =>
-              widget.folder.entries.any((entry) => entry.status == status),
-        )
-        .toList(growable: false);
-    final List<String> allMediaStatuses = ({
-      for (final AniListAnimeListEntry e in widget.folder.entries)
-        if (_humanizeMediaStatus(e.mediaItem.statusLabel).isNotEmpty)
-          _humanizeMediaStatus(e.mediaItem.statusLabel),
-    }.toList()..sort());
-    final List<String> allGenres = ({
-      for (final e in widget.folder.entries) ...e.mediaItem.genres,
-    }.toList()..sort());
-    final List<String> allFormats = ({
-      for (final e in widget.folder.entries)
-        if (e.format != null) e.format!,
-    }.toList()..sort());
-    final List<String> allSources =
-        ({
-          for (final e in widget.folder.entries)
-            if (_anilistSourceValue(e.mediaItem).isNotEmpty)
-              _anilistSourceValue(e.mediaItem),
-        }.toList()..sort(
-          (String a, String b) => _humanizeAniListSource(
-            a,
-          ).toLowerCase().compareTo(_humanizeAniListSource(b).toLowerCase()),
-        ));
-    final Map<String, String> allTagCategories = <String, String>{};
-    for (final AniListAnimeListEntry entry in widget.folder.entries) {
-      for (final ({String category, String name}) tag in _anilistTagInfos(
-        entry.mediaItem,
-      )) {
-        allTagCategories.putIfAbsent(tag.name, () => tag.category);
-      }
-    }
-    final List<({String category, String name})> allTags =
-        allTagCategories.entries
-            .map(
-              (MapEntry<String, String> entry) =>
-                  (name: entry.key, category: entry.value),
-            )
-            .toList()
-          ..sort(_compareAniListTags);
-    final Set<AniListListStatus> tmpStatuses = Set<AniListListStatus>.from(
-      _statuses,
-    );
-    final Set<AniListListStatus> tmpStatusExcludes =
-        Set<AniListListStatus>.from(_statusExcludes);
-    final Set<String> tmpMediaStatuses = Set<String>.from(_mediaStatuses);
-    final Set<String> tmpMediaStatusExcludes = Set<String>.from(
-      _mediaStatusExcludes,
-    );
-    final Set<String> tmpGenres = Set<String>.from(_genres);
-    final Set<String> tmpGenreExcludes = Set<String>.from(_genreExcludes);
-    final Set<String> tmpFormats = Set<String>.from(_formats);
-    final Set<String> tmpFormatExcludes = Set<String>.from(_formatExcludes);
-    final Set<String> tmpSources = Set<String>.from(_sources);
-    final Set<String> tmpSourceExcludes = Set<String>.from(_sourceExcludes);
-    final Set<String> tmpTags = Set<String>.from(_tags);
-    final Set<String> tmpTagExcludes = Set<String>.from(_tagExcludes);
-    final Set<_LibraryFlag> tmpFlags = Set<_LibraryFlag>.from(_flags);
-    final Set<_LibraryFlag> tmpFlagExcludes = Set<_LibraryFlag>.from(
-      _flagExcludes,
-    );
-    bool? tmpAdultFilter = _adultFilter;
-    bool? tmpLicensedFilter = _licensedFilter;
-    double tmpMinScore = _minScore;
-    final TextEditingController tagSearch = TextEditingController();
-    Map<String, List<({String category, String name})>> visibleTagGroups() {
-      return _groupAniListTags(
-        allTags.where((({String category, String name}) tag) {
-          final String query = tagSearch.text.trim().toLowerCase();
-          final String displayCategory = _displayAniListTagCategory(
-            tag.category,
-          ).toLowerCase();
-          return query.isEmpty ||
-              tag.name.toLowerCase().contains(query) ||
-              tag.category.toLowerCase().contains(query) ||
-              displayCategory.contains(query) ||
-              tmpTags.contains(tag.name) ||
-              tmpTagExcludes.contains(tag.name);
-        }),
-      );
-    }
-
-    Widget buildTagControls(BuildContext context, StateSetter setLocal) {
-      final groups = visibleTagGroups();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          TextField(
-            key: const PageStorageKey<String>('library-tag-search'),
-            controller: tagSearch,
-            decoration: InputDecoration(
-              hintText: context.t('Search tags'),
-              prefixIcon: const Icon(Icons.search_rounded),
-              isDense: true,
-            ),
-            onChanged: (_) => setLocal(() {}),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          if (groups.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              child: Text(context.t('No tags found')),
-            )
-          else
-            ...groups.entries.map((
-              MapEntry<String, List<({String category, String name})>> entry,
-            ) {
-              final bool hasSelected = entry.value.any(
-                (({String category, String name}) tag) =>
-                    tmpTags.contains(tag.name) ||
-                    tmpTagExcludes.contains(tag.name),
-              );
-              return ExpansionTile(
-                key: PageStorageKey<String>(
-                  'library-tag-category-${entry.key}',
-                ),
-                tilePadding: EdgeInsets.zero,
-                initiallyExpanded:
-                    hasSelected || tagSearch.text.trim().isNotEmpty,
-                title: Text(context.t(_displayAniListTagCategory(entry.key))),
-                children: <Widget>[
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: IncludeExcludeFilterGroup<String>(
-                      options: entry.value.map((
-                        ({String category, String name}) tag,
-                      ) {
-                        return (value: tag.name, label: context.t(tag.name));
-                      }).toList(),
-                      included: tmpTags,
-                      excluded: tmpTagExcludes,
-                      onChanged: (Set<String> included, Set<String> excluded) =>
-                          setLocal(() {
-                            tmpTags
-                              ..clear()
-                              ..addAll(included);
-                            tmpTagExcludes
-                              ..clear()
-                              ..addAll(excluded);
-                          }),
-                    ),
-                  ),
-                ],
-              );
-            }),
-        ],
-      );
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AniListSheetSurface(
-          child: DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.75,
-            minChildSize: 0.3,
-            maxChildSize: 0.95,
-            builder: (ctx, ctrl) => Column(
-              children: <Widget>[
-                const SizedBox(height: AppSpacing.sm),
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: palette.textMutedColor,
-                    borderRadius: AppRadius.all(2),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.lg,
-                    AppSpacing.md,
-                    AppSpacing.sm,
-                    AppSpacing.xs,
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          context.t('Filters'),
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                      OutlinedButton(
-                        onPressed: () => setLocal(() {
-                          tmpStatuses.clear();
-                          tmpStatusExcludes.clear();
-                          tmpMediaStatuses.clear();
-                          tmpMediaStatusExcludes.clear();
-                          tmpGenres.clear();
-                          tmpGenreExcludes.clear();
-                          tmpFormats.clear();
-                          tmpFormatExcludes.clear();
-                          tmpSources.clear();
-                          tmpSourceExcludes.clear();
-                          tmpTags.clear();
-                          tmpTagExcludes.clear();
-                          tmpFlags.clear();
-                          tmpFlagExcludes.clear();
-                          tmpAdultFilter = null;
-                          tmpLicensedFilter = null;
-                          tmpMinScore = 0;
-                        }),
-                        child: Text(context.t('Clear all')),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      FilledButton(
-                        onPressed: () {
-                          setState(() {
-                            _statuses
-                              ..clear()
-                              ..addAll(tmpStatuses);
-                            _statusExcludes
-                              ..clear()
-                              ..addAll(tmpStatusExcludes);
-                            _mediaStatuses
-                              ..clear()
-                              ..addAll(tmpMediaStatuses);
-                            _mediaStatusExcludes
-                              ..clear()
-                              ..addAll(tmpMediaStatusExcludes);
-                            _genres
-                              ..clear()
-                              ..addAll(tmpGenres);
-                            _genreExcludes
-                              ..clear()
-                              ..addAll(tmpGenreExcludes);
-                            _formats
-                              ..clear()
-                              ..addAll(tmpFormats);
-                            _formatExcludes
-                              ..clear()
-                              ..addAll(tmpFormatExcludes);
-                            _sources
-                              ..clear()
-                              ..addAll(tmpSources);
-                            _sourceExcludes
-                              ..clear()
-                              ..addAll(tmpSourceExcludes);
-                            _tags
-                              ..clear()
-                              ..addAll(tmpTags);
-                            _tagExcludes
-                              ..clear()
-                              ..addAll(tmpTagExcludes);
-                            _flags
-                              ..clear()
-                              ..addAll(tmpFlags);
-                            _flagExcludes
-                              ..clear()
-                              ..addAll(tmpFlagExcludes);
-                            _adultFilter = tmpAdultFilter;
-                            _licensedFilter = tmpLicensedFilter;
-                            _minScore = tmpMinScore;
-                          });
-                          unawaited(_savePreferences());
-                          Navigator.pop(ctx);
-                        },
-                        child: Text(context.t('Apply')),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    controller: ctrl,
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg,
-                      AppSpacing.sm,
-                      AppSpacing.lg,
-                      AppSpacing.xl,
-                    ),
-                    children: <Widget>[
-                      if (allStatuses.length > 1) ...<Widget>[
-                        Text(
-                          context.t('List status'),
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.sm,
-                          children: <Widget>[
-                            IncludeExcludeFilterGroup<AniListListStatus>(
-                              options: allStatuses
-                                  .map(
-                                    (AniListListStatus status) =>
-                                        (value: status, label: status.label),
-                                  )
-                                  .toList(),
-                              included: tmpStatuses,
-                              excluded: tmpStatusExcludes,
-                              onChanged:
-                                  (
-                                    Set<AniListListStatus> included,
-                                    Set<AniListListStatus> excluded,
-                                  ) => setLocal(() {
-                                    tmpStatuses
-                                      ..clear()
-                                      ..addAll(included);
-                                    tmpStatusExcludes
-                                      ..clear()
-                                      ..addAll(excluded);
-                                  }),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      if (allMediaStatuses.isNotEmpty) ...<Widget>[
-                        Text(
-                          context.t('Media status'),
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.sm,
-                          children: <Widget>[
-                            IncludeExcludeFilterGroup<String>(
-                              options: allMediaStatuses
-                                  .map(
-                                    (String status) =>
-                                        (value: status, label: status),
-                                  )
-                                  .toList(),
-                              included: tmpMediaStatuses,
-                              excluded: tmpMediaStatusExcludes,
-                              onChanged:
-                                  (
-                                    Set<String> included,
-                                    Set<String> excluded,
-                                  ) => setLocal(() {
-                                    tmpMediaStatuses
-                                      ..clear()
-                                      ..addAll(included);
-                                    tmpMediaStatusExcludes
-                                      ..clear()
-                                      ..addAll(excluded);
-                                  }),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      if (allFormats.isNotEmpty) ...<Widget>[
-                        Text(
-                          context.t('Format'),
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.sm,
-                          children: <Widget>[
-                            IncludeExcludeFilterGroup<String>(
-                              options: allFormats
-                                  .map(
-                                    (String f) => (
-                                      value: f,
-                                      label: _humanizeAniListFormat(f),
-                                    ),
-                                  )
-                                  .toList(),
-                              included: tmpFormats,
-                              excluded: tmpFormatExcludes,
-                              onChanged:
-                                  (
-                                    Set<String> included,
-                                    Set<String> excluded,
-                                  ) => setLocal(() {
-                                    tmpFormats
-                                      ..clear()
-                                      ..addAll(included);
-                                    tmpFormatExcludes
-                                      ..clear()
-                                      ..addAll(excluded);
-                                  }),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      if (allSources.isNotEmpty) ...<Widget>[
-                        Text(
-                          context.t('Source'),
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        IncludeExcludeFilterGroup<String>(
-                          options: allSources
-                              .map(
-                                (String source) => (
-                                  value: source,
-                                  label: _humanizeAniListSource(source),
-                                ),
-                              )
-                              .toList(),
-                          included: tmpSources,
-                          excluded: tmpSourceExcludes,
-                          onChanged:
-                              (Set<String> included, Set<String> excluded) =>
-                                  setLocal(() {
-                                    tmpSources
-                                      ..clear()
-                                      ..addAll(included);
-                                    tmpSourceExcludes
-                                      ..clear()
-                                      ..addAll(excluded);
-                                  }),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                      ],
-                      Text(
-                        context.t('Progress and metadata'),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: <Widget>[
-                          IncludeExcludeFilterGroup<_LibraryFlag>(
-                            options: _LibraryFlag.values
-                                .map(
-                                  (_LibraryFlag flag) => (
-                                    value: flag,
-                                    label: context.t(flag.label),
-                                  ),
-                                )
-                                .toList(),
-                            included: tmpFlags,
-                            excluded: tmpFlagExcludes,
-                            onChanged:
-                                (
-                                  Set<_LibraryFlag> included,
-                                  Set<_LibraryFlag> excluded,
-                                ) => setLocal(() {
-                                  tmpFlags
-                                    ..clear()
-                                    ..addAll(included);
-                                  tmpFlagExcludes
-                                    ..clear()
-                                    ..addAll(excluded);
-                                }),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        context.t('Age and licensing'),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: <Widget>[
-                          IncludeExcludeFilterChip(
-                            label: context.t('Adult'),
-                            state: _boolIncludeExcludeState(tmpAdultFilter),
-                            onInclude: () =>
-                                setLocal(() => tmpAdultFilter = true),
-                            onExclude: () =>
-                                setLocal(() => tmpAdultFilter = false),
-                            onClear: () =>
-                                setLocal(() => tmpAdultFilter = null),
-                          ),
-                          IncludeExcludeFilterChip(
-                            label: context.t('Licensed'),
-                            state: _boolIncludeExcludeState(tmpLicensedFilter),
-                            onInclude: () =>
-                                setLocal(() => tmpLicensedFilter = true),
-                            onExclude: () =>
-                                setLocal(() => tmpLicensedFilter = false),
-                            onClear: () =>
-                                setLocal(() => tmpLicensedFilter = null),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              context.t('Minimum score'),
-                              style: Theme.of(context).textTheme.labelLarge,
-                            ),
-                          ),
-                          Text(
-                            tmpMinScore <= 0
-                                ? context.t('Any')
-                                : tmpMinScore.toStringAsFixed(1),
-                            style: Theme.of(context).textTheme.labelLarge,
-                          ),
-                        ],
-                      ),
-                      Slider(
-                        value: tmpMinScore,
-                        min: 0,
-                        max: 10,
-                        divisions: 20,
-                        label: tmpMinScore <= 0
-                            ? context.t('Any')
-                            : tmpMinScore.toStringAsFixed(1),
-                        onChanged: (double value) {
-                          setLocal(() => tmpMinScore = value);
-                        },
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        context.t('Genre'),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      if (allGenres.isEmpty)
-                        Text(context.t('No genres available'))
-                      else
-                        IncludeExcludeFilterGroup<String>(
-                          options: allGenres
-                              .map((String g) => (value: g, label: g))
-                              .toList(),
-                          included: tmpGenres,
-                          excluded: tmpGenreExcludes,
-                          onChanged:
-                              (Set<String> included, Set<String> excluded) =>
-                                  setLocal(() {
-                                    tmpGenres
-                                      ..clear()
-                                      ..addAll(included);
-                                    tmpGenreExcludes
-                                      ..clear()
-                                      ..addAll(excluded);
-                                  }),
-                        ),
-                      if (allTags.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: AppSpacing.md),
-                        ExpansionTile(
-                          key: const PageStorageKey<String>(
-                            'library-tag-filters',
-                          ),
-                          tilePadding: EdgeInsets.zero,
-                          childrenPadding: const EdgeInsets.only(
-                            bottom: AppSpacing.sm,
-                          ),
-                          title: Text(context.t('Tags')),
-                          children: <Widget>[
-                            Builder(
-                              builder: (context) =>
-                                  buildTagControls(context, setLocal),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ).whenComplete(tagSearch.dispose);
+    if (!mounted || result == null) return;
+    setState(() => _filters = result);
+    unawaited(_savePreferences());
   }
 
   @override
@@ -2896,8 +2014,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
     });
     final AppThemeExtension palette = AppThemeExtension.of(context);
     final List<AniListAnimeListEntry> entries = _filtered;
-    final int activeFilterCount = _activeFilterCount;
-    final bool filterActive = activeFilterCount > 0;
+    final bool filterActive = _filters.count > 0;
     final List<AniListAnimeListEntry> upcoming = _upcomingEntries(entries);
 
     return _LibraryRefreshScope.wrap(
@@ -2907,14 +2024,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
             AdaptivePage.refreshPhysics ??
             const AlwaysScrollableScrollPhysics(),
         slivers: <Widget>[
-          SliverToBoxAdapter(
-            child: _buildActionBar(
-              context,
-              palette: palette,
-              activeFilterCount: activeFilterCount,
-              filterActive: filterActive,
-            ),
-          ),
+          SliverToBoxAdapter(child: _buildActionBar(context, palette: palette)),
           // _LibrarySummaryBar(
           //   entries: entries,
           //   totalCount: widget.folder.entries.length,
@@ -2936,8 +2046,6 @@ class _FolderViewState extends ConsumerState<_FolderView>
   Widget _buildActionBar(
     BuildContext context, {
     required AppThemeExtension palette,
-    required int activeFilterCount,
-    required bool filterActive,
   }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -2987,7 +2095,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
-          _BarIcon(
+          LibraryActionButton(
             icon: _isGrid ? Icons.view_list_rounded : Icons.grid_view_rounded,
             tooltip: _isGrid ? context.t('List view') : context.t('Grid view'),
             onTap: () {
@@ -2996,22 +2104,16 @@ class _FolderViewState extends ConsumerState<_FolderView>
             },
           ),
           const SizedBox(width: AppSpacing.xs),
-          _BarIcon(
-            icon: Icons.sort_rounded,
-            tooltip: context.t('Sort'),
-            onTap: _openSortSheet,
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          Badge(
-            isLabelVisible: filterActive,
-            label: Text(activeFilterCount.toString()),
-            backgroundColor: Theme.of(context).colorScheme.primary,
-            child: _BarIcon(
-              icon: Icons.filter_list_rounded,
-              tooltip: context.t('Filter'),
-              active: filterActive,
-              onTap: _openFilterSheet,
-            ),
+          LibraryCollectionActions(
+            sort: _sort,
+            onSorted: (sort) {
+              if (sort == null) return;
+              setState(() => _sort = sort);
+              unawaited(_savePreferences());
+            },
+            filters: _filters,
+            onFilter: _openFilterSheet,
+            manga: widget.mediaType == 'MANGA',
           ),
         ],
       ),
@@ -3150,8 +2252,7 @@ class _LibrarySummaryBar extends StatelessWidget {
         .length;
     final int behind = entries
         .where(
-          (AniListAnimeListEntry entry) =>
-              _matchesFlag(entry, _LibraryFlag.behind),
+          (AniListAnimeListEntry entry) => libraryEpisodesBehind(entry) != null,
         )
         .length;
     final int hidden = totalCount - entries.length;
@@ -3670,8 +2771,8 @@ AniListListStatus? _statusFromName(String name) {
   return null;
 }
 
-_LibraryFlag? _flagFromName(String name) {
-  for (final _LibraryFlag flag in _LibraryFlag.values) {
+LibraryFlag? _flagFromName(String name) {
+  for (final LibraryFlag flag in LibraryFlag.values) {
     if (flag.name == name) return flag;
   }
   return null;
@@ -3733,248 +2834,9 @@ class _DoublePreferenceValue {
   final double value;
 }
 
-IncludeExcludeState _boolIncludeExcludeState(bool? value) {
-  return switch (value) {
-    true => IncludeExcludeState.included,
-    false => IncludeExcludeState.excluded,
-    null => IncludeExcludeState.neutral,
-  };
-}
-
-String _anilistSourceValue(MediaItem item) {
-  return (item.externalIds['anilist_source'] ??
-          item.externalIds['mal_source'] ??
-          '')
-      .trim();
-}
-
-String _humanizeAniListFormat(String raw) {
-  final String normalized = raw.trim().toUpperCase();
-  return switch (normalized) {
-    'TV' => 'TV',
-    'TV_SHORT' => 'TV Short',
-    'MOVIE' => 'Movie',
-    'OVA' => 'OVA',
-    'ONA' => 'ONA',
-    'SPECIAL' => 'Special',
-    'MUSIC' => 'Music',
-    'MANGA' => 'Manga',
-    'ONE_SHOT' => 'One Shot',
-    'NOVEL' => 'Novel',
-    _ =>
-      normalized
-          .split('_')
-          .where((String part) => part.isNotEmpty)
-          .map((String part) => '${part[0]}${part.substring(1).toLowerCase()}')
-          .join(' '),
-  };
-}
-
-String _humanizeAniListSource(String raw) {
-  final String normalized = raw.trim().toUpperCase();
-  return switch (normalized) {
-    'TV' => 'TV',
-    'ONA' => 'ONA',
-    'OVA' => 'OVA',
-    'MANGA' => 'Manga',
-    'LIGHT_NOVEL' => 'Light Novel',
-    'WEB_NOVEL' => 'Web Novel',
-    'VISUAL_NOVEL' => 'Visual Novel',
-    'VIDEO_GAME' => 'Video Game',
-    'LIVE_ACTION' => 'Live Action',
-    'MULTIMEDIA_PROJECT' => 'Multimedia Project',
-    'PICTURE_BOOK' => 'Picture Book',
-    _ =>
-      normalized
-          .split('_')
-          .where((String part) => part.isNotEmpty)
-          .map((String part) => '${part[0]}${part.substring(1).toLowerCase()}')
-          .join(' '),
-  };
-}
-
-List<String> _anilistTagNames(MediaItem item) {
-  return _anilistTagInfos(item).map((tag) => tag.name).toSet().toList()..sort();
-}
-
-List<({String category, String name})> _anilistTagInfos(MediaItem item) {
-  final String? raw = item.externalIds['anilist_tags'];
-  if (raw == null || raw.trim().isEmpty) {
-    return const <({String category, String name})>[];
-  }
-  final Map<String, String> byName = <String, String>{};
-  for (final String entry in raw.split('|')) {
-    final ({String category, String name})? tag = _anilistTagInfoFromCache(
-      entry,
-    );
-    if (tag == null || tag.name.isEmpty) continue;
-    byName.putIfAbsent(tag.name, () => tag.category);
-  }
-  return byName.entries
-      .map(
-        (MapEntry<String, String> entry) =>
-            (name: entry.key, category: entry.value),
-      )
-      .toList()
-    ..sort(_compareAniListTags);
-}
-
-({String category, String name})? _anilistTagInfoFromCache(String entry) {
-  final List<String> parts = entry.split(':');
-  if (parts.length >= 5 &&
-      int.tryParse(parts[parts.length - 4]) != null &&
-      _isBit(parts[parts.length - 3]) &&
-      _isBit(parts[parts.length - 2])) {
-    final String name = parts.sublist(0, parts.length - 4).join(':').trim();
-    final String category = parts.last.trim();
-    return (name: name, category: category.isEmpty ? 'Other' : category);
-  }
-  if (parts.length >= 4 &&
-      int.tryParse(parts[parts.length - 3]) != null &&
-      _isBit(parts[parts.length - 2]) &&
-      _isBit(parts[parts.length - 1])) {
-    final String name = parts.sublist(0, parts.length - 3).join(':').trim();
-    return (name: name, category: 'Other');
-  }
-  final String fallback = entry.trim();
-  return fallback.isEmpty ? null : (name: fallback, category: 'Other');
-}
-
-bool _isBit(String value) => value == '0' || value == '1';
-
-Map<String, List<({String category, String name})>> _groupAniListTags(
-  Iterable<({String category, String name})> tags,
-) {
-  final Map<String, List<({String category, String name})>> grouped =
-      <String, List<({String category, String name})>>{};
-  for (final ({String category, String name}) tag in tags) {
-    final String category = tag.category.trim().isEmpty
-        ? 'Other'
-        : tag.category.trim();
-    grouped.putIfAbsent(category, () => <({String category, String name})>[]);
-    grouped[category]!.add(tag);
-  }
-  for (final List<({String category, String name})> group in grouped.values) {
-    group.sort(_compareAniListTags);
-  }
-  return Map<String, List<({String category, String name})>>.fromEntries(
-    grouped.entries.toList()..sort(
-      (
-        MapEntry<String, List<({String category, String name})>> a,
-        MapEntry<String, List<({String category, String name})>> b,
-      ) => _compareAniListTagCategories(a.key, b.key),
-    ),
-  );
-}
-
-int _compareAniListTags(
-  ({String category, String name}) a,
-  ({String category, String name}) b,
-) {
-  final int category = _compareAniListTagCategories(a.category, b.category);
-  if (category != 0) return category;
-  return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-}
-
-const Set<String> _aniListTagCategoryPrefixes = <String>{
-  'Cast',
-  'Demographic',
-  'Setting',
-  'Sexual Content',
-  'Technical',
-  'Theme',
-};
-
-const List<String> _aniListTagCategoryLeaves = <String>[
-  'Card & Board Game',
-  'Sexual Content',
-  'Slice of Life',
-  'Main Cast',
-  'Organisations',
-  'Organizations',
-  'Technical',
-  'Demographic',
-  'Universe',
-  'Vehicle',
-  'Fantasy',
-  'Romance',
-  'Comedy',
-  'Action',
-  'Drama',
-  'Scene',
-  'Traits',
-  'Sci-Fi',
-  'Mecha',
-  'Other',
-  'Sport',
-  'Music',
-  'Arts',
-  'Game',
-  'Time',
-  'Cast',
-  'Theme',
-];
-
-int _compareAniListTagCategories(String a, String b) {
-  final String displayA = _displayAniListTagCategory(a);
-  final String displayB = _displayAniListTagCategory(b);
-  final bool otherA = displayA.toLowerCase() == 'other';
-  final bool otherB = displayB.toLowerCase() == 'other';
-  if (otherA != otherB) return otherA ? 1 : -1;
-  return displayA.toLowerCase().compareTo(displayB.toLowerCase());
-}
-
-String _displayAniListTagCategory(String raw) {
-  final String trimmed = raw.trim();
-  if (trimmed.isEmpty) return 'Other';
-  for (final String leaf in _aniListTagCategoryLeaves) {
-    if (trimmed == leaf || trimmed.endsWith('-$leaf')) return leaf;
-  }
-  final int dash = trimmed.indexOf('-');
-  if (dash <= 0) return trimmed;
-  final String prefix = trimmed.substring(0, dash).trim();
-  final String suffix = trimmed.substring(dash + 1).trim();
-  if (_aniListTagCategoryPrefixes.contains(prefix) && suffix.isNotEmpty) {
-    return suffix;
-  }
-  return trimmed;
-}
-
 bool _isAniListMangaItem(MediaItem item) {
   return item.externalIds['anilist_type'] == 'MANGA' ||
       item.externalIds['anilist_media_type'] == 'MANGA';
-}
-
-bool? _anilistBoolMetadata(MediaItem item, String key) {
-  final String? value = item.externalIds[key]?.trim().toLowerCase();
-  if (value == 'true') return true;
-  if (value == 'false') return false;
-  if (key == 'anilist_is_adult') {
-    return switch (item.externalIds['mal_nsfw']?.trim().toLowerCase()) {
-      'gray' || 'black' => true,
-      'white' => false,
-      _ => null,
-    };
-  }
-  return null;
-}
-
-bool _matchesFlag(AniListAnimeListEntry entry, _LibraryFlag flag) {
-  return switch (flag) {
-    _LibraryFlag.airingSoon => _libraryAiringSchedule(
-      entry,
-    ).isUpcoming(DateTime.now()),
-    _LibraryFlag.behind => libraryEpisodesBehind(entry) != null,
-    _LibraryFlag.hasNotes => entry.notes.trim().isNotEmpty,
-    _LibraryFlag.repeating =>
-      entry.repeat > 0 || entry.status == AniListListStatus.repeating,
-    _LibraryFlag.unscored => (entry.score ?? 0) <= 0,
-    _LibraryFlag.unstarted => entry.progress <= 0,
-    _LibraryFlag.finishedProgress => () {
-      final int? total = entry.mediaItem.episodeCount;
-      return total != null && total > 0 && entry.progress >= total;
-    }(),
-  };
 }
 
 String _humanizeMediaStatus(String raw) {
@@ -4629,45 +3491,6 @@ class _CoverFallback extends StatelessWidget {
 
 // Bar icon button
 
-class _BarIcon extends StatelessWidget {
-  const _BarIcon({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    this.active = false,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final AppThemeExtension palette = AppThemeExtension.of(context);
-    return IconButton(
-      style: IconButton.styleFrom(
-        backgroundColor: active
-            ? cs.primaryContainer
-            : palette.surfaceSoftColor,
-        foregroundColor: active
-            ? cs.onPrimaryContainer
-            : palette.textSecondaryColor,
-        side: BorderSide(
-          color: active ? Colors.transparent : palette.borderColor,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.all(AppRadius.md),
-        ),
-      ),
-      tooltip: tooltip,
-      icon: Icon(icon, size: 20),
-      onPressed: onTap,
-    );
-  }
-}
-
 // Local library view
 
 const List<LibraryStatus> _kLocalStatuses = <LibraryStatus>[
@@ -4697,7 +3520,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
   }
 
   final TextEditingController _search = TextEditingController();
-  _Sort _sort = _Sort.addedNewest;
+  LibrarySort _sort = LibrarySort.addedNewest;
   LibraryStatus? _selectedStatus;
   final Set<LibraryStatus> _statusFilters = <LibraryStatus>{};
   final Set<LibraryStatus> _statusExcludes = <LibraryStatus>{};
@@ -4749,8 +3572,8 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
     }
 
     final String? sortName = savedValue<String>('sort');
-    final _Sort savedSort = _Sort.values.firstWhere(
-      (_Sort sort) => sort.name == sortName,
+    final LibrarySort savedSort = LibrarySort.values.firstWhere(
+      (LibrarySort sort) => sort.name == sortName,
       orElse: () => _sort,
     );
     final bool savedGrid = savedValue<bool>('grid') ?? false;
@@ -4935,25 +3758,25 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
 
     list = List<LibraryItem>.from(list);
     switch (_sort) {
-      case _Sort.titleAZ:
+      case LibrarySort.titleAZ:
         list.sort((a, b) => a.mediaItem.title.compareTo(b.mediaItem.title));
-      case _Sort.titleZA:
+      case LibrarySort.titleZA:
         list.sort((a, b) => b.mediaItem.title.compareTo(a.mediaItem.title));
-      case _Sort.progressHigh:
+      case LibrarySort.progressHigh:
         list.sort((a, b) => b.progress.compareTo(a.progress));
-      case _Sort.progressLow:
+      case LibrarySort.progressLow:
         list.sort((a, b) => a.progress.compareTo(b.progress));
-      case _Sort.addedNewest:
+      case LibrarySort.addedNewest:
         list.sort((a, b) => b.addedAt.compareTo(a.addedAt));
-      case _Sort.addedOldest:
+      case LibrarySort.addedOldest:
         list.sort((a, b) => a.addedAt.compareTo(b.addedAt));
-      case _Sort.updatedNewest:
+      case LibrarySort.updatedNewest:
         list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      case _Sort.updatedOldest:
+      case LibrarySort.updatedOldest:
         list.sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
-      case _Sort.avgScoreHigh:
+      case LibrarySort.avgScoreHigh:
         list.sort((a, b) => b.mediaItem.rating.compareTo(a.mediaItem.rating));
-      case _Sort.avgScoreLow:
+      case LibrarySort.avgScoreLow:
         list.sort((a, b) => a.mediaItem.rating.compareTo(b.mediaItem.rating));
       default:
         break;
@@ -4976,17 +3799,17 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
   }
 
   void _openSort() {
-    const List<_Sort> opts = <_Sort>[
-      _Sort.addedNewest,
-      _Sort.addedOldest,
-      _Sort.updatedNewest,
-      _Sort.updatedOldest,
-      _Sort.titleAZ,
-      _Sort.titleZA,
-      _Sort.progressHigh,
-      _Sort.progressLow,
-      _Sort.avgScoreHigh,
-      _Sort.avgScoreLow,
+    const List<LibrarySort> opts = <LibrarySort>[
+      LibrarySort.addedNewest,
+      LibrarySort.addedOldest,
+      LibrarySort.updatedNewest,
+      LibrarySort.updatedOldest,
+      LibrarySort.titleAZ,
+      LibrarySort.titleZA,
+      LibrarySort.progressHigh,
+      LibrarySort.progressLow,
+      LibrarySort.avgScoreHigh,
+      LibrarySort.avgScoreLow,
     ];
     showModalBottomSheet<void>(
       context: context,
@@ -4998,7 +3821,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
             shrinkWrap: true,
             children: opts
                 .map(
-                  (_Sort s) => ListTile(
+                  (LibrarySort s) => ListTile(
                     title: Text(context.t(s.label)),
                     trailing: _sort == s
                         ? Icon(
@@ -5410,7 +4233,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                _BarIcon(
+                LibraryActionButton(
                   icon: _isGrid
                       ? Icons.view_list_rounded
                       : Icons.grid_view_rounded,
@@ -5421,7 +4244,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                   },
                 ),
                 const SizedBox(width: AppSpacing.xs),
-                _BarIcon(
+                LibraryActionButton(
                   icon: Icons.sort_rounded,
                   tooltip: context.t('Sort'),
                   onTap: _openSort,
@@ -5431,7 +4254,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                   isLabelVisible: activeFilterCount > 0,
                   label: Text(activeFilterCount.toString()),
                   backgroundColor: Theme.of(context).colorScheme.primary,
-                  child: _BarIcon(
+                  child: LibraryActionButton(
                     icon: Icons.filter_list_rounded,
                     tooltip: context.t('Filter'),
                     active: activeFilterCount > 0,

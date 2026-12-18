@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
@@ -18,6 +21,8 @@ import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/library_test_labels.dart';
 
 const _title = MediaItem(
   id: 'anilist:123',
@@ -74,8 +79,106 @@ NetworkAddon fixture({required bool extended, bool search = true}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() => AppLocalizations.load(const Locale("en")));
+  if (!kIsWeb) setUpAll(() => AppLocalizations.load(const Locale("en")));
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final item in [
+    _title.copyWith(
+      runtimeMinutes: 25,
+      posterUrl: 'https://fixture.invalid/cover.jpg',
+    ),
+    const MediaItem(
+      id: 'anilist:manga:321',
+      title: 'Chapter title',
+      originalTitle: 'Chapter title',
+      overview: '',
+      type: MediaType.manga,
+      year: 2025,
+      posterUrl: '',
+      backdropUrl: '',
+      rating: 8,
+      genres: [],
+      sourceProvider: 'AniList Manga',
+      statusLabel: 'FINISHED',
+      externalIds: {
+        'anilist': '321',
+        'anilist_type': 'MANGA',
+        'anilist_is_adult': 'false',
+      },
+      episodeCount: 7,
+    ),
+  ]) {
+    testWidgets(
+      'the entire ${item.type.name} header opens details and back stays independent',
+      (tester) async {
+        tester.view.physicalSize = const Size(350, 740);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final display = item.type == MediaType.anime
+            ? item.copyWith(title: 'Season title')
+            : item;
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const Scaffold(body: Text('Start')),
+            ),
+            GoRoute(
+              path: AppRoutes.watch,
+              builder: (_, _) => Scaffold(
+                body: SingleChildScrollView(
+                  child: SourceMediaHeader(item: display, detailsItem: item),
+                ),
+              ),
+            ),
+            GoRoute(
+              path: AppRoutes.mediaDetails,
+              builder: (_, state) {
+                expect(state.extra, same(item));
+                expect(state.pathParameters['id'], item.id);
+                return Scaffold(body: Text('Details ${item.id}'));
+              },
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: const [
+                if (kIsWeb) LibraryTestLabels() else AppLocalizations.delegate,
+              ],
+              theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        router.push(AppRoutes.watchPath(item.id));
+        await tester.pumpAndSettle();
+        final facts = find.textContaining(
+          item.type == MediaType.anime ? '25 min' : '7 chapters',
+        );
+        for (final target in [
+          find.text(display.title),
+          facts,
+          if (item.posterUrl.isNotEmpty) find.byType(ClipRRect).last,
+        ]) {
+          await tester.tapAt(tester.getCenter(target));
+          await tester.pumpAndSettle();
+          expect(find.text('Details ${item.id}'), findsOneWidget);
+          router.pop();
+          await tester.pumpAndSettle();
+          expect(facts, findsOneWidget);
+        }
+        await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+        await tester.pumpAndSettle();
+        expect(find.text('Start'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   test('variant label keeps real quality and audio but excludes URLs', () {
     expect(AddonStream({'name': '1080p', 'title': 'RU'}).label, '1080p · RU');
     expect(
@@ -134,7 +237,9 @@ void main() {
             ],
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
-              localizationsDelegates: const [AppLocalizations.delegate],
+              localizationsDelegates: const [
+                if (kIsWeb) LibraryTestLabels() else AppLocalizations.delegate,
+              ],
               theme: EditorialTheme.fromLegacy(AppTheme.dark()),
               home: Scaffold(
                 body: ListView(
@@ -189,7 +294,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
-          localizationsDelegates: const [AppLocalizations.delegate],
+          localizationsDelegates: const [
+            if (kIsWeb) LibraryTestLabels() else AppLocalizations.delegate,
+          ],
           home: Scaffold(
             body: NetworkSourceRow(
               item: _title,
@@ -235,7 +342,9 @@ void main() {
         MaterialApp(
           debugShowCheckedModeBanner: false,
           theme: EditorialTheme.fromLegacy(AppTheme.dark()),
-          localizationsDelegates: const [AppLocalizations.delegate],
+          localizationsDelegates: const [
+            if (kIsWeb) LibraryTestLabels() else AppLocalizations.delegate,
+          ],
           home: Scaffold(
             body: Builder(
               builder: (ctx) => TextButton(

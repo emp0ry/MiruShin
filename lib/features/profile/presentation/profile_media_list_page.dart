@@ -30,11 +30,13 @@ class _ProfileMediaListPageState extends ConsumerState<ProfileMediaListPage> {
     super.dispose();
   }
 
-  Future<void> _openFilters(List<MediaItem> items) async {
-    final filters = await _showProfileMediaFilters(
+  Future<void> _openFilters(List<LibraryTitle> items) async {
+    final filters = await showLibraryFilters(
       context,
       initial: _preferences.filters,
       choices: Future.value(items),
+      manga: !widget.anime,
+      profile: true,
     );
     if (mounted && filters != null) {
       setState(() => _preferences.filters = filters);
@@ -94,17 +96,17 @@ class _ProfileMediaListPageState extends ConsumerState<ProfileMediaListPage> {
   }
 
   List<Widget> _listSlivers(List<AniListAnimeListFolder> data) {
-    final folders = <_PublicListFolder, List<MediaItem>>{};
-    final all = <String, MediaItem>{};
+    final folders = <_PublicListFolder, List<LibraryTitle>>{};
+    final all = <String, LibraryTitle>{};
     for (final folder in data) {
       final items = [
         for (final entry in folder.entries)
-          if (!entry.private) entry.mediaItem,
+          if (!entry.private) LibraryTitle.fromEntry(entry),
       ];
       if (items.isEmpty) continue;
       folders[(name: folder.name, status: folder.status)] = items;
       for (final item in items) {
-        all[item.id] = item;
+        all[item.item.id] = item;
       }
     }
     if (all.isEmpty) {
@@ -122,7 +124,7 @@ class _ProfileMediaListPageState extends ConsumerState<ProfileMediaListPage> {
     final current = folders.containsKey(_folder) ? _folder : null;
     final allItems = all.values.toList(growable: false);
     final items = folders[current] ?? allItems;
-    final results = _profileMediaResults(items, _preferences);
+    final results = _preferences.results(items);
     final number = NumberFormat.decimalPattern(
       Localizations.localeOf(context).toString(),
     );
@@ -137,7 +139,7 @@ class _ProfileMediaListPageState extends ConsumerState<ProfileMediaListPage> {
                 (
                   value: folder,
                   label:
-                      '${folder.status == null ? folder.name : context.t(folder.status!.label)} · ${number.format(items.length)}',
+                      '${folder.status == null ? folder.name : context.t(libraryStatusLabel(folder.status!, manga: !widget.anime))} · ${number.format(items.length)}',
                 ),
             ],
             selected: current,
@@ -149,16 +151,14 @@ class _ProfileMediaListPageState extends ConsumerState<ProfileMediaListPage> {
             compact: true,
             onChanged: (value) => setState(() => _preferences.query = value),
           ),
-          filtersActive: _preferences.filters.isActive,
-          onFilters:
-              _preferences.filters.isActive || allItems.any(_hasFilterMetadata)
-              ? () => unawaited(_openFilters(allItems))
-              : null,
-          sort: _preferences.sort,
-          direction:
-              _preferences.direction ?? _preferences.sort.defaultDirection,
-          availableSorts: _availableProfileMediaSorts(allItems),
-          onSort: (value) => setState(() => _preferences.changeSort(value)),
+          actions: LibraryCollectionActions(
+            orderLabel: 'Default',
+            manga: !widget.anime,
+            sort: _preferences.sort,
+            onSorted: (value) => setState(() => _preferences.sort = value),
+            filters: _preferences.filters,
+            onFilter: () => _openFilters(allItems),
+          ),
         ),
       ),
       const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
@@ -175,7 +175,7 @@ class _ProfileMediaListPageState extends ConsumerState<ProfileMediaListPage> {
                 _search.clear();
                 setState(() {
                   _preferences.query = '';
-                  _preferences.filters = const _ProfileMediaFilters();
+                  _preferences.filters = LibraryFilters();
                 });
               },
               child: Text(context.t('Clear search and filters')),

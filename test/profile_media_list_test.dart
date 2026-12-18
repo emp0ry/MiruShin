@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,8 +15,10 @@ import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/library_test_labels.dart';
+
 void main() {
-  setUpAll(() async => AppLocalizations.load(const Locale('en')));
+  if (!kIsWeb) setUpAll(() async => AppLocalizations.load(const Locale('en')));
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets(
@@ -62,20 +65,13 @@ void main() {
 
       await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Sort by'));
+      await tester.tap(find.byTooltip('Sort'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.ancestor(
-          of: find.text('Title'),
-          matching: find.byWidgetPredicate(
-            (widget) => widget is CheckedPopupMenuItem,
-          ),
-        ),
-      );
+      await tester.tap(find.text('Title A–Z'));
       await tester.pumpAndSettle();
       expect(titles(), ['Aster', 'Zebra']);
 
-      await tester.tap(find.byTooltip('Filters'));
+      await tester.tap(find.byTooltip('Filter'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(FilterChip, 'Horror'), findsNothing);
       await tester.tap(find.widgetWithText(FilterChip, 'Drama'));
@@ -100,6 +96,60 @@ void main() {
       await tester.tap(find.text('Clear search and filters'));
       await tester.pumpAndSettle();
       expect(titles(), ['Aster', 'Zebra']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'public manga sorts by the owner and filters list status and progress',
+    (tester) async {
+      final complete = _entry(
+        1,
+        'Complete',
+        genre: 'Drama',
+        manga: true,
+      ).copyWith(progress: 8, score: 7);
+      final reading = _entry(
+        2,
+        'Ongoing',
+        genre: 'Drama',
+        manga: true,
+      ).copyWith(status: AniListListStatus.current, progress: 3, score: 9);
+      final client = _ListClient()
+        ..folders = [
+          AniListAnimeListFolder(
+            name: 'All manga',
+            status: null,
+            entries: [complete, reading],
+          ),
+        ];
+      await _pumpPage(tester, client, anime: false);
+      List<String> titles() => tester
+          .widgetList<MediaPosterCard>(find.byType(MediaPosterCard))
+          .map((card) => card.item.title)
+          .toList();
+      await tester.tap(find.byTooltip('Sort'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Score ↓'));
+      await tester.pumpAndSettle();
+      expect(titles(), ['Ongoing', 'Complete']);
+      await tester.tap(find.byTooltip('Sort'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Progress ↓'));
+      await tester.pumpAndSettle();
+      expect(titles(), ['Complete', 'Ongoing']);
+      await tester.tap(find.byTooltip('Filter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilterChip, 'Reading'));
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(titles(), ['Ongoing']);
+      await tester.tap(find.byTooltip('Filter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear all'));
+      await tester.tap(find.text('Apply'));
+      await tester.pumpAndSettle();
+      expect(titles(), ['Complete', 'Ongoing']);
       expect(tester.takeException(), isNull);
     },
   );
@@ -171,7 +221,7 @@ Future<void> _pumpPage(
         locale: const Locale('en'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: const [
-          AppLocalizations.delegate,
+          if (kIsWeb) LibraryTestLabels() else AppLocalizations.delegate,
           GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,

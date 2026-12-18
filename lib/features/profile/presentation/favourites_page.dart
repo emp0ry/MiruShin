@@ -65,6 +65,9 @@ class _FavouriteCollection {
   bool hasMore = true;
   bool failed = false;
   Future<void>? pending;
+  Future<void>? pendingEntries;
+  Map<int, AniListAnimeListEntry>? entries;
+  bool entriesFailed = false;
 }
 
 class _FavouritesView extends ConsumerStatefulWidget {
@@ -174,6 +177,31 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
     }
   }
 
+  List<MediaItem> _currentItems(AniListFavouriteKind kind) => _itemsFor(
+    kind,
+    widget.own ? ref.read(anilistFavoriteProvider) : const {},
+    widget.own ? ref.read(aniListRecentlyFavouritedItemsProvider) : const {},
+  );
+
+  Iterable<LibraryTitle> _titles(
+    AniListFavouriteKind kind,
+    List<MediaItem> items,
+  ) sync* {
+    final entries = _collections[kind]!.entries;
+    for (final item in items) {
+      final score = widget.own
+          ? int.tryParse(
+              item.externalIds[aniListFavouritePersonalScoreKey] ?? '',
+            )
+          : null;
+      yield LibraryTitle(
+        item,
+        entry: entries?[aniListMediaIdOf(item)],
+        favouriteScore: score == null ? null : score / 10,
+      );
+    }
+  }
+
   List<MediaItem> _itemsFor(
     AniListFavouriteKind kind,
     Map<String, bool> local,
@@ -259,11 +287,7 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
         identical(_collections[kind], collection) &&
         collection.hasMore &&
         !collection.failed &&
-        _itemsFor(
-          kind,
-          ref.read(anilistFavoriteProvider),
-          ref.read(aniListRecentlyFavouritedItemsProvider),
-        ).isEmpty) {
+        _currentItems(kind).isEmpty) {
       await _loadPage(kind);
     }
     if (mounted && identical(_collections[kind], collection)) {
@@ -274,8 +298,10 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
   void _updateSearchAfterLoading() {
     final selected = _selectedKind(
       _visibleCategories(
-        ref.read(anilistFavoriteProvider),
-        ref.read(aniListRecentlyFavouritedItemsProvider),
+        widget.own ? ref.read(anilistFavoriteProvider) : const {},
+        widget.own
+            ? ref.read(aniListRecentlyFavouritedItemsProvider)
+            : const {},
       ),
     );
     if (selected == _shownKind) return;
@@ -301,11 +327,46 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
     if (!_collections[kind]!.failed) unawaited(_loadPage(kind));
   }
 
+  // The mediaListEntry on an AniList favourite belongs to the viewer.
+  // Only join progress from the target profile, and only when it is needed.
+  Future<void> _loadEntries(
+    AniListFavouriteKind kind,
+    _FavouriteCollection collection,
+  ) async {
+    try {
+      final entries = await ref
+          .read(aniListProfileClientProvider)
+          .fetchFavouriteListEntries(
+            userId: widget.userId,
+            anime: kind == AniListFavouriteKind.anime,
+          );
+      if (!mounted || !identical(_collections[kind], collection)) return;
+      collection.entries = {
+        for (final entry in entries)
+          if ((widget.own || !entry.private) &&
+              aniListMediaIdOf(entry.mediaItem) != null)
+            aniListMediaIdOf(entry.mediaItem)!: entry,
+      };
+    } catch (_) {
+      collection.entriesFailed = true;
+    } finally {
+      collection.pendingEntries = null;
+      if (mounted && identical(_collections[kind], collection)) setState(() {});
+    }
+  }
+
   Future<void> _completeCategory(
     AniListFavouriteKind kind, {
     bool forFilters = false,
   }) async {
     final collection = _collections[kind]!;
+    final preferences = _preferences.forKind(kind);
+    if (kind.isMedia &&
+        (forFilters || preferences.needsEntry) &&
+        collection.entries == null &&
+        !collection.entriesFailed) {
+      collection.pendingEntries ??= _loadEntries(kind, collection);
+    }
     while (mounted &&
         _shownKind == kind &&
         identical(_collections[kind], collection) &&
@@ -314,6 +375,7 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
         (forFilters || _preferences.forKind(kind).isRefining)) {
       await _loadPage(kind);
     }
+    await collection.pendingEntries;
   }
 
   void _updateQuery(AniListFavouriteKind kind, String value) {
@@ -324,26 +386,24 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
   Future<void> _openFilters(AniListFavouriteKind kind) async {
     final preferences = _preferences.forKind(kind);
     final choices = _completeCategory(kind, forFilters: true).then((_) {
-      if (!mounted) return const <MediaItem>[];
-      return _itemsFor(
-        kind,
-        ref.read(anilistFavoriteProvider),
-        ref.read(aniListRecentlyFavouritedItemsProvider),
-      );
+      if (!mounted) return const <LibraryTitle>[];
+      return _titles(kind, _currentItems(kind)).toList();
     });
-    final result = await _showProfileMediaFilters(
+    final result = await showLibraryFilters(
       context,
       initial: preferences.filters,
       choices: choices,
+      profile: true,
+      manga: kind == AniListFavouriteKind.manga,
     );
     if (result == null || !mounted) return;
     setState(() => preferences.filters = result);
-    if (result.isActive) unawaited(_completeCategory(kind));
+    if (preferences.isRefining) unawaited(_completeCategory(kind));
   }
 
-  void _changeSort(AniListFavouriteKind kind, Object value) {
+  void _changeSort(AniListFavouriteKind kind, LibrarySort? value) {
     final preferences = _preferences.forKind(kind);
-    setState(() => preferences.changeSort(value));
+    setState(() => preferences.sort = value);
     if (preferences.isRefining) unawaited(_completeCategory(kind));
   }
 
@@ -374,21 +434,17 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
     final collection = kind == null ? null : _collections[kind]!;
     final preferences = kind == null ? null : _preferences.forKind(kind);
     final items = kind == null ? const <MediaItem>[] : visible[kind]!;
-    final results = preferences == null
+    final results = kind == null
         ? items
-        : _profileMediaResults(items, preferences);
+        : preferences!.results(_titles(kind, items));
+    final waitingForEntries =
+        preferences?.needsEntry == true && collection?.pendingEntries != null;
     final anyFailure = _collections.values.any(
       (collection) => collection.failed,
     );
     final findingCategories =
         _refreshing ||
         _collections.values.any((collection) => collection.pending != null);
-    final canFilter =
-        kind?.isMedia == true &&
-        (preferences!.filters.isActive ||
-            collection!.hasMore ||
-            items.any(_hasFilterMetadata));
-
     return AdaptivePage(
       child: RefreshIndicator(
         onRefresh: _refresh,
@@ -423,28 +479,21 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
                               onSelected: _select,
                             )
                           : null,
-                      sourceOrderLabel: 'Favourite order',
                       search: CatalogSearchField(
                         controller: _search,
                         focusNode: _searchFocus,
                         compact: true,
                         onChanged: (value) => _updateQuery(kind, value),
                       ),
-                      filtersActive: preferences!.filters.isActive,
-                      onFilters: canFilter
-                          ? () => unawaited(_openFilters(kind))
-                          : null,
-                      sort: preferences.sort,
-                      direction:
-                          preferences.direction ??
-                          preferences.sort.defaultDirection,
-                      availableSorts: _availableProfileMediaSorts(
-                        items,
+                      actions: LibraryCollectionActions(
+                        orderLabel: 'Favourite order',
                         media: kind.isMedia,
-                        hasMore: collection!.hasMore,
-                        includePersonalScore: widget.own,
+                        manga: kind == AniListFavouriteKind.manga,
+                        sort: preferences!.sort,
+                        onSorted: (value) => _changeSort(kind, value),
+                        filters: preferences.filters,
+                        onFilter: () => _openFilters(kind),
                       ),
-                      onSort: (sort) => _changeSort(kind, sort),
                     ),
                   ],
                   const SizedBox(height: AppSpacing.lg),
@@ -479,7 +528,9 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
                   showMediaFacts: kind.isMedia,
                   placeholderIcon: kind.placeholderIcon,
                 )
-              else if (!collection!.hasMore)
+              else if (!collection!.hasMore &&
+                  !waitingForEntries &&
+                  !collection.entriesFailed)
                 SliverToBoxAdapter(
                   child: NeutralPlaceholder(
                     title: 'No matching favourites',
@@ -490,19 +541,22 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
                         _search.clear();
                         setState(() {
                           preferences!.query = '';
-                          preferences.filters = const _ProfileMediaFilters();
+                          preferences.filters = LibraryFilters();
                         });
                       },
                       child: Text(context.t('Clear search and filters')),
                     ),
                   ),
                 ),
-              if (collection!.pending != null ||
+              if (waitingForEntries ||
+                  collection!.pending != null ||
                   (collection.hasMore &&
                       !collection.failed &&
                       preferences!.isRefining))
                 const SliverToBoxAdapter(child: _ProfileCollectionProgress())
-              else if (collection.failed || anyFailure)
+              else if (collection.failed ||
+                  collection.entriesFailed ||
+                  anyFailure)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -510,7 +564,14 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
                     ),
                     child: Center(
                       child: TextButton.icon(
-                        onPressed: collection.failed
+                        onPressed: collection.entriesFailed
+                            ? () async {
+                                setState(
+                                  () => collection.entriesFailed = false,
+                                );
+                                await _completeCategory(kind, forFilters: true);
+                              }
+                            : collection.failed
                             ? () async {
                                 await _loadPage(kind);
                                 if (mounted) _updateVisibleCategory();

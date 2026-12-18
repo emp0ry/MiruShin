@@ -18,6 +18,9 @@ void main() {
                 contains('score(format: POINT_100)'),
               );
               expect(request.data['variables']['pageSize'], 25);
+              expect(request.data['query'], contains('isLicensed'));
+              expect(request.data['query'], contains('tags { name rank'));
+              expect(request.data['query'], contains('nextAiringEpisode'));
               expect(request.data['query'], contains(r'perPage: $pageSize'));
               handler.resolve(
                 Response(
@@ -50,6 +53,16 @@ void main() {
                                 'genres': ['Drama'],
                                 'countryOfOrigin': 'JP',
                                 'popularity': 402,
+                                'isLicensed': true,
+                                'source': 'ORIGINAL',
+                                'tags': [
+                                  {
+                                    'name': 'Rescue',
+                                    'category': 'Theme',
+                                    'rank': 80,
+                                  },
+                                ],
+                                'chapters': 19,
                                 'mediaListEntry': {'score': 94},
                               },
                             ],
@@ -80,7 +93,68 @@ void main() {
       expect(item.externalIds['anilist_country'], 'JP');
       expect(item.externalIds['anilist_start_date'], '2008-03-19');
       expect(item.externalIds['anilist_popularity'], '402');
+      expect(item.externalIds['anilist_is_licensed'], 'true');
+      expect(item.externalIds['anilist_tags'], 'Rescue:80:0:0:Theme');
+      expect(item.externalIds['anilist_source'], 'ORIGINAL');
+      expect(item.episodeCount, 19);
       expect(item.externalIds[aniListFavouritePersonalScoreKey], '94');
+    },
+  );
+
+  test(
+    'favourite progress loads the chosen manga owner without a second set of details',
+    () async {
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              expect(request.data['variables']['userId'], 73);
+              expect(request.data['variables']['type'], 'MANGA');
+              expect(request.data['query'], isNot(contains('description')));
+              expect(request.data['query'], contains('media { id type }'));
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  data: {
+                    'data': {
+                      'MediaListCollection': {
+                        'hasNextChunk': false,
+                        'lists': [
+                          {
+                            'name': 'Reading',
+                            'status': 'CURRENT',
+                            'entries': [
+                              {
+                                'id': 7,
+                                'status': 'CURRENT',
+                                'progress': 12,
+                                'score': 8.5,
+                                'createdAt': 85,
+                                'updatedAt': 128,
+                                'repeat': 2,
+                                'media': {'id': 42, 'type': 'MANGA'},
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      final entries = await AniListApiClient(
+        dio: dio,
+        accessToken: 'fixture',
+      ).fetchFavouriteListEntries(userId: 73, anime: false);
+      expect(entries.single.mediaItem.id, 'anilist:manga:42');
+      expect(entries.single.progress, 12);
+      expect(entries.single.score, 8.5);
+      expect(entries.single.repeat, 2);
+      expect(entries.single.createdAt, 85);
+      expect(entries.single.updatedAt, 128);
     },
   );
 

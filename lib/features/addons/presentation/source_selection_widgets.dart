@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -246,9 +247,11 @@ class SourceChapterTile extends StatelessWidget {
 }
 
 class SourceMediaHeader extends ConsumerWidget {
-  const SourceMediaHeader({super.key, required this.item});
+  const SourceMediaHeader({super.key, required this.item, this.detailsItem});
 
   final MediaItem item;
+  // A season-specific poster and title are only used in the picker.
+  final MediaItem? detailsItem;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -273,42 +276,78 @@ class SourceMediaHeader extends ConsumerWidget {
               goBackOrGo(context, AppRoutes.mediaDetailsPath(item.id)),
         ),
         const SizedBox(width: AppSpacing.sm),
-        if (item.posterUrl.isNotEmpty) ...<Widget>[
-          ClipRRect(
-            borderRadius: AppRadius.all(AppRadius.md),
-            child: SizedBox(
-              width: 48,
-              height: 72,
-              child: CachedNetworkImage(
-                imageUrl: item.posterUrl,
-                fit: BoxFit.cover,
-                memCacheWidth: (48 * MediaQuery.devicePixelRatioOf(context))
-                    .ceil(),
-                errorWidget: (_, _, _) =>
-                    ColoredBox(color: palette.surfaceSoftColor),
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-        ],
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: AppText(
-                  localizedCatalogTitle(ref, item),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppFonts.forMediaTitle(item, type.headlineMedium),
+          child: Semantics(
+            button: true,
+            child: Material(
+              color: palette.surfaceSoftColor,
+              borderRadius: AppRadius.all(AppRadius.lg),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  final target = detailsItem ?? item;
+                  context.push(
+                    AppRoutes.mediaDetailsPath(target.id),
+                    extra: target,
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  child: Row(
+                    children: [
+                      if (item.posterUrl.isNotEmpty) ...<Widget>[
+                        ClipRRect(
+                          borderRadius: AppRadius.all(AppRadius.md),
+                          child: SizedBox(
+                            width: 48,
+                            height: 72,
+                            child: CachedNetworkImage(
+                              imageUrl: item.posterUrl,
+                              fit: BoxFit.cover,
+                              memCacheWidth:
+                                  (48 * MediaQuery.devicePixelRatioOf(context))
+                                      .ceil(),
+                              errorWidget: (_, _, _) =>
+                                  ColoredBox(color: palette.surfaceSoftColor),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                      ],
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: AppText(
+                                localizedCatalogTitle(ref, item),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppFonts.forMediaTitle(
+                                  item,
+                                  type.headlineMedium,
+                                ),
+                              ),
+                            ),
+                            if (facts.isNotEmpty) ...[
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(facts.join(' · '), style: type.bodyMedium),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: palette.textSecondaryColor,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              if (facts.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.xs),
-                Text(facts.join(' · '), style: type.bodyMedium),
-              ],
-            ],
+            ),
           ),
         ),
       ],

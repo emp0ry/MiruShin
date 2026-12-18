@@ -1830,6 +1830,37 @@ class AniListApiClient {
     required String type,
     List<String>? sort,
     List<String>? statusIn,
+  }) => _fetchMediaListCollection(
+    userId: userId,
+    type: type,
+    sort: sort,
+    statusIn: statusIn,
+    entryFields: _collectionEntryFields,
+  );
+
+  /// Only the owner's list state is needed alongside favourite title metadata.
+  Future<List<AniListAnimeListEntry>> fetchFavouriteListEntries({
+    required int userId,
+    required bool anime,
+  }) async {
+    final folders = await _fetchMediaListCollection(
+      userId: userId,
+      type: anime ? 'ANIME' : 'MANGA',
+      entryFields: '''
+        id status progress repeat private createdAt updatedAt notes
+        score(format: POINT_10_DECIMAL)
+        media { id type }
+      ''',
+    );
+    return [for (final folder in folders) ...folder.entries];
+  }
+
+  Future<List<AniListAnimeListFolder>> _fetchMediaListCollection({
+    int? userId,
+    required String type,
+    required String entryFields,
+    List<String>? sort,
+    List<String>? statusIn,
   }) async {
     final int resolvedUserId = userId ?? (await fetchViewer()).id;
     final Map<String, dynamic> variables = <String, dynamic>{
@@ -1863,26 +1894,7 @@ class AniListApiClient {
             name
             status
             entries {
-              id
-              status
-              progress
-              progressVolumes
-              score(format: POINT_10_DECIMAL)
-              scoreRaw: score(format: POINT_100)
-              notes
-              repeat
-              priority
-              private
-              hiddenFromStatusLists
-              customLists
-              advancedScores
-              createdAt
-              updatedAt
-              startedAt { year month day }
-              completedAt { year month day }
-              media {
-                $_collectionMediaFields
-              }
+              $entryFields
             }
           }
         }
@@ -3709,6 +3721,30 @@ class AniListApiClient {
         .toList(growable: false);
   }
 
+  static const String _collectionEntryFields =
+      '''
+    id
+    status
+    progress
+    progressVolumes
+    score(format: POINT_10_DECIMAL)
+    scoreRaw: score(format: POINT_100)
+    notes
+    repeat
+    priority
+    private
+    hiddenFromStatusLists
+    customLists
+    advancedScores
+    createdAt
+    updatedAt
+    startedAt { year month day }
+    completedAt { year month day }
+    media {
+      $_collectionMediaFields
+    }
+  ''';
+
   static const String _favouriteMediaFields = '''
     id
     idMal
@@ -3723,6 +3759,13 @@ class AniListApiClient {
     popularity
     countryOfOrigin
     startDate { year month day }
+    episodes
+    chapters
+    duration
+    source
+    isLicensed
+    tags { name rank isGeneralSpoiler isMediaSpoiler category }
+    nextAiringEpisode { episode airingAt }
     mediaListEntry { score(format: POINT_100) }
     isAdult
     isFavourite

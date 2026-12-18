@@ -2018,7 +2018,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                     ),
                   )
                 else ...<Widget>[
-                  SourceMediaHeader(item: _heroDisplayItem(item, session)),
+                  SourceMediaHeader(
+                    item: _heroDisplayItem(item, session),
+                    detailsItem: item,
+                  ),
                   const SizedBox(height: AppSpacing.lg),
                   if (session != null) ...<Widget>[
                     // Step 1: season picker for series with multiple seasons.
