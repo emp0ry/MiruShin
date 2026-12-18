@@ -2,9 +2,15 @@
 
 **English** · [Русский](watch_party_local_first.ru.md) · [日本語](watch_party_local_first.ja.md) · [Documentation](README.md)
 
-The host remains authoritative for the media, addon, episode, server and
-voiceover. Each guest resolves that identity on its own device. Quality is not
-part of the shared stream identity and remains device-local.
+The host selects the title, addon and episode. Guests follow the host’s stream
+by default. In **Streams**, choose **Only for me** to remember a voiceover
+on this device for future episodes of the same title and addon. **Follow host**
+clears that choice. **For everyone** requests a room change when the host
+allows it. Each device selects its own quality.
+
+After 1.5 seconds of buffering, the room waits until all affected participants
+are ready or leave. The host can choose **Continue without waiting** to skip
+the current wait. A manual pause stays in effect.
 
 | Host playback | Matching guest download | Guest addon | Guest result |
 | --- | --- | --- | --- |
@@ -12,9 +18,8 @@ part of the shared stream identity and remains device-local.
 | Online or offline | Missing or unreadable | Installed | Same stream online |
 | Online or offline | Missing or unreadable | Missing | Stay connected and show retryable module error |
 
-Only provider IDs and the canonical addon selection are shared. File paths,
-download IDs, stream URLs and request headers never leave the device. New
-downloads use a server-and-voiceover variant key so different voiceovers can
-coexist; quality changes reuse the same variant. Existing registry paths stay
-unchanged. Metadata-less legacy downloads may match by media, addon and episode
-only after no exact stream match is available.
+Each device resolves its own media. Stream URLs, credentials, file paths and
+request headers stay local. Updated clients match the server title and
+voiceover across reordered lists, including during Retry. An unavailable
+choice requires an explicit selection. A legacy download without matching
+metadata is eligible only when the host did not supply a stream key.

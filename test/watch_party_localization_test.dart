@@ -7,6 +7,11 @@ void main() {
   test('watch party controls are translated in every supported locale', () {
     const List<String> keys = <String>[
       'Watch with Friends',
+      'Follow host',
+      'Only for me',
+      'For everyone',
+      'Waiting for a participant to load…',
+      'Continue without waiting',
       'Watch party',
       'Create or join a room to watch the same episode in sync. Each device plays its own local stream; only playback control is shared.',
       'Watch the same episode together, in sync.',

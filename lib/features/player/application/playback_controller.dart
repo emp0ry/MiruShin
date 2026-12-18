@@ -24,6 +24,7 @@ import '../../tracking/application/tracker_sync_coordinator.dart';
 import '../../tracking/data/tracking_sync_store.dart';
 import '../../watch/application/stream_selection_preferences.dart';
 import '../../watch/domain/normalized_models.dart';
+import '../../watch/domain/stream_identity.dart';
 import '../data/discord_rpc_service.dart';
 import '../data/media_session_service.dart';
 import '../data/subtitle_loader.dart';
@@ -424,10 +425,42 @@ class PlaybackController extends Notifier<PlaybackState> {
   bool _guestCanChangeStream = false;
   bool _applyingRemote = false;
   double? _remoteTemporaryPlaybackSpeed;
+  double? _driftBaseSpeed;
+  double? _driftRate;
+  PlayerEngine? _driftEngine;
+  bool get partySeeking =>
+      _manualSeekOperationActive || _seekInFlight || _queuedSeekTarget != null;
+
+  // A drift adjustment is local to the current engine. It must not update
+  // user settings, be sent to other participants, or replace a speed hold.
+  void correctPartyDrift(double factor) {
+    final engine = state.engine;
+    if (engine != _driftEngine) {
+      _driftEngine = engine;
+      _driftBaseSpeed = null;
+      _driftRate = null;
+    }
+    if (engine == null ||
+        state.temporarySpeedActive ||
+        _temporarySpeedHolds > 0) {
+      return;
+    }
+    if (factor == 1 && _driftBaseSpeed == null) return;
+    final base = _driftBaseSpeed ?? currentPlaybackSpeed;
+    final rate = (base * factor).clamp(0.25, 3.0).toDouble();
+    if (_driftRate == rate && factor != 1) return;
+    _driftBaseSpeed = factor == 1 ? null : base;
+    _driftRate = factor == 1 ? null : rate;
+    unawaited(_ignorePlaybackTeardownErrors(engine.setPlaybackSpeed(rate)));
+  }
 
   void setPlaybackSyncSink(PlaybackSyncSink? sink) {
     _syncSink = sink;
-    if (sink == null) _clearRemoteTemporarySpeed();
+    if (sink == null) {
+      correctPartyDrift(1);
+      _driftEngine = null;
+      _clearRemoteTemporarySpeed();
+    }
   }
 
   void setGuestLocked(bool locked) {
@@ -485,6 +518,9 @@ class PlaybackController extends Notifier<PlaybackState> {
   bool get isEnginePlaying =>
       state.desiredPlaying || (state.engine?.state.value.isPlaying ?? false);
   double get currentPlaybackSpeed {
+    if (state.engine == _driftEngine && _driftBaseSpeed != null) {
+      return _driftBaseSpeed!;
+    }
     final PlayerSettings settings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
     final double? remoteTemporarySpeed = _remoteTemporaryPlaybackSpeed;
@@ -586,6 +622,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> applyRemoteSpeed(double speed, {bool temporary = false}) async {
+    correctPartyDrift(1);
     _applyingRemote = true;
     try {
       if (temporary) {
@@ -1016,7 +1053,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     );
     final VoiceOverTrack? voiceover = _voiceoverById(
       server.voiceovers,
-      item.initialVoiceoverId,
+      server.voiceoverId ?? item.initialVoiceoverId,
     );
     // A guest already has the host's exact position. A busy local library
     // must not delay opening the player, even when we save progress later.
@@ -1694,7 +1731,10 @@ class PlaybackController extends Notifier<PlaybackState> {
         error: PlayerError(
           title: 'Playback unavailable',
           message: PlaybackFailure.classify(error).message,
-          diagnostics: failures.join('\n'),
+          diagnostics: [
+            if (_syncSink != null) 'startup',
+            ...failures,
+          ].join('\n'),
         ),
       );
       _engineForDispose = null;
@@ -2346,7 +2386,10 @@ class PlaybackController extends Notifier<PlaybackState> {
         error: PlayerError(
           title: 'Playback unavailable',
           message: PlaybackFailure.classify(error).message,
-          diagnostics: failures.join('\n'),
+          diagnostics: [
+            if (_syncSink != null) 'playback',
+            ...failures,
+          ].join('\n'),
           canRetry: true,
         ),
       );
@@ -3816,6 +3859,7 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   Future<void> setSpeed(double speed) async {
     if (_suppressSpeedControl) return;
+    correctPartyDrift(1);
     _remoteTemporaryPlaybackSpeed = null;
     await ref.read(playerSettingsProvider.notifier).setSpeed(speed);
     final PlayerSettings settings =
@@ -3833,6 +3877,7 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   Future<bool> beginTemporarySpeed() async {
     if (_suppressSpeedControl) return false;
+    correctPartyDrift(1);
     final PlayerEngine? engine = state.engine;
     if (engine == null) return false;
     _remoteTemporaryPlaybackSpeed = null;
@@ -3933,7 +3978,8 @@ class PlaybackController extends Notifier<PlaybackState> {
       quality: _initialQuality(server),
       position: current == null ? _retryPosition : _currentPositionFor(current),
       autoplay: _autoplayForSourceChange(current),
-      clearVoiceover: true,
+      voiceover: _voiceoverById(server.voiceovers, server.voiceoverId),
+      clearVoiceover: server.voiceoverId == null,
     );
     if (!ref.mounted ||
         !identical(state.item, item) ||
@@ -3999,6 +4045,16 @@ class PlaybackController extends Notifier<PlaybackState> {
     final MediaServer? currentServer = state.server;
     final PlayerEngine? current = state.engine;
     final String? voiceUrl = voiceover.url?.trim();
+    if (item != null &&
+        (voiceUrl == null || voiceUrl.isEmpty) &&
+        item.servers.any((s) => s.voiceoverId != null)) {
+      final matches = item.servers.where((s) => s.voiceoverId == voiceover.id);
+      final selected =
+          matches.where((s) => s.name == currentServer?.name).firstOrNull ??
+          matches.firstOrNull;
+      if (selected != null) await switchServer(selected);
+      return;
+    }
     if (item == null ||
         currentServer == null ||
         voiceUrl == null ||
@@ -4147,6 +4203,16 @@ class PlaybackController extends Notifier<PlaybackState> {
                 refreshBudget ?? const Duration(seconds: 12),
               );
               if (cancelled()) return;
+              final exact = exactStream(
+                fresh,
+                streamIdentity(
+                  server.name,
+                  server.voiceoverId ?? voiceover?.id,
+                ),
+              );
+              if (_syncSink != null && exact == null) {
+                throw StateError('Selected stream unavailable');
+              }
               final applied = applyStreamSelectionPreference(
                 fresh,
                 StreamSelectionPreference(
@@ -4158,7 +4224,9 @@ class PlaybackController extends Notifier<PlaybackState> {
                   voiceoverTitle: voiceover?.label ?? '',
                 ),
               );
-              nextItem = item.withStreams(applied.bundle);
+              nextItem = item.withStreams(
+                exact == null ? applied.bundle : fresh.withServer(exact),
+              );
               if (nextItem.servers.isEmpty) {
                 throw StateError('No playable streams returned.');
               }

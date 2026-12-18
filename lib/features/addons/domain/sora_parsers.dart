@@ -393,6 +393,7 @@ NormalizedStreamBundle parseSoraStreamBundle(
         id: 'server_$serverIndex',
         title: title,
         streamUrl: best.url,
+        voiceoverId: best.voiceover?.trim(),
         headers: best.headers,
         qualities: qualities,
       ),
@@ -440,7 +441,9 @@ NormalizedStreamBundle parseSoraStreamBundle(
     episode: streams.episode,
     selectedServer: firstServer,
     availableServers: servers,
-    selectedVoiceOver: voiceovers.isNotEmpty ? voiceovers.first : null,
+    selectedVoiceOver: voiceovers
+        .where((v) => v.id == firstServer.voiceoverId)
+        .firstOrNull,
     availableVoiceOvers: voiceovers,
     selectedQuality: firstServer.qualities.isNotEmpty
         ? firstServer.qualities.first

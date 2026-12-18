@@ -46,6 +46,7 @@ class NormalizedServer {
     required this.title,
     required this.streamUrl,
     this.headers = const <String, String>{},
+    this.voiceoverId,
     this.qualities = const <NormalizedQuality>[],
   });
 
@@ -53,6 +54,7 @@ class NormalizedServer {
   final String title;
   final String streamUrl;
   final Map<String, String> headers;
+  final String? voiceoverId;
   final List<NormalizedQuality> qualities;
 }
 
@@ -214,7 +216,13 @@ class NormalizedStreamBundle {
         episode: episode,
         selectedServer: s,
         availableServers: availableServers,
-        selectedVoiceOver: selectedVoiceOver,
+        selectedVoiceOver:
+            s.voiceoverId == null &&
+                !availableServers.any((server) => server.voiceoverId != null)
+            ? selectedVoiceOver
+            : availableVoiceOvers
+                  .where((v) => v.id == s.voiceoverId)
+                  .firstOrNull,
         availableVoiceOvers: availableVoiceOvers,
         selectedQuality: s.qualities.isNotEmpty ? s.qualities.first : null,
         availableQualities: s.qualities,

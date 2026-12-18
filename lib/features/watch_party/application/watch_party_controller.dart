@@ -5,13 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../addons/application/sora_addons_provider.dart';
 import '../../player/application/playback_controller.dart';
+import '../../player/engine/player_engine.dart';
 import '../data/default_watch_party_transport.dart';
 import '../data/self_hosted_relay_transport.dart';
 import '../data/signaling_service.dart';
 import '../data/watch_party_transport.dart';
 import '../data/webrtc_sync_service.dart';
+import '../domain/party_sync.dart';
 import '../domain/watch_party_models.dart';
 import '../domain/watch_party_qr.dart';
+import 'party_stream_preferences.dart';
 import 'watch_party_connection_settings.dart';
 import 'watch_party_guest_resolver.dart';
 import 'watch_party_source_descriptor.dart';
@@ -63,8 +66,27 @@ WatchPartySourceApplyPolicy watchPartySourceApplyPolicy({
 class WatchPartyController extends Notifier<WatchPartyRoomState>
     with WidgetsBindingObserver
     implements PlaybackSyncSink {
-  // Drift beyond this triggers a corrective seek on the guest.
-  static const Duration _maxDrift = Duration(seconds: 1);
+  final _preferences = PartyStreamPreferences();
+  final _waitGroup = PartyWaitGroup();
+  final _buffer = PartyBufferMonitor();
+  final _clock = Stopwatch()..start();
+  Timer? _syncTimer;
+  Duration? _lastCorrection;
+  Duration _receivedAt = Duration.zero;
+  Duration _anchor = Duration.zero;
+  WatchPartyEvent? _timeline;
+  SourceDescriptor? _hostSource;
+  PartyStreamChoice? _personal;
+  String? _scope;
+  int _request = 0;
+  int _sourceRevision = 0;
+  bool _supportsWaiting = false;
+  bool _autoResume = false;
+  bool? _lastReport;
+  bool _retrying = false;
+  bool _correcting = false;
+  bool _sourceFailed = false;
+  bool _loadingSource = false;
   static const Duration _initialSignalingPoll = Duration(seconds: 1);
   static const Duration _maxSignalingPoll = Duration(seconds: 8);
   static const Duration _pairingTimeout = Duration(seconds: 60);
@@ -115,6 +137,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     await _transport?.resume();
     if (!state.isConnected) return;
     if (state.isGuest) {
+      _lastReport = null;
       _send(WatchPartyEvent(type: WatchPartyEventType.helloRequest));
     } else if (state.isHost) {
       _send(_snapshotEvent());
@@ -330,6 +353,12 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   @override
   void onHostPlay(Duration position, double speed) {
     if (!state.isConnected) return;
+    if (state.waiting) {
+      unawaited(
+        ref.read(playbackControllerProvider.notifier).applyRemotePause(),
+      );
+      return;
+    }
     _send(
       WatchPartyEvent(
         type: WatchPartyEventType.play,
@@ -343,6 +372,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   @override
   void onHostPause(Duration position, double speed) {
     if (!state.isConnected) return;
+    if (state.isHost) _autoResume = false;
     _send(
       WatchPartyEvent(
         type: WatchPartyEventType.pause,
@@ -394,6 +424,28 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     }
     SourceDescriptor? descriptor = _currentDescriptor();
     if (descriptor == null) return;
+    if (state.isHost) {
+      // A guest request is acknowledged once, after the host has finished
+      // opening and aligning the new stream.
+      if (_resolver?.isOpening == true && !userInitiated) return;
+      if (!descriptor.sameStreamAs(_hostSource)) {
+        _hostSource = descriptor;
+        _sourceRevision++;
+        _waitGroup.clear();
+        _buffer.reset();
+        _lastReport = null;
+        if (_autoResume) {
+          unawaited(
+            ref.read(playbackControllerProvider.notifier).applyRemotePlay(),
+          );
+        }
+        _autoResume = false;
+        state = state.copyWith(waiting: false, clearError: true);
+      }
+      // Keep the relay's cached selection current for late joiners.
+      _send(_snapshotEvent());
+      return;
+    }
     if (state.isGuest) {
       // The host checks stream requests against its original episode ID.
       final host = _lastAppliedSource;
@@ -410,9 +462,8 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     );
     _send(
       WatchPartyEvent(
-        type: state.isHost
-            ? WatchPartyEventType.sourceChanged
-            : WatchPartyEventType.streamChangeRequested,
+        type: WatchPartyEventType.streamChangeRequested,
+        sourceRevision: _sourceRevision,
         position: playback.currentEnginePosition,
         speed: playback.currentPlaybackSpeed,
         isPlaying: playback.isEnginePlaying,
@@ -425,10 +476,74 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   }
 
   void retryHostSource() {
-    if (!state.isGuest || !state.isConnected) return;
-    _lastAppliedSource = null;
-    state = state.copyWith(clearError: true);
-    _send(WatchPartyEvent(type: WatchPartyEventType.helloRequest));
+    if (!state.isGuest || !state.isConnected || _retrying) return;
+    if (_hostSource == null || _timeline == null) {
+      _send(WatchPartyEvent(type: WatchPartyEventType.helloRequest));
+      return;
+    }
+    _retrying = true;
+    unawaited(
+      _resolveSelection(refresh: true).whenComplete(() => _retrying = false),
+    );
+  }
+
+  Future<void> selectStream(
+    PartyStreamChoice? choice, {
+    bool everyone = false,
+  }) async {
+    final source = _hostSource;
+    final scope = _scope;
+    if (!state.isGuest ||
+        !state.isConnected ||
+        source == null ||
+        scope == null) {
+      return;
+    }
+    if (choice != null && !state.streams.contains(choice)) return;
+    if (everyone && (!state.permissions.canChangeStream || choice == null)) {
+      return;
+    }
+    _personal = everyone ? null : choice;
+    state = state.copyWith(
+      personalStreamKey: _personal?.key,
+      followHost: _personal == null,
+    );
+    unawaited(
+      _preferences.save(scope, _personal).catchError((Object _) {
+        // Private browser sessions can deny storage. Keep the in-room choice.
+      }),
+    );
+    if (everyone) {
+      final request = source.withStream(choice!);
+      _pendingGuestStreamRequest = request;
+      _send(
+        WatchPartyEvent(
+          type: WatchPartyEventType.streamChangeRequested,
+          source: request,
+          sourceRevision: _sourceRevision,
+        ),
+      );
+      return;
+    }
+    _pendingGuestStreamRequest = null;
+    await _resolveSelection();
+  }
+
+  @visibleForTesting
+  void debugConnect(
+    WatchPartyTransport transport,
+    WatchPartyRole role, {
+    WatchPartyConnectionMode mode = WatchPartyConnectionMode.selfHostedRelay,
+  }) {
+    state = WatchPartyRoomState(
+      role: role,
+      connectionMode: mode,
+      status: WatchPartyConnectionStatus.connecting,
+    );
+    _resolver = WatchPartyGuestResolver(ref);
+    if (state.isGuest) _lockGuestPlayback();
+    _bindTransport(transport);
+    _onChannelOpen();
   }
 
   // WebRTC wiring
@@ -445,6 +560,14 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       List<WatchPartyParticipant> participants,
     ) {
       state = state.copyWith(participants: participants);
+      if (state.isHost) {
+        _waitGroup.retain({
+          'host',
+          for (final p in participants)
+            if (p.connected) p.id,
+        });
+        _updateWait();
+      }
     });
   }
 
@@ -469,6 +592,11 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     );
 
     ref.read(playbackControllerProvider.notifier).setPlaybackSyncSink(this);
+    _syncTimer?.cancel();
+    _syncTimer = Timer.periodic(
+      const Duration(milliseconds: 250),
+      (_) => _tick(),
+    );
 
     if (state.isHost) {
       _startHeartbeat();
@@ -490,6 +618,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       return;
     }
     if (update.status == WatchPartyConnectionStatus.connected) {
+      if (!_signalingDone) {
+        _onChannelOpen();
+        return;
+      }
       final bool reconnecting =
           state.status == WatchPartyConnectionStatus.reconnecting;
       state = state.copyWith(
@@ -498,7 +630,12 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         hostConnected: update.hostConnected,
         clearError: true,
       );
+      if (reconnecting && state.isHost) {
+        _updateWait();
+        _send(_snapshotEvent());
+      }
       if (reconnecting && state.isGuest) {
+        _lastReport = null;
         _send(WatchPartyEvent(type: WatchPartyEventType.helloRequest));
       }
       return;
@@ -517,6 +654,21 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     final WatchPartyEvent event = incoming.event;
     if (state.isHost) {
       if (event.type == WatchPartyEventType.helloRequest) {
+        if (event.buffering case final stalled?) {
+          final id =
+              incoming.senderParticipantId ??
+              (state.connectionMode ==
+                      WatchPartyConnectionMode.defaultConnection
+                  ? 'guest'
+                  : null);
+          if (id != null &&
+              id != 'host' &&
+              event.sourceRevision == _sourceRevision) {
+            _waitGroup.report(id, stalled);
+            _updateWait();
+          }
+          return;
+        }
         _sendPermissions(targetParticipantId: incoming.senderParticipantId);
         _send(
           _snapshotEvent(),
@@ -547,8 +699,39 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       }
       return;
     }
+    if (event.sourceRevision != null &&
+        event.sourceRevision! < _sourceRevision) {
+      return;
+    }
     if (event.permissions != null) {
       _applyPermissions(event.permissions!);
+    }
+    if (event.source != null) {
+      final revision = event.sourceRevision;
+      if (revision != null) {
+        if (!_supportsWaiting || _sourceRevision != revision) {
+          _lastReport = null;
+          _buffer.reset();
+        }
+        _supportsWaiting = true;
+        _sourceRevision = revision;
+      }
+    }
+    if (event.waiting != null && state.waiting != event.waiting) {
+      state = state.copyWith(waiting: event.waiting);
+    }
+    if (event.type != WatchPartyEventType.permissionsChanged &&
+        event.type != WatchPartyEventType.helloRequest &&
+        event.type != WatchPartyEventType.streamChangeRequested) {
+      _timeline = event;
+      _receivedAt = _clock.elapsed;
+      _anchor = _expectedPosition(event);
+      _resolver?.updateTarget(
+        _anchor,
+        event.speed,
+        event.temporarySpeedActive,
+        event.isPlaying,
+      );
     }
     // Guest side: apply the host's global state.
     switch (event.type) {
@@ -613,6 +796,8 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     final SourceDescriptor? requested = event.source;
     final SourceDescriptor? current = _currentDescriptor();
     if (!state.permissions.canChangeStream ||
+        (event.sourceRevision != null &&
+            event.sourceRevision != _sourceRevision) ||
         requested == null ||
         current == null ||
         !requested.sameEpisodeAs(current)) {
@@ -647,51 +832,45 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         syncQuality: false,
         forceReload: !alreadySelected,
       );
-      if (!applied) return;
-      // A real reload broadcasts from PlaybackController.load(). An unchanged
-      // request still needs an acknowledgement to clear the guest's pending
-      // request and reassert the host's authoritative selection.
-      if (alreadySelected) onHostSourceChanged(userInitiated: false);
-    } on Object catch (error) {
-      state = state.copyWith(lastError: 'Could not change stream: $error');
+      if (!applied || !ref.mounted || resolver != _resolver) return;
+      onHostSourceChanged(userInitiated: false);
+    } on Object {
+      if (!ref.mounted || resolver != _resolver) return;
+      state = state.copyWith(lastError: watchPartyPlaybackFailedError);
       onHostSourceChanged(userInitiated: false);
     }
   }
 
   Future<void> _applyPlayPause(WatchPartyEvent event) async {
-    final PlaybackController playback = ref.read(
-      playbackControllerProvider.notifier,
-    );
-    if (event.isPlaying) {
-      await playback.applyRemoteSeek(_expectedPosition(event));
+    final playback = ref.read(playbackControllerProvider.notifier);
+    playback.correctPartyDrift(1);
+    if (state.isGuest && (_loadingSource || _sourceFailed)) return;
+    if (event.isPlaying && !state.waiting) {
       await playback.applyRemotePlay();
     } else {
       await playback.applyRemotePause();
-      await playback.applyRemoteSeek(event.position);
     }
   }
 
   Future<void> _applyGuestPlayPause(WatchPartyEvent event) async {
-    if (state.permissions.canSeek) {
-      await _applyPlayPause(event);
+    if (state.waiting) {
+      if (!event.isPlaying) _autoResume = false;
+      _sendPosition();
       return;
     }
-    final PlaybackController playback = ref.read(
-      playbackControllerProvider.notifier,
-    );
-    if (event.isPlaying) {
-      await playback.applyRemotePlay();
-    } else {
-      await playback.applyRemotePause();
-    }
+    await _applyPlayPause(event);
+    if (ref.mounted && state.isHost) _sendPosition();
   }
 
   Future<void> _applySeek(WatchPartyEvent event) async {
     final PlaybackController playback = ref.read(
       playbackControllerProvider.notifier,
     );
+    playback.correctPartyDrift(1);
+    if (_loadingSource) return;
+    _lastCorrection = _clock.elapsed;
     await playback.applyRemoteSeek(_expectedPosition(event));
-    if (event.isPlaying) {
+    if (event.isPlaying && !state.waiting) {
       await playback.applyRemotePlay();
     } else {
       await playback.applyRemotePause();
@@ -703,7 +882,15 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       playbackControllerProvider.notifier,
     );
     await playback.applyRemoteSeek(_expectedPosition(event));
-    if (!state.permissions.canControlPlayback) return;
+    _send(
+      WatchPartyEvent(
+        type: WatchPartyEventType.seek,
+        position: playback.currentEnginePosition,
+        speed: playback.currentPlaybackSpeed,
+        isPlaying: !state.waiting && playback.isEnginePlaying,
+      ),
+    );
+    if (!state.permissions.canControlPlayback || state.waiting) return;
     if (event.isPlaying) {
       await playback.applyRemotePlay();
     } else {
@@ -711,14 +898,16 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     }
   }
 
+  Duration get _targetPosition {
+    final event = _timeline;
+    if (event == null || !event.isPlaying || state.waiting) return _anchor;
+    return _anchor + (_clock.elapsed - _receivedAt) * event.speed;
+  }
+
   Future<void> _applyPositionSync(WatchPartyEvent event) async {
-    final PlaybackController playback = ref.read(
-      playbackControllerProvider.notifier,
-    );
-    // Keep speed in lockstep. This also catches the very first heartbeat after a
-    // guest joins, so the speed shows correctly even if the initial snapshot
-    // applied before the engine was ready.
-    final bool localTemporary = ref
+    final playback = ref.read(playbackControllerProvider.notifier);
+    if (_loadingSource || _sourceFailed) return;
+    final localTemporary = ref
         .read(playbackControllerProvider)
         .temporarySpeedActive;
     if ((playback.currentPlaybackSpeed - event.speed).abs() > 0.01 ||
@@ -728,59 +917,251 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         temporary: event.temporarySpeedActive,
       );
     }
-    // Keep play/pause in lockstep.
-    if (event.isPlaying && !playback.isEnginePlaying) {
-      await playback.applyRemotePlay();
-    } else if (!event.isPlaying && playback.isEnginePlaying) {
-      await playback.applyRemotePause();
-    }
-    final Duration expected = _expectedPosition(event);
-    final Duration drift = (playback.currentEnginePosition - expected).abs();
-    if (drift > _maxDrift) {
-      await playback.applyRemoteSeek(expected);
+    if (!ref.mounted || _timeline != event) return;
+    if ((event.isPlaying && !state.waiting) != playback.isEnginePlaying) {
+      await _applyPlayPause(event);
     }
   }
 
+  void _tick() {
+    if (!state.isConnected) return;
+    final status = ref.read(playbackControllerProvider);
+    final playback = ref.read(playbackControllerProvider.notifier);
+    final engine = status.engine?.state.value;
+    final now = _clock.elapsed;
+    final pending =
+        _loadingSource ||
+        _sourceFailed ||
+        status.loading ||
+        status.error != null;
+    final stalled = _buffer.sample(
+      now,
+      engine,
+      pending: pending,
+      playing: playback.isEnginePlaying,
+      seeking: playback.partySeeking,
+    );
+    if (stalled != _lastReport) {
+      _lastReport = stalled;
+      if (state.isHost) {
+        _waitGroup.report('host', stalled);
+        _updateWait();
+      } else if (_supportsWaiting) {
+        _send(
+          WatchPartyEvent(
+            type: WatchPartyEventType.helloRequest,
+            buffering: stalled,
+            sourceRevision: _sourceRevision,
+          ),
+        );
+      }
+    }
+    if (stalled && !pending && status.engine is PausedBufferProbe) {
+      final probe = status.engine! as PausedBufferProbe;
+      unawaited(probe.refreshBufferedRanges());
+    }
+    // Resolution can take several seconds while the previous engine is
+    // still visible. Pause that engine too, even before the new URL arrives.
+    if (state.waiting && !status.loading && playback.isEnginePlaying) {
+      unawaited(playback.applyRemotePause());
+    }
+    final event = _timeline;
+    if (!state.isGuest || event == null) return;
+    if (pending ||
+        stalled ||
+        state.waiting ||
+        engine == null ||
+        !engine.isInitialized ||
+        !engine.isPlaying ||
+        engine.isBuffering ||
+        playback.partySeeking ||
+        status.temporarySpeedActive ||
+        !playback.isEnginePlaying ||
+        !event.isPlaying ||
+        now - _receivedAt > const Duration(seconds: 15)) {
+      playback.correctPartyDrift(1);
+      return;
+    }
+    if (_correcting) return;
+    switch (partyCorrection(_targetPosition - playback.currentEnginePosition)) {
+      case PartyCorrection.none:
+        playback.correctPartyDrift(1);
+      case PartyCorrection.faster:
+        playback.correctPartyDrift(1.05);
+      case PartyCorrection.slower:
+        playback.correctPartyDrift(.95);
+      case PartyCorrection.seek:
+        playback.correctPartyDrift(1);
+        if (_lastCorrection != null &&
+            now - _lastCorrection! < const Duration(seconds: 3)) {
+          return;
+        }
+        _lastCorrection = now;
+        _correcting = true;
+        unawaited(
+          playback
+              .applyRemoteSeek(_targetPosition)
+              .whenComplete(() => _correcting = false),
+        );
+    }
+  }
+
+  void continueWithoutWaiting() {
+    if (!state.isHost || !state.waiting) return;
+    _waitGroup.bypass();
+    _updateWait();
+  }
+
+  void _updateWait() {
+    if (!state.isHost ||
+        !state.isConnected ||
+        _waitGroup.waiting == state.waiting) {
+      return;
+    }
+    final playback = ref.read(playbackControllerProvider.notifier);
+    final waiting = _waitGroup.waiting;
+    state = state.copyWith(waiting: waiting);
+    if (waiting) {
+      _autoResume = playback.isEnginePlaying;
+      unawaited(playback.applyRemotePause());
+    } else if (_autoResume) {
+      _autoResume = false;
+      unawaited(playback.applyRemotePlay());
+    }
+    _sendPosition();
+  }
+
+  void _sendPosition() {
+    if (!state.isHost || !state.isConnected) return;
+    final playback = ref.read(playbackControllerProvider.notifier);
+    _send(
+      WatchPartyEvent(
+        type: WatchPartyEventType.positionSync,
+        position: playback.currentEnginePosition,
+        speed: playback.currentPlaybackSpeed,
+        isPlaying: !state.waiting && playback.isEnginePlaying,
+        sourceRevision: _sourceRevision,
+        waiting: state.waiting,
+        temporarySpeedActive: ref
+            .read(playbackControllerProvider)
+            .temporarySpeedActive,
+      ),
+    );
+  }
+
   Future<void> _applySource(WatchPartyEvent event) async {
-    final SourceDescriptor? descriptor = event.source;
-    final WatchPartyGuestResolver? resolver = _resolver;
-    if (descriptor == null || resolver == null) return;
-    final bool hasPendingGuestStreamRequest =
-        _pendingGuestStreamRequest != null;
-    final WatchPartySourceApplyPolicy policy = watchPartySourceApplyPolicy(
+    final source = event.source;
+    if (source == null || _resolver == null) return;
+    final previous = _hostSource;
+    _hostSource = source;
+    final scope = _preferences.scope(source);
+    if (_scope != scope) {
+      final token = ++_request;
+      _loadingSource = true;
+      _resolver?.cancel();
+      state = state.copyWith(
+        streams: const [],
+        clearError: true,
+        followHost: true,
+      );
+      PartyStreamChoice? choice;
+      try {
+        choice = await _preferences.read(scope);
+      } catch (_) {
+        // A browser may restrict persistent storage. The room still works.
+      }
+      if (!ref.mounted || token != _request) return;
+      _scope = scope;
+      _personal = choice;
+      state = state.copyWith(
+        personalStreamKey: choice?.key,
+        followHost: choice == null,
+      );
+    } else if (_pendingGuestStreamRequest == null &&
+        source.sameEpisodeAs(previous) &&
+        (_personal != null || source.sameStreamAs(previous))) {
+      // Repeated snapshots update time, never cancel a local choice or retry
+      // a failed source unprompted.
+      if (!_loadingSource && !_sourceFailed) await _applyPositionSync(event);
+      return;
+    }
+    final policy = watchPartySourceApplyPolicy(
       connectionMode: state.connectionMode,
-      descriptor: descriptor,
+      descriptor: _personal == null ? source : source.withStream(_personal!),
       lastAppliedSource: _lastAppliedSource,
       eventType: event.type,
-      hasPendingGuestStreamRequest: hasPendingGuestStreamRequest,
+      hasPendingGuestStreamRequest: _pendingGuestStreamRequest != null,
     );
-    if (!policy.shouldApply) return;
     _pendingGuestStreamRequest = null;
-    if (state.directPlayback != null) state = state.copyWith(clearError: true);
+    if (policy.shouldApply) {
+      await _resolveSelection(refresh: policy.forceReload);
+    }
+  }
+
+  Future<void> _resolveSelection({bool refresh = false}) async {
+    final resolver = _resolver;
+    final host = _hostSource;
+    final timeline = _timeline;
+    if (resolver == null || host == null || timeline == null) return;
+    final descriptor = _personal == null ? host : host.withStream(_personal!);
+    if (!refresh &&
+        resolver.isOpening &&
+        descriptor.sameStreamAs(resolver.openingSource)) {
+      return;
+    }
+    final token = ++_request;
+    _loadingSource = true;
+    _sourceFailed = false;
+    _lastCorrection = null;
+    final sameEpisode = descriptor.sameEpisodeAs(_lastAppliedSource);
+    state = state.copyWith(
+      clearError: true,
+      streams: sameEpisode ? state.streams : const [],
+    );
     try {
-      final bool applied = await resolver.apply(
+      final applied = await resolver.apply(
         descriptor,
-        position: _expectedPosition(event),
-        speed: event.speed,
-        temporarySpeedActive: event.temporarySpeedActive,
-        playing: event.isPlaying,
-        syncQuality: policy.syncInitialQuality,
-        forceReload: policy.forceReload,
+        position: _targetPosition,
+        speed: timeline.speed,
+        temporarySpeedActive: timeline.temporarySpeedActive,
+        playing: timeline.isPlaying && !state.waiting,
+        syncQuality: _lastAppliedSource == null,
+        forceReload: refresh,
       );
-      if (!applied || !ref.mounted || _resolver != resolver) return;
+      if (!applied || !ref.mounted || token != _request) return;
+      _loadingSource = false;
       _lastAppliedSource = descriptor;
-      state = state.copyWith(clearError: true);
-    } on Object catch (error) {
-      // Non-fatal: the party stays connected, the host keeps playing.
-      if (!ref.mounted || _resolver != resolver || !state.isConnected) return;
       state = state.copyWith(
+        clearError: true,
+        streams: resolver.choices.isEmpty && sameEpisode
+            ? state.streams
+            : resolver.choices,
+      );
+      final latest = _timeline;
+      if (latest != null && latest != timeline) {
+        await _applyPositionSync(latest);
+      }
+    } on Object catch (error) {
+      if (!ref.mounted || token != _request || !state.isConnected) return;
+      _sourceFailed = true;
+      // A missing dub can fail before a replacement engine is created.
+      // Stop the previous episode instead of playing it behind the error.
+      unawaited(
+        ref.read(playbackControllerProvider.notifier).applyRemotePause(),
+      );
+      state = state.copyWith(
+        streams: resolver.choices.isEmpty && sameEpisode
+            ? state.streams
+            : resolver.choices,
         directPlayback: error is WatchPartySourceUnavailable
             ? error.directPlayback
             : null,
         lastError: error is WatchPartySourceUnavailable
             ? error.message
-            : 'Could not load the host\'s source: $error',
+            : watchPartyPlaybackFailedError,
       );
+    } finally {
+      if (token == _request) _loadingSource = false;
     }
   }
 
@@ -804,9 +1185,11 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     );
     return WatchPartyEvent(
       type: WatchPartyEventType.stateSnapshot,
+      sourceRevision: _sourceRevision,
+      waiting: state.waiting,
       position: playback.currentEnginePosition,
       speed: playback.currentPlaybackSpeed,
-      isPlaying: playback.isEnginePlaying,
+      isPlaying: !state.waiting && playback.isEnginePlaying,
       temporarySpeedActive: ref
           .read(playbackControllerProvider)
           .temporarySpeedActive,
@@ -823,21 +1206,8 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         : _heartbeat;
     _heartbeatTimer = Timer.periodic(interval, (_) {
       if (!state.isHost || !state.isConnected) return;
-      final PlaybackController playback = ref.read(
-        playbackControllerProvider.notifier,
-      );
       if (ref.read(playbackControllerProvider).engine == null) return;
-      _send(
-        WatchPartyEvent(
-          type: WatchPartyEventType.positionSync,
-          position: playback.currentEnginePosition,
-          speed: playback.currentPlaybackSpeed,
-          isPlaying: playback.isEnginePlaying,
-          temporarySpeedActive: ref
-              .read(playbackControllerProvider)
-              .temporarySpeedActive,
-        ),
-      );
+      _sendPosition();
     });
   }
 
@@ -937,6 +1307,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   }
 
   void _fail(String message, {bool deleteRoom = false}) {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    _request++;
+    _resolver?.cancel();
     _pollTimer?.cancel();
     _pollTimer = null;
     _pairingTimeoutTimer?.cancel();
@@ -977,6 +1351,18 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     _signalingDone = false;
     _lastAppliedSource = null;
     _pendingGuestStreamRequest = null;
+    _request++;
+    _lastCorrection = null;
+    _hostSource = null;
+    _timeline = null;
+    _scope = null;
+    _personal = null;
+    _supportsWaiting = false;
+    _sourceRevision = 0;
+    _autoResume = _sourceFailed = _loadingSource = _retrying = false;
+    _lastReport = null;
+    _waitGroup.clear();
+    _buffer.reset();
   }
 
   Future<void> _disposePeerAfterFailure() async {
@@ -1002,6 +1388,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   }
 
   Future<void> _teardown() async {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    _request++;
+    _resolver?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _pollTimer = null;
@@ -1018,6 +1408,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     _connectionSub = null;
     _participantsSub = null;
 
+    if (!ref.mounted) {
+      await _transport?.disconnect();
+      return;
+    }
     // Release playback hooks.
     final PlaybackController playback = ref.read(
       playbackControllerProvider.notifier,

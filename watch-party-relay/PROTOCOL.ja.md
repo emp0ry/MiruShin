@@ -56,6 +56,11 @@
 
 中継サーバーは映像や音声のデータを転送しません。各クライアントが直接ストリームを取得して再生します。プロバイダーの認証情報、Cookie、OAuth トークン、ローカルファイル、トークンを含むストリーム URL はこのプロトコルの対象外です。
 
+任意の `source.streamKey` は、画質やURL、インストールIDに依存せず、エピソード内のサーバー名と音声を識別します。
+ホストはスナップショットで `sourceRevision` を送ります。ゲストは操作がロック中でも、同じ版に対する読み込み状態を
+`helloRequest` の `buffering` で報告できます。ホストは接続元のIDで集計し、`positionSync` と `stateSnapshot` の
+`waiting` で待機状態を伝えます。報告によって操作権限は付与されません。旧クライアントは報告なしで参加できます。
+
 ## エラー
 
 安定したエラーコードには、`room_not_found`、`room_full`、`authentication_failed`、`permission_denied`、`host_unavailable`、`invalid_message`、`rate_limited`、`protocol_mismatch`が含まれます。

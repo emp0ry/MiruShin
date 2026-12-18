@@ -1,3 +1,5 @@
+import geist from "../assets/Geist.woff2";
+import logo from "../assets/mirushin.png";
 import { readJsonObject } from './json-request';
 import { PROTOCOL, PROTOCOL_VERSION, SERVICE, randomToken, sha256 } from "./protocol";
 import { WatchPartyRoom } from "./room";
@@ -22,7 +24,7 @@ export default {
           { Allow: "GET" },
         );
       }
-      return inviteLandingPage(url);
+      return inviteLandingPage(url, request.headers.get("Accept-Language"));
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json({
@@ -117,7 +119,19 @@ function isJoinPath(pathname: string): boolean {
   return pathname === "/join" || pathname.endsWith("/join");
 }
 
-function inviteLandingPage(url: URL): Response {
+function inlineAsset(asset: ArrayBuffer) {
+  const bytes = new Uint8Array(asset);
+  let data = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    data += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(data);
+}
+
+const brand = inlineAsset(logo);
+const font = inlineAsset(geist);
+
+function inviteLandingPage(url: URL, languages: string | null): Response {
   if (url.search.length > 1024) {
     return json({ code: "invalid_invite", message: "Invalid invite." }, 400);
   }
@@ -146,23 +160,55 @@ function inviteLandingPage(url: URL): Response {
     "https://mirushin.emp0ry.com/app/#open=" + encodeURIComponent(appLink.toString()),
   );
 
+  const language = languages?.toLowerCase().split(/[-,;]/)[0];
+  const lang = language === "ru" || language === "ja" ? language : "en";
+  const t = (en: string, ru: string, ja: string) => ({ en, ru, ja })[lang];
+  const heading = t("Watch with Friends", "Смотреть с друзьями", "友達と一緒に視聴");
   const html = `<!doctype html>
-<html lang="en">
+<html lang="${lang}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Join a MiruShin watch party</title>
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#09090d">
+  <link rel="icon" href="data:image/png;base64,${brand}">
+  <title>${heading} · MiruShin</title>
   <style>
-    :root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0011;color:#f7efff;font:16px system-ui,sans-serif}.card{width:min(32rem,calc(100% - 3rem));padding:2rem;border:1px solid #493556;border-radius:1.25rem;background:#170d1e;text-align:center;box-shadow:0 1rem 3rem #0008}h1{margin:.25rem 0 .75rem;font-size:clamp(1.5rem,6vw,2.25rem)}p{color:#cabdd2;line-height:1.55}.button{display:inline-block;margin-top:1rem;padding:.85rem 1.25rem;border-radius:999px;background:#c985ff;color:#170d1e;font-weight:700;text-decoration:none}.note{font-size:.875rem}
+    @font-face{font-family:Geist;src:url(data:font/woff2;base64,${font}) format("woff2");font-weight:100 900;font-display:swap}
+    *{box-sizing:border-box}
+    :root{color-scheme:dark}
+    body{margin:0;background:#09090d;color:#f4f2f7;font:16px/1.5 Geist,system-ui,sans-serif;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:36px 22px}
+    main{width:min(100%,26rem);min-width:0;text-align:center}
+    .brand{display:inline-flex;align-items:center;gap:12px;font-size:21px;letter-spacing:-.045em;font-weight:650}
+    img{border-radius:10px}
+    h1{font-size:clamp(1.7rem,7vw,2.3rem);letter-spacing:-.045em;font-weight:600;line-height:1.15;margin:36px 0 10px;text-wrap:balance}
+    p{margin:0;color:#aaa6b5}
+    nav{display:grid;gap:12px;margin:30px 0 22px}
+    a{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:16px;padding:16px 20px;text-align:left;border:1px solid #c7bcda40;border-radius:5px;color:#f4f2f7;background:#111116;font-size:16px;font-weight:550;text-decoration:none}
+    svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
+    svg,span{color:#b7a0e5}
+    span{font:21px/1 system-ui}
+    a:hover,a:focus-visible{background:#1a1922;border-color:#b7a0e5}
+    a:focus-visible{outline:2px solid #b7a0e5;outline-offset:4px}
+    .note{border-top:1px solid #c7bcda25;padding-top:18px;font-size:14px;text-wrap:pretty}
   </style>
 </head>
 <body>
-  <main class="card">
-    <h1>Watch together in MiruShin</h1>
-    <p>Choose how to join the room.</p>
-    <a class="button" href="${safeAppLink}">Open in MiruShin</a>
-    <a class="button" href="${safeWebLink}" target="_blank" rel="noreferrer noopener">Open on the web</a>
-    <p class="note">Choosing the web version shares your guest invite with the MiruShin web app. Confirm the relay address before joining.</p>
+  <main>
+    <div class="brand"><img src="data:image/png;base64,${brand}" width="44" height="44" alt="">MiruShin</div>
+    <h1>${heading}</h1>
+    <p>${t("Choose how to join the room.", "Выберите, как присоединиться к комнате.", "ルームへの参加方法を選んでください。")}</p>
+    <nav>
+      <a href="${safeWebLink}" target="_blank" rel="noreferrer noopener">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M6 6.5h.1m3 0h.1"/></svg>
+        ${t("Open on the web", "Открыть в веб-версии", "ウェブ版で開く")}<span aria-hidden="true">↗</span>
+      </a>
+      <a href="${safeAppLink}" rel="noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m10 8 6 4-6 4z"/></svg>
+        ${t("Open in the app", "Открыть в приложении", "アプリで開く")}<span aria-hidden="true">→</span>
+      </a>
+    </nav>
+    <p class="note">${t("Opening the web version shares your guest invite with MiruShin Web. Check the relay address before joining.", "Веб-версия получит ваше гостевое приглашение. Проверьте адрес сервера перед входом.", "ウェブ版にはゲストの招待リンクが渡されます。参加前に中継サーバーのアドレスを確認してください。")}</p>
   </main>
 </body>
 </html>`;
@@ -178,7 +224,7 @@ function inviteLandingPage(url: URL): Response {
       "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
       "Cross-Origin-Resource-Policy": "same-origin",
       "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     },
   });
 }

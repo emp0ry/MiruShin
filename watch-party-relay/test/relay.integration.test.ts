@@ -130,7 +130,15 @@ describe("reference relay", () => {
       "default-src 'none'",
     );
     const body = await response.text();
-    expect(body).toContain("Open in MiruShin");
+    expect(body).toContain("Open in the app");
+    expect(body).toContain("Open on the web");
+    expect(body.indexOf("Open on the web")).toBeLessThan(body.indexOf("Open in the app"));
+    expect(body).toMatch(/data:font\/woff2;base64,d09GMg/);
+    expect(body).toMatch(/data:image\/png;base64,iVBOR/);
+    for (const [lang, label] of [["ru-RU", "Открыть в приложении"], ["ja", "アプリで開く"]] as const) {
+      const localized = await SELF.fetch(invite, { headers: { "Accept-Language": lang } });
+      expect(await localized.text()).toContain(label);
+    }
     expect(body).toContain("mirushin://watch-party/join?invite=");
     expect(body).toContain(
       encodeURIComponent(invite).replaceAll("%20", "+"),
@@ -286,6 +294,11 @@ describe("reference relay", () => {
     const room = await createRoom();
     const host = (await connect(room, "host", "permission-host-session")).peer;
     const guest = (await connect(room, "guest", "permission-guest-session")).peer;
+    guest.sendEvent(event("helloRequest", { buffering: true, sourceRevision: 3 }));
+    expect((await host.next("event")).data).toMatchObject({
+      senderParticipantId: expect.stringMatching(/^guest-/),
+      event: { type: "helloRequest", buffering: true, sourceRevision: 3 },
+    });
     guest.sendEvent(event("seek"));
     await expect(guest.next("error")).resolves.toMatchObject({
       data: { code: "permission_denied" },

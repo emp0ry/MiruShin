@@ -2,6 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "mirushin-watch-party-relay",
   "main": "src/index.ts",
+  "rules": [
+    { "type": "Data", "globs": ["**/*.woff2", "**/*.png"], "fallthrough": true }
+  ],
   "compatibility_date": "2025-08-01",
   "durable_objects": {
     "bindings": [

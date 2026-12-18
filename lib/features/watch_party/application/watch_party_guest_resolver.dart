@@ -19,6 +19,7 @@ import '../../downloads/domain/download_models.dart';
 import '../../player/application/playback_controller.dart';
 import '../../player/domain/player_models.dart';
 import '../../watch/domain/normalized_models.dart';
+import '../../watch/domain/stream_identity.dart';
 import '../domain/watch_party_models.dart';
 import 'watch_party_download_matcher.dart';
 import 'watch_party_source_descriptor.dart';
@@ -80,6 +81,33 @@ class WatchPartyGuestResolver {
   final WatchPartyResolutionGuard _guard = WatchPartyResolutionGuard();
 
   _GuestPlaybackTarget? _opening;
+  SourceDescriptor? get openingSource => _opening?.source;
+  bool get isOpening => _opening != null;
+
+  List<PartyStreamChoice> choices = const [];
+
+  void cancel() {
+    _guard.begin();
+    _opening = null;
+    choices = const [];
+  }
+
+  void updateTarget(
+    Duration position,
+    double speed,
+    bool temporary,
+    bool playing,
+  ) {
+    final active = _opening;
+    if (active == null) return;
+    _opening = (
+      source: active.source,
+      position: position,
+      speed: speed,
+      temporarySpeedActive: temporary,
+      playing: playing,
+    );
+  }
 
   Future<bool> apply(
     SourceDescriptor source, {
@@ -104,7 +132,7 @@ class WatchPartyGuestResolver {
     if (duplicate) return false;
 
     final generation = _guard.begin();
-    final _GuestPlaybackTarget target;
+    choices = const [];
     try {
       final ready = await _prepare(
         source,
@@ -114,11 +142,10 @@ class WatchPartyGuestResolver {
         forceReload: forceReload,
       );
       if (!ready || !_isCurrent(generation)) return false;
-      target = _opening!;
+      return await _align(generation);
     } finally {
       if (_isCurrent(generation)) _opening = null;
     }
-    return _align(target, generation);
   }
 
   Future<bool> _prepare(
@@ -173,6 +200,17 @@ class WatchPartyGuestResolver {
           currentSourceIsOffline: currentSourceIsOffline,
           hasPlayableDownload: localMatch != null,
         )) {
+      if (!currentSourceIsOffline && current != null) {
+        choices = _uniqueChoices([
+          for (final server in current.servers)
+            PartyStreamChoice(
+              streamIdentity(server.name, server.voiceoverId),
+              safeStreamLabel(server.name, server.voiceoverId),
+              serverId: server.id,
+              voiceoverId: server.voiceoverId,
+            ),
+        ]);
+      }
       return true;
     }
 
@@ -232,6 +270,8 @@ class WatchPartyGuestResolver {
       onlineItem = await _buildOnlinePlaybackItem(
         descriptor,
         addon: addon,
+        generation: generation,
+        refresh: forceReload,
         startPosition: position,
         initialQualityId: syncQuality ? descriptor.qualityId : null,
       );
@@ -280,6 +320,11 @@ class WatchPartyGuestResolver {
         !_isSameEpisode(item, descriptor)) {
       return false;
     }
+    if (state.error != null) return false;
+    if (descriptor.streamKey != null) {
+      return watchPartySourceDescriptorFor(state)?.streamKey ==
+          descriptor.streamKey;
+    }
     final bool offline = state.server?.id == 'offline';
     final String? serverId =
         _cleanId(item.externalIds[offlineOriginServerIdKey]) ??
@@ -315,6 +360,8 @@ class WatchPartyGuestResolver {
   Future<MediaPlaybackItem> _buildOnlinePlaybackItem(
     SourceDescriptor descriptor, {
     required SoraInstalledAddon addon,
+    required int generation,
+    required bool refresh,
     required Duration startPosition,
     required String? initialQualityId,
   }) async {
@@ -350,9 +397,8 @@ class WatchPartyGuestResolver {
       voiceover: descriptor.voiceoverId,
     );
     final provider = soraStreamBundleProvider(request);
-    // Both layers cache failures. Retry only the failed guest selection,
-    // keeping healthy bundles and unrelated playback intact.
-    if (_ref.exists(provider) && _ref.read(provider).hasError) {
+    // A cached success may contain expired links. Refresh only this request.
+    if (refresh || (_ref.exists(provider) && _ref.read(provider).hasError)) {
       invalidateSoraStreamCaches(_ref.invalidate, request);
     }
     NormalizedStreamBundle bundle;
@@ -368,11 +414,21 @@ class WatchPartyGuestResolver {
       );
     }
     final String? requestedServerId = _cleanId(descriptor.serverId);
-    if (requestedServerId != null) {
-      final NormalizedServer? selectedServer = _serverById(
-        bundle.availableServers,
-        requestedServerId,
-      );
+    if (_isCurrent(generation)) {
+      choices = _uniqueChoices([
+        for (final s in bundle.availableServers)
+          PartyStreamChoice(
+            serverIdentity(s),
+            safeStreamLabel(s.title, s.voiceoverId),
+            serverId: s.id,
+            voiceoverId: s.voiceoverId,
+          ),
+      ]);
+    }
+    if (descriptor.streamKey != null || requestedServerId != null) {
+      final selectedServer = descriptor.streamKey != null
+          ? exactStream(bundle, descriptor.streamKey!)
+          : _serverById(bundle.availableServers, requestedServerId!);
       if (selectedServer == null) {
         throw const WatchPartySourceUnavailable(
           watchPartySourceUnavailableError,
@@ -385,13 +441,24 @@ class WatchPartyGuestResolver {
       bundle,
       media,
       descriptor.seasonNumber,
-      startPosition: startPosition,
+      startPosition: _opening?.position ?? startPosition,
       startPolicy: PlaybackStartPolicy.explicitPosition,
       ignoreProgress: false,
       initialQualityId: initialQualityId,
       initialVoiceoverId: descriptor.voiceoverId,
       useBundleSelectedVoiceover: false,
     );
+  }
+
+  List<PartyStreamChoice> _uniqueChoices(List<PartyStreamChoice> choices) {
+    final seen = <String>{};
+    final ambiguous = {
+      for (final s in choices)
+        if (!seen.add(s.key)) s.key,
+    };
+    return choices
+        .where((s) => !ambiguous.contains(s.key))
+        .toList(growable: false);
   }
 
   NormalizedServer? _serverById(
@@ -437,7 +504,7 @@ class WatchPartyGuestResolver {
     return false;
   }
 
-  Future<bool> _align(_GuestPlaybackTarget target, int generation) async {
+  Future<bool> _align(int generation) async {
     final playback = _ref.read(playbackControllerProvider.notifier);
     for (int attempt = 0; attempt < 40; attempt++) {
       if (!_isCurrent(generation)) return false;
@@ -453,14 +520,18 @@ class WatchPartyGuestResolver {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
     if (!_isCurrent(generation)) return false;
-    await playback.applyRemoteSeek(target.position);
+    final target = _opening!;
+    if ((playback.currentEnginePosition - target.position).abs() >
+        const Duration(seconds: 3)) {
+      await playback.applyRemoteSeek(target.position);
+    }
     if (!_isCurrent(generation)) return false;
     await playback.applyRemoteSpeed(
       target.speed,
       temporary: target.temporarySpeedActive,
     );
     if (!_isCurrent(generation)) return false;
-    if (target.playing) {
+    if (_opening!.playing) {
       await playback.applyRemotePlay();
     } else {
       await playback.applyRemotePause();
@@ -468,7 +539,8 @@ class WatchPartyGuestResolver {
     return _isCurrent(generation);
   }
 
-  bool _isCurrent(int generation) => _guard.isCurrent(generation);
+  bool _isCurrent(int generation) =>
+      _ref.mounted && _guard.isCurrent(generation);
 }
 
 bool shouldReuseCurrentWatchPartySource({

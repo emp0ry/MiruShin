@@ -82,6 +82,9 @@ MediaPlaybackItem buildOfflinePlaybackItem({
         episode.videoFileName,
       ),
       'mirushin_offline_quality': episode.qualityLabel,
+      if (episode.streamPreference.serverTitle.trim().isNotEmpty)
+        offlineOriginServerTitleKey: episode.streamPreference.serverTitle
+            .trim(),
       if (episode.streamPreference.serverId.trim().isNotEmpty)
         offlineOriginServerIdKey: episode.streamPreference.serverId.trim(),
       if (episode.streamPreference.voiceoverId.trim().isNotEmpty)

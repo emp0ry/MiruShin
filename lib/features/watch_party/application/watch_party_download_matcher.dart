@@ -1,6 +1,7 @@
 import '../../downloads/domain/download_identity.dart';
 import '../../downloads/domain/download_models.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
+import '../../watch/domain/stream_identity.dart';
 import '../domain/watch_party_models.dart';
 
 class WatchPartyDownloadMatch {
@@ -30,6 +31,14 @@ WatchPartyDownloadMatch? selectWatchPartyDownload({
       continue;
     }
 
+    if (descriptor.streamKey case final key?) {
+      final pref = episode.streamPreference;
+      if (pref.serverTitle.isNotEmpty &&
+          streamIdentity(pref.serverTitle, pref.voiceoverId) == key) {
+        exact.add(episode);
+      }
+      continue;
+    }
     final bool precise = hasPreciseDownloadStreamIdentity(
       episode.streamPreference,
     );

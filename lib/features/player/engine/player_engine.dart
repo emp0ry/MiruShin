@@ -4,6 +4,12 @@ import 'package:flutter/widgets.dart';
 import '../domain/player_models.dart';
 import '../domain/video_segments.dart';
 
+/// Some browser backends only publish fresh buffered ranges when polled.
+/// A paused player has no playback timer to trigger that poll.
+abstract interface class PausedBufferProbe {
+  Future<void> refreshBufferedRanges();
+}
+
 enum PlayerEngineUiCommand {
   showControls,
   toggleFullscreen,

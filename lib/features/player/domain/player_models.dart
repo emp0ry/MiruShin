@@ -296,6 +296,7 @@ class MediaServer {
     this.addonDownload,
     this.portableSourceHint,
     this.qualities = const <StreamQuality>[],
+    this.voiceoverId,
     this.voiceovers = const <VoiceOverTrack>[],
     this.subtitles = const <SubtitleTrack>[],
   });
@@ -315,6 +316,7 @@ class MediaServer {
   // Opaque hint for ranking an eligible, installed addon. Not a stream locator.
   final String? portableSourceHint;
   final List<StreamQuality> qualities;
+  final String? voiceoverId;
   final List<VoiceOverTrack> voiceovers;
   final List<SubtitleTrack> subtitles;
 }
@@ -1039,6 +1041,7 @@ List<MediaServer> mediaServersFromBundle(NormalizedStreamBundle bundle) {
         return MediaServer(
           id: s.id,
           name: s.title,
+          voiceoverId: s.voiceoverId,
           sourceName: bundle.addonId,
           url: s.streamUrl,
           headers: s.headers.isNotEmpty ? s.headers : bundle.headers,

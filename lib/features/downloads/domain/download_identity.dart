@@ -4,6 +4,8 @@ import 'package:crypto/crypto.dart';
 
 import 'download_models.dart';
 
+const String offlineOriginServerTitleKey =
+    'mirushin_offline_origin_server_title';
 const String offlineOriginServerIdKey = 'mirushin_offline_origin_server_id';
 const String offlineOriginVoiceoverIdKey =
     'mirushin_offline_origin_voiceover_id';

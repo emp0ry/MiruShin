@@ -20,8 +20,10 @@ import '../../../shared/models/media_item.dart' show MediaType;
 import '../../addons/presentation/stream_ready_sheet.dart';
 import '../../downloads/application/downloads_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
+import '../../watch/domain/stream_identity.dart';
 import '../../watch_party/application/watch_party_controller.dart';
 import '../../watch_party/domain/watch_party_models.dart';
+import '../../watch_party/presentation/party_playback_controls.dart';
 import '../application/playback_controller.dart';
 import '../application/player_settings.dart';
 import '../application/skip_markers_provider.dart';
@@ -2238,6 +2240,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                           .dismissAutoNext();
                                       unawaited(_exitPlayer());
                                     },
+                                  ),
+                                if (state.error == null &&
+                                    ref.watch(watchPartyProvider).isConnected)
+                                  const Positioned(
+                                    left: 16,
+                                    right: 16,
+                                    top: 78,
+                                    child: SafeArea(
+                                      child: Center(
+                                        child: PartyWaitingBanner(
+                                          inPlayer: true,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 if (state.error != null)
                                   _PlayerErrorOverlay(
@@ -4554,8 +4570,10 @@ class _PlayerErrorOverlay extends ConsumerWidget {
     final PlaybackState state = ref.watch(playbackControllerProvider);
     final MediaPlaybackItem? item = state.item;
     final MediaServer? server = state.server;
+    final room = ref.watch(watchPartyProvider);
+    final guest = room.isConnected && room.isGuest;
     final bool canTryNextServer =
-        item != null && server != null && item.servers.length > 1;
+        !guest && item != null && server != null && item.servers.length > 1;
 
     return Stack(
       fit: StackFit.expand,
@@ -4609,34 +4627,76 @@ class _PlayerErrorOverlay extends ConsumerWidget {
                                 icon: const Icon(Icons.arrow_back_rounded),
                                 label: Text(context.t('Back')),
                               ),
-                              if (error.diagnostics case final String details)
+                              if (error.diagnostics
+                                  case final String diagnostics)
                                 TextButton(
                                   onPressed: () => showDialog<void>(
                                     context: context,
-                                    builder: (dialog) => AlertDialog(
-                                      title: Text(
-                                        dialog.t('Technical details'),
-                                      ),
-                                      scrollable: true,
-                                      content: SelectableText(details),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () => Clipboard.setData(
-                                            ClipboardData(text: details),
+                                    builder: (dialog) => Consumer(
+                                      builder: (context, listener, _) {
+                                        listener.listen(
+                                          playbackControllerProvider.select(
+                                            (s) => s.error,
                                           ),
-                                          child: Text(
-                                            dialog.t('Copy diagnostics'),
+                                          (_, next) {
+                                            if (!identical(next, error) &&
+                                                dialog.mounted) {
+                                              final route = ModalRoute.of(
+                                                dialog,
+                                              );
+                                              if (route != null &&
+                                                  route.isActive) {
+                                                Navigator.of(
+                                                  dialog,
+                                                ).removeRoute(route);
+                                              }
+                                            }
+                                          },
+                                        );
+                                        final details = [
+                                          if (room.isActive && server != null)
+                                            safeStreamLabel(
+                                              server.name,
+                                              server.voiceoverId ??
+                                                  state.voiceover?.id,
+                                            ),
+                                          diagnostics,
+                                        ].join('\n');
+                                        return AlertDialog(
+                                          title: Text(
+                                            dialog.t('Technical details'),
                                           ),
-                                        ),
-                                        TextButton(
-                                          onPressed: () =>
-                                              Navigator.pop(dialog),
-                                          child: Text(dialog.t('Back')),
-                                        ),
-                                      ],
+                                          scrollable: true,
+                                          content: SelectableText(details),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Clipboard.setData(
+                                                    ClipboardData(
+                                                      text: details,
+                                                    ),
+                                                  ),
+                                              child: Text(
+                                                dialog.t('Copy diagnostics'),
+                                              ),
+                                            ),
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(dialog),
+                                              child: Text(dialog.t('Back')),
+                                            ),
+                                          ],
+                                        );
+                                      },
                                     ),
                                   ),
                                   child: Text(context.t('Technical details')),
+                                ),
+                              if (guest)
+                                FilledButton.tonalIcon(
+                                  onPressed: () => showPartyStreams(context),
+                                  icon: const Icon(Icons.headphones_rounded),
+                                  label: Text(context.t('Choose Stream')),
                                 ),
                               if (canTryNextServer && server.addonMedia != null)
                                 OutlinedButton.icon(
@@ -4689,9 +4749,16 @@ class _PlayerErrorOverlay extends ConsumerWidget {
                               if (error.canRetry)
                                 FilledButton.icon(
                                   autofocus: true,
-                                  onPressed: ref
-                                      .read(playbackControllerProvider.notifier)
-                                      .retry,
+                                  onPressed: guest
+                                      ? ref
+                                            .read(watchPartyProvider.notifier)
+                                            .retryHostSource
+                                      : ref
+                                            .read(
+                                              playbackControllerProvider
+                                                  .notifier,
+                                            )
+                                            .retry,
                                   icon: const Icon(Icons.refresh_rounded),
                                   label: Text(context.t('Retry')),
                                 ),
@@ -4850,6 +4917,10 @@ class _MenuSectionHeader extends StatelessWidget {
 }
 
 Future<void> _showStreamsMenu(BuildContext context, WidgetRef ref) async {
+  final room = ref.read(watchPartyProvider);
+  if (room.isConnected && room.isGuest) {
+    return showPartyStreams(context);
+  }
   final NavigatorState navigator = Navigator.of(context);
   final PlaybackState state = ref.read(playbackControllerProvider);
   final List<MediaServer> servers =

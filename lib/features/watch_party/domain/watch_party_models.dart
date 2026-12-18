@@ -67,6 +67,20 @@ WatchPartyEventType _eventTypeFromName(String value) {
   return WatchPartyEventType.positionSync;
 }
 
+/// Local display labels and menu choices are never sent to the relay.
+class PartyStreamChoice {
+  const PartyStreamChoice(
+    this.key,
+    this.label, {
+    this.serverId,
+    this.voiceoverId,
+  });
+  final String key;
+  final String label;
+  final String? serverId;
+  final String? voiceoverId;
+}
+
 /// Everything a guest needs to re-resolve the same episode/source *locally*
 /// through its own addon. No stream URL is shared; the guest runs the
 /// resolver itself so tokenized/expiring URLs stay valid per client.
@@ -84,6 +98,7 @@ class SourceDescriptor {
     required this.soraEpisodeHref,
     required this.seasonNumber,
     required this.episodeNumber,
+    this.streamKey,
     this.serverId,
     this.voiceoverId,
     this.qualityId,
@@ -102,13 +117,19 @@ class SourceDescriptor {
   final String soraEpisodeHref;
   final int seasonNumber;
   final double episodeNumber;
+  final String? streamKey;
   final String? serverId;
   final String? voiceoverId;
   final String? qualityId;
   final int? episodeCount;
 
-  SourceDescriptor withAddonId(String id) {
-    if (id == soraAddonId) return this;
+  SourceDescriptor withAddonId(String id) => _copy(id);
+
+  SourceDescriptor withStream(PartyStreamChoice choice) =>
+      _copy(soraAddonId, choice);
+
+  SourceDescriptor _copy(String id, [PartyStreamChoice? choice]) {
+    if (id == soraAddonId && choice == null) return this;
     return SourceDescriptor(
       mediaId: mediaId,
       title: title,
@@ -122,8 +143,9 @@ class SourceDescriptor {
       soraEpisodeHref: soraEpisodeHref,
       seasonNumber: seasonNumber,
       episodeNumber: episodeNumber,
-      serverId: serverId,
-      voiceoverId: voiceoverId,
+      streamKey: choice?.key ?? streamKey,
+      serverId: choice == null ? serverId : choice.serverId,
+      voiceoverId: choice == null ? voiceoverId : choice.voiceoverId,
       qualityId: qualityId,
       episodeCount: episodeCount,
     );
@@ -156,18 +178,17 @@ class SourceDescriptor {
   }
 
   bool sameSelectionAs(SourceDescriptor? other) {
-    return sameEpisodeAs(other) &&
-        serverId == other?.serverId &&
-        voiceoverId == other?.voiceoverId &&
-        qualityId == other?.qualityId;
+    return sameStreamAs(other) && qualityId == other?.qualityId;
   }
 
   /// The shared stream choice. Quality is deliberately excluded because each
   /// watch-party device may change quality independently after the first sync.
   bool sameStreamAs(SourceDescriptor? other) {
-    return sameEpisodeAs(other) &&
-        serverId == other?.serverId &&
-        voiceoverId == other?.voiceoverId;
+    if (!sameEpisodeAs(other) || other == null) return false;
+    if (streamKey != null || other.streamKey != null) {
+      return streamKey == other.streamKey;
+    }
+    return serverId == other.serverId && voiceoverId == other.voiceoverId;
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -184,6 +205,7 @@ class SourceDescriptor {
     'soraEpisodeHref': soraEpisodeHref,
     'seasonNumber': seasonNumber,
     'episodeNumber': episodeNumber,
+    if (streamKey != null) 'streamKey': streamKey,
     if (serverId != null) 'serverId': serverId,
     if (voiceoverId != null) 'voiceoverId': voiceoverId,
     if (qualityId != null) 'qualityId': qualityId,
@@ -220,6 +242,7 @@ class SourceDescriptor {
       soraEpisodeHref: '${json['soraEpisodeHref'] ?? ''}',
       seasonNumber: (json['seasonNumber'] as num?)?.toInt() ?? 1,
       episodeNumber: (json['episodeNumber'] as num?)?.toDouble() ?? 1.0,
+      streamKey: json['streamKey'] as String?,
       serverId: json['serverId'] as String?,
       voiceoverId: json['voiceoverId'] as String?,
       qualityId: json['qualityId'] as String?,
@@ -305,6 +328,9 @@ class WatchPartyEvent {
     this.speed = 1.0,
     this.isPlaying = false,
     this.temporarySpeedActive = false,
+    this.sourceRevision,
+    this.buffering,
+    this.waiting,
     this.source,
     this.permissions,
   }) : sentAt = sentAt ?? DateTime.now().millisecondsSinceEpoch;
@@ -315,6 +341,10 @@ class WatchPartyEvent {
   final double speed;
   final bool isPlaying;
   final bool temporarySpeedActive;
+  // Optional v1 extension. Only helloRequest carries a guest's own readiness.
+  final int? sourceRevision;
+  final bool? buffering;
+  final bool? waiting;
   final SourceDescriptor? source;
   final WatchPartyPermissions? permissions;
 
@@ -336,6 +366,9 @@ class WatchPartyEvent {
     'speed': speed,
     'isPlaying': isPlaying,
     'temporarySpeedActive': temporarySpeedActive,
+    if (sourceRevision != null) 'sourceRevision': sourceRevision,
+    if (buffering != null) 'buffering': buffering,
+    if (waiting != null) 'waiting': waiting,
     if (source != null) 'source': source!.toJson(),
     if (permissions != null) 'permissions': permissions!.toJson(),
   };
@@ -352,6 +385,11 @@ class WatchPartyEvent {
       speed: (json['speed'] as num?)?.toDouble() ?? 1.0,
       isPlaying: json['isPlaying'] == true,
       temporarySpeedActive: json['temporarySpeedActive'] == true,
+      sourceRevision: json['sourceRevision'] is int
+          ? json['sourceRevision'] as int
+          : null,
+      buffering: json['buffering'] is bool ? json['buffering'] as bool : null,
+      waiting: json['waiting'] is bool ? json['waiting'] as bool : null,
       source: rawSource is Map<String, dynamic>
           ? SourceDescriptor.fromJson(rawSource)
           : null,
@@ -390,6 +428,9 @@ class WatchPartyRoomState {
     this.inviteUrl,
     this.participants = const <WatchPartyParticipant>[],
     this.hostConnected = true,
+    this.waiting = false,
+    this.personalStreamKey,
+    this.streams = const [],
   });
 
   final String? roomCode;
@@ -404,6 +445,9 @@ class WatchPartyRoomState {
   final String? inviteUrl;
   final List<WatchPartyParticipant> participants;
   final bool hostConnected;
+  final bool waiting;
+  final String? personalStreamKey;
+  final List<PartyStreamChoice> streams;
 
   bool get isActive =>
       role != null && status != WatchPartyConnectionStatus.idle;
@@ -424,6 +468,10 @@ class WatchPartyRoomState {
     String? inviteUrl,
     List<WatchPartyParticipant>? participants,
     bool? hostConnected,
+    bool? waiting,
+    String? personalStreamKey,
+    bool followHost = false,
+    List<PartyStreamChoice>? streams,
     bool clearError = false,
     bool clearRoomCode = false,
   }) {
@@ -446,6 +494,11 @@ class WatchPartyRoomState {
       inviteUrl: inviteUrl ?? this.inviteUrl,
       participants: participants ?? this.participants,
       hostConnected: hostConnected ?? this.hostConnected,
+      waiting: waiting ?? this.waiting,
+      personalStreamKey: followHost
+          ? null
+          : personalStreamKey ?? this.personalStreamKey,
+      streams: streams ?? this.streams,
     );
   }
 

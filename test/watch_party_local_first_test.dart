@@ -5,6 +5,7 @@ import 'package:mirushin/features/downloads/domain/download_identity.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
+import 'package:mirushin/features/watch/domain/stream_identity.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_download_matcher.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_guest_resolver.dart';
@@ -163,6 +164,45 @@ void main() {
   });
 
   group('watch-party local match', () {
+    test(
+      'keyed selection rejects the wrong number and unknown legacy audio',
+      () {
+        final guest = _descriptor().withStream(
+          PartyStreamChoice(
+            streamIdentity('SHIZA Project (CVH)', null),
+            '',
+            serverId: 'server_0',
+          ),
+        );
+        final wrong = _download(
+          id: 'sub',
+          preference: const DownloadStreamPreference(
+            serverTitle: 'SubVost (CVH)',
+            serverId: 'server_0',
+          ),
+        );
+        final correct = _download(
+          id: 'dub',
+          preference: const DownloadStreamPreference(
+            serverTitle: 'SHIZA Project (CVH)',
+            serverId: 'server_1',
+          ),
+        );
+        final legacy = _download(
+          id: 'legacy',
+          preference: DownloadStreamPreference.empty,
+        );
+        WatchPartyDownloadMatch? match(List<DownloadedEpisode> items) =>
+            selectWatchPartyDownload(
+              descriptor: guest,
+              downloads: items,
+              isPlayable: (_) => true,
+            );
+        expect(match([wrong, legacy]), isNull);
+        expect(match([legacy, wrong, correct])?.episode.id, 'dub');
+      },
+    );
+
     test('prefers exact stream and ignores quality', () {
       final DownloadedEpisode exact720 = _download(
         id: 'exact-720',

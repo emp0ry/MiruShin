@@ -1040,6 +1040,27 @@ void main() {
       expect(sink.pauseCalls, 0);
     });
 
+    test(
+      'party drift is transient, respects nominal speed and clears on leave',
+      () async {
+        final c = container();
+        final controller = c.read(playbackControllerProvider.notifier);
+        final engine = _FakePlayerEngine(
+          const PlayerEngineState(isInitialized: true, playbackSpeed: 1.5),
+        );
+        controller
+          ..debugSetPlaybackState(PlaybackState(engine: engine))
+          ..setPlaybackSyncSink(_FakePlaybackSyncSink())
+          ..correctPartyDrift(1.05);
+        expect(engine.lastSetSpeed, closeTo(1.575, .0001));
+        expect(controller.currentPlaybackSpeed, 1.5);
+        controller.correctPartyDrift(.95);
+        expect(engine.lastSetSpeed, closeTo(1.425, .0001));
+        controller.setPlaybackSyncSink(null);
+        expect(engine.lastSetSpeed, 1.5);
+      },
+    );
+
     test('guest stream changes require the host permission', () async {
       final ProviderContainer c = container();
       final PlaybackController controller = c.read(

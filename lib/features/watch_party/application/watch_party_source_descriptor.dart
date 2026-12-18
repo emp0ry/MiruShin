@@ -8,6 +8,7 @@ import '../../addons/domain/sora_models.dart';
 import '../../downloads/domain/download_identity.dart';
 import '../../player/application/playback_controller.dart';
 import '../../player/domain/player_models.dart';
+import '../../watch/domain/stream_identity.dart';
 import '../domain/watch_party_models.dart';
 
 // The same manifest can be installed from the catalog, a mirror or a file.
@@ -62,7 +63,12 @@ SourceDescriptor? watchPartySourceDescriptorFor(
       (offline ? null : _nonEmpty(playback.server?.id));
   final String? voiceoverId =
       _nonEmpty(item.externalIds[offlineOriginVoiceoverIdKey]) ??
-      (offline ? null : _nonEmpty(playback.voiceover?.id));
+      (offline
+          ? null
+          : _nonEmpty(playback.server?.voiceoverId ?? playback.voiceover?.id));
+  final serverTitle = offline
+      ? item.externalIds[offlineOriginServerTitleKey]
+      : playback.server?.name;
   final String? qualityId =
       _nonEmpty(item.externalIds[offlineOriginQualityIdKey]) ??
       (offline ? null : _nonEmpty(playback.quality?.id));
@@ -91,6 +97,9 @@ SourceDescriptor? watchPartySourceDescriptorFor(
     soraEpisodeHref: href,
     seasonNumber: item.seasonNumber,
     episodeNumber: item.episodeNumber,
+    streamKey: serverTitle == null
+        ? null
+        : streamIdentity(serverTitle, voiceoverId),
     serverId: serverId,
     voiceoverId: voiceoverId,
     qualityId: qualityId,

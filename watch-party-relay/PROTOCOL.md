@@ -71,6 +71,15 @@ Raw video/audio bytes are never relayed. Clients resolve and stream content
 directly. Provider credentials, cookies, OAuth tokens, local files, and raw
 tokenized stream URLs are outside this protocol.
 
+Optional v1 fields support clients with differently ordered sources.
+`source.streamKey` identifies a normalized server title and voiceover within
+an episode. It excludes quality, URLs and installation IDs. A host advertises
+`sourceRevision` in snapshots. Guests report `buffering` for that revision on
+`helloRequest`, including when controls are locked. Only the host tracks
+these reports by transport sender ID and publishes `waiting` on
+`positionSync` and `stateSnapshot`. A report grants no playback permissions.
+Legacy clients can connect without reporting readiness.
+
 ## Errors
 
 Stable error codes include `room_not_found`, `room_full`,

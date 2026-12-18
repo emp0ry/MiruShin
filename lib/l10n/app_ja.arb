@@ -1,4 +1,9 @@
 {
+  "Follow host": "ホストに合わせる",
+  "For everyone": "全員に適用",
+  "Only for me": "自分だけ",
+  "Waiting for a participant to load…": "参加者の読み込みを待っています…",
+  "Continue without waiting": "待たずに続ける",
   "AMOLED": "AMOLED",
   "Alignment": "配置",
   "Automatic scrolling": "自動スクロール",

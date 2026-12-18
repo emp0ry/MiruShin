@@ -14,6 +14,7 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../../watch/presentation/direct_playback_dialog.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
+import 'party_playback_controls.dart';
 import 'watch_party_permission_controls.dart';
 import 'watch_party_status_text.dart';
 
@@ -194,6 +195,15 @@ class _ActivePartyCardState extends ConsumerState<_ActivePartyCard> {
         ],
         const SizedBox(height: 12),
         WatchPartyStatusText(party: party),
+        const PartyWaitingBanner(),
+        if (party.isGuest &&
+            party.isConnected &&
+            (party.streams.isNotEmpty || party.personalStreamKey != null))
+          TextButton.icon(
+            onPressed: () => showPartyStreams(context),
+            icon: const Icon(Icons.headphones_rounded),
+            label: Text(context.t('Streams')),
+          ),
         if (party.isGuest &&
             party.isConnected &&
             party.lastError?.trim().isNotEmpty == true) ...<Widget>[

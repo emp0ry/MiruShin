@@ -14,8 +14,12 @@ import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/player/engine/player_engine.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
+import 'package:mirushin/features/watch/domain/stream_identity.dart';
+import 'package:mirushin/features/watch_party/application/party_stream_preferences.dart';
+import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_guest_resolver.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_source_descriptor.dart';
+import 'package:mirushin/features/watch_party/data/watch_party_transport.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -71,9 +75,22 @@ class _Downloads extends DownloadController {
   Future<void> ensureLoaded() async {}
 }
 
-class _Engine extends Fake implements PlayerEngine {
+class _Engine extends Fake implements PlayerEngine, PausedBufferProbe {
+  int probes = 0;
   @override
-  final state = ValueNotifier(const PlayerEngineState(isInitialized: true));
+  Future<void> refreshBufferedRanges() async {
+    probes++;
+    state.value = state.value.copyWith(
+      buffered: const [
+        PlayerBufferedRange(start: Duration.zero, end: Duration(seconds: 60)),
+      ],
+    );
+  }
+
+  @override
+  final ValueNotifier<PlayerEngineState> state = ValueNotifier(
+    const PlayerEngineState(isInitialized: true),
+  );
 }
 
 NormalizedStreamBundle _guestBundle(SoraStreamRequest request) {
@@ -107,7 +124,7 @@ class _Playback extends PlaybackController {
     await openGate?.future;
     state = PlaybackState(
       item: item,
-      server: item.servers.single,
+      server: item.servers.first,
       engine: _Engine(),
     );
   }
@@ -117,7 +134,14 @@ class _Playback extends PlaybackController {
   @override
   Future<void> applyRemoteSpeed(double speed, {bool temporary = false}) async {}
   @override
-  Future<void> applyRemotePlay() async {}
+  Future<void> applyRemotePlay() async {
+    state = state.copyWith(desiredPlaying: true);
+  }
+
+  @override
+  Future<void> applyRemotePause() async {
+    state = state.copyWith(desiredPlaying: false);
+  }
 }
 
 class _OldItem extends Fake implements MediaPlaybackItem {
@@ -127,8 +151,273 @@ class _OldItem extends Fake implements MediaPlaybackItem {
   Map<String, String> get externalIds => const {};
 }
 
+class _Transport implements WatchPartyTransport {
+  final incoming = StreamController<WatchPartyIncomingMessage>.broadcast(
+    sync: true,
+  );
+  final members = StreamController<List<WatchPartyParticipant>>.broadcast(
+    sync: true,
+  );
+  final sent = <WatchPartyEvent>[];
+  @override
+  Stream<WatchPartyIncomingMessage> get messages => incoming.stream;
+  @override
+  Stream<WatchPartyTransportUpdate> get updates => const Stream.empty();
+  @override
+  Stream<List<WatchPartyParticipant>> get participants => members.stream;
+  @override
+  bool get isConnected => true;
+  @override
+  Future<void> send(
+    WatchPartyEvent event, {
+    String? targetParticipantId,
+  }) async => sent.add(event);
+  @override
+  Future<void> disconnect({bool closeRoom = false}) async {
+    await incoming.close();
+    await members.close();
+  }
+
+  @override
+  Future<void> resume() async {}
+  void receive(WatchPartyEvent event, [String? id]) => incoming.add(
+    WatchPartyIncomingMessage(
+      WatchPartyEvent.fromJson(event.toJson()),
+      senderParticipantId: id,
+    ),
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'two guests block playback until ready, disconnected, or bypassed',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final player = _Playback();
+      final container = ProviderContainer.test(
+        overrides: [playbackControllerProvider.overrideWith(() => player)],
+      );
+      final room = container.read(watchPartyProvider.notifier);
+      final line = _Transport();
+      room.debugConnect(line, WatchPartyRole.host);
+      await player.applyRemotePlay();
+      void report(String id, bool stalled, [int revision = 0]) => line.receive(
+        WatchPartyEvent(
+          type: WatchPartyEventType.helloRequest,
+          buffering: stalled,
+          sourceRevision: revision,
+        ),
+        id,
+      );
+      report('first', true, 99);
+      expect(container.read(watchPartyProvider).waiting, isFalse);
+      report('first', true);
+      report('second', true);
+      expect(
+        container.read(playbackControllerProvider).desiredPlaying,
+        isFalse,
+      );
+      report('first', false);
+      expect(line.sent.last.waiting, isTrue);
+      line.members.add([]);
+      expect(line.sent.last.waiting, isFalse);
+      expect(container.read(playbackControllerProvider).desiredPlaying, isTrue);
+      report('first', true);
+      room.continueWithoutWaiting();
+      report('first', true);
+      expect(container.read(watchPartyProvider).waiting, isFalse);
+      report('first', false);
+      await player.applyRemotePause();
+      report('first', true);
+      report('first', false);
+      expect(
+        container.read(playbackControllerProvider).desiredPlaying,
+        isFalse,
+      );
+      await room.leave();
+    },
+  );
+
+  for (final mode in WatchPartyConnectionMode.values) {
+    test(
+      '$mode keeps personal audio across snapshots, retry and episodes',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'legacyAddons.enabled.v1': true,
+          'legacyAddons.acknowledgedIds.v1': [_current],
+        });
+        final store = _Store()..registry.complete([_addon(_current)]);
+        final player = _Playback();
+        var names = ['SubVost', 'SHIZA Project', 'AniLibria'];
+        var requests = 0;
+        Completer<void>? delayedResponse;
+        final container = ProviderContainer.test(
+          overrides: [
+            soraAddonStoreProvider.overrideWithValue(store),
+            downloadsProvider.overrideWith(_Downloads.new),
+            playbackControllerProvider.overrideWith(() => player),
+            soraStreamBundleProvider.overrideWith((ref, request) async {
+              requests++;
+              if (delayedResponse != null) await delayedResponse.future;
+              final servers = [
+                for (final (index, name) in names.indexed)
+                  NormalizedServer(
+                    id: 'server_$index',
+                    title: '$name (CVH)',
+                    streamUrl: 'https://local.example.org/$index.mp4',
+                  ),
+              ];
+              return NormalizedStreamBundle(
+                addonId: request.addonId,
+                episode: request.episode,
+                selectedServer: servers.first,
+                availableServers: servers,
+              );
+            }),
+          ],
+        );
+        final controller = container.read(watchPartyProvider.notifier);
+        final line = _Transport();
+        controller.debugConnect(line, WatchPartyRole.guest, mode: mode);
+        WatchPartyRoomState room() => container.read(watchPartyProvider);
+        String? playing() =>
+            container.read(playbackControllerProvider).server?.name;
+        Future<void> flush() async {
+          for (var i = 0; i < 12; i++) {
+            await Future<void>.delayed(Duration.zero);
+          }
+        }
+
+        Future<void> host(String title, int revision, {int episode = 1}) async {
+          final source = SourceDescriptor.fromJson({
+            ..._host.toJson(),
+            'streamKey': streamIdentity('$title (CVH)', null),
+            'episodeNumber': episode,
+            'soraEpisodeHref': '/episode/$episode',
+          });
+          line.receive(
+            WatchPartyEvent(
+              type: WatchPartyEventType.stateSnapshot,
+              source: source,
+              sourceRevision: revision,
+              waiting: false,
+              isPlaying: true,
+            ),
+          );
+          await flush();
+        }
+
+        await host('SHIZA Project', 1);
+        expect(playing(), 'SHIZA Project (CVH)');
+        expect(room().streams, hasLength(3));
+        await controller.selectStream(room().streams.first);
+        expect(playing(), 'SubVost (CVH)');
+        expect(
+          line.sent.where(
+            (e) => e.type == WatchPartyEventType.streamChangeRequested,
+          ),
+          isEmpty,
+        );
+        await host('AniLibria', 2);
+        expect(playing(), 'SubVost (CVH)');
+        final before = requests;
+        names = names.reversed.toList();
+        final relay = mode == WatchPartyConnectionMode.selfHostedRelay;
+        if (relay) delayedResponse = Completer<void>();
+        controller.retryHostSource();
+        if (relay) {
+          Future<void> until(bool Function() condition) async {
+            for (var i = 0; i < 100 && !condition(); i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+            }
+            expect(condition(), isTrue);
+          }
+
+          await until(() => line.sent.last.buffering == true);
+          line.receive(
+            WatchPartyEvent(
+              type: WatchPartyEventType.positionSync,
+              waiting: true,
+              sourceRevision: 2,
+              position: const Duration(seconds: 5),
+            ),
+          );
+          // The old player must also stop while the extractor is pending.
+          await until(
+            () => !container.read(playbackControllerProvider).desiredPlaying,
+          );
+          delayedResponse!.complete();
+          await until(() => line.sent.last.buffering == false);
+          final paused = container.read(playbackControllerProvider);
+          expect(paused.desiredPlaying, isFalse);
+          expect((paused.engine! as _Engine).probes, greaterThan(0));
+          expect(paused.item!.startPosition, const Duration(seconds: 5));
+          line.receive(
+            WatchPartyEvent(
+              type: WatchPartyEventType.positionSync,
+              waiting: false,
+              isPlaying: true,
+              sourceRevision: 2,
+              position: const Duration(seconds: 5),
+            ),
+          );
+          await until(
+            () => container.read(playbackControllerProvider).desiredPlaying,
+          );
+          delayedResponse = null;
+        }
+        await flush();
+        expect(requests, before + 1);
+        expect(playing(), 'SubVost (CVH)');
+        await host('AniLibria', 3, episode: 2);
+        expect(playing(), 'SubVost (CVH)');
+        final prefs = PartyStreamPreferences();
+        expect(
+          (await prefs.read(prefs.scope(_host)))?.key,
+          room().personalStreamKey,
+        );
+        await controller.selectStream(null);
+        expect(playing(), 'AniLibria (CVH)');
+        expect(await prefs.read(prefs.scope(_host)), isNull);
+        await host('SHIZA Project', 1);
+        expect(playing(), 'AniLibria (CVH)');
+        await host('Missing', 4, episode: 3);
+        expect(room().lastError, watchPartySourceUnavailableError);
+        expect(room().streams, isNotEmpty);
+        await controller.selectStream(room().streams.last);
+        expect(room().lastError, isNull);
+        expect(playing(), 'SubVost (CVH)');
+        await controller.selectStream(room().streams.first, everyone: true);
+        expect(
+          line.sent.where(
+            (e) => e.type == WatchPartyEventType.streamChangeRequested,
+          ),
+          isEmpty,
+        );
+        line.receive(
+          WatchPartyEvent(
+            type: WatchPartyEventType.permissionsChanged,
+            permissions: const WatchPartyPermissions(canChangeStream: true),
+          ),
+        );
+        await controller.selectStream(room().streams.first, everyone: true);
+        final request = line.sent.last;
+        expect(request.type, WatchPartyEventType.streamChangeRequested);
+        expect(
+          request.source?.streamKey,
+          streamIdentity('AniLibria (CVH)', null),
+        );
+        expect(request.source?.soraAddonId, _legacy);
+        expect(playing(), 'SubVost (CVH)');
+        await host('AniLibria', 5, episode: 3);
+        expect(playing(), 'AniLibria (CVH)');
+        expect(room().personalStreamKey, isNull);
+        await controller.leave();
+      },
+    );
+  }
+
   test(
     'matches the same manifest across old and new browser IDs in both directions',
     () {

@@ -6,7 +6,7 @@ import '../domain/player_models.dart';
 import 'player_engine.dart';
 import 'web_hls_session.dart';
 
-class VideoPlayerEngine extends PlayerEngine {
+class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   VideoPlayerEngine({double? initialAspectRatio})
     : _initialAspectRatio = initialAspectRatio,
       _state = ValueNotifier<PlayerEngineState>(
@@ -132,6 +132,24 @@ class VideoPlayerEngine extends PlayerEngine {
     if (controller == null) return;
     await controller.play();
     _syncState();
+  }
+
+  @override
+  Future<void> refreshBufferedRanges() async {
+    final controller = _controller;
+    if (_disposed ||
+        controller == null ||
+        !controller.value.isInitialized ||
+        controller.value.isPlaying) {
+      return;
+    }
+    // video_player_web emits a bufferingUpdate on getPosition, including
+    // while paused. HLS publishes its own progress events.
+    try {
+      await controller.position;
+    } on Object {
+      // The engine can be replaced while the asynchronous read completes.
+    }
   }
 
   @override
