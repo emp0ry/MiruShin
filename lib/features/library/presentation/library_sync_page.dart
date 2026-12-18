@@ -38,6 +38,17 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
   Widget build(BuildContext context) {
     if (widget.accountReview) {
       final previews = ref.watch(pendingProviderAccountPreviewsProvider);
+      final multipleTrackers = ref.watch(
+        settingsProvider.select(
+          (s) =>
+              [
+                s.hasAniListSession,
+                s.hasMalSession,
+                s.hasShikimoriSession,
+              ].where((connected) => connected).length >
+              1,
+        ),
+      );
       return AdaptivePage(
         child: ListView(
           children: [
@@ -56,7 +67,13 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
             ...previews.when(
               data: (values) => values.isEmpty
                   ? [Text(context.t('No pending tracker imports'))]
-                  : values.map(_accountPreviewCard).toList(),
+                  : [
+                      for (final preview in values)
+                        _accountPreviewCard(
+                          preview,
+                          multipleTrackers: multipleTrackers,
+                        ),
+                    ],
               loading: () => [const LinearProgressIndicator()],
               error: (_, _) => [_errorCard()],
             ),
@@ -207,7 +224,14 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               }
               return filtered.map(_activityCard).toList(growable: false);
             },
-            loading: () => const <Widget>[CircularProgressIndicator()],
+            loading: () => const <Widget>[
+              Center(
+                child: SizedBox.square(
+                  dimension: 36,
+                  child: CircularProgressIndicator(strokeWidth: 3),
+                ),
+              ),
+            ],
             error: (Object error, StackTrace stack) => <Widget>[_errorCard()],
           ),
           const SizedBox(height: AppSpacing.xl),
@@ -216,7 +240,10 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
     );
   }
 
-  Widget _accountPreviewCard(ProviderAccountPreview preview) {
+  Widget _accountPreviewCard(
+    ProviderAccountPreview preview, {
+    required bool multipleTrackers,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
       child: GlassCard(
@@ -239,10 +266,18 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                '${preview.provider.toUpperCase()} · ${preview.entryCount} '
+                '${_targetLabel(preview.provider)} · ${preview.entryCount} '
                 '${context.t('remote entries')} · ${preview.localEntryCount} '
                 '${context.t('local entries')}',
               ),
+              if (multipleTrackers && preview.localEntryCount == 0) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  context.t(
+                    'Several trackers are connected. Importing this list may update your other trackers, even if your local library is empty.',
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpacing.sm),
               TextButton.icon(
                 onPressed: () => _showAccountPreview(preview),

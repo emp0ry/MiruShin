@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +21,7 @@ import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/addons/data/addon_transport.dart';
 import 'package:mirushin/features/addons/data/sora_addon_store.dart';
 import 'package:mirushin/features/addons/presentation/addons_page.dart';
+import 'package:mirushin/features/addons/presentation/legacy_warning.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/addons/protocol/addon_urls.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -47,6 +49,42 @@ void main() {
       await loader.load();
     }
   });
+
+  for (final (language, title, phrase, done) in [
+    ('ru', 'Безопасность аддонов Legacy Sora', 'сетевые запросы', 'Готово'),
+    ('ja', 'Legacy Sora のセキュリティ警告', '外部との通信', '完了'),
+  ]) {
+    testWidgets('Legacy Sora warning uses the $language translation', (
+      tester,
+    ) async {
+      final locale = Locale(language);
+      final labels = await tester.runAsync(() => AppLocalizations.load(locale));
+      expect(labels!.t('Done'), done);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: locale,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: const Scaffold(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final result = confirmLegacyAddon(
+        tester.element(find.byType(Scaffold)),
+        action: 'Enable Legacy Engine',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsOneWidget);
+      expect(find.textContaining(phrase), findsOneWidget);
+      expect(find.text(labels.t('Enable Legacy Engine')), findsOneWidget);
+      await tester.tap(find.text(labels.t('Cancel')));
+      await tester.pumpAndSettle();
+      expect(await result, isFalse);
+    });
+  }
 
   testWidgets('install a configured addon and review Legacy Engine in addon settings', (
     WidgetTester tester,
@@ -196,7 +234,7 @@ void main() {
     await tester.ensureVisible(legacy);
     await tester.tap(legacy);
     await tester.pumpAndSettle();
-    expect(find.text('Legacy Addon — Security Warning'), findsOneWidget);
+    expect(find.text('Legacy Sora security warning'), findsOneWidget);
     expect(container.read(legacyAddonAccessProvider).value?.enabled, isFalse);
     await tester.tap(find.widgetWithText(FilledButton, 'Enable Legacy Engine'));
     await tester.pumpAndSettle();

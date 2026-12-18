@@ -18,6 +18,17 @@ class _Settings extends SettingsController {
   SettingsState build() => const SettingsState();
 }
 
+class _ConnectedTrackers extends SettingsController {
+  @override
+  SettingsState build() => SettingsState(
+    anilistViewerId: 1,
+    anilistAccessToken: 'test',
+    anilistExpiresAt: DateTime.now().add(const Duration(days: 1)),
+    malViewerId: 2,
+    malAccessToken: 'test',
+  );
+}
+
 class _Repository extends CanonicalLibraryRepository {
   _Repository(super.database);
   final choices = <String>[];
@@ -52,6 +63,70 @@ class _StalledSync extends TrackerSyncCoordinator {
 }
 
 void main() {
+  testWidgets('Library Log keeps the loading indicator square and centered', (
+    tester,
+  ) async {
+    await tester.runAsync(() => AppLocalizations.load(const Locale('en')));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(_Settings.new),
+          libraryActivityProvider.overrideWith((ref) => const Stream.empty()),
+          libraryConflictsProvider.overrideWith((ref) => Stream.value([])),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: [AppLocalizations.delegate],
+          home: Scaffold(body: LibrarySyncPage()),
+        ),
+      ),
+    );
+    await tester.pump();
+    final indicator = find.byType(CircularProgressIndicator);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final width in [390.0, 1050.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 700));
+      await tester.pump();
+      final size = tester.getSize(indicator);
+      expect(size.width, size.height);
+      expect(tester.getCenter(indicator).dx, closeTo(width / 2, 0.1));
+    }
+  });
+
+  testWidgets('review explains a possible update to the other tracker', (
+    tester,
+  ) async {
+    await tester.runAsync(() => AppLocalizations.load(const Locale('en')));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(_ConnectedTrackers.new),
+          pendingProviderAccountPreviewsProvider.overrideWith(
+            (ref) async => [
+              ProviderAccountPreview(
+                provider: 'anilist',
+                accountId: '1',
+                entryCount: 365,
+                localEntryCount: 0,
+                createdAt: DateTime.utc(2026),
+              ),
+            ],
+          ),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: [AppLocalizations.delegate],
+          home: Scaffold(body: LibrarySyncPage(accountReview: true)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('AniList · 365'), findsOneWidget);
+    expect(
+      find.textContaining('may update your other trackers'),
+      findsOneWidget,
+    );
+    expect(find.text('Accept and merge'), findsOneWidget);
+  });
+
   testWidgets(
     'conflict choices never wait for another card or a stalled sync',
     (tester) async {

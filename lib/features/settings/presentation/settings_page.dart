@@ -24,7 +24,6 @@ import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
-import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
@@ -3406,15 +3405,62 @@ class _AboutSection extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.sm),
-        GlassCard(
-          borderColor: AppColors.accentAqua.withValues(alpha: 0.28),
-          child: Text(
-            context.t(AppConstants.tmdbAttribution),
-            style: Theme.of(context).textTheme.bodyMedium,
-          ),
-        ),
+        const Divider(height: AppSpacing.xl),
+        const _TmdbAttribution(),
       ],
+    );
+  }
+}
+
+class _TmdbAttribution extends StatelessWidget {
+  const _TmdbAttribution();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const logoWidth = 48.0;
+    const leadingWidth = logoWidth + 2 * AppSpacing.sm + AppSpacing.md;
+    final logo = Container(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: const Color(0xFF032541),
+        borderRadius: AppRadius.all(AppRadius.md),
+      ),
+      child: Image.asset(
+        'assets/icons/tmdb.png',
+        width: logoWidth,
+        height: 35,
+        fit: BoxFit.contain,
+        semanticLabel: 'The Movie Database',
+      ),
+    );
+    final notice = Text(
+      context.t(AppConstants.tmdbAttribution),
+      style: theme.textTheme.bodyMedium?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Keep enough room for a short line of text beside the logo.
+        final em = MediaQuery.textScalerOf(
+          context,
+        ).scale(theme.textTheme.bodyMedium?.fontSize ?? 14);
+        if (constraints.maxWidth - leadingWidth < 13 * em) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.sm,
+            children: [logo, notice],
+          );
+        }
+        return Row(
+          spacing: AppSpacing.md,
+          children: [
+            logo,
+            Expanded(child: notice),
+          ],
+        );
+      },
     );
   }
 }

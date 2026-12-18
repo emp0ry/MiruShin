@@ -261,6 +261,31 @@ void main() {
   });
 
   test(
+    'first import waits for review before syncing to a second tracker',
+    () async {
+      const source = TrackerSource.anilist;
+      final repo = memory();
+      final aniList = Adapter(source, accountId: '1');
+      final mal = Adapter(TrackerSource.mal, accountId: '2');
+      final sync = await coordinator(repo, {
+        source: aniList,
+        TrackerSource.mal: mal,
+      }, authoritativeSource: source);
+
+      await sync.recheckAniListSession();
+
+      final preview = (await repo.pendingAccountPreviews()).single;
+      expect(preview.provider, source.name);
+      expect(preview.localEntryCount, 0);
+      expect(preview.entryCount, 1);
+      expect(await repo.loadTrackingStates(), isEmpty);
+      expect(await repo.loadJournal(), isEmpty);
+      expect(aniList.applied, isEmpty);
+      expect(mal.applied, isEmpty);
+    },
+  );
+
+  test(
     'old AniList rejection does not block a current session after a failed read',
     () async {
       const source = TrackerSource.anilist;

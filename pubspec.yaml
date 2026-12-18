@@ -1,7 +1,7 @@
 name: mirushin
 description: "New way to watch and discover media."
 publish_to: 'none'
-version: 3.3.2+174
+version: 3.3.3+175
 
 environment:
   sdk: ^3.11.4
@@ -149,6 +149,8 @@ flutter:
   assets:
     - lib/l10n/
     - assets/fonts/licenses/
+    # Primary full (blue) from https://www.themoviedb.org/about/logos-attribution
+    - assets/icons/tmdb.png
   fonts:
     - family: Rubik
       fonts:
