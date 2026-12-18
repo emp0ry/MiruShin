@@ -15,7 +15,7 @@
   const documents = new Set();
   // Offers and tab grants stay in memory. Only an explicit "always" choice is saved.
   const offers = new Map(), approvals = new Map();
-  const episodeMedia = new Map();
+  const episodeMedia = new Set();
   // Reuse only the last Worker-rendered title, never a search or a form.
   // A rapid episode selection should not need a second browser navigation.
   let renderedTitle;
@@ -156,9 +156,10 @@
   function collectMedia(stream,doc) {
     for (const group of [doc?.sources,doc?.qualities]) {
       if (!group || typeof group!=='object') continue;
-      for (const value of Object.values(group).slice(0,128)) {
-        if (typeof value==='string' && /^https:\/\//.test(value) &&
-            value.length<=4096 && stream.media.size<128) stream.media.add(value);
+      for (const field of Object.values(group).slice(0,128)) {
+        if (typeof field!=='string' || field.length>4096) continue;
+        const value=field.trim();
+        if (value.startsWith('https://') && stream.media.size<128) stream.media.add(value);
       }
     }
   }
@@ -179,11 +180,13 @@
     let doc;
     try {doc=JSON.parse(body);} catch {return;}
     let left=40000;
-    function record(raw) {
+    function record(raw,field) {
       if (raw.length>4096 || full()) return;
       try {
         const url=new URL(raw,source);
-        if (url.href.length<=4096 && /\.(?:m3u8|mp4|webm)$/i.test(url.pathname) &&
+        const media=/\.(?:m3u8|mp4|webm)$/i.test(url.pathname) ||
+          /^(?:hd|std|hls_(?:480|720|1080))$/.test(field);
+        if (url.href.length<=4096 && media &&
             checkedUrl(url.href,[url.hostname])===url.href) add(url.href);
       } catch { /* Ignore unrelated fields. */ }
     }
@@ -201,7 +204,8 @@
     function visit(node,depth,field) {
       if (--left<0 || depth>16 || full()) return;
       if (typeof node==='string') {
-        if (node.startsWith('https://')) record(node);
+        node=node.trim();
+        if (node.startsWith('https://')) record(node,field);
         else if (node.startsWith('http://')) recordLegacyFile(node);
         // A playlist file field can bundle several labelled, relative paths.
         else if (field==='file' && node.length<=16384 && node.startsWith('[')) {
@@ -219,17 +223,49 @@
     }
     visit(doc,0);
   }
-  function forgetEpisodes(id) {
-    clearTimeout(episodeMedia.get(id)?.timer);
-    episodeMedia.delete(id);
+  function dropPlaylist(list) {
+    clearTimeout(list.timer);
+    episodeMedia.delete(list);
   }
-  function rememberEpisodes(id,urls) {
-    forgetEpisodes(id);
+  function forgetEpisodes(id) {
+    for (const list of episodeMedia) if (!id || list.id===id) dropPlaylist(list);
+  }
+  function rememberEpisodes(cmd,urls,result) {
+    // Two open titles from the same addon must not overwrite each other.
+    // An opaque episode ID can only narrow the verified set, never add a URL.
+    const source=cmd.args?.[0];
+    for (const list of episodeMedia) {
+      if (list.id===cmd.id && list.source===source) dropPlaylist(list);
+    }
     if (!urls.size) return;
-    if (episodeMedia.size>=12) forgetEpisodes(episodeMedia.keys().next().value);
+    if (typeof result==='string') {
+      try {result=JSON.parse(result);} catch {result=null;}
+    }
+    const rows=result?.episodes ?? result?.items ?? result;
+    const episodes=new Set();
+    if (Array.isArray(rows)) {
+      for (const row of rows.slice(0,4096)) {
+        const href=row?.href ?? row?.url ?? row?.link;
+        if (typeof href==='string' && href.trim()) episodes.add(href.trim());
+      }
+    }
+    if (episodeMedia.size>=12) dropPlaylist(episodeMedia.values().next().value);
     const ttl=30*60*1000;
-    const timer=setTimeout(()=>forgetEpisodes(id),ttl);
-    episodeMedia.set(id,{urls,expires:Date.now()+ttl,timer});
+    const list={id:cmd.id,source,script:cmd.script,base:cmd.base,search:cmd.search,
+      urls,episodes,expires:Date.now()+ttl};
+    list.timer=setTimeout(()=>dropPlaylist(list),ttl);
+    episodeMedia.add(list);
+  }
+  function playlistUrls(cmd) {
+    const href=cmd.args?.[0];
+    let match;
+    for (const list of episodeMedia) {
+      if (list.expires<=Date.now() || list.id!==cmd.id || list.script!==cmd.script ||
+          list.base!==cmd.base || list.search!==cmd.search) continue;
+      if (href && list.episodes.size && !list.episodes.has(href)) continue;
+      match=list.urls;
+    }
+    return match;
   }
   function emptyStreams(value) {
     if (typeof value==='string') {
@@ -247,12 +283,27 @@
         stream.links.add(src.replace(/=+$/,''));
     }
   }
+  function playerWire(value) {
+    // The player rotates letters in the base64 alphabet by eight.
+    return btoa(value).replace(/=+$/,'').replace(/[A-Za-z]/g,c=>{
+      const n=c.charCodeAt(0), base=n>90?97:65;
+      return String.fromCharCode(base+(n-base+8)%26);
+    });
+  }
+  // Some HLS modules remove optional flags. Compare raw query fields, keeping
+  // signatures and their order byte-for-byte. Play only the original URL.
+  function withoutVideoFlags(url) {
+    const q=url.indexOf('?');
+    if (q<0) return url;
+    const fields=url.slice(q+1).split('&').filter(part=>
+      !/^(?:isWithVideoAds(?:Always)?|withVideoAds|videoAds|ads?)(?:=|$)/i.test(part));
+    return url.slice(0,q)+(fields.length?'?'+fields.join('&'):'');
+  }
   // Match a module's proposed HLS URL to the exact wire representation in
   // this operation's signed form response. Never invent or fetch a media URL.
   function confirmPlayerMedia(stream,input) {
     if (!stream) return input;
-    const previous=episodeMedia.get(stream.id);
-    const known=previous?.expires>Date.now()?previous.urls:null;
+    const known=playlistUrls(stream.cmd);
     if (!stream.links.size && !known) return input;
     let result=input, restored=false;
     const originals=new Map();
@@ -275,9 +326,12 @@
         // A module may have dropped trailing query fields. Use only a
         // unique complete URL supplied by the episode document itself.
         const query=value.indexOf('?');
-        if (known && !known.has(value) && query>0 && query<value.length-1) {
-          const variants=originals.get(value.slice(0,query));
-          const matches=variants?.filter(raw=>raw.startsWith(value+'&'));
+        if (known && !known.has(value)) {
+          const path=query<0?value:value.slice(0,query);
+          const variants=originals.get(path);
+          const matches=variants?.filter(raw=>
+            (query>0 && query<value.length-1 && raw.startsWith(value+'&')) ||
+            (/\.m3u8$/i.test(path) && withoutVideoFlags(raw)===value));
           if (matches?.length===1) {
             value=item[key]=matches[0];
             restored=true;
@@ -290,17 +344,16 @@
           }
           stream.media.add(value);
         }
-        if (!stream.links.size ||
-            !/^https:\/\/[!-~]+\.m3u8$/.test(value) || value.includes('?')) continue;
+        if (!stream.links.size || !/^https:\/\/[!-~]+$/.test(value)) continue;
         try {
-          if (checkedUrl(value,[new URL(value).hostname])!==value) continue;
+          const url=new URL(value);
+          if (!/\.m3u8$/i.test(url.pathname) || checkedUrl(value,[url.hostname])!==value) continue;
         } catch {continue;}
-        // The player rotates letters in the base64 alphabet by eight.
-        const wire=btoa(value).replace(/=+$/,'').replace(/[A-Za-z]/g,c=>{
-          const n=c.charCodeAt(0), base=n>90?97:65;
-          return String.fromCharCode(base+(n-base+8)%26);
-        });
-        if (stream.links.has(wire) && stream.media.size<128) stream.media.add(value);
+        // A module may resolve //host/... to HTTPS. Match the entire response
+        // including the query, never just its path or an unsigned variant.
+        if (stream.links.has(playerWire(value)) || stream.links.has(playerWire(value.slice(6)))) {
+          if (stream.media.size<128) stream.media.add(value);
+        }
       }
     }
     return restored && typeof input==='string' ? JSON.stringify(result) : input;
@@ -439,7 +492,7 @@
       else {
         offers.clear();
         approvals.clear();
-        for (const key of episodeMedia.keys()) forgetEpisodes(key);
+        forgetEpisodes();
         missingHosts.clear();
       }
     }
@@ -502,7 +555,7 @@
           if (abort.signal.aborted) return;
           if (data.type==='done') {
             if (pendingError && emptyStreams(data.value)) return reportFailure();
-            if (episodes) rememberEpisodes(cmd.id,episodes.urls);
+            if (episodes) rememberEpisodes(cmd,episodes.urls,data.value);
             if (lastFailure && emptyStreams(data.value)) return stop(lastFailure===520?'upstream520':'upstream');
             const value=confirmPlayerMedia(stream,data.value);
             return resolve({value,media:stream?.media.size?[...stream.media]:undefined});

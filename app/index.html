@@ -75,24 +75,6 @@
       transform: translate(-50%, -50%);
     }
 
-    #splash-branding {
-      position: absolute;
-      inset: calc(50% + 68px) 0 auto;
-      margin: 0;
-      color: #bcbfc6;
-      text-align: center;
-      font: 500 16px/1.4 system-ui, sans-serif;
-      letter-spacing: -.02em;
-    }
-
-    @media (prefers-color-scheme: light) {
-      #splash-branding { color: #595961; }
-    }
-
-    @media (max-height: 200px) {
-      #splash-branding { display: none; }
-    }
-
     .contain {
       display:block;
       width:100%; height:100%;
@@ -144,7 +126,6 @@
       <source srcset="splash/img/dark-1x.png 1x, splash/img/dark-2x.png 2x, splash/img/dark-3x.png 3x, splash/img/dark-4x.png 4x" media="(prefers-color-scheme: dark)">
       <img class="center" aria-hidden="true" src="splash/img/light-1x.png" alt="">
   </picture>
-  <p id="splash-branding" aria-hidden="true">A New Way to Watch.</p>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
