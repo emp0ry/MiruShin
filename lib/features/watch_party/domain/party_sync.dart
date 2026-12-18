@@ -28,10 +28,23 @@ class PartyWaitGroup {
 class PartyBufferMonitor {
   Duration? _since;
   Duration? _lastPosition;
+  Duration? _lastMovement;
+  Duration? _silentSince;
+  bool _silentStall = false;
+  bool _awaitingData = false;
+
+  bool advancing(Duration now) =>
+      _lastMovement != null &&
+      now - _lastMovement! < const Duration(milliseconds: 1500);
+  bool get needsProbe => _silentSince != null || stalled;
   bool stalled = false;
   void reset() {
     _since = null;
     _lastPosition = null;
+    _lastMovement = null;
+    _silentSince = null;
+    _silentStall = false;
+    _awaitingData = false;
     stalled = false;
   }
 
@@ -49,22 +62,53 @@ class PartyBufferMonitor {
         _lastPosition != null &&
         engine.position != _lastPosition;
     _lastPosition = engine?.position;
+    if (moved && !seeking) _lastMovement = now;
+    final silent =
+        playing &&
+        !pending &&
+        !seeking &&
+        !moved &&
+        engine != null &&
+        engine.isInitialized &&
+        !engine.isCompleted &&
+        !engine.isBuffering;
+    if (silent) {
+      _silentSince ??= now;
+    } else {
+      _silentSince = null;
+    }
+    final buffered =
+        engine != null &&
+        engine.buffered.any(
+          (r) =>
+              r.start <= engine.position &&
+              (r.end >= engine.position + const Duration(milliseconds: 500) ||
+                  (engine.duration > Duration.zero &&
+                      r.end >= engine.duration)),
+        );
     final ready =
         engine != null &&
         engine.isInitialized &&
         !engine.hasError &&
         !engine.isBuffering &&
-        (engine.isPlaying ||
+        (engine.isPlaying || engine.isCompleted || buffered);
+    // A full buffer alone is no evidence of recovery from a frozen clock.
+    if (stalled && !buffered) _awaitingData = true;
+    if (stalled &&
+        !pending &&
+        ready &&
+        (!_silentStall ||
+            moved ||
             engine.isCompleted ||
-            engine.buffered.any(
-              (r) =>
-                  r.start <= engine.position &&
-                  (r.end >=
-                          engine.position + const Duration(milliseconds: 500) ||
-                      (engine.duration > Duration.zero &&
-                          r.end >= engine.duration)),
-            ));
-    if (stalled && !pending && ready) reset();
+            (_awaitingData && buffered))) {
+      reset();
+    }
+    if (!stalled &&
+        _silentSince != null &&
+        now - _silentSince! >= const Duration(seconds: 3)) {
+      _silentStall = stalled = true;
+      _awaitingData = !buffered;
+    }
     if (stalled) return true;
     final blocked =
         pending ||
@@ -109,7 +153,8 @@ class PartyDriftMonitor {
     required int sentAt,
     required bool supportsSeamlessRateChanges,
   }) {
-    if (supportsSeamlessRateChanges) {
+    if (supportsSeamlessRateChanges &&
+        delta.abs() <= const Duration(seconds: 3)) {
       reset();
       return partyCorrection(delta);
     }
@@ -129,5 +174,60 @@ class PartyDriftMonitor {
     }
     reset();
     return PartyCorrection.seek;
+  }
+}
+
+/// An ordered host stream is per room. Private snapshot replies repeat the
+/// current broadcast number so that they don't create gaps for other guests.
+class PartyMessageOrder {
+  final _last = <String, ({String epoch, int sequence})>{};
+  void clear() => _last.clear();
+  void retain(Set<String> ids) => _last.removeWhere((k, _) => !ids.contains(k));
+
+  bool accept(
+    String peer,
+    String? epoch,
+    int? sequence, {
+    bool refresh = false,
+  }) {
+    final last = _last[peer];
+    if (epoch == null || sequence == null) {
+      return last == null && epoch == null && sequence == null;
+    }
+    if (sequence < 0 || epoch.length < 16 || epoch.length > 64) return false;
+    if (last != null) {
+      if (last.epoch != epoch) return false;
+      if (sequence < last.sequence || (!refresh && sequence == last.sequence)) {
+        return false;
+      }
+    }
+    _last[peer] = (epoch: epoch, sequence: sequence);
+    return true;
+  }
+
+  bool gap(String peer, int? sequence) {
+    final last = _last[peer];
+    return last != null && sequence != null && sequence > last.sequence + 1;
+  }
+}
+
+/// A fresh timestamp can describe a frozen decoder. Compare actual media
+/// distance with time on the sender clock, without comparing device clocks.
+class PartyProgress {
+  ({int at, Duration position, double speed})? _last;
+  bool get hasSample => _last != null;
+  void reset() => _last = null;
+  bool observe(int at, Duration position, double speed) {
+    final previous = _last;
+    _last = (at: at, position: position, speed: speed);
+    if (previous == null || previous.speed != speed) return true;
+    final elapsed = at - previous.at;
+    final distance = (position - previous.position).inMilliseconds;
+    final expected = elapsed * speed;
+    return elapsed > 0 &&
+        elapsed <= PartyDriftMonitor.maxAnchorAge.inMilliseconds &&
+        distance > 0 &&
+        distance >= expected * .5 &&
+        distance <= expected * 1.5 + 500;
   }
 }

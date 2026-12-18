@@ -18,8 +18,12 @@
 
 `POST /rooms`は以下を受け入れます：
 
+`POST /pair` と `POST /rooms` には所有者の署名が必要です。UTC ミリ秒とランダムな 16 バイトの小文字 16 進 nonce を使用します。プロトコル、バージョン、POST、完全な送信先 URL、10 進の時刻、nonce の順に LF で連結し、末尾には改行を付けません。64 文字の UTF-8 キーで HMAC-SHA256 を計算し、小文字の 16 進表記で `X-Party-Signature` に設定します。確認用の値は `paired\n` と署名を連結した文字列の HMAC です。許容時間差は 90 秒で、ルームの作成は各 nonce につき一度だけです。招待や WebSocket にキーを含めないでください。
+
+新しいゲストは認証時に `freshSnapshot: true` を指定し、`helloRequest` で最新の状態を取得します。`epoch` はセッション、`sequence` はメッセージの順序、`advancing` は再生位置の進行を示します。個別の応答では最後の配信番号を使います。以前のゲストも参加できます。
+
 ```json
-{"protocol":"mirushin-watch-party","version":1}
+{"protocol":"mirushin-watch-party","version":1,"time":1700000000000,"nonce":"0123456789abcdef0123456789abcdef"}
 ```
 
 サーバーはランダムなルーム ID と、暗号学的に安全な乱数で個別に生成したホスト用トークンと参加用トークンを返します。サーバーはトークンをハッシュ化して保存し、シークレットをログに記録したり、WebSocket の URL にトークンを含めたりしてはいけません。招待にはホスト用トークンを含めません。

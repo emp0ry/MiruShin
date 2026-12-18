@@ -17,6 +17,7 @@ import '../../library/application/google_drive_sync_controller.dart';
 import '../../player/application/player_settings.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
+import '../../watch_party/application/watch_party_connection_settings.dart';
 import '../data/mirushin_id_client.dart';
 import 'automatic_connections.dart';
 import 'connection_transfer.dart';
@@ -41,6 +42,15 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
     ref.read(connectionTransferProvider),
   );
   controller.automatic = automatic;
+  final party = AutomaticConnections(
+    controller.client,
+    ref.read(connectionTransferProvider),
+    partyOnly: true,
+  );
+  controller.partyAutomatic = party;
+  ref.listen(watchPartyConnectionSettingsProvider, (_, next) {
+    if (next.hasValue) party.changed();
+  });
   ref.listen(
     googleDriveSyncControllerProvider.select((v) => v.value?.connected),
     (_, _) => automatic.changed(),
@@ -192,7 +202,7 @@ class MirushinIdController extends ChangeNotifier {
   bool get viewsEnabled => syncEnabled && _cache()?['viewBaseline'] is Map;
   String? _owner;
 
-  AutomaticConnections? automatic;
+  AutomaticConnections? automatic, partyAutomatic;
   PortableJournal? _journal;
   VoidCallback? invalidatePlayer;
   DateTime? _portableWrite;
@@ -307,6 +317,7 @@ class MirushinIdController extends ChangeNotifier {
         if (initializing) return;
         if (_owner == user?.id) {
           unawaited(automatic?.bind());
+          unawaited(partyAutomatic?.bind());
           _notify();
           return;
         }
@@ -350,6 +361,7 @@ class MirushinIdController extends ChangeNotifier {
     final previous = _owner;
     _owner = user?.id;
     unawaited(automatic?.bind());
+    unawaited(partyAutomatic?.bind());
     if (previous != null && previous != _owner) {
       // Never interpret another profile's local changes as pending edits.
       unawaited(_preferences?.remove(_cacheKey));
@@ -418,6 +430,7 @@ class MirushinIdController extends ChangeNotifier {
   Future<void> signOut() async {
     try {
       await automatic?.disable();
+      await partyAutomatic?.disable();
     } on Object {
       storageError = true;
     }
@@ -713,6 +726,7 @@ class MirushinIdController extends ChangeNotifier {
   void pause() {
     _foreground = false;
     automatic?.pause();
+    partyAutomatic?.pause();
     _resumeWrite = _resumeWrite || _timer?.isActive == true;
     _viewCheck?.cancel();
     _timer?.cancel();
@@ -738,6 +752,7 @@ class MirushinIdController extends ChangeNotifier {
     if (_disposed) return;
     _foreground = true;
     automatic?.resume();
+    partyAutomatic?.resume();
     if (_owner != user?.id && !initializing) {
       reconcileSession();
       return;
@@ -998,6 +1013,7 @@ class MirushinIdController extends ChangeNotifier {
     _disposed = true;
     _viewCheck?.cancel();
     automatic?.dispose();
+    partyAutomatic?.dispose();
     _timer?.cancel();
     _ageSessionExpiry?.cancel();
     _ageRecheck?.cancel();

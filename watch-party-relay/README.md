@@ -61,15 +61,13 @@ npm test
 npm run deploy
 ```
 
-Wrangler prints the Worker URL after deployment. There are no secrets to
-configure and no database to provision: the Durable Object binding and SQLite
-class migration are declared in `wrangler.jsonc`.
+Generate a new key with `openssl rand -hex 32`. Save it in your password manager. Set **PAIRING_KEY** as a secret on this Worker in Cloudflare or run `npx wrangler secret put PAIRING_KEY` inside this directory and paste it at the prompt. Use a separate key for Sora Web. Without this secret the relay refuses to create rooms. The Worker creates its room storage automatically.
 
 ## Configure MiruShin
 
 1. Open **Settings → Watch with Friends**.
 2. Set **Connection Mode** to **Self-hosted Relay**.
-3. Paste the Worker URL.
+3. Paste the HTTPS Worker address and pairing key. Guests only need their invitation. To move the pairing to another device, enable the separate encrypted Watch with Friends connection in MiruShin ID and save its sync key.
 4. Select **Test Connection**. It verifies relay identity, protocol version,
    HTTP reachability, and the WebSocket probe.
 5. Save the relay and create a room.

@@ -29,7 +29,38 @@ String? _digest(ConnectionData? data) {
 }
 
 class AutomaticConnections extends ChangeNotifier {
-  AutomaticConnections(this.client, this.transfer);
+  AutomaticConnections(this.client, this.transfer, {this.partyOnly = false});
+
+  // Old clients reject unknown groups in v1. Keep the pairing envelope,
+  // local enrollment, conflict baseline and authenticated context separate.
+  final bool partyOnly;
+  String? get _session {
+    final value = client.connectionBinding;
+    return value == null || !partyOnly ? value : '$value.party';
+  }
+
+  String scope(String owner) => partyOnly ? 'watch-party/$owner' : owner;
+  bool accepts(ConnectionGroup group) =>
+      (group == ConnectionGroup.watchParty) == partyOnly &&
+      (kIsWeb || group != ConnectionGroup.sora);
+  Future<Map<String, dynamic>> snapshotFor(
+    String owner, {
+    int? expected,
+    String? sealed,
+    bool erase = false,
+  }) => partyOnly
+      ? client.partyConnections(
+          owner,
+          expected: expected,
+          sealed: sealed,
+          erase: erase,
+        )
+      : client.connections(
+          owner,
+          expected: expected,
+          sealed: sealed,
+          erase: erase,
+        );
 
   final MirushinIdClient client;
   final ConnectionTransfer transfer;
@@ -46,7 +77,7 @@ class AutomaticConnections extends ChangeNotifier {
       !_disposed &&
       _owner != null &&
       _binding != null &&
-      client.connectionBinding == _binding &&
+      _session == _binding &&
       client.user?.id == _owner;
   Set<ConnectionGroup> _groups = const {};
   Set<ConnectionGroup> get groups => _groups;
@@ -72,7 +103,7 @@ class AutomaticConnections extends ChangeNotifier {
 
   // Bind once per sign-in, not per access-token refresh or widget rebuild.
   Future<void> bind() async {
-    final binding = client.connectionBinding;
+    final binding = _session;
     if (_disposed || _binding == binding) return;
     final previous = _binding;
     _reset();
@@ -100,7 +131,7 @@ class AutomaticConnections extends ChangeNotifier {
         .cast<String>()
         .map(ConnectionGroup.values.byName)
         .toSet();
-    if (groups.isEmpty || (!kIsWeb && groups.contains(ConnectionGroup.sora))) {
+    if (groups.isEmpty || !groups.every(accepts)) {
       throw const FormatException();
     }
     _groups = Set.unmodifiable(groups);
@@ -143,18 +174,15 @@ class AutomaticConnections extends ChangeNotifier {
     Set<ConnectionGroup> groups,
     int revision,
   ) async {
-    if (!_current ||
-        groups.isEmpty ||
-        _running ||
-        (!kIsWeb && groups.contains(ConnectionGroup.sora))) {
+    if (!_current || groups.isEmpty || _running || !groups.every(accepts)) {
       throw StateError('Unavailable');
     }
     final epoch = _epoch, binding = _binding!, owner = _owner!;
-    final snapshot = await client.connections(owner);
+    final snapshot = await snapshotFor(owner);
     if (snapshot['revision'] != revision) throw StateError('Snapshot changed');
     final sealed = snapshot['sealed'] as String?;
     if (sealed != null) {
-      await SealedConnections.open(key, owner, revision, sealed);
+      await SealedConnections.open(key, scope(owner), revision, sealed);
     } else {
       SealedConnections.validateKey(key);
     }
@@ -263,7 +291,7 @@ class AutomaticConnections extends ChangeNotifier {
         ? <String, dynamic>{}
         : jsonDecode(previous) as ConnectionData;
     if (!current()) return;
-    final snapshot = await client.connections(owner);
+    final snapshot = await snapshotFor(owner);
     if (!current()) return;
     final revision = snapshot['revision'] as int;
     final sealed = snapshot['sealed'] as String?;
@@ -276,7 +304,7 @@ class AutomaticConnections extends ChangeNotifier {
     try {
       data = sealed == null
           ? {}
-          : await SealedConnections.open(key, owner, revision, sealed);
+          : await SealedConnections.open(key, scope(owner), revision, sealed);
     } on Object {
       if (current()) {
         await disable();
@@ -337,14 +365,14 @@ class AutomaticConnections extends ChangeNotifier {
     if (upload) {
       final encrypted = await SealedConnections.seal(
         key,
-        owner,
+        scope(owner),
         revision + 1,
         data,
       );
       if (!current()) return;
       await _consent();
       if (!current()) return;
-      await client.connections(owner, expected: revision, sealed: encrypted);
+      await snapshotFor(owner, expected: revision, sealed: encrypted);
     }
     if (!current()) return;
     final encoded = jsonEncode(next);

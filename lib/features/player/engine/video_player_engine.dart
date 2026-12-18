@@ -143,17 +143,22 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
 
   @override
   Future<void> refreshBufferedRanges() async {
+    final hls = _hls;
+    if (hls != null && !_disposed) {
+      hls.refresh();
+      return;
+    }
     final controller = _controller;
-    if (_disposed ||
-        controller == null ||
-        !controller.value.isInitialized ||
-        controller.value.isPlaying) {
+    if (_disposed || controller == null || !controller.value.isInitialized) {
       return;
     }
     // video_player_web emits a bufferingUpdate on getPosition, including
     // while paused. HLS publishes its own progress events.
     try {
-      await controller.position;
+      final position = await controller.position;
+      if (!_disposed && controller == _controller && position != null) {
+        _applyValue(controller.value.copyWith(position: position));
+      }
     } on Object {
       // The engine can be replaced while the asynchronous read completes.
     }

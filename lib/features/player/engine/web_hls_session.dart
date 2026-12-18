@@ -121,6 +121,11 @@ class WebHlsSession {
         event.type == 'ended') {
       _buffering = false;
     }
+    refresh();
+  }
+
+  void refresh() {
+    if (_disposed || _failed || !_ready.isCompleted) return;
     final ranges = video.buffered;
     onValue(
       VideoPlayerValue(

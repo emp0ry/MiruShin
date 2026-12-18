@@ -46,6 +46,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   String _title(ConnectionGroup group) => switch (group) {
     ConnectionGroup.trackers => 'AniList · MyAnimeList · Shikimori',
     ConnectionGroup.drive => 'Google Drive',
+    ConnectionGroup.watchParty => context.t('Watch with Friends'),
     ConnectionGroup.sora => 'Sora Web',
     ConnectionGroup.fanart => 'Fanart.tv',
     ConnectionGroup.tmdb => 'TMDB',
@@ -91,7 +92,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   }
 
   Future<void> _refresh() async {
-    _load(await widget.client.connections(widget.owner));
+    _load(await _auto.snapshotFor(widget.owner));
   }
 
   Future<bool> _confirm(String message, String action) async {
@@ -127,7 +128,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     final owner = widget.owner;
     final key = _auto.enabled ? await _auto.savedKey() : _key.text.trim();
     final groups = Set.of(_selected);
-    final snapshot = await widget.client.connections(owner);
+    final snapshot = await _auto.snapshotFor(owner);
     if (!_current) return;
     final revision = snapshot['revision'] as int;
     final sealed = snapshot['sealed'] as String?;
@@ -136,7 +137,12 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     }
     final data = sealed == null
         ? <ConnectionGroup, ConnectionData>{}
-        : await SealedConnections.open(key, owner, revision, sealed);
+        : await SealedConnections.open(
+            key,
+            _auto.scope(owner),
+            revision,
+            sealed,
+          );
     if (!_current) return;
     final message = [
       contextIfActive(
@@ -147,6 +153,9 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
       ),
       '',
       for (final g in groups) _title(g),
+      if (groups.contains(ConnectionGroup.watchParty) &&
+          data.containsKey(ConnectionGroup.watchParty))
+        data[ConnectionGroup.watchParty]!['relayUrl'] as String,
       if (groups.contains(ConnectionGroup.sora) &&
           data.containsKey(ConnectionGroup.sora))
         data[ConnectionGroup.sora]!['origin'] as String,
@@ -166,13 +175,15 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   Future<void> _erase() async {
     if (!await _confirm(
       context.t(
-        'Remove all encrypted connections from MiruShin ID? Devices stay signed in.',
+        _auto.partyOnly
+            ? 'Remove the Watch with Friends connection from MiruShin ID?'
+            : 'Remove these encrypted connections from MiruShin ID? Devices stay signed in.',
       ),
       'Delete cloud copy',
     )) {
       return;
     }
-    final result = await widget.client.connections(
+    final result = await _auto.snapshotFor(
       widget.owner,
       expected: _revision,
       erase: true,
@@ -188,7 +199,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     final owner = widget.owner;
     final key = _auto.enabled ? await _auto.savedKey() : _key.text.trim();
     if (_auto.enabled) {
-      final latest = await widget.client.connections(owner);
+      final latest = await _auto.snapshotFor(owner);
       if (!_current || !_auto.enabled) return;
       _sealed = latest['sealed'] as String?;
       _revision = latest['revision'] as int;
@@ -199,7 +210,12 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     final transfer = ref.read(connectionTransferProvider);
     final data = _new
         ? <ConnectionGroup, ConnectionData>{}
-        : await SealedConnections.open(key, owner, revision, _sealed!);
+        : await SealedConnections.open(
+            key,
+            _auto.scope(owner),
+            revision,
+            _sealed!,
+          );
     if (!_current) return;
     final items = <ConnectionGroup>[];
     for (final group in _selected) {
@@ -230,6 +246,8 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
       ),
       '',
       for (final g in items) _title(g),
+      if (!upload && items.contains(ConnectionGroup.watchParty))
+        data[ConnectionGroup.watchParty]!['relayUrl'] as String,
       if (!upload && items.contains(ConnectionGroup.sora))
         data[ConnectionGroup.sora]!['origin'] as String,
       if (!upload && items.contains(ConnectionGroup.drive)) ...[
@@ -246,12 +264,12 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     if (upload) {
       final envelope = await SealedConnections.seal(
         key,
-        owner,
+        _auto.scope(owner),
         revision + 1,
         data,
       );
       if (!_current) return;
-      final result = await widget.client.connections(
+      final result = await _auto.snapshotFor(
         owner,
         expected: revision,
         sealed: envelope,
@@ -263,7 +281,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
       _messages.add(contextIfActive('Encrypted copy saved.'));
     } else {
       // Reject stale reads as well as stale writes.
-      final latest = await widget.client.connections(owner);
+      final latest = await _auto.snapshotFor(owner);
       if (latest['revision'] != revision || latest['sealed'] != _sealed) {
         throw StateError('Stale');
       }
@@ -323,7 +341,11 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
       leading: const Icon(Icons.enhanced_encryption_outlined),
-      title: Text(context.t('Encrypted connections')),
+      title: Text(
+        context.t(
+          _auto.partyOnly ? 'Watch with Friends' : 'Encrypted connections',
+        ),
+      ),
       subtitle: Text(
         context.t(
           automatic
@@ -446,7 +468,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
               ],
               const Divider(),
               for (final g in ConnectionGroup.values)
-                if (kIsWeb || g != ConnectionGroup.sora)
+                if (_auto.accepts(g))
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
@@ -463,9 +485,8 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                           'Drive login only. Google may ask you to sign in again.',
                         ),
                       ),
-                      ConnectionGroup.sora => Text(
-                        context.t('Worker address and pairing key only'),
-                      ),
+                      ConnectionGroup.watchParty || ConnectionGroup.sora =>
+                        Text(context.t('Worker address and pairing key only')),
                       ConnectionGroup.tvdb => Text(
                         context.t('Personal API key and subscriber PIN'),
                       ),

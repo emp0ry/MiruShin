@@ -204,8 +204,118 @@ class _Transport implements WatchPartyTransport {
   );
 }
 
+class _DelayedEngine extends _Engine {
+  final pending = Completer<void>();
+  Duration? requested;
+  @override
+  Future<void> seekTo(Duration target) async {
+    requested = target;
+    await pending.future;
+    state.value = state.value.copyWith(position: target);
+  }
+}
+
+class _RealSeek extends PlaybackController {
+  _RealSeek(this.engine);
+  final _Engine engine;
+  @override
+  PlaybackState build() => PlaybackState(engine: engine, desiredPlaying: true);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'authorized guest seek via host: compare broadcast with requested position while engine seeking',
+    () => fakeAsync((time) {
+      SharedPreferences.setMockInitialValues({});
+      final e = _DelayedEngine();
+      const old = Duration(milliseconds: 627250),
+          requested = Duration(milliseconds: 1327425);
+      e.state.value = const PlayerEngineState(
+        isInitialized: true,
+        isPlaying: true,
+        position: old,
+        duration: Duration(minutes: 25),
+      );
+      final controller = _RealSeek(e);
+      final c = ProviderContainer(
+        overrides: [
+          playbackControllerProvider.overrideWith(() => controller),
+          watchPartyProvider.overrideWith(
+            () => WatchPartyController(stopwatch: clock.stopwatch()),
+          ),
+        ],
+      );
+      final hc = c.read(watchPartyProvider.notifier), t = _Transport();
+      hc.debugConnect(t, WatchPartyRole.host);
+      hc.setGuestSeekAllowed(true);
+      t.receive(
+        WatchPartyEvent(
+          type: WatchPartyEventType.seek,
+          position: requested,
+          isPlaying: true,
+          sentAt: DateTime.now().millisecondsSinceEpoch + 60000,
+        ),
+        "guest-1",
+      );
+      time.flushMicrotasks();
+      final sent = t.sent
+          .where((m) => m.type == WatchPartyEventType.seek)
+          .toList();
+      expect(e.requested, requested);
+      expect(sent, isEmpty);
+      e.pending.complete();
+      time.flushMicrotasks();
+      expect(
+        t.sent.singleWhere((e) => e.type == WatchPartyEventType.seek).position,
+        requested,
+      );
+      unawaited(hc.leave());
+      time.flushMicrotasks();
+    }),
+  );
+  test(
+    "duplicate seeks never move the playhead twice",
+    () => fakeAsync((time) {
+      SharedPreferences.setMockInitialValues({});
+      final e = _Engine(supportsSeamlessRateChanges: false);
+      e.state.value = const PlayerEngineState(
+        isInitialized: true,
+        isPlaying: true,
+        position: Duration(minutes: 11),
+      );
+      final p = _Playback(engine: e);
+      final c = ProviderContainer(
+        overrides: [
+          playbackControllerProvider.overrideWith(() => p),
+          watchPartyProvider.overrideWith(
+            () => WatchPartyController(stopwatch: clock.stopwatch()),
+          ),
+        ],
+      );
+      final g = c.read(watchPartyProvider.notifier), t = _Transport();
+      g.debugConnect(t, WatchPartyRole.guest);
+      final event = WatchPartyEvent(
+        type: WatchPartyEventType.seek,
+        position: const Duration(milliseconds: 1327425),
+        isPlaying: true,
+        sentAt: DateTime.now().millisecondsSinceEpoch + 60000,
+      );
+      t.receive(event);
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 1));
+      expect(p.lastSeek, event.position);
+      p.lastSeek = null;
+      e.state.value = e.state.value.copyWith(
+        position: const Duration(milliseconds: 1328425),
+      );
+      t.receive(event);
+      time.flushMicrotasks();
+      expect(p.lastSeek, isNull);
+      unawaited(g.leave());
+      time.flushMicrotasks();
+    }),
+  );
   test(
     'two guests block playback until ready, disconnected, or bypassed',
     () async {
@@ -256,6 +366,61 @@ void main() {
   );
 
   for (final mode in WatchPartyConnectionMode.values) {
+    for (final speed in [1.0, 2.0]) {
+      test(
+        '$mode frozen timestamps never rewind a moving guest at ${speed}x',
+        () => fakeAsync((time) {
+          SharedPreferences.setMockInitialValues({});
+          final engine = _Engine(supportsSeamlessRateChanges: false);
+          final player = _Playback(engine: engine);
+          final container = ProviderContainer.test(
+            overrides: [
+              playbackControllerProvider.overrideWith(() => player),
+              watchPartyProvider.overrideWith(
+                () => WatchPartyController(stopwatch: clock.stopwatch()),
+              ),
+            ],
+          );
+          final room = container.read(watchPartyProvider.notifier);
+          final line = _Transport();
+          room.debugConnect(line, WatchPartyRole.guest, mode: mode);
+          const start = Duration(milliseconds: 627250);
+          final origin = DateTime.now().millisecondsSinceEpoch + 60000;
+          try {
+            for (var ms = 0; ms <= 60000; ms += 250) {
+              engine.state.value = engine.state.value.copyWith(
+                position: start + Duration(milliseconds: ms) * speed,
+                isPlaying: true,
+                playbackSpeed: speed,
+              );
+              if (ms % 10000 == 0) {
+                line.receive(
+                  WatchPartyEvent(
+                    type: WatchPartyEventType.positionSync,
+                    sentAt: origin + ms,
+                    position: start,
+                    speed: speed,
+                    isPlaying: true,
+                  ),
+                );
+              }
+              time.elapse(const Duration(milliseconds: 250));
+            }
+            expect(player.lastSeek, isNull);
+            expect(
+              line.sent.where(
+                (m) => m.type == WatchPartyEventType.helloRequest,
+              ),
+              hasLength(1),
+            );
+          } finally {
+            unawaited(room.leave());
+            time.flushMicrotasks();
+          }
+        }),
+      );
+    }
+
     test(
       '$mode WebKit guest keeps a steady rate between host commands',
       () => fakeAsync((time) {

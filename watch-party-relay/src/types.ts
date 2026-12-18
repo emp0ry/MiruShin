@@ -1,4 +1,6 @@
 export interface Env {
+  PAIRING_KEY?: string;
+  PAIR_LIMIT: RateLimit;
   ROOMS: DurableObjectNamespace;
   MAX_PARTICIPANTS_PER_ROOM?: string;
   MAX_MESSAGE_BYTES?: string;

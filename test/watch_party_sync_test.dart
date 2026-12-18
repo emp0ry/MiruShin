@@ -6,6 +6,102 @@ import 'package:mirushin/features/watch/domain/stream_identity.dart';
 import 'package:mirushin/features/watch_party/domain/party_sync.dart';
 
 void main() {
+  test('stale and impossible samples never confirm playback progress', () {
+    for (final speed in [1.0, 2.0]) {
+      final progress = PartyProgress();
+      const start = Duration(seconds: 627);
+      progress.observe(0, start, speed);
+      expect(progress.observe(10000, start, speed), isFalse);
+      expect(
+        progress.observe(
+          20000,
+          start + const Duration(milliseconds: 40),
+          speed,
+        ),
+        isFalse,
+      );
+      expect(
+        progress.observe(30000, const Duration(seconds: 1327), speed),
+        isFalse,
+      );
+      expect(
+        progress.observe(
+          40000,
+          Duration(seconds: 1327 + 10 * speed.toInt()),
+          speed,
+        ),
+        isTrue,
+      );
+    }
+  });
+  test(
+    'frozen playing clock with full buffer enters waiting even without waiting callback',
+    () {
+      final monitor = PartyBufferMonitor();
+      const engine = PlayerEngineState(
+        isInitialized: true,
+        isPlaying: true,
+        buffered: [
+          PlayerBufferedRange(start: Duration.zero, end: Duration(seconds: 30)),
+        ],
+      );
+      bool step(int ms, PlayerEngineState e) => monitor.sample(
+        Duration(milliseconds: ms),
+        e,
+        pending: false,
+        playing: e.isPlaying,
+        seeking: false,
+      );
+      expect(step(0, engine), isFalse);
+      expect(step(3001, engine), isTrue);
+      expect(step(6000, engine.copyWith(isPlaying: false)), isTrue);
+      expect(
+        step(7000, engine.copyWith(position: const Duration(seconds: 1))),
+        isFalse,
+      );
+    },
+  );
+  test('a frozen clock without data recovers on a fresh playable range', () {
+    final monitor = PartyBufferMonitor();
+    const playing = PlayerEngineState(isInitialized: true, isPlaying: true);
+    bool sample(int ms, PlayerEngineState e) => monitor.sample(
+      Duration(milliseconds: ms),
+      e,
+      pending: false,
+      playing: e.isPlaying,
+      seeking: false,
+    );
+    expect(sample(0, playing), isFalse);
+    expect(sample(3100, playing), isTrue);
+    final paused = playing.copyWith(isPlaying: false);
+    expect(sample(4000, paused), isTrue);
+    expect(
+      sample(
+        5100,
+        paused.copyWith(
+          buffered: const [
+            PlayerBufferedRange(
+              start: Duration.zero,
+              end: Duration(seconds: 2),
+            ),
+          ],
+        ),
+      ),
+      isFalse,
+    );
+  });
+
+  test('ordered snapshots fill gaps without replaying older commands', () {
+    final order = PartyMessageOrder();
+    const epoch = 'sample-party-epoch';
+    expect(order.accept('host', epoch, 1), isTrue);
+    expect(order.accept('host', epoch, 1), isFalse);
+    expect(order.gap('host', 3), isTrue);
+    expect(order.accept('host', epoch, 3), isTrue);
+    expect(order.accept('host', epoch, 2, refresh: true), isFalse);
+    expect(order.accept('host', epoch, 3, refresh: true), isTrue);
+    expect(order.accept('host', 'another-party-epoch', 5), isFalse);
+  });
   test(
     'Sora server identity survives reordering, quality and link changes',
     () {

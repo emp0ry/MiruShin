@@ -18,6 +18,7 @@ import type {
 } from "./types";
 
 const ROOM_KEY = "room";
+const CREATE_EXPIRY = "createExpiry";
 const SNAPSHOT_KEY = "latestSnapshot";
 const PERMISSIONS_KEY = "permissions";
 const SESSIONS_KEY = "recentGuestSessions";
@@ -36,20 +37,26 @@ export class WatchPartyRoom implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/create") {
-      if (await this.ctx.storage.get<RoomRecord>(ROOM_KEY)) {
-        return Response.json({ code: "room_exists" }, { status: 409 });
-      }
-      const body = (await request.json()) as Partial<RoomRecord>;
+      const body = (await request.json()) as Partial<RoomRecord> & { replayUntil?: number };
       if (!body.hostTokenHash || !body.joinTokenHash) {
         return Response.json({ code: "invalid_request" }, { status: 400 });
       }
       const now = Date.now();
-      await this.ctx.storage.put<RoomRecord>(ROOM_KEY, {
-        hostTokenHash: body.hostTokenHash,
-        joinTokenHash: body.joinTokenHash,
-        createdAt: now,
-        lastActivityAt: now,
+      if (!body.replayUntil || body.replayUntil < now)
+        return new Response(null, { status: 401 });
+      const first = this.ctx.storage.transactionSync(() => {
+        const kv = this.ctx.storage.kv;
+        if (kv.get(ROOM_KEY) || kv.get(CREATE_EXPIRY)) return false;
+        kv.put(CREATE_EXPIRY, body.replayUntil);
+        kv.put(ROOM_KEY, {
+          hostTokenHash: body.hostTokenHash,
+          joinTokenHash: body.joinTokenHash,
+          createdAt: now,
+          lastActivityAt: now,
+        });
+        return true;
       });
+      if (!first) return Response.json({ code: "duplicate_request" }, { status: 409 });
       await this.scheduleAlarm();
       return new Response(null, { status: 204 });
     }
@@ -152,7 +159,10 @@ export class WatchPartyRoom implements DurableObject {
 
   async alarm(): Promise<void> {
     const room = await this.ctx.storage.get<RoomRecord>(ROOM_KEY);
-    if (!room) return;
+    if (!room) {
+      await this.ctx.storage.delete(CREATE_EXPIRY);
+      return;
+    }
     const now = Date.now();
     for (const socket of this.ctx.getWebSockets()) {
       const attachment = this.attachment(socket);
@@ -282,7 +292,8 @@ export class WatchPartyRoom implements DurableObject {
     this.broadcast(reconnected ? "participantUpdated" : "participantJoined", { participant }, socket);
     this.broadcastParticipants();
 
-    if (role === "guest") {
+    // New guests always request a fresh host snapshot via helloRequest.
+    if (role === "guest" && data.freshSnapshot !== true) {
       const snapshot = await this.ctx.storage.get<Record<string, unknown>>(SNAPSHOT_KEY);
       if (snapshot) {
         socket.send(
@@ -312,10 +323,26 @@ export class WatchPartyRoom implements DurableObject {
         socket.send(errorMessage("permission_denied", "The host cannot send that event."));
         return;
       }
-      if (type === "stateSnapshot") {
-        await this.ctx.storage.put(SNAPSHOT_KEY, event);
+      const directed =
+        data.targetParticipantId !== undefined && data.targetParticipantId !== null;
+      if (
+        directed &&
+        (typeof data.targetParticipantId !== "string" ||
+          !["stateSnapshot", "permissionsChanged"].includes(type))
+      ) {
+        socket.send(errorMessage("invalid_message", "Invalid target."));
+        return;
+      }
+      if (!directed) {
+        if (type === "stateSnapshot") {
+          await this.ctx.storage.put(SNAPSHOT_KEY, event);
+        } else if (await this.ctx.storage.get(SNAPSHOT_KEY)) {
+          // An old snapshot can start playback while everyone else is paused.
+          await this.ctx.storage.delete(SNAPSHOT_KEY);
+        }
       }
       if (
+        !directed &&
         (type === "permissionsChanged" || type === "stateSnapshot") &&
         isRecord(event.permissions)
       ) {
@@ -337,7 +364,7 @@ export class WatchPartyRoom implements DurableObject {
       return;
     }
 
-    if (!GUEST_EVENT_TYPES.has(type)) {
+    if (!GUEST_EVENT_TYPES.has(type) || event.waiting !== undefined || event.permissions !== undefined) {
       socket.send(errorMessage("permission_denied", "Guests cannot send that event."));
       return;
     }
@@ -509,6 +536,12 @@ export class WatchPartyRoom implements DurableObject {
         // Socket was already gone; room cleanup still continues.
       }
     }
-    await this.ctx.storage.deleteAll();
+    const until = await this.ctx.storage.get<number>(CREATE_EXPIRY);
+    if (until && until >= Date.now()) {
+      await this.ctx.storage.delete([ROOM_KEY, SNAPSHOT_KEY, PERMISSIONS_KEY, SESSIONS_KEY]);
+      await this.ctx.storage.setAlarm(until + 1);
+    } else {
+      await this.ctx.storage.deleteAll();
+    }
   }
 }

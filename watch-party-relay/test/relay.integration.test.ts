@@ -87,12 +87,35 @@ function event(
   };
 }
 
-async function createRoom(): Promise<Room> {
-  const response = await SELF.fetch("https://relay.test/rooms", {
+async function signed(path = "/rooms", time = Date.now()) {
+  const nonce = crypto.randomUUID().replaceAll("-", "");
+  const protocol = "mirushin-watch-party";
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(Array.from({ length: 64 }, (_, i) => (i % 16).toString(16)).join("")),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const url = "https://relay.test" + path;
+  const bytes = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode([protocol, 1, "POST", url, time, nonce].join("\n")),
+  );
+  const signature = Array.from(new Uint8Array(bytes), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  return new Request(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ protocol: "mirushin-watch-party", version: 1 }),
+    headers: { "Content-Type": "application/json", "X-Party-Signature": signature },
+    body: JSON.stringify({ protocol, version: 1, time, nonce }),
   });
+}
+
+async function createRoom(): Promise<Room> {
+  const response = await SELF.fetch(await signed());
   expect(response.status).toBe(201);
   return response.json<Room>();
 }
@@ -101,6 +124,7 @@ async function connect(
   room: Room,
   role: "host" | "guest",
   sessionId: string,
+  freshSnapshot = false,
 ): Promise<{ peer: Peer; welcome: RelayMessage }> {
   const response = await SELF.fetch(
     `https://relay.test/rooms/${room.roomId}/connect`,
@@ -112,6 +136,7 @@ async function connect(
     role,
     token: role === "host" ? room.hostToken : room.joinToken,
     sessionId,
+    freshSnapshot,
   });
   return { peer, welcome: await peer.next("welcome") };
 }
@@ -365,4 +390,82 @@ describe("reference relay", () => {
     oversized.peer.socket.send("x".repeat(70_000));
     await expect(oversized.peer.closed()).resolves.toMatchObject({ code: 1009 });
   });
+});
+
+it("requires owner proof and enforces single use across concurrent retries and close", async () => {
+  const req = await signed();
+  const copy = () =>
+    new Request(req.url, { method: "POST", headers: req.headers, body: req.clone().body });
+  const anonymous = copy();
+  anonymous.headers.delete("X-Party-Signature");
+  expect((await SELF.fetch(anonymous)).status).toBe(401);
+  const wrong = copy();
+  wrong.headers.set("X-Party-Signature", "0".repeat(64));
+  expect((await SELF.fetch(wrong)).status).toBe(401);
+  expect((await SELF.fetch(await signed("/rooms", Date.now() - 100000))).status).toBe(401);
+  const pair = await signed("/pair");
+  expect(
+    (
+      await SELF.fetch(
+        new Request("https://relay.test/rooms", {
+          method: "POST",
+          headers: pair.headers,
+          body: pair.clone().body,
+        }),
+      )
+    ).status,
+  ).toBe(401);
+  expect(await (await SELF.fetch(pair)).json()).toMatchObject({
+    proof: expect.stringMatching(/^[0-9a-f]{64}$/),
+  });
+  const both = await Promise.all([SELF.fetch(copy()), SELF.fetch(copy())]);
+  expect(both.map((x) => x.status).sort()).toEqual([201, 409]);
+  const room = await both.find((x) => x.status === 201)!.json<Room>();
+  const host = (await connect(room, "host", "single-use-test-session")).peer;
+  host.send("closeRoom", {});
+  await host.next("roomClosed");
+  expect((await SELF.fetch(req)).status).toBe(409);
+});
+
+it("never replays the old playing snapshot after a newer pause", async () => {
+  const room = await createRoom();
+  const host = (await connect(room, "host", "host-snapshot-test")).peer;
+  const observer = (await connect(room, "guest", "observer-snapshot-test")).peer;
+  host.sendEvent(event("stateSnapshot", { positionMs: 627250 }));
+  await observer.next("event");
+  host.sendEvent(event("pause", { positionMs: 1393739, isPlaying: false }));
+  await observer.next("event");
+  const late = (await connect(room, "guest", "late-snapshot-test")).peer;
+  host.sendEvent(event("stateSnapshot", { positionMs: 1393739, isPlaying: false }));
+  expect((await late.next("event")).data.event).toMatchObject({
+    positionMs: 1393739,
+    isPlaying: false,
+  });
+});
+
+it("keeps private snapshots and permissions out of the shared cache", async () => {
+  const room = await createRoom();
+  const host = (await connect(room, "host", "targeted-snapshot-host")).peer;
+  const observer = (await connect(room, "guest", "targeted-snapshot-observer")).peer;
+  host.sendEvent(event("stateSnapshot", { positionMs: 5000, permissions: { canSeek: false } }));
+  await observer.next("event");
+  const fresh = await connect(room, "guest", "targeted-snapshot-fresh", true);
+  host.send("event", {
+    targetParticipantId: fresh.welcome.data.participantId,
+    event: event("stateSnapshot", {
+      positionMs: 16000,
+      isPlaying: false,
+      permissions: { canSeek: true },
+    }),
+  });
+  expect((await fresh.peer.next("event")).data.event).toMatchObject({
+    positionMs: 16000,
+    isPlaying: false,
+  });
+  const legacy = (await connect(room, "guest", "targeted-snapshot-legacy")).peer;
+  expect((await legacy.next("event")).data.event).toMatchObject({ positionMs: 5000 });
+  legacy.sendEvent(event("seek"));
+  expect((await legacy.next("error")).data.code).toBe("permission_denied");
+  host.sendEvent(event("positionSync", { epoch: "one-session-epoch", sequence: -2 }));
+  expect((await host.next("error")).data.code).toBe("invalid_message");
 });

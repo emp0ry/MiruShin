@@ -19,8 +19,12 @@ message shapes must not be routed.
 
 `POST /rooms` accepts:
 
+Both `POST /pair` and `POST /rooms` require the owner signature. Use UTC milliseconds and a random 16-byte lowercase hex nonce. Send lowercase hex HMAC-SHA256 in `X-Party-Signature`. Use the 64-character UTF-8 pairing key and sign the following six fields joined with LF and no trailing newline. The fields are protocol, version, POST, absolute endpoint URL, decimal time and nonce. Verify the pairing proof as the same MAC of `paired\n` followed by the signature. Requests expire after 90 seconds. Each room nonce can create one room. Never send the key in an invite or WebSocket.
+
+New guests set `freshSnapshot: true` on authenticate and request a host snapshot with `helloRequest`. Each sender attaches a session `epoch` and increasing `sequence`. Directed snapshots reuse the last broadcast sequence. `advancing` reports observed player progress. Legacy guests can still join.
+
 ```json
-{"protocol":"mirushin-watch-party","version":1}
+{"protocol":"mirushin-watch-party","version":1,"time":1700000000000,"nonce":"0123456789abcdef0123456789abcdef"}
 ```
 
 It returns a random room ID plus independent cryptographically random host and

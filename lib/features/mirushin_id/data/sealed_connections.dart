@@ -5,7 +5,7 @@ import 'package:cryptography/cryptography.dart';
 
 /// These are independent of settings sync. No preferences, ID session, bundled
 /// keys, provider cookies or addon scripts are part of this projection.
-enum ConnectionGroup { trackers, drive, sora, fanart, tmdb, tvdb }
+enum ConnectionGroup { trackers, drive, sora, fanart, tmdb, tvdb, watchParty }
 
 typedef ConnectionData = Map<String, dynamic>;
 typedef ConnectionSet = Map<ConnectionGroup, ConnectionData>;

@@ -3,8 +3,14 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../mirushin_id/data/id_session_store.dart'
+    if (dart.library.js_interop) '../../mirushin_id/data/id_session_store_web.dart';
 import '../../settings/data/workspace_preferences_store.dart';
+import '../data/relay_api.dart';
+import '../domain/relay_url.dart';
 import '../domain/watch_party_models.dart';
+
+export '../domain/relay_url.dart';
 
 final watchPartyConnectionSettingsProvider =
     AsyncNotifierProvider<
@@ -16,10 +22,12 @@ class WatchPartyConnectionSettings {
   const WatchPartyConnectionSettings({
     this.mode = WatchPartyConnectionMode.defaultConnection,
     this.relayUrl,
+    this.paired = false,
   });
 
   final WatchPartyConnectionMode mode;
   final String? relayUrl;
+  final bool paired;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'mode': mode.name,
@@ -47,132 +55,120 @@ class WatchPartyConnectionSettings {
   }
 }
 
+// A single protected record binds the key to the exact endpoint and mode.
+// Invites, Drive restores and backups must never supply a signing destination.
+class PartyPairingStore {
+  static const _slot = 'watch-party.owner.v1';
+  const PartyPairingStore();
+  Future<String?> read() => const IdSessionStore().read(_slot);
+  Future<void> write(String? value) =>
+      const IdSessionStore().write(_slot, value);
+}
+
+final partyPairingStoreProvider = Provider((_) => const PartyPairingStore());
+final partyRelayApiProvider = Provider((_) => WatchPartyRelayApi());
+
 class WatchPartyConnectionSettingsController
     extends AsyncNotifier<WatchPartyConnectionSettings> {
   static const String _key = 'mirushin.watch_party.connection.v1';
 
+  Future<Map<String, dynamic>?> capture() async {
+    final raw = await ref.read(partyPairingStoreProvider).read();
+    if (raw == null) return null;
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final relay = WatchPartyRelayUrl.parse(data['relayUrl'] as String);
+    WatchPartyRelayApi.validatePairing(relay, data['key'] as String);
+    return {
+      'relayUrl': relay.toString(),
+      'mode': WatchPartyConnectionSettings.fromJson(data).mode.name,
+      'key': data['key'],
+    };
+  }
+
   @override
   Future<WatchPartyConnectionSettings> build() async {
-    ref.watch(drivePreferencesRevisionProvider);
-    final SharedPreferences preferences = await SharedPreferences.getInstance();
-    final String? raw = preferences.getString(_key);
-    if (raw == null || raw.isEmpty) {
-      return const WatchPartyConnectionSettings();
-    }
     try {
-      return WatchPartyConnectionSettings.fromJson(
-        Map<String, Object?>.from(jsonDecode(raw) as Map),
-      );
+      final saved = await capture();
+      if (saved != null) return _public(saved);
     } on Object {
-      return const WatchPartyConnectionSettings();
+      // An unavailable secure store must not enable an unpaired Worker.
     }
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final raw = prefs.getString(_key);
+      if (raw != null) {
+        final previous = WatchPartyConnectionSettings.fromJson(
+          jsonDecode(raw) as Map<String, dynamic>,
+        );
+        return WatchPartyConnectionSettings(relayUrl: previous.relayUrl);
+      }
+    } on Object {
+      /* Ignore broken legacy preferences. */
+    }
+    return const WatchPartyConnectionSettings();
   }
 
-  Future<void> saveRelay(String rawUrl) async {
-    final Uri relay = WatchPartyRelayUrl.parse(rawUrl);
-    await _save(
-      WatchPartyConnectionSettings(
-        mode: WatchPartyConnectionMode.selfHostedRelay,
-        relayUrl: relay.toString(),
-      ),
+  WatchPartyConnectionSettings _public(Map<String, dynamic> data) {
+    final item = WatchPartyConnectionSettings.fromJson(data);
+    return WatchPartyConnectionSettings(
+      mode: item.mode,
+      relayUrl: item.relayUrl,
+      paired: true,
     );
   }
 
-  Future<void> resetToDefault() => _save(const WatchPartyConnectionSettings());
-
-  Future<void> useDefault() async {
-    final WatchPartyConnectionSettings current =
-        state.value ?? const WatchPartyConnectionSettings();
-    await _save(WatchPartyConnectionSettings(relayUrl: current.relayUrl));
+  Future<String> keyFor(Uri relay) async {
+    final saved = await capture();
+    if (saved == null || saved['relayUrl'] != relay.toString()) {
+      throw const FormatException(
+        'Enter the 64-character pairing key from your Worker.',
+      );
+    }
+    return saved['key'] as String;
   }
 
-  Future<void> _save(WatchPartyConnectionSettings value) async {
-    state = AsyncData<WatchPartyConnectionSettings>(value);
-    final SharedPreferences preferences = await SharedPreferences.getInstance();
-    await preferences.setString(_key, jsonEncode(value.toJson()));
+  Future<void> saveRelay(
+    String rawUrl,
+    String pairingKey, {
+    WatchPartyConnectionMode mode = WatchPartyConnectionMode.selfHostedRelay,
+    bool Function()? current,
+  }) async {
+    final relay = WatchPartyRelayUrl.parse(rawUrl);
+    final before = await capture();
+    final key = pairingKey.trim().isEmpty && current == null
+        ? await keyFor(relay)
+        : pairingKey.trim();
+    await ref.read(partyRelayApiProvider).testConnection(relay.toString(), key);
+    final latest = await capture();
+    if (!ref.mounted ||
+        current?.call() == false ||
+        jsonEncode(latest) != jsonEncode(before)) {
+      throw StateError('Connection changed');
+    }
+    await _save({'relayUrl': relay.toString(), 'mode': mode.name, 'key': key});
+  }
+
+  Future<void> resetToDefault() => _save(null);
+  Future<void> useDefault() async {
+    final saved = await capture();
+    if (saved != null) {
+      await _save({
+        ...saved,
+        'mode': WatchPartyConnectionMode.defaultConnection.name,
+      });
+    }
+  }
+
+  Future<void> _save(Map<String, dynamic>? data) async {
+    await ref
+        .read(partyPairingStoreProvider)
+        .write(data == null ? null : jsonEncode(data));
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.containsKey(_key)) await prefs.remove(_key);
+    if (!ref.mounted) return;
+    state = AsyncData(
+      data == null ? const WatchPartyConnectionSettings() : _public(data),
+    );
     ref.read(drivePreferencesRevisionProvider.notifier).changed();
   }
-}
-
-abstract final class WatchPartyRelayUrl {
-  static Uri parse(String raw) {
-    final String trimmed = raw.trim();
-    final Uri? parsed = Uri.tryParse(trimmed);
-    if (parsed == null || parsed.host.isEmpty || parsed.userInfo.isNotEmpty) {
-      throw const FormatException('Enter a valid relay URL.');
-    }
-    if (parsed.hasQuery || parsed.hasFragment) {
-      throw const FormatException(
-        'Relay URLs cannot contain a query or fragment.',
-      );
-    }
-    final String scheme = parsed.scheme.toLowerCase();
-    if (scheme != 'https' &&
-        scheme != 'wss' &&
-        scheme != 'http' &&
-        scheme != 'ws') {
-      throw const FormatException('Use an HTTPS or WSS relay URL.');
-    }
-    if ((scheme == 'http' || scheme == 'ws') && !_isLocalHost(parsed.host)) {
-      throw const FormatException(
-        'Unencrypted relay URLs are allowed only for localhost or private networks.',
-      );
-    }
-    final String httpScheme = scheme == 'wss'
-        ? 'https'
-        : scheme == 'ws'
-        ? 'http'
-        : scheme;
-    String path = parsed.path;
-    while (path.endsWith('/') && path.length > 1) {
-      path = path.substring(0, path.length - 1);
-    }
-    return parsed.replace(scheme: httpScheme, path: path == '/' ? '' : path);
-  }
-
-  static bool _isLocalHost(String host) {
-    final String value = host.toLowerCase();
-    if (value == 'localhost' ||
-        value.endsWith('.localhost') ||
-        value.endsWith('.local')) {
-      return true;
-    }
-    if (value == '::1' ||
-        (value.contains(':') &&
-            (value.startsWith('fc') ||
-                value.startsWith('fd') ||
-                value.startsWith('fe80:')))) {
-      return true;
-    }
-    final List<int>? parts = value.split('.').length == 4
-        ? value.split('.').map(int.tryParse).whereType<int>().toList()
-        : null;
-    if (parts == null ||
-        parts.length != 4 ||
-        parts.any((int part) => part < 0 || part > 255)) {
-      return false;
-    }
-    return parts[0] == 10 ||
-        parts[0] == 127 ||
-        (parts[0] == 192 && parts[1] == 168) ||
-        (parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31) ||
-        (parts[0] == 169 && parts[1] == 254);
-  }
-
-  static Uri endpoint(Uri base, String suffix) {
-    final String basePath = base.path.endsWith('/')
-        ? base.path.substring(0, base.path.length - 1)
-        : base.path;
-    return base.replace(path: '$basePath$suffix', query: null, fragment: null);
-  }
-
-  static Uri webSocketEndpoint(Uri base, String suffix) {
-    final Uri endpointUri = endpoint(base, suffix);
-    return endpointUri.replace(
-      scheme: endpointUri.scheme == 'https' ? 'wss' : 'ws',
-    );
-  }
-
-  static String origin(Uri relay) =>
-      relay.replace(path: '', query: null, fragment: null).toString();
 }

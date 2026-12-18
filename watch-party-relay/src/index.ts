@@ -40,6 +40,8 @@ export default {
         protocolVersion: PROTOCOL_VERSION,
         transports: ["websocket"],
         features: [
+          "owner-hmac-v1",
+          "ordered-state",
           "multi-guest",
           "host-authority",
           "reconnection",
@@ -61,7 +63,19 @@ export default {
       server.close(1000, "probe complete");
       return new Response(null, { status: 101, webSocket: client });
     }
-    if (request.method === "POST" && url.pathname === "/rooms") {
+    if (request.method === "POST" && ["/rooms", "/pair"].includes(url.pathname)) {
+      const limit = await env.PAIR_LIMIT.limit({
+        key: url.pathname + ":" + (request.headers.get("CF-Connecting-IP") ?? "local"),
+      });
+      if (!limit.success) return json({ code: "rate_limited" }, 429);
+      if (
+        !env.PAIRING_KEY ||
+        !/^[a-f0-9]{64}$/.test(env.PAIRING_KEY) ||
+        new Set(env.PAIRING_KEY).size < 8
+      )
+        return json({ code: "owner_not_configured" }, 503);
+      if (url.protocol !== "https:" || url.search)
+        return json({ code: "invalid_request" }, 400);
       const body = await readJsonObject(request, 1024);
       if (body === null) {
         return json({ code: "invalid_request", message: "Invalid JSON." }, 400);
@@ -72,13 +86,59 @@ export default {
           409,
         );
       }
-      const roomId = randomToken(12);
+      const signature = request.headers.get("X-Party-Signature") ?? "";
+      const { time, nonce } = body;
+      if (
+        typeof time !== "number" ||
+        !Number.isSafeInteger(time) ||
+        typeof nonce !== "string" ||
+        !/^[0-9a-f]{32}$/.test(nonce) ||
+        !/^[0-9a-f]{64}$/.test(signature) ||
+        Object.keys(body).length !== 4
+      )
+        return json({ code: "pairing_required" }, 401);
+      const utf8 = new TextEncoder();
+      const key = await crypto.subtle.importKey(
+        "raw",
+        utf8.encode(env.PAIRING_KEY),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign", "verify"],
+      );
+      const signed = [
+        PROTOCOL,
+        PROTOCOL_VERSION,
+        "POST",
+        url.origin + url.pathname,
+        time,
+        nonce,
+      ].join("\n");
+      const bytes = Uint8Array.from(signature.match(/../g)!, (x) => parseInt(x, 16));
+      if (!(await crypto.subtle.verify("HMAC", key, bytes, utf8.encode(signed)))) {
+        return json({ code: "invalid_pairing" }, 401);
+      }
+      if (Math.abs(Date.now() - time) > 90_000) return json({ code: "clock" }, 401);
+      if (url.pathname === "/pair") {
+        const proof = await crypto.subtle.sign(
+          "HMAC",
+          key,
+          utf8.encode("paired\n" + signature),
+        );
+        return json({
+          proof: Array.from(new Uint8Array(proof), (b) => b.toString(16).padStart(2, "0")).join(
+            "",
+          ),
+        });
+      }
+      // Retries reach the same Durable Object even across Worker instances.
+      const roomId = (await sha256("create:" + nonce)).slice(0, 24);
       const hostToken = randomToken(32);
       const joinToken = randomToken(32);
       const stub = env.ROOMS.getByName(roomId);
       const created = await stub.fetch("https://room.internal/create", {
         method: "POST",
         body: JSON.stringify({
+          replayUntil: time + 90_000,
           hostTokenHash: await sha256(hostToken),
           joinTokenHash: await sha256(joinToken),
         }),
@@ -240,7 +300,7 @@ function escapeHtml(value: string): string {
 function corsHeaders(): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-Party-Signature",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   };
 }

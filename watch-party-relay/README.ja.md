@@ -49,13 +49,13 @@ npm test
 npm run deploy
 ```
 
-デプロイ後に Wrangler が Worker の URL を表示します。シークレットの設定やデータベースの作成は不要です。Durable Object のバインディングと SQLite クラスの移行は `wrangler.jsonc` で定義されています。
+`openssl rand -hex 32` で新しいキーを生成し、パスワードマネージャーに保存します。Cloudflare で Worker のシークレット **PAIRING_KEY** を設定するか、このディレクトリで `npx wrangler secret put PAIRING_KEY` を実行して入力してください。Sora Web には別のキーを使います。シークレットが未設定の間はルームを作成できません。ストレージは自動で作成されます。
 
 ## MiruShin の設定
 
 1. **設定 → 友達と見る** を開きます。
 2. **接続モード** で **セルフホスト型リレー** を選びます。
-3. Worker の URL を貼り付けます。
+3. Worker の HTTPS アドレスとペアリングキーを入力します。ゲストには招待リンクだけで十分です。他の端末に移すには MiruShin ID で「友達と見る」の暗号化同期を有効にして、同期キーを保存します。
 4. **接続をテスト** を押します。リレーの識別情報、プロトコルのバージョン、HTTP の到達性、WebSocket 接続を確認します。
 5. リレーを保存してルームを作成します。
 

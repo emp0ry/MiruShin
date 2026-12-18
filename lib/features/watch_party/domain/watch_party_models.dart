@@ -324,6 +324,9 @@ class WatchPartyEvent {
   WatchPartyEvent({
     required this.type,
     int? sentAt,
+    this.epoch,
+    this.sequence,
+    this.advancing,
     this.position = Duration.zero,
     this.speed = 1.0,
     this.isPlaying = false,
@@ -337,6 +340,27 @@ class WatchPartyEvent {
 
   final WatchPartyEventType type;
   final int sentAt;
+  final String? epoch;
+  final int? sequence;
+  final bool? advancing;
+
+  WatchPartyEvent ordered(String session, int number, int revision) =>
+      WatchPartyEvent(
+        type: type,
+        sentAt: sentAt,
+        epoch: session,
+        sequence: number,
+        advancing: advancing,
+        sourceRevision: sourceRevision ?? revision,
+        position: position,
+        speed: speed,
+        isPlaying: isPlaying,
+        temporarySpeedActive: temporarySpeedActive,
+        source: source,
+        permissions: permissions,
+        waiting: waiting,
+        buffering: buffering,
+      );
   final Duration position;
   final double speed;
   final bool isPlaying;
@@ -349,7 +373,7 @@ class WatchPartyEvent {
   final WatchPartyPermissions? permissions;
 
   Duration expectedPositionAt(int nowMillisecondsSinceEpoch) {
-    if (!isPlaying) return position;
+    if (!isPlaying || advancing == false) return position;
     final int elapsedMs = nowMillisecondsSinceEpoch - sentAt;
     if (elapsedMs <= 0 ||
         elapsedMs > maxWatchPartyEventTransit.inMilliseconds) {
@@ -362,6 +386,9 @@ class WatchPartyEvent {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'type': type.name,
     'sentAt': sentAt,
+    if (epoch != null) 'epoch': epoch,
+    if (sequence != null) 'sequence': sequence,
+    if (advancing != null) 'advancing': advancing,
     'positionMs': position.inMilliseconds,
     'speed': speed,
     'isPlaying': isPlaying,
@@ -379,6 +406,9 @@ class WatchPartyEvent {
     return WatchPartyEvent(
       type: _eventTypeFromName('${json['type']}'),
       sentAt: (json['sentAt'] as num?)?.toInt(),
+      epoch: json['epoch'] as String?,
+      sequence: json['sequence'] as int?,
+      advancing: json['advancing'] as bool?,
       position: Duration(
         milliseconds: (json['positionMs'] as num?)?.toInt() ?? 0,
       ),

@@ -1,9 +1,34 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_connection_settings.dart';
+import 'package:mirushin/features/watch_party/data/relay_api.dart';
+import 'package:mirushin/features/watch_party/data/relay_protocol.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_qr.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _Store extends PartyPairingStore {
+  String? raw;
+  @override
+  Future<String?> read() async => raw;
+  @override
+  Future<void> write(String? value) async {
+    raw = value;
+  }
+}
+
+class _Api extends WatchPartyRelayApi {
+  bool fail = false;
+  @override
+  Future<RelayHealthResult> testConnection(
+    String rawUrl,
+    String pairingKey,
+  ) async {
+    if (fail) throw const WatchPartyRelayException('Invalid key');
+    WatchPartyRelayApi.validatePairing(Uri.parse(rawUrl), pairingKey);
+    return const RelayHealthResult(protocolVersion: 1);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -43,7 +68,14 @@ void main() {
     'connection mode defaults safely and persists an explicit relay',
     () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final ProviderContainer first = ProviderContainer();
+      final store = _Store();
+      final api = _Api();
+      final overrides = [
+        partyPairingStoreProvider.overrideWithValue(store),
+        partyRelayApiProvider.overrideWithValue(api),
+      ];
+      final first = ProviderContainer(overrides: overrides);
+      final key = List.generate(64, (i) => (i % 16).toRadixString(16)).join();
       addTearDown(first.dispose);
       expect(
         (await first.read(watchPartyConnectionSettingsProvider.future)).mode,
@@ -52,14 +84,37 @@ void main() {
 
       await first
           .read(watchPartyConnectionSettingsProvider.notifier)
-          .saveRelay('https://relay.example.com/');
-      final ProviderContainer restored = ProviderContainer();
+          .saveRelay('https://relay.example.com/', key);
+      final restored = ProviderContainer(overrides: overrides);
       addTearDown(restored.dispose);
       final WatchPartyConnectionSettings value = await restored.read(
         watchPartyConnectionSettingsProvider.future,
       );
       expect(value.mode, WatchPartyConnectionMode.selfHostedRelay);
       expect(value.relayUrl, 'https://relay.example.com');
+      expect(value.paired, isTrue);
+      expect(value.toJson().toString(), isNot(contains(key)));
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      final owner = restored.read(
+        watchPartyConnectionSettingsProvider.notifier,
+      );
+      expect(await owner.keyFor(Uri.parse(value.relayUrl!)), key);
+      await expectLater(
+        owner.keyFor(Uri.parse('https://other.example.com')),
+        throwsFormatException,
+      );
+      api.fail = true;
+      await expectLater(
+        owner.saveRelay('https://other.example.com', key),
+        throwsA(isA<WatchPartyRelayException>()),
+      );
+      expect(await owner.keyFor(Uri.parse(value.relayUrl!)), key);
+      api.fail = false;
+      await expectLater(
+        owner.saveRelay('https://other.example.com', key, current: () => false),
+        throwsStateError,
+      );
+      expect(await owner.keyFor(Uri.parse(value.relayUrl!)), key);
 
       await restored
           .read(watchPartyConnectionSettingsProvider.notifier)

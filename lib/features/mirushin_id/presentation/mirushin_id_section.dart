@@ -779,6 +779,13 @@ class _AccountFormState extends State<_AccountForm> {
         client: client,
         owner: user.id,
       ),
+      if (model.partyAutomatic case final party?)
+        ConnectionSync(
+          key: ValueKey('party-connections-${user.id}'),
+          automatic: party,
+          client: client,
+          owner: user.id,
+        ),
       if (!model.syncError && snapshot?['settings_enabled'] == true)
         Text(
           context.t(

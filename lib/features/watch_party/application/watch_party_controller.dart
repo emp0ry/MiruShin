@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
+import '../../../core/diagnostics/player_diagnostics.dart';
 import '../../addons/application/sora_addons_provider.dart';
 import '../../player/application/playback_controller.dart';
 import '../../player/engine/player_engine.dart';
@@ -73,6 +75,40 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   final _waitGroup = PartyWaitGroup();
   final _buffer = PartyBufferMonitor();
   final _drift = PartyDriftMonitor();
+  final _order = PartyMessageOrder();
+  final _progress = PartyProgress();
+  String _epoch = const Uuid().v4();
+  int _sequence = 0;
+  int _seekGeneration = 0;
+  bool _awaitingSnapshot = false;
+  bool _moving = true;
+  bool _consistent = true;
+  bool _confirmedMovement = false;
+  bool _probing = false;
+  Duration? _lastRefresh;
+  final _legacySeek = <String, (int, int)>{};
+
+  void _requestSnapshot() {
+    _awaitingSnapshot = true;
+    _drift.reset();
+    _progress.reset();
+    _lastRefresh = _clock.elapsed;
+    _send(WatchPartyEvent(type: WatchPartyEventType.helloRequest));
+  }
+
+  void _note(String reason, Duration position, {int? sequence}) {
+    PlayerDiagnostics.instance.record('party.sync', {
+      'reason': reason,
+      'targetMs': position.inMilliseconds,
+      'positionMs': ref
+          .read(playbackControllerProvider.notifier)
+          .currentEnginePosition
+          .inMilliseconds,
+      'revision': _sourceRevision,
+      'sequence': ?sequence,
+    });
+  }
+
   final Stopwatch _clock;
   Timer? _syncTimer;
   Duration? _lastCorrection;
@@ -135,14 +171,16 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   }
 
   Future<void> _resumeRelay() async {
-    if (state.connectionMode != WatchPartyConnectionMode.selfHostedRelay) {
-      return;
-    }
-    await _transport?.resume();
-    if (!state.isConnected) return;
+    final transport = _transport;
+    if (transport == null) return;
+    _drift.reset();
+    _progress.reset();
+    if (!_buffer.stalled) _buffer.reset();
+    await transport.resume();
+    if (!ref.mounted || transport != _transport || !state.isConnected) return;
     if (state.isGuest) {
       _lastReport = null;
-      _send(WatchPartyEvent(type: WatchPartyEventType.helloRequest));
+      _requestSnapshot();
     } else if (state.isHost) {
       _send(_snapshotEvent());
     }
@@ -295,7 +333,12 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     _setCurrentPartyProgressIgnored(false);
     try {
       final SelfHostedRelayHostConnection connection =
-          await SelfHostedRelayTransport.createHost(relay);
+          await SelfHostedRelayTransport.createHost(
+            relay,
+            pairingKey: await ref
+                .read(watchPartyConnectionSettingsProvider.notifier)
+                .keyFor(relay),
+          );
       final WatchPartyInvite invite = WatchPartyInvite(
         roomId: connection.credentials.roomId,
         mode: WatchPartyConnectionMode.selfHostedRelay,
@@ -565,6 +608,12 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     ) {
       state = state.copyWith(participants: participants);
       if (state.isHost) {
+        final connected = participants
+            .where((p) => p.connected)
+            .map((p) => p.id)
+            .toSet();
+        _order.retain(connected);
+        _legacySeek.removeWhere((id, _) => !connected.contains(id));
         _waitGroup.retain({
           'host',
           for (final p in participants)
@@ -607,9 +656,6 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     } else {
       _send(WatchPartyEvent(type: WatchPartyEventType.helloRequest));
     }
-
-    // Pairing is complete. From here all sync is P2P. The Worker room is left
-    // to expire by TTL so the app does not spend another request deleting it.
   }
 
   void _onTransportUpdate(WatchPartyTransportUpdate update) {
@@ -641,7 +687,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       }
       if (reconnecting && state.isGuest) {
         _lastReport = null;
-        _send(WatchPartyEvent(type: WatchPartyEventType.helloRequest));
+        _requestSnapshot();
       }
       return;
     }
@@ -657,6 +703,47 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
 
   void _onMessage(WatchPartyIncomingMessage incoming) {
     final WatchPartyEvent event = incoming.event;
+    if (!state.isConnected) return;
+    final sender = state.isHost
+        ? (incoming.senderParticipantId ?? 'guest')
+        : 'host';
+    final snapshot = event.type == WatchPartyEventType.stateSnapshot;
+    if (state.isHost &&
+        event.type != WatchPartyEventType.helloRequest &&
+        event.sourceRevision != null &&
+        event.sourceRevision != _sourceRevision) {
+      _send(
+        _snapshotEvent(),
+        targetParticipantId: incoming.senderParticipantId,
+      );
+      return;
+    }
+    if (state.isGuest &&
+        event.sourceRevision != null &&
+        event.sourceRevision! < _sourceRevision) {
+      return;
+    }
+    if (state.isGuest &&
+        !snapshot &&
+        event.epoch != null &&
+        (_order.gap(sender, event.sequence) ||
+            (event.sourceRevision ?? 0) > _sourceRevision)) {
+      if (!_awaitingSnapshot) _requestSnapshot();
+      return;
+    }
+    if (!_order.accept(
+      sender,
+      event.epoch,
+      event.sequence,
+      refresh: snapshot && _awaitingSnapshot,
+    )) {
+      return;
+    }
+    if (event.type == WatchPartyEventType.seek && event.epoch == null) {
+      final marker = (event.sentAt, event.position.inMilliseconds);
+      if (_legacySeek[sender] == marker) return;
+      _legacySeek[sender] = marker;
+    }
     if (state.isHost) {
       if (event.type == WatchPartyEventType.helloRequest) {
         if (event.buffering case final stalled?) {
@@ -674,7 +761,6 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
           }
           return;
         }
-        _sendPermissions(targetParticipantId: incoming.senderParticipantId);
         _send(
           _snapshotEvent(),
           targetParticipantId: incoming.senderParticipantId,
@@ -704,10 +790,9 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       }
       return;
     }
-    if (event.sourceRevision != null &&
-        event.sourceRevision! < _sourceRevision) {
-      return;
-    }
+    if (_awaitingSnapshot && !snapshot) return;
+    final refresh = _awaitingSnapshot && snapshot;
+    if (snapshot) _awaitingSnapshot = false;
     if (event.permissions != null) {
       _applyPermissions(event.permissions!);
     }
@@ -733,6 +818,26 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
           state.waiting ||
           event.speed != _timeline?.speed) {
         _drift.reset();
+      }
+      if (event.type == WatchPartyEventType.positionSync &&
+          event.isPlaying &&
+          !state.waiting) {
+        final previous = _progress.hasSample;
+        final valid = _progress.observe(
+          event.sentAt,
+          event.position,
+          event.speed,
+        );
+        // A discontinuity can start a drift candidate but cannot confirm it.
+        _consistent = valid;
+        _confirmedMovement = previous && valid;
+        _moving = event.advancing != false;
+        if (!valid || !_moving) _drift.reset();
+      } else {
+        _progress.reset();
+        _confirmedMovement = false;
+        _consistent = true;
+        _moving = event.advancing != false;
       }
       _timeline = event;
       _receivedAt = _clock.elapsed;
@@ -766,6 +871,21 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       case WatchPartyEventType.sourceChanged:
       case WatchPartyEventType.episodeChanged:
       case WatchPartyEventType.stateSnapshot:
+        if (refresh &&
+            event.source != null &&
+            event.source!.sameEpisodeAs(_hostSource) &&
+            event.source!.sameStreamAs(_hostSource) &&
+            !_loadingSource &&
+            !_sourceFailed &&
+            (ref
+                            .read(playbackControllerProvider.notifier)
+                            .currentEnginePosition -
+                        _anchor)
+                    .abs() >
+                const Duration(seconds: 2) &&
+            (event.advancing != false || !event.isPlaying)) {
+          unawaited(_applySeek(event));
+        }
         unawaited(_applySource(event));
       case WatchPartyEventType.streamChangeRequested:
       case WatchPartyEventType.helloRequest:
@@ -880,7 +1000,20 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     playback.correctPartyDrift(1);
     if (_loadingSource) return;
     _lastCorrection = _clock.elapsed;
+    final generation = ++_seekGeneration;
+    _note(event.type.name, _expectedPosition(event), sequence: event.sequence);
     await playback.applyRemoteSeek(_expectedPosition(event));
+    if (!ref.mounted ||
+        generation != _seekGeneration ||
+        !state.isGuest ||
+        !state.isConnected) {
+      return;
+    }
+    if (!playback.lastPartySeekConfirmed) {
+      _requestSnapshot();
+      return;
+    }
+    if (_timeline != event) return;
     if (event.isPlaying && !state.waiting) {
       await playback.applyRemotePlay();
     } else {
@@ -892,27 +1025,54 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     final PlaybackController playback = ref.read(
       playbackControllerProvider.notifier,
     );
+    final generation = ++_seekGeneration;
+    final revision = _sourceRevision;
+    _note('guestRequest', _expectedPosition(event), sequence: event.sequence);
     await playback.applyRemoteSeek(_expectedPosition(event));
+    if (!ref.mounted ||
+        generation != _seekGeneration ||
+        !state.isConnected ||
+        !state.isHost ||
+        revision != _sourceRevision) {
+      return;
+    }
+    if (!playback.lastPartySeekConfirmed || !state.permissions.canSeek) {
+      _send(_snapshotEvent());
+      return;
+    }
+    if (state.permissions.canControlPlayback && !state.waiting) {
+      await _applyPlayPause(event);
+      if (!ref.mounted ||
+          generation != _seekGeneration ||
+          !state.isConnected ||
+          !state.isHost ||
+          revision != _sourceRevision) {
+        return;
+      }
+    }
     _send(
       WatchPartyEvent(
         type: WatchPartyEventType.seek,
-        position: playback.currentEnginePosition,
+        position:
+            ref.read(playbackControllerProvider).engine?.state.value.position ??
+            playback.currentEnginePosition,
         speed: playback.currentPlaybackSpeed,
         isPlaying: !state.waiting && playback.isEnginePlaying,
       ),
     );
-    if (!state.permissions.canControlPlayback || state.waiting) return;
-    if (event.isPlaying) {
-      await playback.applyRemotePlay();
-    } else {
-      await playback.applyRemotePause();
-    }
   }
 
   Duration get _targetPosition {
     final event = _timeline;
-    if (event == null || !event.isPlaying || state.waiting) return _anchor;
-    return _anchor + (_clock.elapsed - _receivedAt) * event.speed;
+    final age = _clock.elapsed - _receivedAt;
+    if (event == null ||
+        !event.isPlaying ||
+        state.waiting ||
+        !_moving ||
+        age > PartyDriftMonitor.maxAnchorAge) {
+      return _anchor;
+    }
+    return _anchor + age * event.speed;
   }
 
   Future<void> _applyPositionSync(WatchPartyEvent event) async {
@@ -967,9 +1127,15 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         );
       }
     }
-    if (stalled && !pending && status.engine is PausedBufferProbe) {
+    if (_buffer.needsProbe &&
+        !_probing &&
+        !pending &&
+        status.engine is PausedBufferProbe) {
       final probe = status.engine! as PausedBufferProbe;
-      unawaited(probe.refreshBufferedRanges());
+      _probing = true;
+      unawaited(
+        probe.refreshBufferedRanges().whenComplete(() => _probing = false),
+      );
     }
     // Resolution can take several seconds while the previous engine is
     // still visible. Pause that engine too, even before the new URL arrives.
@@ -977,8 +1143,16 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       unawaited(playback.applyRemotePause());
     }
     final event = _timeline;
-    if (!state.isGuest || event == null) return;
+    if (!state.isGuest) return;
+    if (_awaitingSnapshot &&
+        _lastRefresh != null &&
+        now - _lastRefresh! > const Duration(seconds: 10)) {
+      _requestSnapshot();
+    }
+    if (event == null) return;
     if (pending ||
+        !_moving ||
+        _awaitingSnapshot ||
         stalled ||
         state.waiting ||
         engine == null ||
@@ -995,12 +1169,29 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       return;
     }
     if (_correcting) return;
+    final distance = (_targetPosition - playback.currentEnginePosition).abs();
+    if (distance > const Duration(seconds: 8)) {
+      playback.correctPartyDrift(1);
+      if (!_confirmedMovement ||
+          event.type != WatchPartyEventType.positionSync) {
+        return;
+      }
+      if (_lastRefresh == null ||
+          now - _lastRefresh! > PartyDriftMonitor.maxAnchorAge) {
+        _requestSnapshot();
+      }
+      return;
+    }
     final correction = _drift.sample(
       _targetPosition - playback.currentEnginePosition,
       now: now,
       sentAt: event.sentAt,
       supportsSeamlessRateChanges: status.engine!.supportsSeamlessRateChanges,
     );
+    if (!_consistent) {
+      playback.correctPartyDrift(1);
+      return;
+    }
     switch (correction) {
       case PartyCorrection.none:
         playback.correctPartyDrift(1);
@@ -1016,6 +1207,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         }
         _lastCorrection = now;
         _correcting = true;
+        _note('drift', _targetPosition, sequence: event.sequence);
         unawaited(
           playback
               .applyRemoteSeek(_targetPosition)
@@ -1038,6 +1230,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     }
     final playback = ref.read(playbackControllerProvider.notifier);
     final waiting = _waitGroup.waiting;
+    _note(waiting ? 'wait' : 'ready', playback.currentEnginePosition);
     state = state.copyWith(waiting: waiting);
     if (waiting) {
       _autoResume = playback.isEnginePlaying;
@@ -1052,10 +1245,14 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   void _sendPosition() {
     if (!state.isHost || !state.isConnected) return;
     final playback = ref.read(playbackControllerProvider.notifier);
+    if (playback.partySeeking && !state.waiting) return;
     _send(
       WatchPartyEvent(
         type: WatchPartyEventType.positionSync,
-        position: playback.currentEnginePosition,
+        advancing: _buffer.advancing(_clock.elapsed) && !playback.partySeeking,
+        position:
+            ref.read(playbackControllerProvider).engine?.state.value.position ??
+            playback.currentEnginePosition,
         speed: playback.currentPlaybackSpeed,
         isPlaying: !state.waiting && playback.isEnginePlaying,
         sourceRevision: _sourceRevision,
@@ -1204,9 +1401,12 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     );
     return WatchPartyEvent(
       type: WatchPartyEventType.stateSnapshot,
+      advancing: _buffer.advancing(_clock.elapsed) && !playback.partySeeking,
       sourceRevision: _sourceRevision,
       waiting: state.waiting,
-      position: playback.currentEnginePosition,
+      position:
+          ref.read(playbackControllerProvider).engine?.state.value.position ??
+          playback.currentEnginePosition,
       speed: playback.currentPlaybackSpeed,
       isPlaying: !state.waiting && playback.isEnginePlaying,
       temporarySpeedActive: ref
@@ -1320,8 +1520,12 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   // Teardown
 
   void _send(WatchPartyEvent event, {String? targetParticipantId}) {
+    final sequence = targetParticipantId == null ? ++_sequence : _sequence;
     unawaited(
-      _transport?.send(event, targetParticipantId: targetParticipantId),
+      _transport?.send(
+        event.ordered(_epoch, sequence, _sourceRevision),
+        targetParticipantId: targetParticipantId,
+      ),
     );
   }
 
@@ -1364,6 +1568,17 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
 
   void _resetSignalingState() {
     _code = null;
+    _order.clear();
+    _legacySeek.clear();
+    _progress.reset();
+    _epoch = const Uuid().v4();
+    _sequence = 0;
+    _seekGeneration++;
+    _lastRefresh = null;
+    _moving = true;
+    _consistent = true;
+    _confirmedMovement = false;
+    _awaitingSnapshot = false;
     _nextSignalingPoll = _initialSignalingPoll;
     _hostAnswerFetches = 0;
     _remoteAnswerSet = false;

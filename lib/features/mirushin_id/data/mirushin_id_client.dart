@@ -703,6 +703,18 @@ class MirushinIdClient {
     if (erase) 'erase': true,
   });
 
+  Future<Map<String, dynamic>> partyConnections(
+    String owner, {
+    int? expected,
+    String? sealed,
+    bool erase = false,
+  }) => _object('mirushin_party_connections_v1', {
+    'subject': owner,
+    'expected': ?expected,
+    'sealed': ?sealed,
+    if (erase) 'erase': true,
+  });
+
   Future<Map<String, dynamic>> updateSettings(
     String owner,
     int revision,

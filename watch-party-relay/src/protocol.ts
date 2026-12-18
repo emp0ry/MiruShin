@@ -61,8 +61,43 @@ export function parseMessage(raw: string): RelayMessage | null {
 
 export function validWatchPartyEvent(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value) || typeof value.type !== "string") return false;
-  if (!Number.isFinite(value.sentAt) || !Number.isFinite(value.positionMs)) return false;
-  if (!Number.isFinite(value.speed) || value.speed as number < 0.25 || value.speed as number > 4) return false;
+  const nonNegative = (n: unknown) =>
+    typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  if (!nonNegative(value.sentAt) || !nonNegative(value.positionMs)) return false;
+  for (const field of ["sourceRevision", "sequence"]) {
+    if (field in value && !nonNegative(value[field])) return false;
+  }
+  if (
+    "epoch" in value !== "sequence" in value ||
+    ("epoch" in value &&
+      (typeof value.epoch !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(value.epoch)))
+  )
+    return false;
+  for (const field of ["temporarySpeedActive", "waiting", "buffering", "advancing"]) {
+    if (field in value && typeof value[field] !== "boolean") return false;
+  }
+  if ("buffering" in value && value.type !== "helloRequest") return false;
+  if (
+    "source" in value &&
+    (!isRecord(value.source) ||
+      !["stateSnapshot", "sourceChanged", "episodeChanged", "streamChangeRequested"].includes(
+        value.type,
+      ))
+  )
+    return false;
+  if (
+    "permissions" in value &&
+    (!isRecord(value.permissions) ||
+      !["stateSnapshot", "permissionsChanged"].includes(value.type) ||
+      Object.values(value.permissions).some((item) => typeof item !== "boolean"))
+  )
+    return false;
+  if (
+    !Number.isFinite(value.speed) ||
+    (value.speed as number) < 0.25 ||
+    (value.speed as number) > 4
+  )
+    return false;
   return typeof value.isPlaying === "boolean";
 }
 

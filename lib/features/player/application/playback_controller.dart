@@ -423,13 +423,28 @@ class PlaybackController extends Notifier<PlaybackState> {
   bool _guestCanSeek = false;
   bool _guestCanChangeSpeed = false;
   bool _guestCanChangeStream = false;
-  bool _applyingRemote = false;
+  int _remoteDepth = 0;
+  bool get _applyingRemote => _remoteDepth > 0;
+  Completer<bool>? _partySeek;
+  bool lastPartySeekConfirmed = true;
+
+  void _completePartySeek(bool confirmed) {
+    final pending = _partySeek;
+    if (pending == null) return;
+    _partySeek = null;
+    lastPartySeekConfirmed = confirmed;
+    pending.complete(confirmed);
+  }
+
   double? _remoteTemporaryPlaybackSpeed;
   double? _driftBaseSpeed;
   double? _driftRate;
   PlayerEngine? _driftEngine;
   bool get partySeeking =>
-      _manualSeekOperationActive || _seekInFlight || _queuedSeekTarget != null;
+      _partySeek != null ||
+      _manualSeekOperationActive ||
+      _seekInFlight ||
+      _queuedSeekTarget != null;
 
   // A drift adjustment is local to the current engine. It must not update
   // user settings, be sent to other participants, or replace a speed hold.
@@ -455,6 +470,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   void setPlaybackSyncSink(PlaybackSyncSink? sink) {
+    if (_syncSink != sink) _completePartySeek(false);
     _syncSink = sink;
     if (sink == null) {
       correctPartyDrift(1);
@@ -595,35 +611,40 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   /// Apply a host play/pause without re-broadcasting (guest side).
   Future<void> applyRemotePlay() async {
-    _applyingRemote = true;
+    _remoteDepth++;
     try {
       await _setDesiredPlaying(true);
     } finally {
-      _applyingRemote = false;
+      _remoteDepth--;
     }
   }
 
   Future<void> applyRemotePause() async {
-    _applyingRemote = true;
+    _remoteDepth++;
     try {
       await _setDesiredPlaying(false);
     } finally {
-      _applyingRemote = false;
+      _remoteDepth--;
     }
   }
 
   Future<void> applyRemoteSeek(Duration position) async {
-    _applyingRemote = true;
-    try {
-      await seekTo(position);
-    } finally {
-      _applyingRemote = false;
+    // Do not unlock guest controls for the lifetime of an asynchronous seek.
+    final engine = state.engine;
+    if (engine == null || !engine.state.value.isInitialized) {
+      lastPartySeekConfirmed = false;
+      return;
     }
+    final target = _clampSeekPosition(position, engine.state.value.duration);
+    _clearResumeGuard();
+    _notePausedResumeTarget(engine, target);
+    _queueInteractiveSeek(engine, target, delay: Duration.zero, remote: true);
+    await _partySeek?.future;
   }
 
   Future<void> applyRemoteSpeed(double speed, {bool temporary = false}) async {
     correctPartyDrift(1);
-    _applyingRemote = true;
+    _remoteDepth++;
     try {
       if (temporary) {
         _remoteTemporaryPlaybackSpeed = speed;
@@ -636,7 +657,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         await setSpeed(speed);
       }
     } finally {
-      _applyingRemote = false;
+      _remoteDepth--;
     }
   }
 
@@ -3175,7 +3196,6 @@ class PlaybackController extends Notifier<PlaybackState> {
       target,
       delay: flushDelay ?? _interactiveSeekDelay,
     );
-    _broadcastSeek(target);
   }
 
   Future<void> seekTo(Duration position) async {
@@ -3187,7 +3207,6 @@ class PlaybackController extends Notifier<PlaybackState> {
     _clearResumeGuard();
     _notePausedResumeTarget(engine, target);
     _queueInteractiveSeek(engine, target, delay: Duration.zero);
-    _broadcastSeek(target);
   }
 
   void _notePausedResumeTarget(PlayerEngine engine, Duration target) {
@@ -3509,7 +3528,31 @@ class PlaybackController extends Notifier<PlaybackState> {
     PlayerEngine engine,
     Duration target, {
     required Duration delay,
+    bool remote = false,
   }) {
+    _completePartySeek(false);
+    final sink = _syncSink;
+    if (sink != null || remote) {
+      final confirmation = _partySeek = Completer<bool>();
+      lastPartySeekConfirmed = false;
+      if (!remote && sink != null) {
+        unawaited(
+          confirmation.future.then((ok) {
+            if (ok &&
+                ref.mounted &&
+                state.engine == engine &&
+                _syncSink == sink &&
+                _partySeek == null) {
+              sink.onHostSeek(
+                engine.state.value.position,
+                currentPlaybackSpeed,
+                isEnginePlaying,
+              );
+            }
+          }),
+        );
+      }
+    }
     _beginManualSeekEofWindow(engine, target);
     _cancelSeekSettle(clearPreview: false);
     _queuedSeekEngine = engine;
@@ -3570,6 +3613,7 @@ class PlaybackController extends Notifier<PlaybackState> {
             _evaluatePlaybackProgress(engine);
           }
         } else {
+          _completePartySeek(false);
           _cancelSeekSettle(clearPreview: true);
           _resetManualSeekEofWindow();
         }
@@ -3657,6 +3701,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       return;
     }
     if (state.engine != engine) {
+      _completePartySeek(false);
       _cancelSeekSettle(clearPreview: true);
       return;
     }
@@ -3677,6 +3722,9 @@ class PlaybackController extends Notifier<PlaybackState> {
     final bool canClearRememberedBuffer =
         !hasRememberedBuffer || !nativeStillBuffering;
 
+    // Confirm the actual position independently of playback readiness.
+    // The room buffer monitor handles waiting for media at that position.
+    if (settled || timedOut) _completePartySeek(settled);
     if (timedOut && !settled) {
       if (kDebugMode) {
         debugPrint(
@@ -3805,6 +3853,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   void _clearInteractiveSeek() {
+    _completePartySeek(false);
     _interactiveSeekTimer?.cancel();
     _interactiveSeekTimer = null;
     _cancelSeekSettle(clearPreview: false);

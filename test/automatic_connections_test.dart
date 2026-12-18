@@ -21,6 +21,16 @@ class _Cloud {
 class _Client implements MirushinIdClient {
   _Client(this.cloud);
   final _Cloud cloud;
+  final _Cloud party = _Cloud();
+  @override
+  Future<ConnectionData> partyConnections(
+    String owner, {
+    int? expected,
+    String? sealed,
+    bool erase = false,
+  }) => _Client(
+    party,
+  ).connections(owner, expected: expected, sealed: sealed, erase: erase);
   final storage = <String, String>{};
   @override
   String? connectionBinding = 'owner.session';
@@ -112,6 +122,47 @@ void main() {
     two.dispose();
   });
 
+  test(
+    'pairing uses independent storage, revision, key scope and automatic enrollment',
+    () async {
+      final party = AutomaticConnections(a, local, partyOnly: true);
+      addTearDown(party.dispose);
+      await party.bind();
+      local.values[ConnectionGroup.watchParty] = {
+        'key': 'pairing-value',
+        'relayUrl': 'https://worker.example',
+        'mode': 'selfHostedRelay',
+      };
+      await one.enable(key, {fan}, 0);
+      await party.enable(key, {ConnectionGroup.watchParty}, 0);
+      expect(one.enabled, isTrue);
+      expect(party.enabled, isTrue);
+      expect(await cloud.open(key), {fan: first});
+      expect(a.party.sealed, isNot(contains('pairing-value')));
+      await expectLater(a.party.open(key), throwsA(anything));
+      expect(
+        (await SealedConnections.open(
+          key,
+          party.scope('owner'),
+          1,
+          a.party.sealed!,
+        )).keys,
+        [ConnectionGroup.watchParty],
+      );
+      final secondDevice = AutomaticConnections(a, other, partyOnly: true);
+      addTearDown(secondDevice.dispose);
+      await secondDevice.bind();
+      await secondDevice.enable(key, {ConnectionGroup.watchParty}, 1);
+      expect(
+        other.values[ConnectionGroup.watchParty],
+        local.values[ConnectionGroup.watchParty],
+      );
+      await secondDevice.disable();
+      await one.sync();
+      expect(one.enabled, isTrue);
+      expect(cloud.revision, 1);
+    },
+  );
   test(
     'no enrollment, no requests; restart follows opt-in and eligible groups only',
     () async {

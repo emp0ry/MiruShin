@@ -20,6 +20,9 @@
       "new_sqlite_classes": ["WatchPartyRoom"]
     }
   ],
+  "ratelimits": [
+    { "name": "PAIR_LIMIT", "namespace_id": "18401", "simple": { "limit": 30, "period": 60 } }
+  ],
   "vars": {
     "MAX_PARTICIPANTS_PER_ROOM": "50",
     "MAX_MESSAGE_BYTES": "65536",

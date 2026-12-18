@@ -10,6 +10,8 @@ import '../../library/application/google_drive_sync_controller.dart';
 import '../../library/data/google_drive_native_auth.dart';
 import '../../library/data/google_drive_oauth_service.dart';
 import '../../settings/application/settings_state.dart';
+import '../../watch_party/application/watch_party_connection_settings.dart';
+import '../../watch_party/domain/watch_party_models.dart';
 import '../data/sealed_connections.dart';
 import '../data/sora_pairing_stub.dart'
     if (dart.library.js_interop) '../data/sora_pairing_web.dart';
@@ -69,6 +71,10 @@ class ConnectionTransfer {
           'pin': s.tvdbSubscriberPin,
           'enabled': s.tvdbEnabled,
         };
+      case ConnectionGroup.watchParty:
+        return ref
+            .read(watchPartyConnectionSettingsProvider.notifier)
+            .capture();
       case ConnectionGroup.sora:
         return readSoraPairing();
       case ConnectionGroup.drive:
@@ -146,6 +152,17 @@ class ConnectionTransfer {
           pin: data['pin'] as String,
           enabled: data['enabled'] as bool,
         );
+      case ConnectionGroup.watchParty:
+        await ref
+            .read(watchPartyConnectionSettingsProvider.notifier)
+            .saveRelay(
+              data['relayUrl'] as String,
+              data['key'] as String,
+              mode: WatchPartyConnectionMode.values.byName(
+                data['mode'] as String,
+              ),
+              current: current,
+            );
       case ConnectionGroup.sora:
         if (!kIsWeb ||
             !RegExp(r'^[a-f0-9]{64}$').hasMatch(data['key'] as String)) {

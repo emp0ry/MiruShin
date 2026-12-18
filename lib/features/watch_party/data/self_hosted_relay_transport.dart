@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-import '../application/watch_party_connection_settings.dart';
+import '../domain/relay_url.dart';
 import '../domain/watch_party_models.dart';
 import 'relay_api.dart';
 import 'relay_protocol.dart';
@@ -67,10 +67,11 @@ class SelfHostedRelayTransport implements WatchPartyTransport {
 
   static Future<SelfHostedRelayHostConnection> createHost(
     Uri relay, {
+    required String pairingKey,
     WatchPartyRelayApi? api,
   }) async {
     final RelayRoomCredentials credentials = await (api ?? WatchPartyRelayApi())
-        .createRoom(relay);
+        .createRoom(relay, pairingKey);
     final SelfHostedRelayTransport transport = SelfHostedRelayTransport._(
       relay: relay,
       roomId: credentials.roomId,
@@ -180,6 +181,7 @@ class SelfHostedRelayTransport implements WatchPartyTransport {
           'type': 'authenticate',
           'data': <String, Object>{
             'role': _role.name,
+            if (_role == WatchPartyRole.guest) 'freshSnapshot': true,
             'token': _token,
             'sessionId': _sessionId,
           },
