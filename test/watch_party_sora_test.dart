@@ -422,6 +422,56 @@ void main() {
       await room.leave();
     });
 
+    test(
+      '$mode manual release realigns a frozen guest before resuming at 2x',
+      () => fakeAsync((time) {
+        SharedPreferences.setMockInitialValues({});
+        final engine = _Engine();
+        engine.state.value = engine.state.value.copyWith(
+          position: const Duration(seconds: 26),
+          isPlaying: true,
+          playbackSpeed: 2,
+        );
+        final player = _Playback(engine: engine);
+        final container = ProviderContainer.test(
+          overrides: [
+            playbackControllerProvider.overrideWith(() => player),
+            watchPartyProvider.overrideWith(
+              () => WatchPartyController(stopwatch: clock.stopwatch()),
+            ),
+          ],
+        );
+        final room = container.read(watchPartyProvider.notifier);
+        final line = _Transport();
+        room.debugConnect(line, WatchPartyRole.guest, mode: mode);
+        time.elapse(const Duration(seconds: 4));
+        void update(bool waiting) => line.receive(
+          WatchPartyEvent(
+            type: WatchPartyEventType.positionSync,
+            position: const Duration(seconds: 33),
+            speed: 2,
+            waiting: waiting,
+            isPlaying: !waiting,
+            advancing: false,
+          ),
+        );
+        update(true);
+        time.flushMicrotasks();
+        expect(player.lastSeek, isNull);
+        engine.state.value = engine.state.value.copyWith(isPlaying: false);
+        time.elapse(const Duration(seconds: 2));
+        update(false);
+        time.flushMicrotasks();
+        expect(player.lastSeek, const Duration(seconds: 33));
+        expect(
+          container.read(playbackControllerProvider).desiredPlaying,
+          isTrue,
+        );
+        unawaited(room.leave());
+        time.flushMicrotasks();
+      }),
+    );
+
     for (final speed in [1.0, 2.0]) {
       test(
         '$mode frozen timestamps never rewind a moving guest at ${speed}x',

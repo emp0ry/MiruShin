@@ -1094,7 +1094,11 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     // During stall detection one player can advance several seconds past
     // another. Align once while paused, or on release for a recovering guest.
     // Ordinary heartbeats must never turn into repeated seeks.
-    if (waitChanged && !_buffer.stalled && !playback.partySeeking) {
+    // A host can release a silent stall before our next readiness report.
+    // Align to that explicit release before starting the recovered player.
+    if (waitChanged &&
+        (!state.waiting || !_buffer.stalled) &&
+        !playback.partySeeking) {
       if (state.waiting && playback.isEnginePlaying) {
         await playback.applyRemotePause();
         if (!ref.mounted || _timeline != event) return;
