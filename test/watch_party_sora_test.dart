@@ -76,8 +76,25 @@ class _Engine extends Fake implements PlayerEngine {
   final state = ValueNotifier(const PlayerEngineState(isInitialized: true));
 }
 
+NormalizedStreamBundle _guestBundle(SoraStreamRequest request) {
+  const server = NormalizedServer(
+    id: 'server_0',
+    title: 'Guest',
+    streamUrl: 'https://guest.example.org/1.mp4',
+  );
+  return NormalizedStreamBundle(
+    addonId: request.addonId,
+    episode: request.episode,
+    selectedServer: server,
+    availableServers: const [server],
+  );
+}
+
 class _Playback extends PlaybackController {
   int loads = 0;
+  final opening = Completer<void>();
+  Completer<void>? openGate;
+  Duration? lastSeek;
   @override
   PlaybackState build() => PlaybackState(item: _OldItem());
   @override
@@ -86,6 +103,8 @@ class _Playback extends PlaybackController {
     PlaybackRouteHint? preferredPlaybackRoute,
   }) async {
     loads++;
+    if (!opening.isCompleted) opening.complete();
+    await openGate?.future;
     state = PlaybackState(
       item: item,
       server: item.servers.single,
@@ -94,7 +113,7 @@ class _Playback extends PlaybackController {
   }
 
   @override
-  Future<void> applyRemoteSeek(Duration position) async {}
+  Future<void> applyRemoteSeek(Duration position) async => lastSeek = position;
   @override
   Future<void> applyRemoteSpeed(double speed, {bool temporary = false}) async {}
   @override
@@ -260,6 +279,50 @@ void main() {
     );
   }
 
+  test(
+    'repeated host snapshots during startup open once and use the latest position',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'legacyAddons.enabled.v1': true,
+        'legacyAddons.acknowledgedIds.v1': [_current],
+      });
+      final store = _Store()..registry.complete([_addon(_current)]);
+      final gate = Completer<void>();
+      final player = _Playback()..openGate = gate;
+      final container = ProviderContainer.test(
+        overrides: [
+          soraAddonStoreProvider.overrideWithValue(store),
+          downloadsProvider.overrideWith(_Downloads.new),
+          playbackControllerProvider.overrideWith(() => player),
+          soraStreamBundleProvider.overrideWith(
+            (ref, request) async => _guestBundle(request),
+          ),
+        ],
+      );
+      final resolver = container.read(Provider(WatchPartyGuestResolver.new));
+      Future<bool> apply(int seconds, {bool force = false}) => resolver.apply(
+        _host,
+        position: Duration(seconds: seconds),
+        speed: 1,
+        temporarySpeedActive: false,
+        playing: true,
+        forceReload: force,
+      );
+      final first = apply(7);
+      await player.opening.future;
+      final second = apply(20);
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+      final results = await Future.wait([first, second]);
+      expect(results.where((applied) => applied), hasLength(1));
+      expect(player.loads, 1);
+      expect(player.lastSeek, const Duration(seconds: 20));
+      expect(await apply(30, force: true), isTrue);
+      expect(player.loads, 2);
+      expect(player.lastSeek, const Duration(seconds: 30));
+    },
+  );
+
   for (final mode in ['enabled', 'disabled', 'unapproved', 'missing']) {
     test(
       'cold guest waits for registry and honors local access ($mode)',
@@ -280,17 +343,7 @@ void main() {
             playbackControllerProvider.overrideWith(() => player),
             soraStreamBundleProvider.overrideWith((ref, request) async {
               requests.add(request);
-              const server = NormalizedServer(
-                id: 'server_0',
-                title: 'Guest',
-                streamUrl: 'https://guest.example.org/1.mp4',
-              );
-              return NormalizedStreamBundle(
-                addonId: request.addonId,
-                episode: request.episode,
-                selectedServer: server,
-                availableServers: const [server],
-              );
+              return _guestBundle(request);
             }),
           ],
         );
@@ -332,6 +385,8 @@ void main() {
         final playback = container.read(playbackControllerProvider);
         final item = playback.item!;
         expect(item.externalIds['sora_addon_id'], _current);
+        expect(item.startPolicy, PlaybackStartPolicy.explicitPosition);
+        expect(item.ignoreProgress, isFalse);
         expect(item.startPosition, const Duration(seconds: 7));
         expect(item.initialQualityId, '720p');
         // Now share from this install. Another user imported the same manifest

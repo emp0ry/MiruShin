@@ -2301,6 +2301,60 @@ void main() {
       },
     );
 
+    test(
+      'guest starts at the host position even if the library is busy',
+      () async {
+        final library = _BusyLibrary();
+        final engine = _LifecyclePlayerEngine();
+        final database = CanonicalLibraryDatabase(NativeDatabase.memory());
+        final c = ProviderContainer(
+          overrides: [
+            canonicalLibraryDatabaseProvider.overrideWithValue(database),
+            localLibraryProvider.overrideWith(() => library),
+            playerEngineBuilderProvider.overrideWithValue(
+              ({
+                double? initialAspectRatio,
+                required PlayerBackend backend,
+                required bool youtubeEmbed,
+                required String trailerBackLabel,
+              }) => engine,
+            ),
+          ],
+        );
+        final controller = c.read(playbackControllerProvider.notifier);
+        addTearDown(() async {
+          c.dispose();
+          await database.close();
+          engine.disposeNotifier();
+        });
+        controller.setGuestLocked(true);
+        const position = Duration(seconds: 125);
+        final opening = controller.load(
+          _testPlaybackItem(
+            'anilist:10',
+            startPolicy: PlaybackStartPolicy.explicitPosition,
+            startPosition: position,
+          ),
+        );
+        await Future.any([opening, library.readStarted.future]);
+        expect(library.readStarted.isCompleted, isFalse);
+        expect(engine.openedAt, position);
+        expect(c.read(playbackControllerProvider).engine, same(engine));
+        engine.setState(
+          const PlayerEngineState(
+            isInitialized: true,
+            position: Duration(seconds: 141),
+            duration: Duration(seconds: 1200),
+          ),
+        );
+        await controller.stop();
+        expect(
+          library.episodeProgress('anilist:10', 1, 1)?.positionSeconds,
+          141,
+        );
+      },
+    );
+
     test('forceBeginning playback still saves new progress normally', () async {
       final ProviderContainer c = container();
       final PlaybackController controller = c.read(
@@ -2658,6 +2712,20 @@ MediaPlaybackItem _testPlaybackItem(
       ),
     ],
   );
+}
+
+class _BusyLibrary extends LocalLibraryController {
+  final readStarted = Completer<void>();
+
+  @override
+  Future<EpisodeProgress?> loadEpisodeProgress(
+    String mediaId,
+    int season,
+    double episode,
+  ) {
+    readStarted.complete();
+    return Completer<EpisodeProgress?>().future;
+  }
 }
 
 class _FakePlayerEngine extends PlayerEngine {

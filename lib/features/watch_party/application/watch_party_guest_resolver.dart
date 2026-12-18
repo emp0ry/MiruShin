@@ -62,6 +62,14 @@ class WatchPartyResolutionGuard {
   bool isCurrent(int generation) => generation == _generation;
 }
 
+typedef _GuestPlaybackTarget = ({
+  SourceDescriptor source,
+  Duration position,
+  double speed,
+  bool temporarySpeedActive,
+  bool playing,
+});
+
 /// Resolves the host's canonical source on this device. A compatible completed
 /// download wins regardless of whether the host itself is online or offline;
 /// otherwise the same addon re-resolves an online URL locally.
@@ -70,6 +78,8 @@ class WatchPartyGuestResolver {
 
   final Ref _ref;
   final WatchPartyResolutionGuard _guard = WatchPartyResolutionGuard();
+
+  _GuestPlaybackTarget? _opening;
 
   Future<bool> apply(
     SourceDescriptor source, {
@@ -80,7 +90,44 @@ class WatchPartyGuestResolver {
     bool syncQuality = true,
     bool forceReload = false,
   }) async {
-    final int generation = _guard.begin();
+    // The relay can resend a snapshot on tab focus or reconnect while the
+    // player route is still mounting. Keep the latest target without pushing
+    // another page or restarting the same decoder.
+    final duplicate = !forceReload && source.sameStreamAs(_opening?.source);
+    _opening = (
+      source: source,
+      position: position,
+      speed: speed,
+      temporarySpeedActive: temporarySpeedActive,
+      playing: playing,
+    );
+    if (duplicate) return false;
+
+    final generation = _guard.begin();
+    final _GuestPlaybackTarget target;
+    try {
+      final ready = await _prepare(
+        source,
+        generation: generation,
+        position: position,
+        syncQuality: syncQuality,
+        forceReload: forceReload,
+      );
+      if (!ready || !_isCurrent(generation)) return false;
+      target = _opening!;
+    } finally {
+      if (_isCurrent(generation)) _opening = null;
+    }
+    return _align(target, generation);
+  }
+
+  Future<bool> _prepare(
+    SourceDescriptor source, {
+    required int generation,
+    required Duration position,
+    required bool syncQuality,
+    required bool forceReload,
+  }) async {
     // An invite can arrive before IndexedDB has restored the addon registry.
     final addons = _ref.read(soraAddonsProvider.notifier);
     final DownloadController downloads = _ref.read(downloadsProvider.notifier);
@@ -126,14 +173,7 @@ class WatchPartyGuestResolver {
           currentSourceIsOffline: currentSourceIsOffline,
           hasPlayableDownload: localMatch != null,
         )) {
-      return _align(
-        playback,
-        generation: generation,
-        position: position,
-        speed: speed,
-        temporarySpeedActive: temporarySpeedActive,
-        playing: playing,
-      );
+      return true;
     }
 
     final bool addonInstalled =
@@ -166,16 +206,7 @@ class WatchPartyGuestResolver {
         // check. Continue once through the normal online resolver.
       }
       if (!_isCurrent(generation)) return false;
-      if (localReady) {
-        return _align(
-          playback,
-          generation: generation,
-          position: position,
-          speed: speed,
-          temporarySpeedActive: temporarySpeedActive,
-          playing: playing,
-        );
-      }
+      if (localReady) return true;
     }
 
     final WatchPartyResolutionTarget fallbackTarget =
@@ -224,14 +255,7 @@ class WatchPartyGuestResolver {
     if (!onlineReady) {
       throw const WatchPartySourceUnavailable(watchPartyPlaybackFailedError);
     }
-    return _align(
-      playback,
-      generation: generation,
-      position: position,
-      speed: speed,
-      temporarySpeedActive: temporarySpeedActive,
-      playing: playing,
-    );
+    return true;
   }
 
   bool _isSameEpisode(MediaPlaybackItem item, SourceDescriptor descriptor) {
@@ -413,14 +437,8 @@ class WatchPartyGuestResolver {
     return false;
   }
 
-  Future<bool> _align(
-    PlaybackController playback, {
-    required int generation,
-    required Duration position,
-    required double speed,
-    required bool temporarySpeedActive,
-    required bool playing,
-  }) async {
+  Future<bool> _align(_GuestPlaybackTarget target, int generation) async {
+    final playback = _ref.read(playbackControllerProvider.notifier);
     for (int attempt = 0; attempt < 40; attempt++) {
       if (!_isCurrent(generation)) return false;
       if (_ref
@@ -435,11 +453,14 @@ class WatchPartyGuestResolver {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
     if (!_isCurrent(generation)) return false;
-    await playback.applyRemoteSeek(position);
+    await playback.applyRemoteSeek(target.position);
     if (!_isCurrent(generation)) return false;
-    await playback.applyRemoteSpeed(speed, temporary: temporarySpeedActive);
+    await playback.applyRemoteSpeed(
+      target.speed,
+      temporary: target.temporarySpeedActive,
+    );
     if (!_isCurrent(generation)) return false;
-    if (playing) {
+    if (target.playing) {
       await playback.applyRemotePlay();
     } else {
       await playback.applyRemotePause();

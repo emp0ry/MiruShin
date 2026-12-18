@@ -1018,11 +1018,13 @@ class PlaybackController extends Notifier<PlaybackState> {
       server.voiceovers,
       item.initialVoiceoverId,
     );
+    // A guest already has the host's exact position. A busy local library
+    // must not delay opening the player, even when we save progress later.
     final EpisodeProgress? prog =
-        item.ignoreProgress ||
-            item.startPolicy == PlaybackStartPolicy.forceBeginning
-        ? null
-        : await _loadProgressForItem(item);
+        !item.ignoreProgress &&
+            item.startPolicy == PlaybackStartPolicy.resumeSaved
+        ? await _loadProgressForItem(item)
+        : null;
     if (!ref.mounted || loadEpoch != _streamRecoveryEpoch) return;
     final Duration startPos = _safeResumePosition(item, prog);
     await _open(
