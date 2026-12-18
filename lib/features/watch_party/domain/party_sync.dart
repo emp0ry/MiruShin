@@ -57,12 +57,14 @@ class PartyBufferMonitor {
     required bool playing,
     required bool seeking,
   }) {
+    final previous = _lastPosition;
     final moved =
         engine != null &&
-        _lastPosition != null &&
-        engine.position != _lastPosition;
+        previous != null &&
+        engine.position > previous &&
+        !seeking;
     _lastPosition = engine?.position;
-    if (moved && !seeking) _lastMovement = now;
+    if (moved && engine.isPlaying) _lastMovement = now;
     final silent =
         playing &&
         !pending &&
@@ -98,7 +100,9 @@ class PartyBufferMonitor {
         !pending &&
         ready &&
         (!_silentStall ||
-            moved ||
+            // Pausing can publish an older timestamp or the last decoded
+            // frame. Neither proves that the playhead has started again.
+            (moved && playing && engine.isPlaying) ||
             engine.isCompleted ||
             (_awaitingData && buffered))) {
       reset();

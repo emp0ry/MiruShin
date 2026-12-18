@@ -55,6 +55,17 @@ void main() {
       expect(step(0, engine), isFalse);
       expect(step(3001, engine), isTrue);
       expect(step(6000, engine.copyWith(isPlaying: false)), isTrue);
+      // A late pause callback can revise the final frame in both directions.
+      final paused = engine.copyWith(isPlaying: false);
+      expect(
+        step(
+          6250,
+          paused.copyWith(position: const Duration(milliseconds: 120)),
+        ),
+        isTrue,
+      );
+      expect(step(6500, paused), isTrue);
+      expect(monitor.advancing(const Duration(milliseconds: 6500)), isFalse);
       expect(
         step(7000, engine.copyWith(position: const Duration(seconds: 1))),
         isFalse,
