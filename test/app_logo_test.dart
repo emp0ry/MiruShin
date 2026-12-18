@@ -6,7 +6,7 @@ import 'package:mirushin/core/widgets/app_logo.dart';
 
 void main() {
   for (final locale in AppLocalizations.supportedLocales) {
-    testWidgets('MiruShin keeps its tagline and catalog labels in $locale', (
+    testWidgets('Logo only shows an explicit catalog subtitle in $locale', (
       tester,
     ) async {
       await tester.runAsync(() => AppLocalizations.load(locale));
@@ -33,7 +33,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('A New Way to Watch.'), findsOneWidget);
+      expect(find.text('A New Way to Watch.'), findsNothing);
       expect(find.text('AniList'), findsOneWidget);
       expect(find.text('MiruShin'), findsNWidgets(2));
       expect(find.text('新'), findsNWidgets(3));
