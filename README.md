@@ -7,12 +7,23 @@
 
 <p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a> · <a href="README.ja.md">日本語</a> · <a href="docs/README.md">Documentation</a></p>
 
-<p align="center">A media player, reader and local library for anime, manga, films and TV series.</p>
+<p align="center">
+  <b>Discover anime, films and shows. Keep your library and progress together.</b>
+</p>
 
 <p align="center">
   <a href="https://github.com/emp0ry/MiruShin/releases/latest">
     <img alt="Latest Release" src="https://img.shields.io/github/v/release/emp0ry/MiruShin?style=flat-square&logo=github&logoColor=white&label=Release&color=8b5cf6&labelColor=1f2937">
   </a>
+  <a href="https://github.com/emp0ry/MiruShin/releases/latest">
+    <img alt="Total Downloads" src="https://img.shields.io/github/downloads/emp0ry/MiruShin/total?style=flat-square&logo=github&logoColor=white&label=Downloads&color=ff6d00&labelColor=1f2937">
+  </a>
+  <a href="https://www.buymeacoffee.com/emp0ry">
+    <img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-emp0ry-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=111827">
+  </a>
+  <br>
+  <img alt="Platforms" src="https://img.shields.io/badge/Platforms-Android%20%7C%20Android%20TV%20%7C%20iOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-111827?style=flat-square">
+  <img alt="Trackers" src="https://img.shields.io/badge/Trackers-AniList%20%7C%20MAL%20%7C%20Shikimori-16A34A?style=flat-square&labelColor=1f2937">
   <a href="LICENSE">
     <img alt="License: GPL--3.0" src="https://img.shields.io/badge/License-GPL--3.0-8b5cf6?style=flat-square&labelColor=1f2937">
   </a>
@@ -24,47 +35,7 @@
 <a href="https://mirushin.emp0ry.com/">Website</a>
 </p>
 
-Browse titles and artwork from TMDB and AniList, save titles to your library and track episodes or chapters. You can start as a guest. MiruShin comes without videos, chapters or preinstalled playback addons. For playback and reading, connect a source you have permission to use.
-
-## Getting started
-
-1. **Catalogs.** Select the logo at the top left to switch between TMDB and AniList. On compact screens, use **More**. If your build needs a TMDB Read Access Token, enter it under **Settings → Connections → API Connections**.
-2. **Library.** Open a title to save it and set its status or progress. Connecting AniList also gives you access to your profile, activity, favourites and reviews.
-3. **Playback and reading.** Open **Addons**, enter a trusted manifest URL and review the addon before enabling it. Supported formats, audio tracks, subtitles and downloads depend on the source and device.
-4. **Watch with Friends.** Create a room from the player or settings and share the code or QR code. Each participant opens their own source. The room synchronizes playback controls.
-
-## Library sync
-
-Select the AniList catalog, then connect AniList, MyAnimeList or Shikimori in **Settings → Connections**. Choose which list to read under **Settings → Data and storage → Library sync → Library sync source**. The default is AniList. Local edits can be sent to all connected trackers.
-
-- **First import.** On Web and in the native apps, a new library with only the selected tracker connected imports its list automatically after a complete refresh. This first import does not write back to the tracker.
-- **Review before merging.** If you have other trackers connected, local changes, previous deletions or a different approved account, MiruShin may ask you to review the list. Even with zero local entries, a merge can affect another connected tracker. Open **Import library** to check the entries before deciding.
-- **Refresh.** Pull down in the library or use the refresh button. If the selected tracker is unavailable, MiruShin keeps your choice and pending local edits.
-- **Switching accounts.** Each AniList account has its own local library and its own MyAnimeList and Shikimori connections.
-
-<details>
-<summary>Import and export files</summary>
-
-- **Import a list** from another site via Library → Import list from file. Choose MyAnimeList XML (.xml or .xml.gz) or Shikimori JSON (.json). MiruShin checks title IDs online with AniList and, for Shikimori exports, Shikimori. Review the matches before adding new titles. No tracker login is required. Existing entries keep their progress. Unmatched titles are skipped.
-- **Settings → Data and storage → Export** saves the current local library as MyAnimeList XML or Shikimori JSON, even offline.
-
-Offline exports include canonical local edits even before tracker delivery.
-Entries without a verified target ID, ambiguous bindings and deleted entries are
-excluded. The export reports skipped entries. MAL XML preserves fuzzy start/finish dates
-and manga volume progress. Shikimori JSON uses the actual Shikimori ID, never an
-assumed MAL ID, and only fields supported by its importer (which has no date fields).
-
-</details>
-
-<details>
-<summary>Google Drive sync and backups</summary>
-
-- **Connect Google Drive Sync** to sync playback, source choices and portable settings. Starting with 3.2.0, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
-- **Sync full library (Experimental)** in Settings → Connections → Google Drive Sync is off by default, including after an update. This switch applies only to this device and is never synced through Drive. Enable it to restore or sync the complete Local Library. Existing backups and pending full-library changes are retained while it is off. Old cloud-only watch positions require temporarily enabling this switch. Updated devices publish their existing local positions into the compact format automatically. A new device with no local library uses the selected catalog when it becomes available.
-- Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. Treat those files as sensitive. Revoke exposed credentials with their issuer. Disconnecting leaves these backups in place. The private 3.2.0 reader ignores stored tracker credentials and cookies on import. It also filters legacy Drive segments before applying them. The portable download inventory includes only catalog references and episode or chapter numbers. Download the media again on the receiving device.
-- **Disconnect** signs Drive Sync out only on this device and leaves the private backup intact. **Delete account** removes MiruShin's private Drive records and then disconnects the device. It never deletes the user's Google account or local library.
-
-</details>
+The Universal Addon Engine supports user-installed Stremio-compatible manifests and MiruShin Extended resources. Independent native builds support opt-in Legacy Sora modules. [Sora Web](sora-web-worker/) runs supported modules in an isolated browser environment with your own Cloudflare Worker. Available resources and playback capabilities depend on the addon, platform and edition. [Universal Addon Engine developer guide](docs/addon-engine/README.md)
 
 ## Screenshots
 
@@ -88,47 +59,74 @@ assumed MAL ID, and only fields supported by its importer (which has no date fie
 
 </details>
 
-<details>
-<summary>Player and platform features</summary>
+## What You Can Do
 
-- **Player** features include HLS, MP4, DASH, autoplay and optional opening and ending skips using AniSkip markers on supported sources.
-- **Interface** languages are English, Russian and Japanese.
-- **Android TV** with remote-friendly navigation throughout.
-- **Picture-in-Picture** and native player handoff where the platform supports it.
-- **Host-controlled watch-party permissions** for guest play/pause, seek, and speed changes.
-- **Discord Rich Presence** on supported desktops.
-- **iPhone web player**. Tap Fullscreen to open the current video in the iOS player. Picture in Picture is available when the browser and video support it. Return to the page for MiruShin controls and overlay subtitles.
-- **Full-display fullscreen on macOS**, including the space beside the camera housing, with an optional switch in Player settings. [Behavior and validation](docs/macos-fullscreen.md).
-- **Content & Safety** for mature content, optional neutral adult metadata, and supported sensitive-artwork controls. [Content policy](CONTENT_POLICY.md)
+| | |
+| --- | --- |
+| 🔥 **Discover** | Browse trending, popular, and filtered rails. Switch between TMDB and AniList catalogs anytime. |
+| 📚 **Library** | Keep your own library, sync AniList, MyAnimeList, and Shikimori, continue watching, and track your progress in one place. |
+| ☁️ **Google Drive Sync** | Back up portable settings, progress and eligible addon links. Full library sync is optional. |
+| ▶️ **Watch** | Play HLS, MP4, and DASH with quality selection, voiceovers, subtitles, and autoplay next. |
+| 👥 **Watch Together** | Create a Watch with Friends room by code or QR and sync playback peer-to-peer across devices. |
+| 📥 **Offline** | Download episodes from the watch page and play them later from the Downloaded library tab. |
+| ⏭️ **Skip Smartly** | AniSkip markers let you jump openings and endings automatically. |
+| 👤 **Profile** | View AniList activity, favourites, feed, statistics, and reviews. MAL XML and Shikimori JSON exports work offline from Settings → Export, using the active Local Library workspace. |
+| 🎨 **Make It Yours** | English, Russian, and Japanese UI with themes, accent colors, and layouts for mobile, desktop, and TV. |
 
-</details>
-
-<details>
-<summary>Playback diagnostics</summary>
+### Playback diagnostics
 
 If playback briefly pauses, enable **Settings → Player → Playback diagnostics**.
 The **D** key in the player marks a micro-pause without pausing playback.
 The key works only while diagnostics are enabled, outside text fields, and without
 Ctrl/Alt/Cmd/Shift modifiers. Holding it does not create repeated marks.
-Use **Save diagnostic report** in Player Settings to save or share the report manually.
+Use **Save diagnostic report** in Player Settings to save/share the report manually.
 Diagnostics are at the end of Player Settings, away from routine playback controls.
 The memory-only journal is bounded to the last ten minutes and includes the actual
 MPV/FVP engine and route, playback/buffer transitions, commands, proxy timings,
 local checkpoints, Drive activity and Flutter frame timings. Stream URLs, tokens,
 cookies and credentials are omitted. Reports are not automatically saved to Drive.
 Disable the mode to detach its additional observers. Diagnostics do not change
-decoder, synchronization, seek preview or recovery settings. A recording is needed
+decoder, synchronization, seek preview or recovery settings; a recording is needed
 before attributing micro-pauses to a specific cause.
 
-</details>
+Offline exports include canonical local edits even before tracker delivery.
+Entries without a verified target ID, ambiguous bindings and deleted entries are
+excluded; skipped entries are reported. MAL XML preserves fuzzy start/finish dates
+and manga volume progress. Shikimori JSON uses the actual Shikimori ID, never an
+assumed MAL ID, and only fields supported by its importer (which has no date fields).
+
+**More goodies**
+
+- 📺 **Android TV** with remote-friendly navigation throughout.
+- 🖼️ **Picture-in-Picture** and native player handoff where the platform supports it.
+- 🔐 **Host-controlled watch-party permissions** for guest play/pause, seek, and speed changes.
+- 🎮 **Discord Rich Presence** on supported desktops.
+- 📱 **iPhone web player**. Tap Fullscreen to open the current video in the iOS player. Picture in Picture is available when the browser and video support it. Return to the page for MiruShin controls and overlay subtitles.
+- 🖥️ **Full-display fullscreen on macOS**, including the space beside the camera housing, with an optional switch in Player settings. [Behavior and validation](docs/macos-fullscreen.md).
+- 🔄 **Tracker sync** for AniList, MyAnimeList, and Shikimori account workflows.
+- 🔐 **Per-account workspaces** so switching AniList accounts also switches that account's Local Library and MAL/Shikimori connections.
+- 📥 **Import a list** from another site via Library → Import list from file. Choose MyAnimeList XML (.xml or .xml.gz) or Shikimori JSON (.json). MiruShin checks title IDs online with AniList and, for Shikimori exports, Shikimori. Review the matches before adding new titles. No tracker login is required. Existing entries keep their progress. Unmatched titles are skipped.
+- 📤 **Exports** to MyAnimeList XML and Shikimori JSON.
+- 🧩 **Addons** for source search, installable from a manifest URL.
+- **Content & Safety** for mature content, optional neutral adult metadata, and supported sensitive-artwork controls. [Content policy](CONTENT_POLICY.md)
 
 ## Download
 
-[MiruShin Web](https://mirushin.emp0ry.com/app/) runs in the browser and is updated separately from the native apps. Playback through a file addon in the browser requires a self-contained MP4 served with CORS, without custom headers, up to 64 MiB in 45 seconds. For offline playback or the bundled desktop BitTorrent engine, use a compatible native package.
+[Open MiruShin Web](https://mirushin.emp0ry.com/app/) to browse in your browser. The Web client is deployed separately. Browser addon playback requires a self-contained MP4 served with CORS, without custom headers, up to 64 MiB in 45 seconds. For offline playback or the bundled desktop BitTorrent engine, use a compatible native package.
+
+### Sora Web
+
+[Open Addons](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web** → **Deploy to Cloudflare**. The app copies a new pairing key. Confirm the deployment in your own Cloudflare account, paste the Worker address back into MiruShin and choose **Test and connect**. You can then add a trusted module by HTTPS link or from the clipboard. Your Worker reads public documents from domains you allow. If a video service refuses a Worker request, **Allow in this tab** lets the selected addon request public video links directly from that domain until you reload. The service sees your IP address.
+
+Choose **Always allow in all tabs** to remember this addon and domain in this browser, even after a reload. Revoke it in **Addons → Sora Web → Direct playback permissions**. Video plays directly from compatible sources. No Sora relay is operated by MiruShin.
+
+[Setup and test module](sora-web-worker/README.md) · [Инструкция на русском](sora-web-worker/README.ru.md) · [日本語ガイド](sora-web-worker/README.ja.md)
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/emp0ry/MiruShin/tree/main/sora-web-worker)
 
 ### Native apps
 
-Choose a package from the [latest GitHub release](https://github.com/emp0ry/MiruShin/releases/latest).
+The [GitHub release](https://github.com/emp0ry/MiruShin/releases/latest) contains nine files for five native platforms.
 
 | Platform | What to download |
 | --- | --- |
@@ -143,7 +141,7 @@ Choose a package from the [latest GitHub release](https://github.com/emp0ry/Miru
 
 On Linux, the `.deb` desktop entry registers `mirushin://` links. AppImage
 desktop integration uses the same scheme declaration. For the portable
-`.tar.gz`, extract it and run `./install-url-handler.sh`. Run
+`.tar.gz`, extract it and run `./install-url-handler.sh`; run
 `./install-url-handler.sh --remove` before deleting that copy. Removal only
 clears the handler when it still points to the same portable executable.
 
@@ -152,9 +150,9 @@ minimal installation, set up the desktop keyring before launching MiruShin.
 The Debian package recommends GNOME Keyring. A desktop that already provides
 an unlocked Secret Service can use its existing keyring.
 
-### iOS installation sources
+### iOS one-tap install
 
-On your iPhone or iPad, set up a compatible installer and select it below to add the MiruShin source.
+MiruShin works with **AltStore**, **SideStore**, **Feather**, and **LiveContainer**, so you can install the `.ipa` and get future updates automatically. Tap a button **on your iPhone or iPad** (with the installer app already set up):
 
 <p align="center">
   <a href="https://intradeus.github.io/http-protocol-redirector/?r=altstore%3A%2F%2Fsource%3Furl%3Dhttps%3A%2F%2Fmirushin.emp0ry.com%2Fsource.json">
@@ -171,37 +169,52 @@ On your iPhone or iPad, set up a compatible installer and select it below to add
   </a>
 </p>
 
-To add the source manually, paste the URL below in **Sources → Add**.
+Prefer to add it manually? Paste this URL into your installer's **Sources → Add** screen:
 
 ```text
 https://mirushin.emp0ry.com/source.json
 ```
 
-## Addons
+## Getting Started
 
-The Universal Addon Engine supports user-installed Stremio-compatible manifests and MiruShin Extended resources. Independent native builds support opt-in Legacy Sora modules. [Sora Web](sora-web-worker/) runs supported modules in an isolated browser environment with your own Cloudflare Worker. Available resources and playback capabilities depend on the addon, platform and edition. [Universal Addon Engine developer guide](docs/addon-engine/README.md)
+Install and open the app to browse the available metadata catalogs. If your build lacks a public TMDB credential, enter your TMDB Read Access Token under Settings → API Connections to use TMDB.
 
-### Sora Web
+Optional connections and features
 
-The Worker fetches public documents from domains you allow. Videos play directly from the source and must meet the browser’s format and CORS requirements. Check the service’s terms before allowing a domain.
+- **Sign in to AniList, MyAnimeList, or Shikimori** to sync library status and progress. AniList also unlocks profile pages, social surfaces, exports, and the AniList catalog.
+- **Choose Library sync source** in Settings → Library Log. AniList is the default; only the selected catalog imports tracking changes. Local edits are sent to all connected catalogs, and an outage never silently changes the source. With full-library Drive sync off, changes from that catalog apply automatically; a newer pending local edit is preserved. Pull down in Library or use its refresh button to fetch the current list.
+- **Add modules to watch** by opening the **Addons** page and pasting a trusted module manifest URL, then install and enable it.
+- **Watch with friends** from Settings or the player. The host creates a short-lived room code/QR, guests join on their own device, and playback events sync after pairing.
+- **Connect Google Drive Sync** to sync playback, source choices and portable settings. Starting with 3.2.0, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
+- **Sync full library** in Settings → Google Drive Sync is off by default, including after an update. This switch applies only to this device and is never synced through Drive. Enable it to restore or sync the complete Local Library. Existing backups and pending full-library changes are retained while it is off. Old cloud-only watch positions require temporarily enabling this switch; updated devices publish their existing local positions into the compact format automatically. A new device with no local library uses the selected catalog when it becomes available.
+- Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. Treat those files as sensitive. Revoke exposed credentials with their issuer. Disconnecting leaves these backups in place. The private 3.2.0 reader ignores stored tracker credentials and cookies on import. It also filters legacy Drive segments before applying them. The portable download inventory includes only catalog references and episode or chapter numbers. Download the media again on the receiving device.
+- **Disconnect** signs Drive Sync out only on this device and leaves the private backup intact. **Delete account** removes MiruShin's private Drive records and then disconnects the device; it never deletes the user's Google account or local library.
 
-[Open Addons](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web** → **Deploy to Cloudflare**. The app copies a new pairing key. Confirm the deployment in your own Cloudflare account, paste the Worker address back into MiruShin and choose **Test and connect**. You can then add a trusted module by HTTPS link or from the clipboard. If a video service refuses a Worker request, **Allow in this tab** lets the selected addon request public video links directly from that domain until you reload. The service sees your IP address.
+> [!TIP]
+> Switch between TMDB and AniList anytime by tapping the top-left logo (or via **More** in compact mode).
 
-Choose **Always allow in all tabs** to remember this addon and domain in this browser, even after a reload. Revoke it in **Addons → Sora Web → Direct playback permissions**. No Sora relay is operated by MiruShin.
+## Support the Project
 
-[Setup and test module](sora-web-worker/README.md) · [Инструкция на русском](sora-web-worker/README.ru.md) · [日本語ガイド](sora-web-worker/README.ja.md)
+Love MiruShin? Fuel its development with a coffee! ☕
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/emp0ry/MiruShin/tree/main/sora-web-worker)
+<a href="https://www.buymeacoffee.com/emp0ry" target="_blank">
+  <img src="https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me A Coffee" />
+</a>
 
 ## Disclaimer
 
-MiruShin uses external metadata services and does not host videos or chapters. You choose your sources and addons. Offline downloads from your sources are stored on your device. Builds can include public API client settings. Keep personal credentials private.
+> [!IMPORTANT]
+> **MiruShin is a media player and interface layer. It does not host, upload, stream, or otherwise provide any media content, and it contains no built-in sources, catalogs, or modules. Offline files are saved locally only when the user chooses to download from their own configured sources.**
 
-- Addons can make network requests. Legacy Sora modules run third-party JavaScript. Install only addons whose authors you trust and follow the terms of the services you connect.
+- MiruShin ships no media files, source links, addon manifests, or private API credentials. Metadata comes from external catalog services. Users supply their own addons and media sources. Builds can include provider-approved public client configuration.
+- Any watch functionality depends solely on content, services, and modules that the **user** chooses to add. The developer (`emp0ry`) neither provides nor endorses any such source.
+- Addons are third-party code, created and maintained by their own authors. They may make network requests. **Only install modules from creators you trust.** Their content and behavior are the responsibility of their creators, not of MiruShin or `emp0ry`.
 - By using MiruShin you accept sole responsibility for the content you access and for complying with all applicable local, national, and international laws, including copyright, licensing terms, and other intellectual property rights. You must ensure you hold the legal right to access or use any content.
 - The software is provided **"as is"** and **"as available"**, without warranties of any kind. To the maximum extent permitted by law, the developer accepts no liability for user actions, user-provided content, or third-party services or modules.
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
 - Media Details gallery backgrounds are provided by [Fanart.tv](https://fanart.tv/). Maintainers can supply the registered project key through `FANART_TV_PUBLIC_API_KEY`. Users can optionally add their Fanart.tv personal key in API Connections for earlier access to newly added artwork.
+
+For the full terms, see the [Legal Notice](LEGAL.md).
 
 ## Legal
 
@@ -216,7 +229,7 @@ MiruShin uses external metadata services and does not host videos or chapters. Y
 
 ### Requirements
 
-- Flutter (stable channel, Android CI pins 3.47.9 for the current Gradle/AGP toolchain)
+- Flutter (stable channel; Android CI pins 3.47.9 for the current Gradle/AGP toolchain)
 - Dart SDK compatible with `sdk: ^3.11.4`
 
 ### Run locally
@@ -236,10 +249,10 @@ For release profile selection and public client configuration, see [Distribution
 
 ### AniList client defaults
 
-- Mobile client ID `40342`, redirect `app://mirushin/auth`
-- Desktop client ID `40343`, redirect `http://localhost:28372/`
+- Mobile client ID: `40342`, redirect `app://mirushin/auth`
+- Desktop client ID: `40343`, redirect `http://localhost:28372/`
 
-On mobile the OAuth flow uses an embedded WebView callback. On desktop MiruShin listens for a localhost callback.
+On mobile the OAuth flow uses an embedded WebView callback; on desktop MiruShin listens for a localhost callback.
 
 All default AniList clients share a request queue with a conservative rolling
 budget and server-directed cooldowns (`Retry-After` / `X-RateLimit-Reset`).
@@ -306,5 +319,3 @@ MiruShin is a media client with optional tracker accounts and user-installed dat
 ## Website
 
 The [product website](https://mirushin.emp0ry.com/) is also available at [emp0ry.com/MiruShin/](https://emp0ry.com/MiruShin/). Website sources and publication are maintained in the private emp0ry.com project. Native releases refresh the website downloads and iOS feed. The Web build is published independently under `/app/`.
-
-[Support the Project](https://www.buymeacoffee.com/emp0ry)
