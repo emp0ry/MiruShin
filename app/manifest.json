@@ -7,7 +7,7 @@
     "launch_handler": { "client_mode": "navigate-existing" },
     "background_color": "#111214",
     "theme_color": "#111214",
-    "description": "A cross-platform media discovery, player, tracking, and Watch with Friends app.",
+    "description": "A New Way to Watch. Discover anime, films and series, watch with friends, read manga and track your library in MiruShin.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
