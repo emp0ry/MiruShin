@@ -786,6 +786,7 @@
   "Unknown error": "Неизвестная ошибка",
   "Don't Show Again": "Не показывать",
   "Dropped": "Брошено",
+  "{minutes} min": "{minutes} мин",
   "Duration": "Длительность",
   "Edit": "Изменить",
   "Enable addons": "Включить аддоны",

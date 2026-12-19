@@ -786,6 +786,7 @@
   "Unknown error": "不明なエラー",
   "Don't Show Again": "今後表示しない",
   "Dropped": "中止",
+  "{minutes} min": "{minutes}分",
   "Duration": "時間",
   "Edit": "編集",
   "Enable addons": "アドオンを有効化",

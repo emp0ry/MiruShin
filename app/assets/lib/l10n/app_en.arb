@@ -786,6 +786,7 @@
   "Unknown error": "Unknown error",
   "Don't Show Again": "Don't Show Again",
   "Dropped": "Dropped",
+  "{minutes} min": "{minutes} min",
   "Duration": "Duration",
   "Edit": "Edit",
   "Enable addons": "Enable addons",
