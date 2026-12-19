@@ -1,4 +1,6 @@
 {
+  "Worker address and pairing key only. Enable alerts separately on each device.": "Только адрес Worker и ключ подключения. Уведомления включаются отдельно на каждом устройстве.",
+  "Remove the Web Push connection from MiruShin ID? This keeps alerts on your devices.": "Удалить подключение Web Push из MiruShin ID? Уведомления на устройствах останутся включёнными.",
   "Worker address, pairing key and connection mode": "Адрес Worker, ключ и режим подключения",
   "Worker connection": "Подключение Worker",
   "Import pairing file": "Импортировать файл подключения",
