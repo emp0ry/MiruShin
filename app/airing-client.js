@@ -1,8 +1,27 @@
-// This is a public VAPID application key. The signing key lives only in the push Worker.
 (() => {
   'use strict';
-  const publicKey = 'BDa7OOgw3A9-xo0AwDadh6dblJwV8ySekI-MFJ5VL3T5pb9BQlfKrTO_jSo1E-7puqk7kMOPV6XVxmj-gnszAr4';
-  const service = 'https://mirushin-airing-push.emp0ry.workers.dev/v1/schedule';
+  const pairing = 'mirushin.airing.connection.v1';
+  const hex = buffer => Array.from(new Uint8Array(buffer),b=>b.toString(16).padStart(2,'0')).join('');
+  const randomId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+  const utf8 = text => new TextEncoder().encode(text);
+  const validKey = value => typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+  function address(input) {
+    const url = new URL(input);
+    const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+    if (url.protocol!=='https:' || url.port || url.username || url.password ||
+        url.pathname!=='/' || url.search || url.hash || /[\s\\@?#]/.test(input) ||
+        !new RegExp('^'+label+'[.]'+label+'[.]workers[.]dev$').test(url.hostname))
+      throw new Error('address');
+    return url.origin;
+  }
+  function current() {
+    try {
+      const conf = JSON.parse(localStorage.getItem(pairing));
+      if (conf && validKey(conf.key) && /^[a-f0-9]{32}$/.test(conf.device) &&
+          /^[a-zA-Z0-9_-]{87}$/.test(conf.publicKey) && address(conf.origin)===conf.origin) return conf;
+    } catch { /* Missing or unusable settings require a fresh pairing. */ }
+    return null;
+  }
   const key = 'mirushin.airing.viewer.v1';
   const scope = new URL('./',document.baseURI).href;
   const locked = fn => navigator.locks.request('mirushin-airing',fn);
@@ -15,7 +34,8 @@
       if (ios && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches)
         return 'install';
       if (!isSecureContext || !navigator.serviceWorker || !navigator.locks || !window.indexedDB ||
-          !window.Notification || !window.PushManager || !window.airingStore) return 'unavailable';
+          !window.crypto?.subtle || !window.Notification || !window.PushManager || !window.airingStore) return 'unavailable';
+      if (!current()) return 'unpaired';
       if (Notification.permission === 'denied') return 'denied';
       return localStorage.getItem(key) && Notification.permission === 'granted' ? 'on' : 'off';
     } catch { return 'unavailable'; }
@@ -29,48 +49,95 @@
     })().catch(error => { preparing = undefined; throw error; });
     return preparing;
   }
-  function subscribe(reg) {
+  function subscribe(reg, {publicKey}) {
     const base64 = publicKey.replaceAll('-','+').replaceAll('_','/');
     const applicationServerKey = Uint8Array.from(atob(base64), c=>c.charCodeAt(0));
     return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
   }
-  async function send(endpoint, times) {
+  async function send(conf, action, data={}) {
+    const url = conf.origin+'/v1/'+action;
+    // The browser lock covers all tabs. Keep updates ordered across reloads too.
+    const lastTime = Math.max(Date.now(),(conf.updated || 0)+1);
+    if (action==='schedule' || action==='cancel') {
+      conf.updated = lastTime;
+      localStorage.setItem(pairing,JSON.stringify(conf));
+    }
+    const body = JSON.stringify({device:conf.device,time:lastTime,nonce:randomId(),...data});
+    const hmac = await crypto.subtle.importKey('raw',utf8(conf.key),
+      {name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+    const signature = hex(await crypto.subtle.sign('HMAC',hmac,utf8('POST\n'+url+'\n'+body)));
     const controller = new AbortController();
     const timer = setTimeout(()=>controller.abort(),12000);
     try {
-      const result = await fetch(service,{
+      const result = await fetch(url,{
         method:'POST', credentials:'omit', referrerPolicy:'no-referrer', redirect:'error',
-        headers:{'Content-Type':'application/json'}, signal:controller.signal,
-        body:JSON.stringify({endpoint,times}),
+        headers:{'Content-Type':'application/json','X-Push-Signature':signature},
+        signal:controller.signal,body,
       });
-      if (!result.ok) throw new Error('schedule');
+      if (!result.ok) throw new Error(result.status===401 ? 'key' : 'worker');
+      if (action!=='pair') return;
+      const {publicKey,proof} = await result.json();
+      if (!validKey(proof) || !/^[a-zA-Z0-9_-]{87}$/.test(publicKey) ||
+          !await crypto.subtle.verify('HMAC',hmac,Uint8Array.from(proof.match(/../g),b=>parseInt(b,16)),
+            utf8('paired\n'+signature+'\n'+publicKey))) throw new Error('key');
+      return publicKey;
     } finally { clearTimeout(timer); }
   }
 
-  async function clear() {
+  async function connect(input) {
+    const old = current();
+    let origin;
+    try { origin = address(input.address); } catch { return 'address'; }
+    const same = old?.origin===origin;
+    const secret = input.key || (same && old.key);
+    if (!validKey(secret)) return 'key';
+    const conf = {origin,key:secret,device:same ? old.device : randomId(),updated:same ? old.updated : 0};
+    try { conf.publicKey = await send(conf,'pair'); }
+    catch (error) { return error.message==='key' ? 'key' : 'failed'; }
+    // Verify first. A failed replacement must leave the old connection active.
+    if (!same) await clear(true);
+    else if (old.publicKey!==conf.publicKey) {
+      // The Worker was recreated at the same address. Keep its new key.
+      localStorage.removeItem(key);
+      await clearLocal();
+    }
+    localStorage.setItem(pairing,JSON.stringify(conf));
+    return status();
+  }
+
+  async function clear(disconnect=false) {
+    const conf = current();
+    if (disconnect) localStorage.removeItem(pairing);
     localStorage.removeItem(key);
-    const reg = await navigator.serviceWorker.getRegistration(scope);
+    // The device ID lets us cancel even if the browser has already discarded
+    // its subscription. Revoke locally even when the Worker is unreachable.
+    const remote = conf && send(conf,disconnect ? 'disconnect' : 'cancel').catch(()=>{});
+    await Promise.all([remote,clearLocal()]);
+  }
+
+  async function clearLocal() {
     await airingStore(()=>null).catch(()=>{});
+    const reg = await navigator.serviceWorker.getRegistration(scope);
     if (!reg || reg.scope !== scope) return;
     const sub = await reg.pushManager.getSubscription();
-    if (sub) {
-      // Revocation must work even offline. A stale remote queue expires on
-      // a rejected push or at its last scheduled time.
-      await Promise.all([sub.unsubscribe(),send(sub.endpoint,[]).catch(()=>{})]);
-    }
-    for (const notice of await reg.getNotifications()) notice.close();
+    if (sub) await sub.unsubscribe();
+    for (const notice of await reg.getNotifications?.() || []) notice.close();
   }
 
   async function enable(viewer) {
+    const conf = current();
+    if (!conf) return status();
     // Subscribe in the click handler. On first load start the permission
     // request immediately if the service worker is still activating.
-    const request = registration ? subscribe(registration) : Notification.requestPermission();
+    const request = registration ? subscribe(registration,conf) : Notification.requestPermission();
     const answer = await request;
     if (typeof answer === 'string' && answer !== 'granted') return status();
-    const sub = typeof answer === 'string' ? await subscribe(await prepare()) : answer;
+    const sub = typeof answer === 'string' ? await subscribe(await prepare(),conf) : answer;
     return locked(async () => {
       try {
-        await send(sub.endpoint,[]);
+        const active = current();
+        if (active?.device!==conf.device || active.publicKey!==conf.publicKey) throw new Error('changed');
+        await send(active,'schedule',{endpoint:sub.endpoint,times:[]});
         await airingStore(()=>null);
         localStorage.setItem(key,viewer);
         return status();
@@ -83,8 +150,9 @@
 
   async function schedule(viewer, data) {
     if (localStorage.getItem(key)!==viewer || status()!=='on') return status();
+    const conf = current();
     const reg = await prepare();
-    const sub = await reg.pushManager.getSubscription() || await subscribe(reg);
+    const sub = await reg.pushManager.getSubscription() || await subscribe(reg,conf);
     const now = Date.now();
     // Coalesce simultaneous premieres. Keep the short period around a due
     // push locally, even if the refreshed library already has the next episode.
@@ -94,23 +162,26 @@
       return {items:[...due,...items],lang:data.lang};
     });
     const times = [...new Set(next.items.map(item=>item.at).filter(at=>at>now))];
-    await send(sub.endpoint,times);
+    await send(conf,'schedule',{endpoint:sub.endpoint,times});
     return 'on';
   }
 
   window.miruAiring = Object.freeze({
     status,
+    address() { return current()?.origin || ''; },
     viewer() { try { return localStorage.getItem(key) || ''; } catch { return ''; } },
     async call(action, viewer, payload) {
       try {
         if (action==='prepare') { await prepare(); return status(); }
         if (action==='enable') return await enable(viewer);
         return await locked(async () => {
+          if (action==='connect') return connect(JSON.parse(payload));
+          if (action==='disconnect') await clear(true);
           if (action==='sync') return schedule(viewer, JSON.parse(payload));
           if (action==='disable' && localStorage.getItem(key)===viewer) await clear();
           return status();
         });
-      } catch { return status()==='denied' ? 'denied' : 'failed'; }
+      } catch { return action==='enable' && status()==='denied' ? 'denied' : 'failed'; }
     },
   });
 })();

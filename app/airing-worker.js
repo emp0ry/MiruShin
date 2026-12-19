@@ -8,6 +8,16 @@ const episode = (n, lang) => lang === 'ru' ? 'Вышла серия '+n :
 const updates = (lang) => lang === 'ru' ? 'Новые серии' :
   lang === 'ja' ? '新着エピソード' : 'New episodes';
 
+function canAttachPoster(poster) {
+  // Never use a cover as the app icon. The OS can still omit the expanded image.
+  const options = self.Notification?.prototype;
+  const platform = self.navigator?.userAgentData?.platform || self.navigator?.platform || '';
+  return options && 'icon' in options && 'image' in options &&
+    /^(?:Win32|Windows|Android|Linux\b)/i.test(platform) &&
+    typeof poster === 'string' &&
+    /^https:\/\/s4\.anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/(?:large|medium|small)\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(poster);
+}
+
 async function showReleases() {
   let due = [], lang;
   const now = Date.now();
@@ -25,11 +35,19 @@ async function showReleases() {
   const body = due.length ? due.slice(0,3)
     .map(item => (single ? '' : item.title+' · ')+episode(item.episode, lang)).join('\n')
     : updates(lang);
-  await self.registration.showNotification(single?.title || (due.length ? updates(lang) : 'MiruShin'), {
+  const title = single?.title || (due.length ? updates(lang) : 'MiruShin');
+  const options = {
     body, icon:new URL('icons/Icon-192.png',app).href,
     tag:'airing-'+(due[0]?.at || 'library'),
     data:{media:single?.media},
-  });
+  };
+  if (canAttachPoster(single?.poster)) {
+    try {
+      await self.registration.showNotification(title, {...options, image:single.poster});
+      return;
+    } catch { /* Retry the same notification without optional artwork. */ }
+  }
+  await self.registration.showNotification(title, options);
 }
 
 self.addEventListener('push', event => event.waitUntil(showReleases()));
