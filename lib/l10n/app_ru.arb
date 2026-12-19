@@ -1461,6 +1461,8 @@
   "Allow notifications in your browser or device settings, then reopen MiruShin.": "Разрешите уведомления в настройках браузера или устройства и заново откройте MiruShin.",
   "Updating notification settings\u2026": "Обновление настроек уведомлений…",
   "Could not register this device for episode alerts. Try enabling alerts again.": "Не удалось подключить устройство к уведомлениям о сериях. Попробуйте включить их ещё раз.",
+  "Worker verified. Could not remove the previous push subscription. Check notification settings and try again.": "Worker проверен. Не удалось удалить предыдущую подписку на уведомления. Проверьте настройки уведомлений и повторите попытку.",
+  "Could not finish Web Push setup. Reopen MiruShin and try again.": "Не удалось завершить настройку Web Push. Откройте MiruShin заново и повторите попытку.",
   "Could not turn off alerts on this device. Check your browser notification settings.": "Не удалось отключить уведомления на этом устройстве. Проверьте настройки уведомлений в браузере.",
   "Could not update the episode schedule. MiruShin will retry automatically.": "Не удалось обновить расписание серий. MiruShin повторит попытку автоматически.",
   "Turn on Airing Anime Notifications first.": "Сначала включите уведомления о выходящих аниме.",

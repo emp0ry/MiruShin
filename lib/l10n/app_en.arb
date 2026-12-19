@@ -1432,6 +1432,8 @@
   "Allow notifications in your browser or device settings, then reopen MiruShin.": "Allow notifications in your browser or device settings, then reopen MiruShin.",
   "Updating notification settings\u2026": "Updating notification settings…",
   "Could not register this device for episode alerts. Try enabling alerts again.": "Could not register this device for episode alerts. Try enabling alerts again.",
+  "Worker verified. Could not remove the previous push subscription. Check notification settings and try again.": "Worker verified. Could not remove the previous push subscription. Check notification settings and try again.",
+  "Could not finish Web Push setup. Reopen MiruShin and try again.": "Could not finish Web Push setup. Reopen MiruShin and try again.",
   "Could not turn off alerts on this device. Check your browser notification settings.": "Could not turn off alerts on this device. Check your browser notification settings.",
   "Could not update the episode schedule. MiruShin will retry automatically.": "Could not update the episode schedule. MiruShin will retry automatically.",
   "Turn on Airing Anime Notifications first.": "Turn on Airing Anime Notifications first.",

@@ -154,6 +154,8 @@ async function browserClient({url=edge,platform='Win32',userAgent='Edg',standalo
       return service.fetch(request,backend.env);
     },
   };
+  state.reg=reg;
+  state.serviceWorker=context.navigator.serviceWorker;
   context.window=context;
   const code=await readFile(new URL('../../web/airing-client.js',import.meta.url),'utf8');
   state.load=()=>{runInNewContext(code,context);return context.miruAiring;};
@@ -179,6 +181,64 @@ test('pairing rejects invalid addresses, mismatched secrets and forged responses
   assert.equal(browser.storage.size,0);
   for (const {body} of browser.sent)
     assert.deepEqual(Object.keys(body).sort(),['device','nonce','time']);
+});
+
+test('first pairing and ID restore need no access to prior browser subscriptions',async()=>{
+  for (const restore of [false,true]) {
+    const browser=await browserClient({platform:'MacIntel',userAgent:'Safari',standalone:true});
+    let lookups=0;
+    browser.serviceWorker.getRegistration=async()=>{ lookups++; throw new Error('NotAllowedError'); };
+    const client=browser.load();
+    if (restore) {
+      const payload=JSON.stringify({address:worker,key:pairingKey});
+      assert.equal(await client.call('restore','',payload,()=>true),'restored');
+    } else assert.equal(await connect(client),'off');
+    assert.equal(lookups,0);
+    assert.equal(client.address(),worker);
+    assert.equal(client.viewer(),'');
+    assert.equal(browser.subscribed,false);
+    assert.equal(browser.sent.length,1);
+  }
+});
+
+test('unavailable notification history does not block legacy cleanup or switching Workers',async()=>{
+  const browser=await browserClient();
+  browser.storage.set('mirushin.airing.viewer.v1','42');
+  browser.subscribed=true;
+  browser.reg.getNotifications=async()=>{ throw new Error('InvalidStateError'); };
+  const client=browser.load();
+  assert.equal(await connect(client),'off');
+  assert.equal(browser.subscribed,false);
+  assert.equal(client.viewer(),'');
+  assert.equal(await client.call('enable','42'),'on');
+  const replacement='https://new.example.workers.dev';
+  assert.equal(await connect(client,replacement),'off');
+  assert.equal(browser.subscribed,false);
+  assert.equal(client.address(),replacement);
+  assert.equal(client.viewer(),'');
+  assert.equal(await client.call('disconnect'),'unpaired');
+});
+
+test('pairing distinguishes browser storage, previous subscription and network failures',async()=>{
+  const browser=await browserClient();
+  const client=browser.load();
+  browser.online=false;
+  assert.equal(await connect(client),'network');
+  browser.online=true;
+  const {LIMIT}=browser.backend.env;
+  browser.backend.env.LIMIT={limit:async()=>({success:false})};
+  assert.equal(await connect(client),'limited');
+  browser.backend.env.LIMIT=LIMIT;
+  browser.storage.set('mirushin.airing.viewer.v1','42');
+  browser.reg.pushManager.getSubscription=async()=>{throw new Error('InvalidStateError');};
+  assert.equal(await connect(client),'subscription');
+  assert.equal(client.address(),'');
+  assert.equal(client.viewer(),'42');
+  browser.reg.pushManager.getSubscription=async()=>null;
+  browser.storage.set=()=>{throw new Error('QuotaExceededError');};
+  assert.equal(await connect(client),'storage');
+  assert.equal(client.address(),'');
+  assert.equal(client.viewer(),'');
 });
 
 test('personal Worker isolates devices, rejects replay and forgets only the disconnected device',async()=>{

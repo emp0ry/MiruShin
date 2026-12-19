@@ -74,7 +74,11 @@
         headers:{'Content-Type':'application/json','X-Push-Signature':signature},
         signal:controller.signal,body,
       });
-      if (!result.ok) throw new Error(result.status===401 ? 'key' : 'worker');
+      if (!result.ok) {
+        if (result.status===401) throw new Error('key');
+        if (result.status===429) throw new Error('limited');
+        throw new Error('worker');
+      }
       if (action!=='pair') return;
       const {publicKey,proof} = await result.json();
       if (!validKey(proof) || !/^[a-zA-Z0-9_-]{87}$/.test(publicKey) ||
@@ -94,18 +98,30 @@
     if (!validKey(secret)) return 'key';
     const conf = {origin,key:secret,device:same ? old.device : randomId(),updated:same ? old.updated : 0};
     try { conf.publicKey = await send(conf,'pair'); }
-    catch (error) { return error.message==='key' ? 'key' : 'failed'; }
-    // Verify first. A failed replacement must leave the old connection active.
-    // The account or sync enrollment can change while the Worker responds.
-    if (active && !active()) return 'failed';
-    if (!same) await clear(true);
-    else if (old.publicKey!==conf.publicKey) {
-      // The Worker was recreated at the same address. Keep its new key.
-      localStorage.removeItem(key);
-      await clearLocal();
+    catch (error) {
+      if (error.message==='key' || error.message==='limited') return error.message;
+      return 'network';
     }
+    // Verify before replacing any connection. Check consent again after each
+    // asynchronous step, as the account or sync enrollment may have changed.
     if (active && !active()) return 'failed';
-    localStorage.setItem(pairing,JSON.stringify(conf));
+    const replacing = !same || old.publicKey!==conf.publicKey;
+    try {
+      // A fresh pairing does not need permission to inspect notifications.
+      // A viewer without a pairing belongs to the previous shared Worker.
+      if (replacing && (old || localStorage.getItem(key))) {
+        try { await clearLocal(); } catch { return 'subscription'; }
+        if (active && !active()) return 'failed';
+        localStorage.removeItem(key);
+        // A recreated Worker at the same address already has the new key.
+        if (old && !same) {
+          localStorage.removeItem(pairing);
+          await send(old,'disconnect').catch(()=>{});
+        }
+      }
+      if (active && !active()) return 'failed';
+      localStorage.setItem(pairing,JSON.stringify(conf));
+    } catch { return 'storage'; }
     return active ? 'restored' : status();
   }
 
@@ -125,7 +141,11 @@
     if (!reg || reg.scope !== scope) return;
     const sub = await reg.pushManager.getSubscription();
     if (sub) await sub.unsubscribe();
-    for (const notice of await reg.getNotifications?.() || []) notice.close();
+    // Listing displayed notifications can be denied even after revocation.
+    // It is cosmetic and must not invalidate a verified pairing.
+    try {
+      for (const notice of await reg.getNotifications?.() || []) notice.close();
+    } catch { /* The browser controls access to notification history. */ }
   }
 
   async function enable(viewer) {

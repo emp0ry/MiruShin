@@ -167,10 +167,17 @@ class _PushSetupState extends ConsumerState<_PushSetup> {
     final failure = switch (result) {
       'address' => 'Enter your HTTPS workers.dev address without a path.',
       'key' => 'Check the pairing key and the Worker secret.',
+      'network' =>
+        'Could not reach your Worker. Check the address and deployment.',
+      'limited' => 'Too many requests. Try again later.',
+      'storage' =>
+        'Browser storage is full or unavailable. Allow site data or free up space and retry.',
+      'subscription' =>
+        'Worker verified. Could not remove the previous push subscription. Check notification settings and try again.',
       'failed' =>
         disconnect
             ? 'Could not turn off alerts on this device. Check your browser notification settings.'
-            : 'Could not reach your Worker. Check the address and deployment.',
+            : 'Could not finish Web Push setup. Reopen MiruShin and try again.',
       _ => null,
     };
     if (failure == null) {
