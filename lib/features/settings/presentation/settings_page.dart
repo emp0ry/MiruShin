@@ -2658,7 +2658,7 @@ class _PlayerEngineSection extends ConsumerWidget {
             onChanged: controller.setSeekPreviewsEnabled,
           ),
         ),
-        if (settings.seekPreviewsEnabled)
+        if (!kIsWeb && settings.seekPreviewsEnabled)
           SettingsRow(
             title: context.t('Seek previews'),
             subtitle: context.t(settings.seekPreviewMode.description),

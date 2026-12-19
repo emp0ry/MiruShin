@@ -5360,7 +5360,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               .read(playerSettingsProvider.notifier)
               .setSeekPreviewsEnabled(value),
         ),
-        if (settings.seekPreviewsEnabled)
+        if (!kIsWeb && settings.seekPreviewsEnabled)
           ListTile(
             leading: const Icon(Icons.auto_awesome_motion_rounded),
             title: Text(context.t('Seek previews')),
