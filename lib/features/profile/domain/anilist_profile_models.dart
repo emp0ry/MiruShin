@@ -328,6 +328,7 @@ class AniListReviewItem {
     required this.mediaId,
     required this.mediaTitle,
     required this.userName,
+    this.userId = 0,
     required this.summary,
     required this.rating,
     required this.ratingAmount,
@@ -342,6 +343,7 @@ class AniListReviewItem {
   final int mediaId;
   final String mediaTitle;
   final String userName;
+  final int userId;
   final String summary;
   final int rating;
   final int ratingAmount;

@@ -9,6 +9,7 @@ import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/widgets/poster_image.dart';
 import 'package:mirushin/features/media_details/data/anime_themes_client.dart';
 import 'package:mirushin/features/media_details/presentation/media_details_page.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
@@ -60,7 +61,7 @@ void main() {
   late _Client client;
   MediaPlaybackItem? playback;
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(WidgetTester tester, {String? cover}) async {
     playback = null;
     client = _Client();
     final router = GoRouter(
@@ -68,7 +69,9 @@ void main() {
         GoRoute(
           path: '/',
           builder: (_, _) => Scaffold(
-            body: Column(children: [AnimeThemesSection(item: item)]),
+            body: Column(
+              children: [AnimeThemesSection(item: item, posterUrl: cover)],
+            ),
           ),
         ),
         GoRoute(
@@ -135,6 +138,32 @@ void main() {
       expectCollapsed(tester);
     });
   }
+
+  testWidgets('opening and ending use the AniList poster and retain labels', (
+    tester,
+  ) async {
+    const cover = 'https://s4.anilist.co/cover.jpg';
+    await mount(tester, cover: cover);
+    client.result.complete(
+      AnimeThemesAnime.fromJson({
+        'slug': 'test',
+        'imagesV2': [
+          {'facet': 'LARGE_COVER', 'link': 'https://example.org/theme.jpg'},
+        ],
+        'themes': [_theme('OP1'), _theme('ED1')],
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<PosterImage>(find.byType(PosterImage))
+          .map((p) => p.imageUrl),
+      [cover, cover],
+    );
+    expect(find.byIcon(Icons.play_arrow_rounded), findsNWidgets(2));
+    expect(find.text('OP1'), findsWidgets);
+    expect(find.text('ED1'), findsWidgets);
+  });
 
   testWidgets('Play opens the clip independently of episode progress', (
     tester,

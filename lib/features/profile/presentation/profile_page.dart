@@ -35,6 +35,9 @@ import '../../../shared/utils/media_status_formatter.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../library/presentation/library_collection.dart';
 import '../../library/presentation/library_collection_controls.dart';
+import '../../media_details/application/anilist_connections.dart';
+import '../../media_details/presentation/catalog_entity_card.dart';
+import '../../media_details/presentation/poster_fullscreen_viewer.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
@@ -47,6 +50,7 @@ import '../../settings/presentation/widgets/settings_widgets.dart';
 import '../../tracking/application/anilist_favorite_provider.dart';
 import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/data/anilist_api_client.dart';
+import '../../tracking/domain/anilist_connections.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
 import '../../tracking/presentation/anilist_login_flow.dart';
 import '../application/anilist_profile_provider.dart';
@@ -148,7 +152,7 @@ class ProfileUserPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (userId <= 0 || !ref.watch(aniListSignedInProvider)) {
+    if (userId <= 0) {
       return const _SignedOutProfilePage(title: 'Profile');
     }
     final own = ref.watch(aniListViewerIdProvider) == userId;
@@ -1991,11 +1995,7 @@ class _ForumCommentTile extends StatelessWidget {
           ),
           if (comment.comment.isNotEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.sm),
-            AppText(
-              comment.comment,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-            ),
+            ExpandableAniListText(text: comment.comment, maxLines: 4),
           ],
           const SizedBox(height: AppSpacing.sm),
           Wrap(
@@ -2080,13 +2080,24 @@ class _ReviewTile extends StatelessWidget {
                       const Icon(Icons.thumb_up_outlined, size: 16),
                       const SizedBox(width: AppSpacing.xs),
                       Text('${item.rating}/${item.ratingAmount}'),
-                      const Spacer(),
-                      Text(
-                        item.userName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: AppColors.textMuted,
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: InkWell(
+                            onTap: item.userId > 0
+                                ? () => context.push(
+                                    AppRoutes.profileUserPath(item.userId),
+                                  )
+                                : null,
+                            child: Text(
+                              item.userName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: AppColors.textMuted),
+                            ),
+                          ),
                         ),
                       ),
                     ],

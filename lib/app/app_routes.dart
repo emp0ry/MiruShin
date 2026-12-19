@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/responsive/app_navigation_item.dart';
 import '../features/catalog/application/catalog_mode.dart';
+import '../features/tracking/domain/anilist_connections.dart';
 import '../shared/models/media_item.dart';
 
 abstract final class AppRoutes {
@@ -26,6 +27,7 @@ abstract final class AppRoutes {
   static const String settings = '/settings';
   static const String librarySync = '/settings/library-sync';
   static const String libraryImport = '/settings/library-import';
+  static const String entity = '/anilist/:kind/:id';
   static const String mediaDetails = '/media/:id';
   static const String watch = '/watch/:id';
   static const String watchPlay = '/watch/play';
@@ -52,8 +54,13 @@ abstract final class AppRoutes {
   }
 
   static String mediaDetailsPath(String id) {
+    final entity = parseEntityKey(id);
+    if (entity != null) return entityPath(entity);
     return '/media/${Uri.encodeComponent(id)}';
   }
+
+  static String entityPath(EntityKey key) =>
+      '/anilist/${key.kind.name}/${key.id}';
 
   static String profileUserPath(int id) {
     return '/profile/user/$id';

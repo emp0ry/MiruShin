@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/features/media_details/presentation/poster_fullscreen_viewer.dart';
 import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
 import 'package:mirushin/features/profile/domain/anilist_profile_models.dart';
 import 'package:mirushin/features/profile/presentation/profile_page.dart';
@@ -59,6 +60,90 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'feed avatar, nickname and inline mention open the right profiles',
+    (tester) async {
+      final client = _ActivityClient()
+        ..allOverride = _chunk(const [
+          AniListActivity(
+            id: 80,
+            type: 'TEXT',
+            primaryUser: _mika,
+            markup: '~~~__Hello__~~~\n\n@Haru',
+            text: 'Hello',
+          ),
+        ]);
+      await _pumpPage(tester, client, page: const ProfileFeedPage());
+      expect(find.textContaining('Hello', findRichText: true), findsOneWidget);
+      expect(find.textContaining('~~~', findRichText: true), findsNothing);
+      for (final (target, id) in [
+        (find.byType(CircleAvatar), 2),
+        (find.text('Mika'), 2),
+        (find.text('@Haru', findRichText: true), 1),
+      ]) {
+        // The paragraph is wider than the mention's hit target.
+        await tester.tapAt(
+          tester.getRect(target.first).centerLeft + const Offset(10, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('User $id'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  testWidgets('avatar and banner use the shared fullscreen viewer', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      _ActivityClient(),
+      page: const ProfileUserPage(userId: 2),
+      profile: const AniListUserProfile(
+        id: 2,
+        name: 'Mika',
+        avatarUrl: 'https://example.org/avatar.jpg',
+        bannerUrl: 'https://example.org/banner.jpg',
+      ),
+    );
+    for (final key in ['profile-avatar-open', 'profile-banner-open']) {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(posterFullscreenViewerKey), findsOneWidget);
+      await tester.tap(find.byKey(posterViewerCloseKey));
+      await tester.pumpAndSettle();
+      expect(find.byKey(posterFullscreenViewerKey), findsNothing);
+    }
+  });
+
+  testWidgets('profile links work before expanding a long biography', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      _ActivityClient(),
+      page: const ProfileUserPage(userId: 2),
+      profile: const AniListUserProfile(
+        id: 2,
+        name: 'Mika',
+        about:
+            '[Profile](/user/Haru/)\n\n__Line two__\n\nHidden at first\n~!Secret!~',
+      ),
+    );
+    expect(find.text('Show more'), findsOneWidget);
+    expect(
+      find.textContaining('Hidden at first', findRichText: true),
+      findsNothing,
+    );
+    expect(find.textContaining('Secret', findRichText: true), findsNothing);
+    final link = find.textContaining('Profile', findRichText: true).last;
+    await tester.tapAt(tester.getTopLeft(link) + const Offset(9, 8));
+    await tester.pumpAndSettle();
+    expect(find.text('User 1'), findsOneWidget);
+  });
 
   testWidgets('a public profile keeps its formatted biography expandable', (
     tester,
@@ -406,6 +491,13 @@ Future<void> _pumpPage(
         builder: (_, _) => Scaffold(body: page),
       ),
       GoRoute(
+        path: AppRoutes.profileUser,
+        builder: (_, state) => Scaffold(
+          appBar: AppBar(),
+          body: Text("User ${state.pathParameters['id']}"),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.mediaDetails,
         builder: (_, state) =>
             Scaffold(body: Text('Opened ${(state.extra! as MediaItem).id}')),
@@ -534,6 +626,9 @@ final _post = AniListActivity(
 );
 
 class _ActivityClient extends AniListApiClient {
+  @override
+  Future<int?> userIdByName(String name) async => name == 'Haru' ? 1 : null;
+
   Future<AniListPagedChunk<AniListActivity>>? animeOverride;
   AniListPagedChunk<AniListActivity>? allOverride;
   final calls = <(String?, int)>[];

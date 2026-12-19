@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -22,7 +21,6 @@ import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/expandable_description.dart';
 import '../../../core/widgets/glass_card.dart';
-import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/metadata_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
@@ -55,11 +53,14 @@ import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/application/tracker_library_provider.dart';
+import '../../tracking/domain/anilist_connections.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 import '../../tracking/presentation/anilist_favorite_button.dart';
+import '../application/anilist_connections.dart';
 import '../application/imdb_rating_provider.dart';
 import '../data/anime_themes_client.dart';
+import 'anilist_connections.dart';
 import 'fanart_gallery.dart';
 import 'media_links_dialog.dart';
 import 'poster_fullscreen_viewer.dart';
@@ -330,6 +331,13 @@ class _DetailsBody extends ConsumerWidget {
     final limited =
         original != null && !policy.distribution.showsExtendedAdultDetails;
     final allowSources = policy.allowsSources(original ?? item);
+    final key = original == null && mode == CatalogMode.anilist
+        ? titleKeyFor(item)
+        : null;
+    final connections = key == null
+        ? null
+        : ref.watch(titleConnectionsProvider(key));
+    final extras = connections?.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -372,16 +380,32 @@ class _DetailsBody extends ConsumerWidget {
             item: item,
             limited: limited,
             includeTitles: original != null && !limited,
+            extras: extras,
           ),
         if (original != null && !limited) _BibliographicDetails(item: original),
         if (original == null) ...[
           if (policy.artworkFor(item) == ArtworkVisibility.normal)
             FanartGallerySection(item: item),
           if (item.type == MediaType.anime && allowSources)
-            AnimeThemesSection(item: item),
-          if (int.tryParse(item.externalIds['anilist'] ?? '') case final int id)
-            _RelatedCatalog(key: ValueKey(id), id: id),
+            AnimeThemesSection(
+              item: item,
+              posterUrl: policy.artworkFor(item) == ArtworkVisibility.normal
+                  ? extras?.posterUrl
+                  : null,
+            ),
           WatchOrderSection(item: item),
+          if (extras != null)
+            CreditsOverview(
+              id: extras.id,
+              sections: extras.sections,
+              manga: isAniListManga(item),
+            )
+          else if (key != null && connections?.hasError == true)
+            TextButton.icon(
+              onPressed: () => ref.invalidate(titleConnectionsProvider(key)),
+              icon: const Icon(Icons.refresh),
+              label: Text(context.t('Retry related content')),
+            ),
           if (mode == CatalogMode.tmdb && item.seasons.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xxl),
             _SeasonsPanel(item: item),
@@ -576,101 +600,6 @@ String _episodeCountLabel(MediaItem item) {
   return '$count';
 }
 
-final _relatedProvider = FutureProvider.autoDispose
-    .family<({List<MediaItem> titles, Map<String, Uri> links}), int>(
-      (ref, id) => ref.watch(anilistApiClientProvider).relatedCatalog(id),
-    );
-
-class _RelatedCatalog extends ConsumerStatefulWidget {
-  const _RelatedCatalog({required this.id, super.key});
-  final int id;
-  @override
-  ConsumerState<_RelatedCatalog> createState() => _RelatedCatalogState();
-}
-
-class _RelatedCatalogState extends ConsumerState<_RelatedCatalog> {
-  bool expanded = false;
-  @override
-  Widget build(BuildContext context) {
-    final id = widget.id;
-    if (!expanded) {
-      return ListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(context.t('Recommendations and official services')),
-        trailing: const Icon(Icons.expand_more),
-        onTap: () => setState(() => expanded = true),
-      );
-    }
-    final result = ref.watch(_relatedProvider(id));
-    return result.when(
-      skipLoadingOnRefresh: false,
-      loading: () => const LinearProgressIndicator(),
-      error: (_, _) => TextButton.icon(
-        onPressed: () => ref.invalidate(_relatedProvider(id)),
-        icon: const Icon(Icons.refresh),
-        label: Text(context.t('Reload recommendations')),
-      ),
-      data: (data) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (data.links.isEmpty && data.titles.isEmpty)
-            Text(context.t('No recommendations or links yet.')),
-          if (data.links.isNotEmpty) ...[
-            SectionHeader(title: context.t('Official services')),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final link in data.links.entries)
-                  TextButton.icon(
-                    onPressed: () async {
-                      if (!await launchUrl(
-                            link.value,
-                            mode: LaunchMode.externalApplication,
-                          ) &&
-                          context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(context.t('Could not open link')),
-                          ),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.open_in_new, size: 16),
-                    label: Text(link.key),
-                  ),
-              ],
-            ),
-          ],
-          if (data.titles.isNotEmpty) ...[
-            SectionHeader(title: context.t('Recommended titles')),
-            SizedBox(
-              height: MediaPosterCard.extentFor(context, 128),
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: data.titles.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, i) {
-                  final item = data.titles[i];
-                  return SizedBox(
-                    width: 128,
-                    child: MediaPosterCard(
-                      item: item,
-                      onTap: () => context.push(
-                        AppRoutes.mediaDetailsPath(item.id),
-                        extra: item,
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class _OverviewPanel extends StatelessWidget {
   const _OverviewPanel({required this.item, required this.showCatalogChips});
 
@@ -730,11 +659,13 @@ class _DetailsInfoPanel extends StatefulWidget {
     required this.item,
     required this.limited,
     required this.includeTitles,
+    this.extras,
   });
 
   final MediaItem item;
   final bool limited;
   final bool includeTitles;
+  final TitleConnections? extras;
 
   @override
   State<_DetailsInfoPanel> createState() => _DetailsInfoPanelState();
@@ -809,82 +740,90 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
         ('Alternative titles', widget.item.aliases.join(' · ')),
     ];
 
-    // Info rows
-    final infoRows = <({IconData icon, String label, String value})>[
-      if (episodeLabel.isNotEmpty)
-        (
-          icon: Icons.format_list_numbered_rounded,
-          label: isAniListManga(widget.item) ? 'Chapters' : 'Episodes',
-          value: episodeLabel,
-        ),
-      if (isAniListManga(widget.item) && volumes != null && volumes > 0)
-        (
-          icon: Icons.menu_book_outlined,
-          label: 'Volume count',
-          value: '$volumes',
-        ),
-      if ((widget.item.runtimeMinutes ?? 0) > 0)
-        (
-          icon: Icons.schedule_rounded,
-          label: 'Duration',
-          value: widget.item.durationLabel,
-        ),
-      if (_ext['anilist_country'] != null)
-        (
-          icon: Icons.flag_outlined,
-          label: 'Origin',
-          value: mediaCountryLabel(_ext['anilist_country']!),
-        ),
-      if (source != null)
-        (
-          icon: Icons.auto_stories_outlined,
-          label: 'Source',
-          value: _fmtSource(source),
-        ),
-      if (_ext['anilist_season'] != null)
-        (
-          icon: Icons.wb_sunny_outlined,
-          label: 'Season',
-          value: [
-            context.t(_fmtSeason(_ext['anilist_season']!)),
-            if (_ext['anilist_season_year'] != null)
-              _ext['anilist_season_year']!,
-          ].join(' '),
-        ),
-      if (widget.includeTitles && RegExp(r'^[A-Z]{2,3}$').hasMatch(language))
-        (icon: Icons.language_rounded, label: 'Language', value: language),
-      if (status.isNotEmpty)
-        (icon: Icons.live_tv_outlined, label: 'Status', value: status),
-      if (startDate != null)
-        (
-          icon: Icons.calendar_month_outlined,
-          label: 'Released',
-          value: startDate,
-        ),
-      if (endDate != null)
-        (icon: Icons.event_available_outlined, label: 'Ended', value: endDate),
+    final extras = widget.extras;
+    final credits = <({String name, EntityKey? key, bool main})>[
+      for (final entry in extras?.studios ?? const <StudioCredit>[])
+        (name: entry.studio.name, key: entry.studio.key, main: entry.main),
     ];
-
-    // Studios / producers
-    final List<({String name, bool isStudio})> studios =
-        <({String name, bool isStudio})>[];
-    final String? studiosRaw = _ext['anilist_studios'];
-    if (studiosRaw != null) {
-      for (final String entry in studiosRaw.split('|')) {
-        final List<String> parts = entry.split(':');
-        if (parts.length < 2) continue;
-        final String name = parts.sublist(0, parts.length - 1).join(':');
-        studios.add((name: name, isStudio: parts.last == '1'));
+    // Cached titles can have names before the linked AniList credits arrive.
+    if (credits.isEmpty) {
+      for (final entry
+          in _ext['anilist_studios']?.split('|') ?? const <String>[]) {
+        final separator = entry.lastIndexOf(':');
+        if (separator < 1) continue;
+        credits.add((
+          name: entry.substring(0, separator),
+          key: null,
+          main: entry.substring(separator + 1) == '1',
+        ));
       }
     }
-    final List<String> animationStudios = studios
-        .where((s) => s.isStudio)
-        .map((s) => s.name)
-        .toList(growable: false);
-    final List<String> producers = studios
-        .where((s) => !s.isStudio)
-        .map((s) => s.name)
-        .toList(growable: false);
+    final studios = credits.where((s) => s.main);
+    final producers = credits.where((s) => !s.main);
+    final valueStyle = tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
+    Widget value(String text) => Text(
+      context.t(text),
+      style: valueStyle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+
+    final infoRows = <(IconData, String, Widget)>[
+      if (episodeLabel.isNotEmpty)
+        (
+          Icons.format_list_numbered_rounded,
+          isAniListManga(widget.item) ? 'Chapters' : 'Episodes',
+          value(episodeLabel),
+        ),
+      if (status.isNotEmpty) (Icons.live_tv_outlined, 'Status', value(status)),
+      if (isAniListManga(widget.item) && volumes != null && volumes > 0)
+        (Icons.menu_book_outlined, 'Volume count', value('$volumes')),
+      if ((widget.item.runtimeMinutes ?? 0) > 0)
+        (Icons.schedule_rounded, 'Duration', value(widget.item.durationLabel)),
+      if (_ext['anilist_country'] case final country?)
+        (Icons.flag_outlined, 'Origin', value(mediaCountryLabel(country))),
+      if (source != null)
+        (Icons.auto_stories_outlined, 'Source', value(_fmtSource(source))),
+      if (studios.isNotEmpty)
+        (
+          Icons.movie_creation_outlined,
+          'Studios',
+          Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xs,
+            children: [
+              for (final studio in studios)
+                if (studio.key case final key?)
+                  InkWell(
+                    onTap: () => context.push(AppRoutes.entityPath(key)),
+                    child: Text(
+                      studio.name,
+                      style: valueStyle?.copyWith(color: cs.primary),
+                    ),
+                  )
+                else
+                  Text(studio.name, style: valueStyle),
+            ],
+          ),
+        ),
+      if (_ext['anilist_season'] case final season?)
+        (
+          Icons.wb_sunny_outlined,
+          'Season',
+          value(
+            [
+              context.t(_fmtSeason(season)),
+              ?_ext['anilist_season_year'],
+            ].join(' '),
+          ),
+        ),
+      if (widget.includeTitles && RegExp(r'^[A-Z]{2,3}$').hasMatch(language))
+        (Icons.language_rounded, 'Language', value(language)),
+      if (startDate != null)
+        (Icons.calendar_month_outlined, 'Released', value(startDate)),
+      if (endDate != null)
+        (Icons.event_available_outlined, 'Ended', value(endDate)),
+    ];
 
     // Tags
     final List<({String name, int rank, bool spoiler})> tags =
@@ -923,7 +862,8 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
         infoRows.isEmpty &&
         widget.item.genres.isEmpty &&
         tags.isEmpty &&
-        studios.isEmpty &&
+        producers.isEmpty &&
+        (extras == null || extras.links.isEmpty) &&
         titles.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -962,33 +902,23 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
 
           // Info rows
           if (infoRows.isNotEmpty) ...<Widget>[
-            ...infoRows.map(
-              (row) => Padding(
+            for (final (icon, label, content) in infoRows)
+              Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                 child: Row(
-                  children: <Widget>[
-                    Icon(row.icon, size: 16, color: cs.onSurfaceVariant),
+                  children: [
+                    Icon(icon, size: 16, color: cs.onSurfaceVariant),
                     const SizedBox(width: AppSpacing.sm),
                     Text(
-                      '${context.t(row.label)}: ',
+                      '${context.t(label)}: ',
                       style: tt.bodyMedium?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),
                     ),
-                    Expanded(
-                      child: Text(
-                        context.t(row.value),
-                        style: tt.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                    Expanded(child: content),
                   ],
                 ),
               ),
-            ),
             const SizedBox(height: AppSpacing.sm),
           ],
 
@@ -1054,45 +984,33 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
             const SizedBox(height: AppSpacing.lg),
           ],
 
-          // Animation studios
-          if (animationStudios.isNotEmpty) ...<Widget>[
-            Text(context.t('Studios'), style: tt.titleSmall),
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: animationStudios
-                  .map(
-                    (s) => Chip(
-                      avatar: const Icon(
-                        Icons.movie_creation_outlined,
-                        size: 14,
-                      ),
-                      label: Text(s),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-          ],
-
-          // Producers
-          if (producers.isNotEmpty) ...<Widget>[
+          if (producers.isNotEmpty) ...[
             Text(context.t('Producers'), style: tt.titleSmall),
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
-              children: producers
-                  .map(
-                    (p) => Chip(
-                      label: Text(p),
+              children: [
+                for (final producer in producers)
+                  if (producer.key case final key?)
+                    ActionChip(
+                      label: Text(producer.name),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => context.push(AppRoutes.entityPath(key)),
+                    )
+                  else
+                    Chip(
+                      label: Text(producer.name),
                       visualDensity: VisualDensity.compact,
                     ),
-                  )
-                  .toList(),
+              ],
             ),
+            const SizedBox(height: AppSpacing.lg),
+          ],
+          if (extras != null && extras.links.isNotEmpty) ...[
+            Text(context.t('External & Streaming links'), style: tt.titleSmall),
+            const SizedBox(height: AppSpacing.sm),
+            ServiceButtons(extras.links),
           ],
           for (final (label, value) in titles) ...[
             const SizedBox(height: AppSpacing.md),
@@ -2018,7 +1936,9 @@ final _shikimoriRussianTitleProvider = FutureProvider.autoDispose
     });
 
 class AnimeThemesSection extends ConsumerStatefulWidget {
-  const AnimeThemesSection({required this.item, super.key});
+  const AnimeThemesSection({required this.item, this.posterUrl, super.key});
+
+  final String? posterUrl;
 
   final MediaItem item;
 
@@ -2073,6 +1993,8 @@ class _AnimeThemesSectionState extends ConsumerState<AnimeThemesSection> {
             )
             .toList();
         if (themes.isEmpty) return const SizedBox.shrink();
+        final cover = widget.posterUrl?.trim() ?? '';
+        final poster = cover.isNotEmpty ? cover : widget.item.posterUrl;
 
         return Padding(
           padding: const EdgeInsets.only(top: AppSpacing.xxl),
@@ -2082,7 +2004,11 @@ class _AnimeThemesSectionState extends ConsumerState<AnimeThemesSection> {
               children: [
                 const SectionHeader(title: 'Anime Themes'),
                 for (final theme in themes)
-                  _AnimeThemeDetailTile(theme: theme, item: widget.item),
+                  _AnimeThemeDetailTile(
+                    theme: theme,
+                    item: widget.item,
+                    imageUrl: poster,
+                  ),
               ],
             ),
           ),
@@ -2093,7 +2019,13 @@ class _AnimeThemesSectionState extends ConsumerState<AnimeThemesSection> {
 }
 
 class _AnimeThemeDetailTile extends StatelessWidget {
-  const _AnimeThemeDetailTile({required this.theme, required this.item});
+  const _AnimeThemeDetailTile({
+    required this.theme,
+    required this.item,
+    required this.imageUrl,
+  });
+
+  final String imageUrl;
 
   final AnimeThemeInfo theme;
   final MediaItem item;
@@ -2101,9 +2033,6 @@ class _AnimeThemeDetailTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final TextTheme tt = Theme.of(context).textTheme;
-    final String imageUrl = theme.imageUrl.isNotEmpty
-        ? theme.imageUrl
-        : item.posterUrl;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -2116,7 +2045,7 @@ class _AnimeThemeDetailTile extends StatelessWidget {
             _AnimeThemePoster(
               imageUrl: imageUrl,
               label: theme.label,
-              title: theme.songTitle,
+              title: item.title,
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
@@ -2139,9 +2068,9 @@ class _AnimeThemeDetailTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            IconButton.filled(
+            IconButton(
               tooltip: context.t('Play'),
-              onPressed: () => _play(context, imageUrl),
+              onPressed: () => _play(context),
               icon: const Icon(Icons.play_arrow_rounded),
             ),
             IconButton(
@@ -2155,7 +2084,7 @@ class _AnimeThemeDetailTile extends StatelessWidget {
     );
   }
 
-  void _play(BuildContext context, String imageUrl) {
+  void _play(BuildContext context) {
     // This clip has its own playback identity. Never resume or track an episode.
     final clip = MediaPlaybackItem(
       id: 'animethemes:${item.id}:${theme.label}',

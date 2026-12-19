@@ -73,6 +73,10 @@ class _ProfileCollectionGrid extends StatelessWidget {
       itemCount: items.length,
       itemBuilder: (context, index) {
         final item = items[index];
+        if (CatalogEntity.fromPoster(item) case final entity?
+            when !showMediaFacts) {
+          return CatalogEntityCard(entity, key: ValueKey(item.id));
+        }
         return MediaPosterCard(
           key: ValueKey(item.id),
           item: item,

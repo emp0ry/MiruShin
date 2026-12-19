@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/profile/domain/anilist_profile_models.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
+import 'package:mirushin/features/tracking/domain/anilist_connections.dart';
 
 void main() {
   test(
@@ -171,6 +172,7 @@ void main() {
                   'data': {
                     'Media': {
                       'id': 42,
+                      'type': 'ANIME',
                       'isAdult': false,
                       'recommendations': {
                         'nodes': [
@@ -208,9 +210,15 @@ void main() {
             ),
           ),
         );
-      final extras = await AniListApiClient(dio: dio).relatedCatalog(42);
-      expect(extras.titles.single.id, 'anilist:manga:42');
-      expect(extras.links, {'Watch': Uri.parse('https://example.org/title')});
+      final extras = await AniListApiClient(
+        dio: dio,
+      ).titleConnections((anilist: 42, mal: null, manga: false));
+      expect(
+        extras!.sections[CreditSection.recommendations]!.items.single.media!.id,
+        'anilist:manga:42',
+      );
+      expect(extras.links.map((link) => link.site), ['Watch', 'News']);
+      expect(extras.links.first.url, Uri.parse('https://example.org/title'));
     },
   );
 

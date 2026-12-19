@@ -37,11 +37,17 @@ Uri? aniListMarkupImage(String? value) {
 }
 
 class AniListMarkup {
-  const AniListMarkup._(this.html, this.previewText, this.isPlainText);
+  const AniListMarkup._(
+    this.html,
+    this.previewText,
+    this.isPlainText, [
+    this.preview,
+  ]);
 
   factory AniListMarkup.parse(
     String source, {
     String spoilerLabel = 'Spoiler',
+    int? previewLines,
   }) {
     final document = html_parser.parseFragment(
       md.markdownToHtml(
@@ -51,8 +57,10 @@ class AniListMarkup {
       ),
     );
     _sanitize(document, spoilerLabel);
+    if (source.contains('@')) _linkMentions(document);
     final preview = StringBuffer();
-    _appendPreview(document, preview);
+    final inline = previewLines == null ? null : StringBuffer();
+    _appendPreview(document, preview, inline);
     final elements = document.children;
     final isPlainText =
         elements.isEmpty ||
@@ -63,39 +71,67 @@ class AniListMarkup {
       document.outerHtml,
       preview.toString().replaceAll(RegExp(r'\n{3,}'), '\n\n').trim(),
       isPlainText,
+      _richPreview(inline, previewLines),
     );
   }
 
   final String html;
   final String previewText;
   final bool isPlainText;
+  final AniListMarkup? preview;
+
+  // Preserve links in a short bio without building hidden images or spoilers.
+  static AniListMarkup? _richPreview(StringBuffer? inline, int? lines) {
+    if (inline == null || lines == null) return null;
+    final text = inline.toString().trim().replaceAll(RegExp(r'\n{3,}'), '\n\n');
+    final rows = text.split('\n');
+    final visible = rows.take(lines).join('\n');
+    if (!visible.contains('<')) return null;
+    final body = visible.replaceAll('\n', '<br>');
+    final suffix = rows.length > lines ? '…' : '';
+    return AniListMarkup._(
+      '<div style="max-lines:$lines;text-overflow:ellipsis">$body$suffix</div>',
+      '',
+      false,
+    );
+  }
 }
 
 final _blocks = RegExp(
   r'(?<code>```[\s\S]*?```|(?<!`)`[^`\n]+`(?!`))'
   r'|(?<center></?center\s*>)'
+  r'|(?<align>(?<!\\)~~~)'
+  r'|(?<summary><summary\b[^>]*>[\s\S]*?</summary\s*>)'
+  r'|(?<details></?details\b[^>]*>)'
   r'|(?<!\\)~!(?:\{(?<label>[^}\n]*)\})?(?<spoiler>[\s\S]*?)(?<!\\)!~',
   caseSensitive: false,
 );
 
-String _expandBlocks(String source, String spoilerLabel) =>
-    source.replaceAllMapped(_blocks, (match) {
-      final block = match as RegExpMatch;
-      if (block.namedGroup('code') case final code?) return code;
-      if (block.namedGroup('center') case final center?) {
-        return '\n\n$center\n\n';
-      }
-      final label = block.namedGroup('label')?.trim();
-      final title = _escape.convert(
-        label == null || label.isEmpty ? spoilerLabel : label,
-      );
-      final contents = _expandBlocks(
-        block.namedGroup('spoiler')!,
-        spoilerLabel,
-      );
-      return '\n\n<details><summary>$title</summary>\n\n'
-          '$contents\n\n</details>\n\n';
-    });
+String _expandBlocks(String source, String spoilerLabel) {
+  // AniList uses triple tildes for centering. Markdown otherwise treats
+  // the first line as a code fence and swallows the rest of the post.
+  var centered = false;
+  return source.replaceAllMapped(_blocks, (match) {
+    final block = match as RegExpMatch;
+    if (block.namedGroup('code') case final code?) return code;
+    if (block.namedGroup('center') case final center?) {
+      return '\n\n$center\n\n';
+    }
+    if (block.namedGroup('align') != null) {
+      centered = !centered;
+      return centered ? '\n\n<center>\n\n' : '\n\n</center>\n\n';
+    }
+    final tag = block.namedGroup('details') ?? block.namedGroup('summary');
+    if (tag != null) return '\n\n$tag\n\n';
+    final label = block.namedGroup('label')?.trim();
+    final title = _escape.convert(
+      label == null || label.isEmpty ? spoilerLabel : label,
+    );
+    final contents = _expandBlocks(block.namedGroup('spoiler')!, spoilerLabel);
+    return '\n\n<details><summary>$title</summary>\n\n'
+        '$contents\n\n</details>\n\n';
+  });
+}
 
 class _AniListImageSyntax extends md.InlineSyntax {
   _AniListImageSyntax()
@@ -231,16 +267,64 @@ void _sanitize(dom.DocumentFragment document, String spoilerLabel) {
   }
 }
 
-void _appendPreview(dom.Node node, StringBuffer preview) {
+final _mention = RegExp(r'(?<![\w@/])@([a-zA-Z0-9_-]+)');
+
+void _linkMentions(dom.Node parent) {
+  if (parent is dom.Element &&
+      const {'a', 'pre', 'code'}.contains(parent.localName)) {
+    return;
+  }
+  for (final node in parent.nodes.toList()) {
+    if (node is! dom.Text) {
+      _linkMentions(node);
+      continue;
+    }
+    final text = node.data;
+    var start = 0;
+    for (final match in _mention.allMatches(text)) {
+      parent.insertBefore(dom.Text(text.substring(start, match.start)), node);
+      parent.insertBefore(
+        dom.Element.tag('a')
+          ..attributes['href'] = Uri.https(
+            'anilist.co',
+            '/user/${match[1]}/',
+          ).toString()
+          ..text = match[0]!,
+        node,
+      );
+      start = match.end;
+    }
+    if (start > 0) node.data = text.substring(start);
+  }
+}
+
+void _appendPreview(dom.Node node, StringBuffer preview, StringBuffer? inline) {
   if (node is dom.Text) {
     preview.write(node.data);
+    inline?.write(const HtmlEscape(HtmlEscapeMode.element).convert(node.data));
     return;
   }
   final tag = node is dom.Element ? node.localName : null;
   if (tag == 'details' || tag == 'img') return;
+  final link = node is dom.Element && tag == 'a'
+      ? node.attributes['href']
+      : null;
+  final emphasis = const {
+    'em',
+    'strong',
+    'b',
+    'i',
+    'u',
+    'del',
+    's',
+  }.contains(tag);
+  if (link != null) inline?.write('<a href="${_escape.convert(link)}">');
+  if (emphasis) inline?.write('<$tag>');
   for (final child in node.nodes) {
-    _appendPreview(child, preview);
+    _appendPreview(child, preview, inline);
   }
+  if (emphasis) inline?.write('</$tag>');
+  if (link != null) inline?.write('</a>');
   if (const {
     'br',
     'div',
@@ -251,5 +335,6 @@ void _appendPreview(dom.Node node, StringBuffer preview) {
     'center',
   }.contains(tag)) {
     preview.writeln();
+    inline?.writeln();
   }
 }

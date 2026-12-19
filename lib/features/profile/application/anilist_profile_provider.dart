@@ -57,8 +57,7 @@ final aniListUserProfileProvider =
       Ref ref,
       int userId,
     ) async {
-      final bool signedIn = ref.watch(aniListSignedInProvider);
-      if (!signedIn) return null;
+      if (userId <= 0) return null;
       return ref
           .watch(aniListProfileClientProvider)
           .fetchUserProfile(userId: userId);
@@ -86,17 +85,17 @@ final aniListActivitiesProvider = FutureProvider.autoDispose
       Ref ref,
       AniListActivitiesQuery query,
     ) async {
-      return ref
-          .watch(aniListProfileClientProvider)
-          .fetchActivities(
-            userId: query.userId,
-            userIdNot: query.userIdNot,
-            isFollowing: query.isFollowing,
-            hasRepliesOrText: query.hasRepliesOrText,
-            typeIn: query.typeIn,
-            page: query.page,
-            perPage: query.perPage,
-          );
+      final client = ref.watch(aniListProfileClientProvider);
+      return client.fetchActivities(
+        authenticated: client.hasAccessToken,
+        userId: query.userId,
+        userIdNot: query.userIdNot,
+        isFollowing: query.isFollowing,
+        hasRepliesOrText: query.hasRepliesOrText,
+        typeIn: query.typeIn,
+        page: query.page,
+        perPage: query.perPage,
+      );
     });
 
 // These providers support profile sections that are intentionally disabled in

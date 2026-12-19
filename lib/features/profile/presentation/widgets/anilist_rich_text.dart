@@ -6,21 +6,115 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart'
     show SynchronousFuture, visibleForTesting;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_widget_from_html_core/flutter_widget_from_html_core.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image/image.dart' as image;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../app/app_routes.dart';
+import '../../../../app/localization/app_localizations.dart';
 import '../../../../core/widgets/app_text.dart';
 import '../../../../shared/utils/anilist_markup.dart';
+import '../../application/anilist_profile_provider.dart';
 
-class AniListRichText extends StatelessWidget {
+class ExpandableAniListText extends StatefulWidget {
+  const ExpandableAniListText({
+    super.key,
+    required this.text,
+    this.maxLines = 2,
+    this.style,
+  });
+
+  final int maxLines;
+  final TextStyle? style;
+
+  final String text;
+
+  @override
+  State<ExpandableAniListText> createState() => _ExpandableAniListTextState();
+}
+
+class _ExpandableAniListTextState extends State<ExpandableAniListText> {
+  bool _expanded = false;
+  AniListMarkup? _parsedMarkup;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _parsedMarkup = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant ExpandableAniListText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text ||
+        oldWidget.maxLines != widget.maxLines) {
+      _expanded = false;
+      _parsedMarkup = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style =
+        widget.style ??
+        Theme.of(context).textTheme.bodyMedium?.copyWith(letterSpacing: 0);
+    final markup = _parsedMarkup ??= AniListMarkup.parse(
+      widget.text,
+      spoilerLabel: context.t('Spoiler'),
+      previewLines: widget.maxLines,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final painter = TextPainter(
+          text: TextSpan(text: markup.previewText, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: widget.maxLines,
+        )..layout(maxWidth: box.maxWidth);
+        final overflows = painter.didExceedMaxLines;
+        painter.dispose();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (overflows && !_expanded && markup.preview == null)
+              AppText(
+                markup.previewText,
+                maxLines: widget.maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              )
+            else
+              AniListRichText(
+                overflows && !_expanded ? markup.preview! : markup,
+                style: style,
+              ),
+            if (overflows)
+              TextButton(
+                onPressed: () => setState(() => _expanded = !_expanded),
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 34),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(context.t(_expanded ? 'Show less' : 'Show more')),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class AniListRichText extends ConsumerWidget {
   const AniListRichText(this.markup, {this.style, super.key});
 
   final AniListMarkup markup;
   final TextStyle? style;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (markup.isPlainText) return AppText(markup.previewText, style: style);
     return HtmlWidget(
       markup.html,
@@ -29,7 +123,37 @@ class AniListRichText extends StatelessWidget {
       onTapUrl: (url) async {
         final uri = aniListMarkupLink(url);
         if (uri == null) return false;
-        return launchUrl(uri, mode: LaunchMode.externalApplication);
+        final profile = uri.host == 'anilist.co'
+            ? RegExp(r'^/user/([\w-]+)/?$').firstMatch(uri.path)
+            : null;
+        if (profile != null && !uri.hasQuery && !uri.hasFragment) {
+          try {
+            final id = await ref
+                .read(aniListProfileClientProvider)
+                .userIdByName(profile[1]!);
+            if (!context.mounted) return true;
+            if (id != null) {
+              context.push(AppRoutes.profileUserPath(id));
+              return true;
+            }
+          } catch (_) {
+            // The public profile may be unavailable through the API.
+          }
+        }
+        if (!context.mounted) return true;
+        try {
+          if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+            return true;
+          }
+        } catch (_) {
+          // Some platforms throw when there is no URL handler.
+        }
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.t('Could not open link'))),
+          );
+        }
+        return true;
       },
     );
   }

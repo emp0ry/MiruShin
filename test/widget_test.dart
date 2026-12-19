@@ -16,6 +16,7 @@ import 'package:mirushin/core/widgets/metadata_chip.dart';
 import 'package:mirushin/features/calendar/application/calendar_items_provider.dart';
 import 'package:mirushin/features/calendar/presentation/calendar_page.dart';
 import 'package:mirushin/features/library/application/local_library_provider.dart';
+import 'package:mirushin/features/media_details/application/anilist_connections.dart';
 import 'package:mirushin/features/media_details/application/imdb_rating_provider.dart';
 import 'package:mirushin/features/media_details/application/watch_order_provider.dart';
 import 'package:mirushin/features/media_details/domain/watch_order.dart';
@@ -25,6 +26,7 @@ import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/settings/presentation/widgets/settings_widgets.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
+import 'package:mirushin/features/tracking/domain/anilist_connections.dart';
 import 'package:mirushin/features/tracking/presentation/anilist_entry_editor.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
@@ -109,6 +111,7 @@ void main() {
             key: ValueKey(sequence),
             overrides: [
               mediaDetailsProvider.overrideWith((ref, id) async => media),
+              titleConnectionsProvider.overrideWith((ref, key) async => null),
               metadataContentPolicyProvider.overrideWithValue(policy),
               watchOrderProvider(
                 104829,
@@ -989,6 +992,8 @@ void main() {
         'anilist': '1',
         'anilist_is_adult': 'false',
         'anilist_type': 'ANIME',
+        'anilist_source': 'MANGA',
+        'anilist_season': 'WINTER',
         'anilist_popularity': '142000',
         'anilist_favourites': '4300',
       },
@@ -998,6 +1003,35 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          titleConnectionsProvider.overrideWith(
+            (ref, key) async => const TitleConnections(
+              1,
+              {},
+              studios: [
+                (
+                  studio: CatalogEntity((
+                    kind: EntityKind.studio,
+                    id: 1,
+                  ), 'Studio One'),
+                  main: true,
+                ),
+                (
+                  studio: CatalogEntity((
+                    kind: EntityKind.studio,
+                    id: 2,
+                  ), 'Second Animation Studio'),
+                  main: true,
+                ),
+                (
+                  studio: CatalogEntity((
+                    kind: EntityKind.studio,
+                    id: 3,
+                  ), 'Producer'),
+                  main: false,
+                ),
+              ],
+            ),
+          ),
           imdbRatingProvider.overrideWith(
             (Ref ref, ImdbRatingRequest request) async => 8.4,
           ),
@@ -1037,6 +1071,12 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Studio One'), findsOneWidget);
+    expect(find.text('Second Animation Studio'), findsOneWidget);
+    expect(find.widgetWithText(ActionChip, 'Producer'), findsOneWidget);
+    final row = tester.getTopLeft(find.text('Studios: ')).dy;
+    expect(row, greaterThan(tester.getTopLeft(find.text('Source: ')).dy));
+    expect(row, lessThan(tester.getTopLeft(find.text('Season: ')).dy));
     expect(find.text('142K'), findsOneWidget);
     expect(find.text('watching'), findsOneWidget);
     expect(find.text('4.3K'), findsOneWidget);
@@ -1073,6 +1113,7 @@ void main() {
         overrides: [
           settingsProvider.overrideWith(_AniListOutageSettings.new),
           mediaDetailsProvider.overrideWith((Ref ref, String id) async => item),
+          titleConnectionsProvider.overrideWith((ref, key) async => null),
           anilistAnimeListProvider.overrideWith(_EmptyAniListLibrary.new),
           anilistAnimePreviewListProvider.overrideWith(
             (Ref ref) async => const <AniListAnimeListFolder>[],

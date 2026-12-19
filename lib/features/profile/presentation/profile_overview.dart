@@ -221,6 +221,7 @@ class _ProfileIdentityState extends ConsumerState<_ProfileIdentity> {
       Localizations.localeOf(context).toString(),
     );
     final following = _following ?? profile.isFollowing;
+    final signedIn = ref.watch(aniListSignedInProvider);
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -232,13 +233,14 @@ class _ProfileIdentityState extends ConsumerState<_ProfileIdentity> {
             box.maxWidth < 340 ||
             MediaQuery.textScalerOf(context).scale(14) > 18;
         final banner = profile.bannerUrl?.trim() ?? '';
+        final avatarUrl = profile.avatarUrl?.trim() ?? '';
         final actions = Wrap(
           spacing: 4,
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (own) const InboxButton(),
-            if (!own && !profile.isBlocked) ...[
+            if (!own && signedIn && !profile.isBlocked) ...[
               if (following)
                 OutlinedButton(
                   onPressed: _savingFollow ? null : _toggleFollow,
@@ -377,8 +379,21 @@ class _ProfileIdentityState extends ConsumerState<_ProfileIdentity> {
                         size: avatarSize * .45,
                       ),
                     ),
-                    if (profile.avatarUrl?.trim().isNotEmpty ?? false)
-                      PosterImage(imageUrl: profile.avatarUrl!),
+                    if (avatarUrl.isNotEmpty)
+                      Semantics(
+                        button: true,
+                        label: context.t('View avatar fullscreen'),
+                        child: InkWell(
+                          key: const ValueKey('profile-avatar-open'),
+                          customBorder: const CircleBorder(),
+                          onTap: () => showNetworkPosterFullscreenViewer(
+                            context,
+                            imageUrl: avatarUrl,
+                            title: profile.name,
+                          ),
+                          child: PosterImage(imageUrl: avatarUrl),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -433,7 +448,7 @@ class _ProfileIdentityState extends ConsumerState<_ProfileIdentity> {
                     if (about.isNotEmpty)
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 710),
-                        child: _ProfileBiography(text: about),
+                        child: ExpandableAniListText(text: about),
                       ),
                   ],
                 ),
@@ -454,12 +469,24 @@ class _ProfileIdentityState extends ConsumerState<_ProfileIdentity> {
                     bottom: overlap,
                     child: ClipRRect(
                       borderRadius: AppRadius.all(AppRadius.lg),
-                      child: PosterImage(
-                        imageUrl: banner,
-                        placeholder: (_, _) =>
-                            ColoredBox(color: colors.surfaceContainer),
-                        errorWidget: (_, _, _) =>
-                            ColoredBox(color: colors.surfaceContainer),
+                      child: Semantics(
+                        button: true,
+                        label: context.t('View background image fullscreen'),
+                        child: InkWell(
+                          key: const ValueKey('profile-banner-open'),
+                          onTap: () => showNetworkBackdropFullscreenViewer(
+                            context,
+                            imageUrl: banner,
+                            title: profile.name,
+                          ),
+                          child: PosterImage(
+                            imageUrl: banner,
+                            placeholder: (_, _) =>
+                                ColoredBox(color: colors.surfaceContainer),
+                            errorWidget: (_, _, _) =>
+                                ColoredBox(color: colors.surfaceContainer),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -502,87 +529,11 @@ class _ProfileIdentityState extends ConsumerState<_ProfileIdentity> {
                   if (about.isNotEmpty)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 710),
-                      child: _ProfileBiography(text: about),
+                      child: ExpandableAniListText(text: about),
                     ),
                 ],
               ),
             ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _ProfileBiography extends StatefulWidget {
-  const _ProfileBiography({required this.text});
-
-  final String text;
-
-  @override
-  State<_ProfileBiography> createState() => _ProfileBiographyState();
-}
-
-class _ProfileBiographyState extends State<_ProfileBiography> {
-  bool _expanded = false;
-  AniListMarkup? _parsedMarkup;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _parsedMarkup = null;
-  }
-
-  @override
-  void didUpdateWidget(covariant _ProfileBiography oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) {
-      _expanded = false;
-      _parsedMarkup = null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final style = Theme.of(
-      context,
-    ).textTheme.bodyMedium?.copyWith(letterSpacing: 0);
-    final markup = _parsedMarkup ??= AniListMarkup.parse(
-      widget.text,
-      spoilerLabel: context.t('Spoiler'),
-    );
-    return LayoutBuilder(
-      builder: (context, box) {
-        final painter = TextPainter(
-          text: TextSpan(text: markup.previewText, style: style),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: 2,
-        )..layout(maxWidth: box.maxWidth);
-        final overflows = painter.didExceedMaxLines;
-        painter.dispose();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (overflows && !_expanded)
-              AppText(
-                markup.previewText,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: style,
-              )
-            else
-              AniListRichText(markup, style: style),
-            if (overflows)
-              TextButton(
-                onPressed: () => setState(() => _expanded = !_expanded),
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 34),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(context.t(_expanded ? 'Show less' : 'Show more')),
-              ),
           ],
         );
       },
@@ -991,10 +942,10 @@ class _GenreCard extends StatelessWidget {
   final List<AniListStatisticValue> genres;
 
   static const _palette = [
-    (dark: Color(0xFF93CDAE), light: Color(0xFF2B6047)),
-    (dark: Color(0xFF92BFE8), light: Color(0xFF2C5A80)),
-    (dark: Color(0xFFBEA8EF), light: Color(0xFF684793)),
-    (dark: Color(0xFFEAA6BB), light: Color(0xFF8D3D5A)),
+    (dark: Color(0xFF70D9A4), light: Color(0xFF16673F)),
+    (dark: Color(0xFF70BFFF), light: Color(0xFF135D96)),
+    (dark: Color(0xFFBD97FF), light: Color(0xFF6942A4)),
+    (dark: Color(0xFFFF90B2), light: Color(0xFFA02A56)),
   ];
 
   @override
@@ -1079,7 +1030,7 @@ class _GenreCard extends StatelessWidget {
                       Expanded(
                         flex: genre.count,
                         child: ColoredBox(
-                          color: accent(index).withValues(alpha: .82),
+                          color: accent(index).withValues(alpha: .94),
                         ),
                       ),
                   ],
@@ -1117,7 +1068,7 @@ class _GenreEntry extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: 68),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: accent.withValues(alpha: .14),
+              color: accent.withValues(alpha: .18),
               borderRadius: BorderRadius.circular(5),
             ),
             child: Text(
@@ -1447,16 +1398,19 @@ class _ProfileFavouritesPreviewState
                           SizedBox(
                             width: width,
                             height: MediaPosterCard.extentFor(context, width),
-                            child: MediaPosterCard(
-                              item: item,
-                              compact: true,
-                              showMediaFacts: false,
-                              placeholderIcon: kind.placeholderIcon,
-                              onTap: () => context.push(
-                                AppRoutes.mediaDetailsPath(item.id),
-                                extra: item,
+                            child: switch (CatalogEntity.fromPoster(item)) {
+                              final entity? => CatalogEntityCard(entity),
+                              null => MediaPosterCard(
+                                item: item,
+                                compact: true,
+                                showMediaFacts: false,
+                                placeholderIcon: kind.placeholderIcon,
+                                onTap: () => context.push(
+                                  AppRoutes.mediaDetailsPath(item.id),
+                                  extra: item,
+                                ),
                               ),
-                            ),
+                            },
                           ),
                       ],
                     );

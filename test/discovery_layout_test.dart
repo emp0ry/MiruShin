@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import 'package:mirushin/core/widgets/media_poster_card.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 import 'package:mirushin/features/catalog/application/catalog_repository.dart';
 import 'package:mirushin/features/discovery/presentation/discovery_page.dart';
+import 'package:mirushin/features/media_details/presentation/catalog_entity_card.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
@@ -39,6 +41,90 @@ void main() {
       'settings.appLanguage': 'en',
     });
   });
+
+  testWidgets(
+    'Entity tabs search their own directory and keep state without title controls',
+    (tester) async {
+      final requests = <String>[];
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (o, h) {
+              final query = o.data['query'] as String;
+              final field = [
+                'characters',
+                'staff',
+                'studios',
+              ].singleWhere((k) => query.contains('$k(search:'));
+              final search = o.data['variables']['search'] as String?;
+              requests.add('$field:$search');
+              if (search != null) expect(query, contains('SEARCH_MATCH'));
+              final label = search ?? 'Popular $field';
+              h.resolve(
+                Response(
+                  requestOptions: o,
+                  data: {
+                    'data': {
+                      'Page': {
+                        'pageInfo': {'hasNextPage': false},
+                        field: [
+                          {
+                            'id': 1,
+                            'name': field == 'studios'
+                                ? label
+                                : {'full': label},
+                          },
+                        ],
+                      },
+                    },
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      await _pumpDiscovery(
+        tester,
+        const Size(1280, 860),
+        filterClient: AniListApiClient(dio: dio),
+      );
+      await tester.tap(find.text('Characters').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('discovery-filters-button')),
+        findsNothing,
+      );
+      expect(requests, ['characters:null']);
+      final firstCard = tester.widget<CatalogEntityCard>(
+        find.byKey(const ValueKey('anilist:character:1')),
+      );
+      expect(firstCard.entity.name, 'Popular characters');
+      expect(find.byType(MediaPosterCard), findsNothing);
+      await tester.enterText(find.byType(TextField).first, 'Asta');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('anilist:character:1')), findsOneWidget);
+      await tester.tap(find.text('Staff').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('anilist:staff:1')), findsOneWidget);
+      await tester.tap(find.text('Studios').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('anilist:studio:1')), findsOneWidget);
+      await tester.tap(find.text('Characters').first);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        'Asta',
+      );
+      expect(requests, [
+        'characters:null',
+        'characters:Asta',
+        'staff:null',
+        'studios:null',
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'Discovery uses local manga statuses and keeps anime with matching IDs separate',

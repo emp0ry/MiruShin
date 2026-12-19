@@ -13,6 +13,9 @@ import '../../../shared/models/media_item.dart';
 import '../../media_details/domain/watch_order.dart';
 import '../../metadata/data/shikimori_client.dart';
 import '../../profile/domain/anilist_profile_models.dart';
+import '../domain/anilist_connections.dart';
+
+part 'anilist_connections.dart';
 
 int aniListDisplayScoreToRaw(double score) =>
     (score * 10).round().clamp(0, 100).toInt();
@@ -64,6 +67,7 @@ class AniListApiClient {
   final CancelToken? cancelToken;
   final RequestCancellationScope? cancellationScope;
   final String? _accessToken;
+  bool get hasAccessToken => _accessToken?.trim().isNotEmpty == true;
   final Duration _timeoutRetryDelay;
   final bool retryTimeoutReads;
   final String titleLanguage;
@@ -149,19 +153,24 @@ class AniListApiClient {
     final String trimmed = query.trim();
     final String mediaType = normalizedKind == 'manga' ? 'MANGA' : 'ANIME';
     return switch (normalizedKind) {
-      'character' || 'characters' => _namedNodePage(
-        kind: 'character',
-        rootField: 'characters',
+      'character' || 'characters' => directoryPage(
+        kind: EntityKind.character,
         search: trimmed,
         page: page,
-      ),
-      'staff' => _namedNodePage(
-        kind: 'staff',
-        rootField: 'staff',
+        perPage: perPage,
+      ).then((result) => result.items),
+      'staff' => directoryPage(
+        kind: EntityKind.staff,
         search: trimmed,
         page: page,
-      ),
-      'studio' || 'studios' => _studioPage(search: trimmed, page: page),
+        perPage: perPage,
+      ).then((result) => result.items),
+      'studio' || 'studios' => directoryPage(
+        kind: EntityKind.studio,
+        search: trimmed,
+        page: page,
+        perPage: perPage,
+      ).then((result) => result.items),
       'user' || 'users' => _userPage(search: trimmed, page: page),
       'review' || 'reviews' => _reviewPage(search: trimmed, page: page),
       'recommendation' || 'recommendations' => _recommendationsPage(page: page),
@@ -191,19 +200,24 @@ class AniListApiClient {
   }) {
     final String normalizedKind = _normalizedKind(kind);
     return switch (normalizedKind) {
-      'character' || 'characters' => _namedNodePage(
-        kind: 'character',
-        rootField: 'characters',
+      'character' || 'characters' => directoryPage(
+        kind: EntityKind.character,
         search: '',
         page: page,
-      ),
-      'staff' => _namedNodePage(
-        kind: 'staff',
-        rootField: 'staff',
+        perPage: perPage,
+      ).then((result) => result.items),
+      'staff' => directoryPage(
+        kind: EntityKind.staff,
         search: '',
         page: page,
-      ),
-      'studio' || 'studios' => _studioPage(search: '', page: page),
+        perPage: perPage,
+      ).then((result) => result.items),
+      'studio' || 'studios' => directoryPage(
+        kind: EntityKind.studio,
+        search: '',
+        page: page,
+        perPage: perPage,
+      ).then((result) => result.items),
       'user' || 'users' => _userPage(search: '', page: page),
       'review' || 'reviews' => _reviewPage(search: '', page: page),
       'recommendation' || 'recommendations' => _recommendationsPage(page: page),
@@ -282,49 +296,6 @@ class AniListApiClient {
           .whereType<Map<String, dynamic>>()
           .toList(),
       more: (result['pageInfo'] as Map)['hasNextPage'] == true,
-    );
-  }
-
-  Future<({List<MediaItem> titles, Map<String, Uri> links})> relatedCatalog(
-    int id,
-  ) async {
-    final data = await _post(
-      'query TitleExtras(\$id:Int!) { Media(id:\$id$_isAdultClause) { id type isAdult genres recommendations(sort:RATING_DESC,perPage:12) { nodes { mediaRecommendation { $_posterFields } } } externalLinks { site url type } streamingEpisodes { site url } } }',
-      {'id': id},
-    );
-    final media = data['Media'];
-    if (media is! Map<String, dynamic> ||
-        !policy.allowsMedia(_mediaFromJson(media))) {
-      return (titles: <MediaItem>[], links: <String, Uri>{});
-    }
-    final nodes = (media['recommendations'] as Map?)?['nodes'] as List? ?? [];
-    final titles = [
-      for (final n in nodes.whereType<Map>())
-        if (n['mediaRecommendation'] case final Map<String, dynamic> m
-            when showAdultContent || m['isAdult'] != true)
-          _mediaFromJson(m),
-    ];
-    final links = <String, Uri>{};
-    for (final raw in [
-      ...(media['externalLinks'] as List? ?? []).whereType<Map>().where(
-        (e) => e['type'] == 'STREAMING',
-      ),
-      ...(media['streamingEpisodes'] as List? ?? []).whereType<Map>(),
-    ]) {
-      final uri = Uri.tryParse(_string(raw['url']));
-      final site = _string(raw['site']).trim();
-      if (site.isNotEmpty &&
-          uri != null &&
-          uri.scheme == 'https' &&
-          uri.host.isNotEmpty) {
-        links.putIfAbsent(site, () => uri);
-      }
-    }
-    return (
-      titles: await localizeCatalogTitles(
-        titles.where(policy.allowsRecommendation).toList(),
-      ),
-      links: links,
     );
   }
 
@@ -410,19 +381,24 @@ class AniListApiClient {
       ),
       'recommendation' || 'recommendations' => _recommendationsPage(page: page),
       'review' || 'reviews' => _reviewPage(search: '', page: page),
-      'character' || 'characters' => _namedNodePage(
-        kind: 'character',
-        rootField: 'characters',
+      'character' || 'characters' => directoryPage(
+        kind: EntityKind.character,
         search: '',
         page: page,
-      ),
-      'staff' => _namedNodePage(
-        kind: 'staff',
-        rootField: 'staff',
+        perPage: perPage,
+      ).then((result) => result.items),
+      'staff' => directoryPage(
+        kind: EntityKind.staff,
         search: '',
         page: page,
-      ),
-      'studio' || 'studios' => _studioPage(search: '', page: page),
+        perPage: perPage,
+      ).then((result) => result.items),
+      'studio' || 'studios' => directoryPage(
+        kind: EntityKind.studio,
+        search: '',
+        page: page,
+        perPage: perPage,
+      ).then((result) => result.items),
       'user' || 'users' => _userPage(search: '', page: page),
       _ => _mediaFilteredPage(
         type: type,
@@ -1160,6 +1136,15 @@ class AniListApiClient {
     return AniListUserSettings.fromViewerJson(user);
   }
 
+  Future<int?> userIdByName(String name) async {
+    final result = await _post(
+      r'query ProfileByName($name: String!) { User(name: $name) { id } }',
+      {'name': name},
+    );
+    final id = _int(_nested(result, const ['User', 'id']));
+    return id > 0 ? id : null;
+  }
+
   Future<AniListUserProfile> fetchUserProfile({int? userId}) async {
     final int resolvedUserId = userId ?? (await fetchViewer()).id;
     final Map<String, dynamic> data = await _post(
@@ -1222,7 +1207,7 @@ class AniListApiClient {
       }
       ''',
       <String, dynamic>{'id': resolvedUserId},
-      authenticated: true,
+      authenticated: hasAccessToken,
     );
     final Object? user = data['User'];
     if (user is! Map<String, dynamic>) {
@@ -1482,7 +1467,7 @@ class AniListApiClient {
         'pageSize': pageSize,
         ...flags,
       },
-      authenticated: true,
+      authenticated: hasAccessToken,
     );
     final user = data['User'];
     final favourites = user is Map<String, dynamic> ? user['favourites'] : null;
@@ -2451,68 +2436,51 @@ class AniListApiClient {
     return items;
   }
 
-  Future<List<MediaItem>> _namedNodePage({
-    required String kind,
-    required String rootField,
+  Future<AniListPagedChunk<MediaItem>> directoryPage({
+    required EntityKind kind,
     required String search,
     required int page,
+    int perPage = 20,
   }) async {
-    final String query =
-        '''
-      query NamedNodes(\$page: Int, \$search: String) {
-        Page(page: \$page, perPage: 20) {
-          $rootField(search: \$search, sort: FAVOURITES_DESC) {
-            id
-            name { userPreferred full native }
-            image { large }
-            description(asHtml: false)
-            siteUrl
-          }
+    final field = switch (kind) {
+      EntityKind.character => 'characters',
+      EntityKind.staff => 'staff',
+      EntityKind.studio => 'studios',
+    };
+    final sort = search.isEmpty
+        ? 'FAVOURITES_DESC'
+        : '[SEARCH_MATCH,FAVOURITES_DESC]';
+    final fields = kind == EntityKind.studio ? 'id name' : _portrait;
+    final data = await _post(
+      '''
+      query Directory(\$page:Int!,\$count:Int!,\$search:String) {
+        Page(page:\$page,perPage:\$count){
+          pageInfo { hasNextPage }
+          $field(search:\$search,sort:$sort){ $fields siteUrl }
         }
       }
-      ''';
-    final Map<String, dynamic> data = await _post(query, <String, dynamic>{
-      'page': page,
-      'search': search.isEmpty ? null : search,
-    });
-    final Object? pageData = data['Page'];
-    if (pageData is! Map<String, dynamic>) return const <MediaItem>[];
-    final Object? nodes = pageData[rootField];
-    if (nodes is! List<dynamic>) return const <MediaItem>[];
-    return nodes
-        .whereType<Map<String, dynamic>>()
-        .map((Map<String, dynamic> json) => _namedNodeFromJson(json, kind))
-        .toList(growable: false);
-  }
-
-  Future<List<MediaItem>> _studioPage({
-    required String search,
-    required int page,
-  }) async {
-    final Map<String, dynamic> data = await _post(
-      r'''
-      query Studios($page: Int, $search: String) {
-        Page(page: $page, perPage: 20) {
-          studios(search: $search, sort: FAVOURITES_DESC) {
-            id
-            name
-            siteUrl
-          }
-        }
-      }
-      ''',
-      <String, dynamic>{'page': page, 'search': search.isEmpty ? null : search},
+    ''',
+      {
+        'page': page,
+        'count': perPage.clamp(1, 50),
+        'search': search.isEmpty ? null : search,
+      },
     );
-    final Object? pageData = data['Page'];
-    if (pageData is! Map<String, dynamic>) return const <MediaItem>[];
-    final Object? nodes = pageData['studios'];
-    if (nodes is! List<dynamic>) return const <MediaItem>[];
-    return nodes
-        .whereType<Map<String, dynamic>>()
-        .map(
-          (Map<String, dynamic> json) => _simpleEntityFromJson(json, 'studio'),
-        )
-        .toList(growable: false);
+    final result = data['Page'];
+    if (result is! _Json || result[field] is! List) {
+      throw const FormatException('Missing AniList directory');
+    }
+    return AniListPagedChunk(
+      items: [
+        for (final node in _objects(result[field]))
+          if (_entity(node, kind) != null)
+            if (kind == EntityKind.studio)
+              _simpleEntityFromJson(node, kind.name)
+            else
+              _namedNodeFromJson(node, kind.name),
+      ],
+      hasNextPage: _pageHasNext(result['pageInfo']),
+    );
   }
 
   Future<List<MediaItem>> _userPage({
@@ -3285,11 +3253,11 @@ class AniListApiClient {
       originalTitle: native,
       overview: _stripHtml(_string(json['description'])),
       type: MediaType.anime,
-      year: DateTime.now().year,
+      year: 0,
       posterUrl: _nestedString(json, const <String>['image', 'large']),
       backdropUrl: '',
       rating: 0,
-      genres: aliases.take(4).toList(growable: false),
+      genres: const [],
       sourceProvider: 'AniList ${_humanizeKind(kind)}',
       externalIds: <String, String>{
         'anilist': id.toString(),
@@ -3314,7 +3282,7 @@ class AniListApiClient {
       originalTitle: name,
       overview: _string(json['description']),
       type: MediaType.anime,
-      year: DateTime.now().year,
+      year: 0,
       posterUrl: '',
       backdropUrl: '',
       rating: 0,
@@ -3410,6 +3378,7 @@ class AniListApiClient {
       id: _int(json['id']),
       mediaId: _int(media['id']),
       mediaTitle: mediaTitle.isEmpty ? 'AniList media' : mediaTitle,
+      userId: _int(_nested(json, const ['user', 'id'])),
       userName: userName.isEmpty ? 'AniList user' : userName,
       summary: summary.isEmpty ? 'Review' : summary,
       rating: _int(json['rating']),
@@ -3466,7 +3435,7 @@ class AniListApiClient {
       ),
       threadId: _int(threadMap['id']),
       threadTitle: _string(threadMap['title'], fallback: 'AniList thread'),
-      comment: _stripHtml(_string(json['comment'])),
+      comment: _string(json['comment']),
       likeCount: _int(json['likeCount']),
       isLiked: json['isLiked'] == true,
       isLocked: json['isLocked'] == true,

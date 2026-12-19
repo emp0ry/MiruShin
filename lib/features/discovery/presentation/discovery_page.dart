@@ -28,6 +28,7 @@ import '../../catalog/application/catalog_library.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
+import '../../media_details/presentation/catalog_entity_card.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/data/tmdb_metadata_provider.dart';
@@ -35,22 +36,21 @@ import '../../profile/application/anilist_profile_provider.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/data/anilist_api_client.dart';
+import '../../tracking/domain/anilist_connections.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 
 enum _AniListDiscoveryKind {
   anime('Anime', 'anime'),
-  manga('Manga', 'manga');
+  manga('Manga', 'manga'),
+  characters('Characters', 'characters', EntityKind.character),
+  staff('Staff', 'staff', EntityKind.staff),
+  studios('Studios', 'studios', EntityKind.studio);
 
-  const _AniListDiscoveryKind(this.label, this.key);
+  const _AniListDiscoveryKind(this.label, this.key, [this.entity]);
+  final EntityKind? entity;
   final String label;
   final String key;
 }
-
-const List<_AniListDiscoveryKind> _kVisibleAniListDiscoveryKinds =
-    <_AniListDiscoveryKind>[
-      _AniListDiscoveryKind.anime,
-      _AniListDiscoveryKind.manga,
-    ];
 
 class _AniListDiscoveryFilter {
   const _AniListDiscoveryFilter({
@@ -319,6 +319,21 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   int _requestSerial = 0;
   int _pageSize = 0;
   int? _pendingPageSize;
+  bool? _directoryMore;
+  final _tabs =
+      <
+        _AniListDiscoveryKind,
+        ({
+          String query,
+          String filter,
+          _AniListDiscoveryFilter advanced,
+          List<MediaItem> items,
+          int page,
+          bool more,
+          double offset,
+          int pageSize,
+        })
+      >{};
 
   _AniListDiscoveryFilter _advancedFilter = const _AniListDiscoveryFilter();
   List<String> _cachedGenres = <String>[];
@@ -439,12 +454,56 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
 
   void _setAniListKind(_AniListDiscoveryKind kind) {
     if (_selectedAniListKind == kind) return;
+    final searchPending = _searchDebounce?.isActive == true;
+    _searchDebounce?.cancel();
+    _cancelRequest();
+    final offset = _scrollController.hasClients
+        ? _scrollController.offset
+        : 0.0;
+    _tabs[_selectedAniListKind] = (
+      query: _query,
+      filter: _filter,
+      advanced: _advancedFilter,
+      items: [..._items],
+      page: _page,
+      more: _hasMore,
+      offset: offset,
+      pageSize: searchPending || _loadingInitial || _error != null
+          ? 0
+          : _pageSize,
+    );
+    final saved = _tabs.remove(kind);
+    final restore =
+        saved != null && saved.pageSize == _pageSize && saved.page > 0;
     setState(() {
       _selectedAniListKind = kind;
-      _filter = _defaultFilterForKind(kind);
-      _advancedFilter = const _AniListDiscoveryFilter();
+      _filter = saved?.filter ?? _defaultFilterForKind(kind);
+      _advancedFilter = saved?.advanced ?? const _AniListDiscoveryFilter();
+      _query = saved?.query ?? '';
+      _searchController.text = _query;
+      _items.clear();
+      _error = null;
+      _loadingInitial = _loadingMore = false;
+      _directoryMore = null;
+      if (restore) {
+        _items.addAll(saved.items);
+        _page = saved.page;
+        _hasMore = saved.more;
+      }
     });
-    unawaited(_reload());
+    if (!restore) unawaited(_reload());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _selectedAniListKind == kind &&
+          _scrollController.hasClients) {
+        _scrollController.jumpTo(
+          (restore ? saved.offset : 0.0).clamp(
+            0.0,
+            _scrollController.position.maxScrollExtent,
+          ),
+        );
+      }
+    });
   }
 
   void _setFilter(String value) {
@@ -568,7 +627,13 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     if (!mounted || requestId != _requestSerial) return;
     if (PrivateQa.isolated) {
       final policy = ref.read(metadataContentPolicyProvider);
-      final visible = _dedupe(firstPage).where(policy.allowsMedia).length;
+      final visible =
+          _selectedAniListKind.entity != null &&
+              ref.read(catalogModeProvider) == CatalogMode.anilist
+          ? _dedupe(
+              firstPage,
+            ).map(CatalogEntity.fromPoster).whereType<CatalogEntity>().length
+          : _dedupe(firstPage).where(policy.allowsMedia).length;
       debugPrint(
         'CatalogQA profile=${policy.distribution.name} '
         'mature=${policy.allowsMature} optIn=${policy.adultMetadataEnabled} '
@@ -586,7 +651,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         ..clear()
         ..addAll(_dedupe(firstPage));
       _page = firstPage.isEmpty ? 0 : 1;
-      _hasMore = firstPage.isNotEmpty;
+      _hasMore = _directoryMore ?? firstPage.isNotEmpty;
       _loadingInitial = false;
     });
   }
@@ -616,7 +681,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         ..clear()
         ..addAll(merged);
       _page = nextItems.isEmpty ? _page : nextPage;
-      _hasMore = _error != null || nextItems.isNotEmpty;
+      _hasMore = _error != null || (_directoryMore ?? nextItems.isNotEmpty);
       _loadingMore = false;
     });
   }
@@ -630,6 +695,23 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     try {
       // Provider initialization may start unrelated account/settings work.
       // Give that work its own lifetime before entering this UI request zone.
+      _directoryMore = null;
+      if (mode == CatalogMode.anilist && _selectedAniListKind.entity != null) {
+        final client = ref.read(aniListProfileClientProvider);
+        final kind = _selectedAniListKind.entity!;
+        final search = _query.trim();
+        final results = await request.run(
+          () => client.directoryPage(
+            kind: kind,
+            search: search,
+            page: page,
+            perPage: _pageSize,
+          ),
+        );
+        if (!mounted || requestId != _requestSerial) return const [];
+        _directoryMore = results.hasNextPage;
+        return results.items;
+      }
       if (mode == CatalogMode.anilist &&
           _advancedFilter.hasAnyFilter &&
           _query.trim().isEmpty) {
@@ -804,6 +886,8 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     if (_settingsSignature != settingsKey) {
       _cancelRequest();
       _settingsSignature = settingsKey;
+      _tabs.clear();
+      _directoryMore = null;
       // Never paint the last account's result page during the reload frame.
       _items.clear();
       if (!ref.read(metadataContentPolicyProvider).allowsAniListAdult) {
@@ -824,16 +908,29 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
     }
     final policy = ref.watch(metadataContentPolicyProvider);
-    final List<MediaItem> items = _visibleItems()
-        .where(policy.allowsMedia)
-        .toList();
-    final library = ref.watch(
-      catalogLibraryProvider(
-        _selectedAniListKind == _AniListDiscoveryKind.manga
-            ? CatalogLibraryScope.manga
-            : CatalogLibraryScope.anime,
-      ),
-    );
+    final directory = mode == CatalogMode.anilist
+        ? _selectedAniListKind.entity
+        : null;
+    final items = directory == null
+        ? _visibleItems().where(policy.allowsMedia).toList()
+        : const <MediaItem>[];
+    final entities = directory == null
+        ? const <CatalogEntity>[]
+        : _items
+              .map(CatalogEntity.fromPoster)
+              .whereType<CatalogEntity>()
+              .where((entity) => entity.key.kind == directory)
+              .toList(growable: false);
+    final itemCount = directory == null ? items.length : entities.length;
+    final library = directory != null
+        ? null
+        : ref.watch(
+            catalogLibraryProvider(
+              _selectedAniListKind == _AniListDiscoveryKind.manga
+                  ? CatalogLibraryScope.manga
+                  : CatalogLibraryScope.anime,
+            ),
+          );
     final bool hasAdvancedFilters = mode == CatalogMode.anilist
         ? _advancedFilter.hasAnyFilter
         : _tmdbAdvancedFilter.hasAnyFilter;
@@ -880,6 +977,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       ],
     );
     final Widget search = CatalogSearchField(
+      hintText: directory == null ? 'Search titles' : 'Search by name',
       controller: _searchController,
       focusNode: _searchFocus,
       onChanged: _setQuery,
@@ -944,18 +1042,19 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                       onTypeChanged: _setType,
                       onAniListKindChanged: _setAniListKind,
                     ),
-                    Wrap(
-                      spacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _FilterBar(
-                          mode: mode,
-                          selected: _filter,
-                          onSelected: _setFilter,
-                        ),
-                        advancedFilterActions,
-                      ],
-                    ),
+                    if (directory == null)
+                      Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _FilterBar(
+                            mode: mode,
+                            selected: _filter,
+                            onSelected: _setFilter,
+                          ),
+                          advancedFilterActions,
+                        ],
+                      ),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -963,7 +1062,8 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
               ],
             ),
           ),
-          SliverToBoxAdapter(child: AddonCatalogShelf(query: _query)),
+          if (directory == null)
+            SliverToBoxAdapter(child: AddonCatalogShelf(query: _query)),
           SliverLayoutBuilder(
             builder: (BuildContext context, SliverConstraints constraints) {
               final grid = MediaPosterCard.gridDelegateFor(
@@ -981,7 +1081,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                   ),
                 );
               }
-              if (_error != null && items.isEmpty) {
+              if (_error != null && itemCount == 0) {
                 return SliverToBoxAdapter(
                   child: NeutralPlaceholder(
                     icon: Icons.cloud_off_rounded,
@@ -995,13 +1095,17 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                   ),
                 );
               }
-              if (items.isEmpty) {
+              if (itemCount == 0) {
                 return SliverToBoxAdapter(
                   child: NeutralPlaceholder(
                     icon: Icons.manage_search_rounded,
                     title: context.t('No Results Yet'),
                     message: context.t(
-                      _query.trim().isEmpty
+                      directory != null
+                          ? (RegExp(r'[А-Яа-яЁё]').hasMatch(_query)
+                                ? 'Try the name in Latin letters.'
+                                : 'Try another name.')
+                          : _query.trim().isEmpty
                           ? 'Configure a metadata source in Settings to browse content.'
                           : 'Try a different title or change your filters.',
                     ),
@@ -1028,8 +1132,15 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                       BuildContext context,
                       int index,
                     ) {
+                      if (directory != null) {
+                        final entity = entities[index];
+                        return CatalogEntityCard(
+                          entity,
+                          key: ValueKey(entity.key.encoded),
+                        );
+                      }
                       final MediaItem item = items[index];
-                      final saved = library.lookup(item);
+                      final saved = library!.lookup(item);
                       final VoidCallback? editAniListEntry =
                           mode == CatalogMode.anilist
                           ? () => unawaited(
@@ -1055,7 +1166,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                         onLongPress: editAniListEntry,
                         onSecondaryTap: editAniListEntry,
                       );
-                    }, childCount: items.length),
+                    }, childCount: itemCount),
                   ),
                   const SliverToBoxAdapter(
                     child: SizedBox(height: AppSpacing.xl),
@@ -1299,28 +1410,35 @@ class _TypeTabs extends StatelessWidget {
       );
     }
 
+    if (mode == CatalogMode.anilist) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final kind in _AniListDiscoveryKind.values)
+              tab(
+                kind.label,
+                selectedAniListKind == kind,
+                () => onAniListKindChanged(kind),
+              ),
+          ],
+        ),
+      );
+    }
     return Wrap(
       children: [
-        if (mode == CatalogMode.anilist)
-          for (final kind in _kVisibleAniListDiscoveryKinds)
-            tab(
-              kind.label,
-              selectedAniListKind == kind,
-              () => onAniListKindChanged(kind),
-            )
-        else ...[
-          tab('All', selectedType == null, () => onTypeChanged(null)),
-          for (final entry in const {
-            'Movies': MediaType.movie,
-            'Series': MediaType.series,
-            'Anime': MediaType.anime,
-          }.entries)
-            tab(
-              entry.key,
-              selectedType == entry.value,
-              () => onTypeChanged(entry.value),
-            ),
-        ],
+        tab('All', selectedType == null, () => onTypeChanged(null)),
+        for (final entry in const {
+          'Movies': MediaType.movie,
+          'Series': MediaType.series,
+          'Anime': MediaType.anime,
+        }.entries)
+          tab(
+            entry.key,
+            selectedType == entry.value,
+            () => onTypeChanged(entry.value),
+          ),
       ],
     );
   }

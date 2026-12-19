@@ -12,6 +12,7 @@ import '../features/downloads/application/downloads_provider.dart';
 import '../features/downloads/presentation/offline_title_page.dart';
 import '../features/library/presentation/library_page.dart';
 import '../features/library/presentation/library_sync_page.dart';
+import '../features/media_details/presentation/anilist_connections.dart';
 import '../features/media_details/presentation/media_details_page.dart';
 import '../features/player/domain/player_models.dart';
 import '../features/player/presentation/player_page.dart';
@@ -20,6 +21,7 @@ import '../features/profile/presentation/profile_page.dart';
 import '../features/settings/application/settings_state.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/settings/presentation/startup_update_popup.dart';
+import '../features/tracking/domain/anilist_connections.dart';
 import '../features/watch/domain/normalized_models.dart';
 import '../features/watch/presentation/watch_page.dart';
 import '../features/watch_party/domain/watch_party_qr.dart';
@@ -275,11 +277,24 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
           },
         ),
         GoRoute(
+          path: AppRoutes.entity,
+          pageBuilder: (context, state) {
+            final key = parseEntityKey(
+              'anilist:${state.pathParameters['kind']}:${state.pathParameters['id']}',
+            );
+            return _appPage(state, EntityProfilePage(entityKey: key));
+          },
+        ),
+        GoRoute(
           path: AppRoutes.mediaDetails,
           pageBuilder: (BuildContext context, GoRouterState state) {
             final String id = Uri.decodeComponent(
               state.pathParameters['id'] ?? '',
             );
+            final entity = parseEntityKey(id);
+            if (entity != null) {
+              return _appPage(state, EntityProfilePage(entityKey: entity));
+            }
             return _appPage(
               state,
               MediaDetailsPage(

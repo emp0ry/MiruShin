@@ -40,6 +40,58 @@ void main() {
     },
   );
 
+  test('AniList centering keeps inline formatting, images and spoilers', () {
+    final markup = AniListMarkup.parse('''
+~~~___Name___ and @Mika
+__A heading
+on two lines__
+
+img250(https://i.pinimg.com/poster.jpg)
+
+~!**Hidden**!~~~~
+~~~__<a>Second</a>__~~~
+<details open><summary>Extra</summary>__Private__</details>
+[Profile](https://example.org/user?id=32)
+''');
+    final doc = html.parseFragment(markup.html);
+    expect(doc.querySelector('pre'), isNull);
+    expect(doc.querySelectorAll('center'), hasLength(2));
+    expect(doc.querySelector('em strong')!.text, 'Name');
+    expect(
+      doc.querySelector('center a')!.attributes['href'],
+      'https://anilist.co/user/Mika/',
+    );
+    expect(
+      doc.querySelector('img')!.attributes['style'],
+      'width:250px;max-width:100%',
+    );
+    expect(doc.querySelectorAll('details strong').map((n) => n.text), [
+      'Hidden',
+      'Private',
+    ]);
+    expect(doc.querySelector('details[open]'), isNull);
+    expect(
+      doc.querySelectorAll('a').last.attributes['href'],
+      'https://example.org/user?id=32',
+    );
+    expect(markup.previewText, isNot(contains('Private')));
+    expect(markup.previewText, isNot(contains('~~~')));
+  });
+
+  test('mentions and centering leave code, existing links and emails intact', () {
+    final doc = html.parseFragment(
+      AniListMarkup.parse(
+        '`~~~@code~~~` [@link](https://example.org) user@example.org\n\n```\n~~~@fence~~~\n```',
+      ).html,
+    );
+    expect(
+      doc.querySelectorAll('center, a a, a[href*="anilist.co/user"]'),
+      isEmpty,
+    );
+    expect(doc.querySelector('pre code')!.text, contains('~~~@fence~~~'));
+    expect(doc.querySelector('code')!.text, '~~~@code~~~');
+  });
+
   test('removes unsafe elements, attributes and image destinations', () {
     final markup = AniListMarkup.parse('''
 <script>ignored</script>

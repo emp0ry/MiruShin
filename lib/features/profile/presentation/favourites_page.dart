@@ -10,10 +10,10 @@ class ProfileFavouritesPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final policy = ref.watch(metadataContentPolicyProvider);
     final viewerId = ref.watch(aniListViewerIdProvider);
-    if (viewerId == null) {
+    if (viewerId == null && userId == null) {
       return const _SignedOutProfilePage(title: 'Favourites');
     }
-    final target = userId ?? viewerId;
+    final target = userId ?? viewerId!;
     return _FavouritesView(
       key: ValueKey((
         target,
@@ -416,6 +416,23 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
         ? ref.watch(aniListRecentlyFavouritedItemsProvider)
         : const <String, MediaItem>{};
     if (widget.own) {
+      ref.listen(entityWritesProvider, (previous, current) {
+        if (previous == null) return;
+        for (final key in previous.difference(current)) {
+          final kind = switch (key.kind) {
+            EntityKind.character => AniListFavouriteKind.characters,
+            EntityKind.staff => AniListFavouriteKind.staff,
+            EntityKind.studio => AniListFavouriteKind.studios,
+          };
+          final old = _collections[kind]!;
+          _collections[kind] = _FavouriteCollection(previous: old.items);
+          unawaited(
+            _loadPage(kind).then((_) {
+              if (mounted) _updateVisibleCategory();
+            }),
+          );
+        }
+      });
       ref.listen(anilistFavoriteProvider, (_, _) => _scheduleSelectionUpdate());
       ref.listen(
         aniListRecentlyFavouritedItemsProvider,

@@ -611,13 +611,7 @@ class _ActivityHeader extends StatelessWidget {
       runSpacing: 1,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        AppText(
-          item.primaryUser.name,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0,
-          ),
-        ),
+        _ActivityUserName(user: item.primaryUser),
         if (isMessage && recipient != null && recipient.id > 0)
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -631,7 +625,9 @@ class _ActivityHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
-              Flexible(child: _ActivityRecipient(user: recipient)),
+              Flexible(
+                child: _ActivityUserName(user: recipient, recipient: true),
+              ),
             ],
           )
         else
@@ -712,8 +708,10 @@ class _ActivityAvatar extends StatelessWidget {
   }
 }
 
-class _ActivityRecipient extends StatelessWidget {
-  const _ActivityRecipient({required this.user});
+class _ActivityUserName extends StatelessWidget {
+  const _ActivityUserName({required this.user, this.recipient = false});
+
+  final bool recipient;
 
   final AniListUserSnippet user;
 
@@ -722,7 +720,9 @@ class _ActivityRecipient extends StatelessWidget {
     final theme = Theme.of(context);
     return InkWell(
       borderRadius: AppRadius.all(AppRadius.sm),
-      onTap: () => context.push(AppRoutes.profileUserPath(user.id)),
+      onTap: user.id > 0
+          ? () => context.push(AppRoutes.profileUserPath(user.id))
+          : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: AppText(
@@ -730,8 +730,8 @@ class _ActivityRecipient extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.titleSmall?.copyWith(
-            color: theme.colorScheme.primary,
-            fontWeight: FontWeight.w600,
+            color: recipient ? theme.colorScheme.primary : null,
+            fontWeight: recipient ? FontWeight.w600 : FontWeight.w700,
             letterSpacing: 0,
           ),
         ),
