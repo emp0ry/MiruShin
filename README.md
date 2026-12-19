@@ -25,8 +25,7 @@
   <a href="https://www.buymeacoffee.com/emp0ry">
     <img alt="Buy Me a Coffee" src="https://shieldcn.dev/badge/Buy_Me_a_Coffee-emp0ry-FFDD00.svg?size=xs&amp;logo=buymeacoffee&amp;logoColor=111827">
   </a>
-  <img alt="Platforms" src="https://shieldcn.dev/badge/Platforms-Android_%7C_Android_TV_%7C_iOS_%7C_Windows_%7C_macOS_%7C_Linux-111827.svg?size=xs">
-  <img alt="Trackers" src="https://shieldcn.dev/badge/Trackers-AniList_%7C_MAL_%7C_Shikimori-16A34A.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
+ <img alt="Platforms" src="https://shieldcn.dev/badge/Platforms-Android_%7C_Android_TV_%7C_iOS_%7C_Windows_%7C_macOS_%7C_Linux_%7C_Web-111827.svg?size=xs">  <img alt="Trackers" src="https://shieldcn.dev/badge/Trackers-AniList_%7C_MAL_%7C_Shikimori-16A34A.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
   <a href="LICENSE">
     <img alt="License: GPL-3.0" src="https://shieldcn.dev/badge/License-GPL--3.0-8b5cf6.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
   </a>
