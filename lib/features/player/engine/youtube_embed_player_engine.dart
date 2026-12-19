@@ -18,31 +18,12 @@ import '../../../core/widgets/tv_web_cursor.dart';
 import 'player_engine.dart';
 
 class YoutubeEmbedPlayerEngine extends PlayerEngine {
-  YoutubeEmbedPlayerEngine({
-    double? initialAspectRatio,
-    bool renderControlsInHtml = false,
-    String trailerBackLabel = 'Back',
-  }) : _renderControlsInHtml = renderControlsInHtml,
-       _trailerBackLabel = trailerBackLabel,
-       _state = ValueNotifier<PlayerEngineState>(
-         PlayerEngineState(
-           aspectRatio: _usableAspectRatio(initialAspectRatio) ?? 16 / 9,
-         ),
-       );
-
-  final bool _renderControlsInHtml;
-  final String _trailerBackLabel;
-
-  @override
-  bool get rendersOwnTrailerControls => _renderControlsInHtml;
-
-  @override
-  Future<void> setHostFullscreen(bool fullscreen) async {
-    await _runJavaScript(
-      'if (window.mirushinSetFullscreenState) '
-      'window.mirushinSetFullscreenState(${fullscreen ? 'true' : 'false'});',
-    );
-  }
+  YoutubeEmbedPlayerEngine({double? initialAspectRatio})
+    : _state = ValueNotifier<PlayerEngineState>(
+        PlayerEngineState(
+          aspectRatio: _usableAspectRatio(initialAspectRatio) ?? 16 / 9,
+        ),
+      );
 
   static const String _embedOrigin = 'https://mirushin.app';
   static const MethodChannel _webViewChannel = MethodChannel(
@@ -321,17 +302,11 @@ class YoutubeEmbedPlayerEngine extends PlayerEngine {
   void _handleYoutubeCommand(String raw) {
     if (_disposed || _uiCommands.isClosed) return;
     switch (raw.trim()) {
-      case 'activity':
-        _uiCommands.add(PlayerEngineUiCommand.showControls);
-        break;
       case 'toggleFullscreen':
         _uiCommands.add(PlayerEngineUiCommand.toggleFullscreen);
         break;
       case 'exitFullscreen':
         _uiCommands.add(PlayerEngineUiCommand.exitFullscreen);
-        break;
-      case 'exitPlayer':
-        _uiCommands.add(PlayerEngineUiCommand.exitPlayer);
         break;
     }
   }
@@ -451,7 +426,6 @@ class YoutubeEmbedPlayerEngine extends PlayerEngine {
   }) {
     final int start = startAt.inSeconds;
     final int autoplayFlag = autoplay ? 1 : 0;
-    final String trailerBackLabel = _htmlAttribute(_trailerBackLabel);
     final String embedUrl = _htmlAttribute(
       Uri.https('www.youtube.com', '/embed/$videoId', <String, String>{
         'autoplay': '$autoplayFlag',
@@ -466,140 +440,6 @@ class YoutubeEmbedPlayerEngine extends PlayerEngine {
         'widget_referrer': embedOrigin,
       }).toString(),
     );
-    final String trailerControlsCss = _renderControlsInHtml
-        ? '''
-    #mirushinWakeLayer {
-      position: fixed;
-      inset: 0;
-      z-index: 20;
-      pointer-events: none;
-    }
-    .mirushin-trailer-button {
-      position: fixed;
-      width: 36px;
-      height: 36px;
-      border: 0;
-      border-radius: 999px;
-      background: rgba(0, 0, 0, 0.55);
-      color: #fff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0;
-      z-index: 31;
-      cursor: default;
-      opacity: 1;
-      transition: opacity 160ms ease;
-      appearance: none;
-      -webkit-appearance: none;
-      box-sizing: border-box;
-      outline: none;
-    }
-    .mirushin-trailer-button svg {
-      width: 26px;
-      height: 26px;
-      fill: currentColor;
-      pointer-events: none;
-    }
-    #mirushinBackButton {
-      top: 15px;
-      left: 29px;
-    }
-    #mirushinFullscreenButton {
-      right: 29px;
-      bottom: 85px;
-    }
-    .mirushin-controls-hidden {
-      cursor: none;
-    }
-    .mirushin-controls-hidden #mirushinWakeLayer {
-      pointer-events: auto;
-      cursor: none;
-    }
-    .mirushin-controls-hidden .mirushin-trailer-button {
-      opacity: 0;
-      pointer-events: none;
-    }
-    .mirushin-fullscreen-exit-icon {
-      display: none;
-    }
-    body[data-mirushin-fullscreen="1"] .mirushin-fullscreen-enter-icon {
-      display: none;
-    }
-    body[data-mirushin-fullscreen="1"] .mirushin-fullscreen-exit-icon {
-      display: block;
-    }
-'''
-        : '';
-    final String trailerControlsHtml = _renderControlsInHtml
-        ? '''
-	  <div id="mirushinWakeLayer" aria-hidden="true"></div>
-	  <button id="mirushinBackButton" class="mirushin-trailer-button" aria-label="$trailerBackLabel" title="$trailerBackLabel" type="button">
-	    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M20 11H7.8l5.6-5.6L12 4 4 12l8 8 1.4-1.4L7.8 13H20v-2z"></path>
-    </svg>
-  </button>
-  <button id="mirushinFullscreenButton" class="mirushin-trailer-button" aria-label="Fullscreen" type="button">
-    <svg class="mirushin-fullscreen-enter-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M5 5h6v2H7v4H5V5zm8 0h6v6h-2V7h-4V5zM5 13h2v4h4v2H5v-6zm12 0h2v6h-6v-2h4v-4z"></path>
-    </svg>
-    <svg class="mirushin-fullscreen-exit-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M9 5h2v6H5V9h4V5zm4 0h2v4h4v2h-6V5zM5 13h6v6H9v-4H5v-2zm8 0h6v2h-4v4h-2v-6z"></path>
-    </svg>
-  </button>
-'''
-        : '';
-    final int trailerControlsHideMillis = Platform.isMacOS ? 4000 : 5000;
-    final String trailerControlsJs = _renderControlsInHtml
-        ? '''
-    var mirushinControlsTimer;
-    function mirushinShowControls() {
-      document.body.classList.remove('mirushin-controls-hidden');
-      mirushinPostCommand('activity');
-      window.clearTimeout(mirushinControlsTimer);
-      mirushinControlsTimer = window.setTimeout(function() {
-        document.body.classList.add('mirushin-controls-hidden');
-      }, $trailerControlsHideMillis);
-    }
-    window.mirushinSetFullscreenState = function(active) {
-      document.body.dataset.mirushinFullscreen = active ? '1' : '0';
-    };
-    function mirushinBindButton(id, command) {
-      var button = document.getElementById(id);
-      if (!button) return;
-      button.addEventListener('click', function(event) {
-        event.preventDefault();
-        event.stopPropagation();
-        mirushinShowControls();
-        mirushinPostCommand(command);
-      }, true);
-      button.addEventListener('pointerdown', function(event) {
-        event.stopPropagation();
-        mirushinShowControls();
-      }, true);
-    }
-    var wakeLayer = document.getElementById('mirushinWakeLayer');
-    if (wakeLayer) {
-      wakeLayer.addEventListener('mousemove', mirushinShowControls, true);
-      wakeLayer.addEventListener('pointerdown', function(event) {
-        event.preventDefault();
-        mirushinShowControls();
-      }, true);
-      wakeLayer.addEventListener('touchstart', function(event) {
-        event.preventDefault();
-        mirushinShowControls();
-      }, true);
-    }
-    mirushinBindButton('mirushinBackButton', 'exitPlayer');
-    mirushinBindButton('mirushinFullscreenButton', 'toggleFullscreen');
-    window.addEventListener('mousemove', mirushinShowControls, true);
-    window.addEventListener('pointerdown', mirushinShowControls, true);
-    document.addEventListener('visibilitychange', mirushinShowControls, true);
-    mirushinShowControls();
-'''
-        : '''
-    window.mirushinSetFullscreenState = function(active) {};
-''';
     return '''
 <!DOCTYPE html>
 <html>
@@ -619,7 +459,6 @@ class YoutubeEmbedPlayerEngine extends PlayerEngine {
       display: block;
       border: 0;
     }
-$trailerControlsCss
   </style>
 </head>
 <body>
@@ -633,7 +472,6 @@ $trailerControlsCss
     allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
     allowfullscreen
     referrerpolicy="strict-origin-when-cross-origin"></iframe>
-$trailerControlsHtml
   <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     var player;
@@ -683,13 +521,6 @@ $trailerControlsHtml
     }
     window.addEventListener('keydown', mirushinHandleKey, true);
     document.addEventListener('keydown', mirushinHandleKey, true);
-$trailerControlsJs
-    window.addEventListener('mousemove', function() {
-      mirushinPostCommand('activity');
-    }, { passive: true });
-    window.addEventListener('pointerdown', function() {
-      mirushinPostCommand('activity');
-    }, true);
     function onYouTubeIframeAPIReady() {
       player = new YT.Player('player', {
         events: {

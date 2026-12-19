@@ -56,14 +56,9 @@ PlayerEngine createPlayerEngine({
   double? initialAspectRatio,
   PlayerBackend backend = PlayerBackend.auto,
   bool youtubeEmbed = false,
-  String trailerBackLabel = 'Back',
 }) {
   if (youtubeEmbed) {
-    return YoutubeEmbedPlayerEngine(
-      initialAspectRatio: initialAspectRatio,
-      renderControlsInHtml: Platform.isWindows || Platform.isLinux,
-      trailerBackLabel: trailerBackLabel,
-    );
+    return YoutubeEmbedPlayerEngine(initialAspectRatio: initialAspectRatio);
   }
   switch (resolvePlayerEngineBackend(backend)) {
     case PlayerBackend.auto:

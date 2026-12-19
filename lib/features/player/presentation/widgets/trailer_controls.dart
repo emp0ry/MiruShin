@@ -1,118 +1,213 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-const _backOffset = Offset(30, 16);
-const _buttonSize = 36.0;
+import '../../../../app/localization/app_localizations.dart';
+import '../../../../app/theme/app_radius.dart';
 
-class TrailerCircleButton extends StatelessWidget {
-  const TrailerCircleButton({
+/// Keep navigation and feedback outside the embedded player, including on
+/// desktops where a native WebView can sit above the Flutter canvas.
+class TrailerViewport extends StatefulWidget {
+  const TrailerViewport({
     super.key,
-    required this.tooltip,
-    required this.icon,
-    required this.onPressed,
+    required this.videoId,
+    required this.child,
+    required this.onExit,
+    this.onToggleFullscreen,
+    this.isFullscreen = false,
   });
 
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback onPressed;
+  final String? videoId;
+  final Widget child;
+  final VoidCallback onExit;
+  final VoidCallback? onToggleFullscreen;
+  final bool isFullscreen;
 
-  static Widget back(
-    BuildContext context,
-    String tooltip,
-    VoidCallback onExit,
-  ) {
-    final padding = MediaQuery.paddingOf(context);
-    return Positioned(
-      top: padding.top + _backOffset.dy,
-      left: padding.left + _backOffset.dx,
-      child: TrailerCircleButton(
-        tooltip: tooltip,
-        icon: Icons.arrow_back_rounded,
-        onPressed: onExit,
-      ),
-    );
+  @override
+  State<TrailerViewport> createState() => _TrailerViewportState();
+}
+
+class _TrailerViewportState extends State<TrailerViewport> {
+  static const _toolbarHeight = 52.0;
+  static const _noticeHeight = 56.0;
+  static const _minimumPlayerSize = 200.0;
+  static final _validId = RegExp(r'^[a-zA-Z0-9_-]{11}$');
+
+  Timer? _hideNotice;
+  bool? _copied;
+  bool _copying = false;
+
+  Future<void> _copyLink() async {
+    final id = widget.videoId;
+    if (_copying || id == null || !_validId.hasMatch(id)) return;
+    _copying = true;
+    final url = Uri.https('www.youtube.com', '/watch', {'v': id});
+    bool copied;
+    try {
+      await Clipboard.setData(ClipboardData(text: url.toString()));
+      copied = true;
+    } on Object {
+      copied = false;
+    } finally {
+      _copying = false;
+    }
+    if (!mounted || widget.videoId != id) return;
+    _hideNotice?.cancel();
+    setState(() => _copied = copied);
+    _hideNotice = Timer(const Duration(seconds: 2), () {
+      setState(() => _copied = null);
+    });
+  }
+
+  @override
+  void dispose() {
+    _hideNotice?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final circle = Container(
-      width: _buttonSize,
-      height: _buttonSize,
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.55),
-        shape: BoxShape.circle,
-      ),
-      alignment: Alignment.center,
-      child: Icon(icon, color: Colors.white, size: 26),
+    final copyLabel = context.t('Copy link');
+    final copy = _validId.hasMatch(widget.videoId ?? '') ? _copyLink : null;
+    final notice = _copied == null ? null : _CopyNotice(copied: _copied!);
+    final style = TextButton.styleFrom(
+      foregroundColor: Colors.white,
+      textStyle: Theme.of(context).textTheme.titleSmall,
+      minimumSize: const Size(0, 44),
     );
-    if (kIsWeb) {
-      return SizedBox.square(
-        dimension: _buttonSize,
-        child: IconButton(
-          tooltip: tooltip,
-          onPressed: onPressed,
-          padding: EdgeInsets.zero,
-          icon: circle,
-        ),
-      );
-    }
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        label: tooltip,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: circle,
+
+    return ColoredBox(
+      color: Colors.black,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final height = bounds.maxHeight - _toolbarHeight;
+            final showPlayer =
+                bounds.maxWidth >= _minimumPlayerSize &&
+                height >= _minimumPlayerSize;
+            // A notice must never unmount an already playing WebView.
+            final compactNotice =
+                notice != null &&
+                (height < _noticeHeight ||
+                    (showPlayer &&
+                        height < _minimumPlayerSize + _noticeHeight));
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: _toolbarHeight.clamp(0, bounds.maxHeight),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: widget.onExit,
+                              style: style,
+                              icon: const Icon(
+                                Icons.arrow_back_rounded,
+                                size: 22,
+                              ),
+                              label: Text(
+                                context.t('Back'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (compactNotice)
+                          Flexible(flex: 2, child: notice)
+                        else ...[
+                          if (widget.onToggleFullscreen != null)
+                            IconButton(
+                              onPressed: widget.onToggleFullscreen,
+                              tooltip: context.t(
+                                widget.isFullscreen
+                                    ? 'Exit fullscreen'
+                                    : 'Fullscreen',
+                              ),
+                              color: Colors.white,
+                              icon: Icon(
+                                widget.isFullscreen
+                                    ? Icons.fullscreen_exit_rounded
+                                    : Icons.fullscreen_rounded,
+                              ),
+                            ),
+                          if (bounds.maxWidth >= 520)
+                            TextButton.icon(
+                              onPressed: copy,
+                              style: style,
+                              icon: const Icon(Icons.copy_rounded, size: 20),
+                              label: Text(copyLabel),
+                            )
+                          else
+                            IconButton(
+                              onPressed: copy,
+                              tooltip: copyLabel,
+                              color: Colors.white,
+                              icon: const Icon(Icons.copy_rounded, size: 21),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: showPlayer ? widget.child : const SizedBox.shrink(),
+                ),
+                if (notice != null && !compactNotice)
+                  SizedBox(
+                    height: _noticeHeight,
+                    child: Center(child: notice),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
 
-/// Keep Back accessible outside the iframe even when YouTube captures pointer
-/// events. In short windows put the player beside it without remounting it.
-class BrowserTrailerViewport extends StatelessWidget {
-  const BrowserTrailerViewport({
-    super.key,
-    required this.child,
-    required this.backTooltip,
-    required this.onExit,
-  });
-
-  final Widget child;
-  final String backTooltip;
-  final VoidCallback onExit;
+class _CopyNotice extends StatelessWidget {
+  const _CopyNotice({required this.copied});
+  final bool copied;
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        SafeArea(
-          child: LayoutBuilder(
-            builder: (context, size) {
-              const minimum = 200.0;
-              const gap = 8.0;
-              final top = _backOffset.dy + _buttonSize + gap;
-              final left = _backOffset.dx + _buttonSize + gap;
-              final above = size.maxHeight >= minimum + top;
-              if (size.maxHeight < minimum ||
-                  size.maxWidth < minimum + (above ? 0 : left)) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: above
-                    ? EdgeInsets.only(top: top)
-                    : EdgeInsets.only(left: left),
-                child: child,
-              );
-            },
+    return Semantics(
+      liveRegion: true,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: AppRadius.all(AppRadius.md),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                copied ? Icons.check_rounded : Icons.error_outline_rounded,
+                size: 19,
+                color: Colors.black,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                context.t(copied ? 'Link copied' : 'Could not copy link'),
+                style: Theme.of(
+                  context,
+                ).textTheme.labelLarge?.copyWith(color: Colors.black),
+              ),
+            ],
           ),
         ),
-        TrailerCircleButton.back(context, backTooltip, onExit),
-      ],
+      ),
     );
   }
 }

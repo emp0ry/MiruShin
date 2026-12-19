@@ -59,7 +59,6 @@ void main() {
           double? initialAspectRatio,
           required PlayerBackend backend,
           required bool youtubeEmbed,
-          required String trailerBackLabel,
         }) {
           builds++;
           throw StateError('stale item');
@@ -96,7 +95,6 @@ void main() {
               double? initialAspectRatio,
               required PlayerBackend backend,
               required bool youtubeEmbed,
-              required String trailerBackLabel,
             }) => replacement,
           ),
         ],
@@ -180,7 +178,6 @@ void main() {
               double? initialAspectRatio,
               required PlayerBackend backend,
               required bool youtubeEmbed,
-              required String trailerBackLabel,
             }) {
               builds++;
               return newEngine;
@@ -256,7 +253,6 @@ void main() {
             double? initialAspectRatio,
             required PlayerBackend backend,
             required bool youtubeEmbed,
-            required String trailerBackLabel,
           }) {
             final engine = _FailedLinkEngine();
             engines.add(engine);
@@ -335,7 +331,6 @@ void main() {
               double? initialAspectRatio,
               required PlayerBackend backend,
               required bool youtubeEmbed,
-              required String trailerBackLabel,
             }) {
               if (++engines != 1) return ready;
               if (!stallOnPlay) return failures;
@@ -637,7 +632,6 @@ void main() {
                   double? initialAspectRatio,
                   required PlayerBackend backend,
                   required bool youtubeEmbed,
-                  required String trailerBackLabel,
                 }) => engine,
               ),
             ],
@@ -846,7 +840,6 @@ void main() {
               double? initialAspectRatio,
               required PlayerBackend backend,
               required bool youtubeEmbed,
-              required String trailerBackLabel,
             }) {
               selectedBackends.add(backend);
               return engine;
@@ -1261,7 +1254,6 @@ void main() {
                 double? initialAspectRatio,
                 required PlayerBackend backend,
                 required bool youtubeEmbed,
-                required String trailerBackLabel,
               }) => engine,
             ),
           ],
@@ -1315,7 +1307,6 @@ void main() {
                 double? initialAspectRatio,
                 required PlayerBackend backend,
                 required bool youtubeEmbed,
-                required String trailerBackLabel,
               }) => engines.removeAt(0),
             ),
           ],
@@ -2337,7 +2328,6 @@ void main() {
                 double? initialAspectRatio,
                 required PlayerBackend backend,
                 required bool youtubeEmbed,
-                required String trailerBackLabel,
               }) => engine,
             ),
           ],

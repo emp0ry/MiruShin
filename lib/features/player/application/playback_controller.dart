@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/deep_links/mirushin_deep_link.dart';
-import '../../../app/localization/app_localizations.dart';
 import '../../../core/diagnostics/player_diagnostics.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../shared/models/media_item.dart';
@@ -72,7 +70,6 @@ typedef PlayerEngineBuilder =
       double? initialAspectRatio,
       required PlayerBackend backend,
       required bool youtubeEmbed,
-      required String trailerBackLabel,
     });
 
 final playerEngineBuilderProvider = Provider<PlayerEngineBuilder>(
@@ -683,17 +680,6 @@ class PlaybackController extends Notifier<PlaybackState> {
       'reason': reason,
       'value': ?value,
     });
-  }
-
-  Future<String> _localizedText(String key) async {
-    try {
-      final SettingsState settings = ref.read(settingsProvider);
-      final Locale locale =
-          settings.appLocale ?? PlatformDispatcher.instance.locale;
-      return (await AppLocalizations.load(locale)).t(key);
-    } on Object {
-      return key;
-    }
   }
 
   @override
@@ -1450,15 +1436,10 @@ class PlaybackController extends Notifier<PlaybackState> {
         '${attempt.label} for ${addonMedia?.isTorrent == true ? 'BitTorrent' : server.name}.',
       );
     }
-    final String trailerBackLabel = youtubeEmbed
-        ? await _localizedText('Back')
-        : 'Back';
-    if (generation != _playbackGeneration) return;
     final PlayerEngine engine = ref.read(playerEngineBuilderProvider)(
       initialAspectRatio: _safeAspectRatio(preserveAspectRatio),
       backend: engineBackend,
       youtubeEmbed: youtubeEmbed,
-      trailerBackLabel: trailerBackLabel,
     );
     // Own the engine from creation, not only after open(). Closing or replacing
     // a player during async initialization must still find and terminate it.

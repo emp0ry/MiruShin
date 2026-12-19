@@ -1,8 +1,10 @@
 @TestOn('browser')
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/features/player/data/youtube_trailer_resolver.dart';
 import 'package:mirushin/features/player/engine/player_engine.dart';
 import 'package:mirushin/features/player/engine/player_engine_factory.dart';
@@ -12,6 +14,21 @@ import 'package:mirushin/features/player/presentation/widgets/player_video_surfa
 import 'package:mirushin/features/player/presentation/widgets/trailer_controls.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:web/web.dart' as web;
+
+// Browser widget tests do not serve the app's translation assets.
+class _English extends LocalizationsDelegate<AppLocalizations> {
+  const _English();
+
+  @override
+  bool isSupported(Locale locale) => locale.languageCode == 'en';
+
+  @override
+  Future<AppLocalizations> load(Locale locale) =>
+      SynchronousFuture(AppLocalizations(locale, const {}, const {}));
+
+  @override
+  bool shouldReload(_English old) => false;
+}
 
 void main() {
   test('ordinary media stays on the browser video backend', () {
@@ -60,7 +77,7 @@ void main() {
     },
   );
 
-  testWidgets('only Back remains when the browser is too small for a trailer', (
+  testWidgets('the header remains usable when the player would be too small', (
     tester,
   ) async {
     final item = await YoutubeTrailerResolver().resolve(
@@ -77,16 +94,16 @@ void main() {
     expect(engine, isNot(isA<VideoPlayerEngine>()));
     await engine.open(PlayerSource(url: server.url), autoplay: false);
     await engine.play();
-    expect(engine.rendersOwnTrailerControls, isFalse);
     expect(engine.value.hasVideoSurface, isTrue);
     var exits = 0;
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: const [_English()],
         home: Scaffold(
           body: SizedBox.square(
-            dimension: 210,
-            child: BrowserTrailerViewport(
-              backTooltip: 'Return',
+            dimension: 199,
+            child: TrailerViewport(
+              videoId: item.externalIds['youtube'],
               onExit: () => exits++,
               child: PlayerVideoSurface(
                 controller: engine,
@@ -98,27 +115,29 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(HtmlElementView), findsNothing);
+    expect(find.byType(PlayerVideoSurface), findsNothing);
     expect(find.text('YouTube'), findsNothing);
     expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
-    await tester.tap(find.byTooltip('Return'));
+    expect(find.byTooltip('Copy link'), findsOneWidget);
+    await tester.tap(find.text('Back'));
     expect(exits, 1);
   });
 
   testWidgets(
-    'Back keeps the app offsets and stays outside the same player on resize',
+    'Back and Copy stay above the same player across viewport changes',
     (tester) async {
       const player = ValueKey('frame');
       const insets = EdgeInsets.only(left: 12, top: 24);
       Future<void> resize(Size size) => tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: const [_English()],
           home: Scaffold(
             body: MediaQuery(
               data: const MediaQueryData(padding: insets),
               child: SizedBox.fromSize(
                 size: size,
-                child: BrowserTrailerViewport(
-                  backTooltip: 'Back',
+                child: TrailerViewport(
+                  videoId: 'AbCdEf_1234',
                   onExit: () {},
                   child: const ColoredBox(key: player, color: Colors.black),
                 ),
@@ -127,22 +146,37 @@ void main() {
           ),
         ),
       );
-
       await resize(const Size(375, 580));
       final frame = find.byKey(player);
       final mounted = tester.element(frame);
-      for (final size in [const Size(375, 580), const Size(620, 250)]) {
+      for (final size in const [
+        Size(375, 580),
+        Size(620, 320),
+        Size(212, 276),
+      ]) {
         await resize(size);
-        final back = tester.getRect(find.byTooltip('Back'));
+        final back = tester.getRect(find.text('Back'));
+        final copy = tester.getRect(
+          find
+              .ancestor(
+                of: find.byIcon(Icons.copy_rounded),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is TextButton || widget is IconButton,
+                ),
+              )
+              .first,
+        );
         final video = tester.getRect(frame);
-        expect(back, const Rect.fromLTWH(42, 40, 36, 36));
-        expect(back.overlaps(video), isFalse);
+        expect(back.left, greaterThanOrEqualTo(insets.left));
+        expect(back.top, greaterThanOrEqualTo(insets.top));
+        expect(back.bottom, lessThanOrEqualTo(video.top));
+        expect(copy.bottom, lessThanOrEqualTo(video.top));
+        expect(copy.right, greaterThan(size.width - 64));
         expect(video.shortestSide, greaterThanOrEqualTo(200));
         expect(tester.element(frame), same(mounted));
-        expect(find.byType(IconButton), findsOneWidget);
         expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
-        expect(find.text('YouTube'), findsNothing);
-        expect(find.byType(TextButton), findsNothing);
+        expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
+        expect(find.byType(HtmlElementView), findsNothing);
       }
     },
   );

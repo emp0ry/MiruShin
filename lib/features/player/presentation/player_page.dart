@@ -211,9 +211,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   static const Duration _exitCleanupTimeout = Duration(seconds: 2);
   static const Duration _controlsHideDelay = Duration(seconds: 4);
   static const Duration _transientOverlayAmbientDelay = Duration(seconds: 5);
-  static const Duration _macosTrailerControlsHideDelay = Duration(seconds: 4);
-  static const Duration _defaultTrailerControlsHideDelay = Duration(seconds: 5);
-
   Timer? _hideTimer;
   Timer? _autoNextTimer;
   Timer? _wakelockTimer;
@@ -276,13 +273,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   late final PlaybackController _playbackNotifier;
   late final TimelineInteractionTracker _timelineInteractions;
   late final Object _windowChannelOwner;
-
-  Duration get _trailerControlsHideDelay {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
-      return _macosTrailerControlsHideDelay;
-    }
-    return _defaultTrailerControlsHideDelay;
-  }
 
   @override
   void initState() {
@@ -369,14 +359,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         widget.item,
         preferredPlaybackRoute: widget.preferredPlaybackRoute,
       );
-      _scheduleHide(
-        _isYoutubeTrailerPlayback(
-              ref.read(playbackControllerProvider),
-              widget.item,
-            )
-            ? _trailerControlsHideDelay
-            : _controlsHideDelay,
-      );
+      _scheduleHide();
     });
   }
 
@@ -768,8 +751,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
   }
 
-  void _scheduleHide([Duration delay = _controlsHideDelay]) {
+  void _scheduleHide() {
     _hideTimer?.cancel();
+    if (!mounted ||
+        _isYoutubeTrailerPlayback(
+          ref.read(playbackControllerProvider),
+          widget.item,
+        )) {
+      return;
+    }
     // Never auto-hide the player chrome while the pointer is over the position
     // slider or while the user is actively dragging it.
     if (_timelineInteractions.isActive) return;
@@ -778,7 +768,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (_isTv && !(_tvObservedEngine?.state.value.isPlaying ?? true)) {
       return;
     }
-    _hideTimer = Timer(delay, () {
+    _hideTimer = Timer(_controlsHideDelay, () {
       if (!mounted) return;
       _hideControls(clearTransientChrome: false);
     });
@@ -885,15 +875,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _scheduleHide();
   }
 
-  void _showTrailerControls() {
-    if (!mounted) return;
-    ref.read(playbackControllerProvider.notifier).setControlsVisible(true);
-    _scheduleHide(_trailerControlsHideDelay);
-  }
-
   void _handleTrailerFullscreenShortcut() {
     if (!_acceptTrailerShortcut(ref.read(playbackControllerProvider))) return;
-    _showTrailerControls();
     _toggleFullscreen();
   }
 
@@ -904,7 +887,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     )) {
       return;
     }
-    _showTrailerControls();
     if (_isFullscreen) {
       unawaited(_setFullscreen(false));
     } else {
@@ -937,25 +919,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _trailerCommandEngine = engine;
     if (engine != null) {
       _trailerCommandSub = engine.uiCommands.listen(_handleTrailerCommand);
-      unawaited(engine.setHostFullscreen(_isFullscreen));
     }
   }
 
   void _handleTrailerCommand(PlayerEngineUiCommand command) {
     if (!mounted) return;
     switch (command) {
-      case PlayerEngineUiCommand.showControls:
-        _showTrailerControls();
-        break;
       case PlayerEngineUiCommand.toggleFullscreen:
         _handleTrailerFullscreenShortcut();
         break;
       case PlayerEngineUiCommand.exitFullscreen:
         _handleTrailerEscapeShortcut();
-        break;
-      case PlayerEngineUiCommand.exitPlayer:
-        _showTrailerControls();
-        unawaited(_exitPlayer());
         break;
     }
   }
@@ -1292,11 +1266,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         _timelineHoverEpoch += 1;
       });
     }
-    final PlaybackState state = ref.read(playbackControllerProvider);
-    final PlayerEngine? engine = state.engine;
-    if (engine != null && _isYoutubeTrailerPlayback(state, widget.item)) {
-      unawaited(engine.setHostFullscreen(fullscreen));
-    }
   }
 
   void _toggleFullscreen() {
@@ -1428,13 +1397,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     await _syncMacFullscreenLayout();
     if (requestGeneration == _fullscreenRequestGeneration) {
       _pendingFullscreenTarget = null;
-    }
-    if (mounted &&
-        _isYoutubeTrailerPlayback(
-          ref.read(playbackControllerProvider),
-          widget.item,
-        )) {
-      _showTrailerControls();
     }
   }
 
@@ -1791,9 +1753,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       playbackControllerProvider.select((PlaybackState s) => s.loading),
       (bool? previous, bool next) {
         if (previous == true && !next && mounted) {
-          _scheduleHide(
-            isYoutubeTrailer ? _trailerControlsHideDelay : _controlsHideDelay,
-          );
+          _scheduleHide();
         }
       },
     );
@@ -2017,32 +1977,33 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               backgroundColor: Colors.black,
               body: _PlayerFullscreenViewport(
                 layout: _fullscreenLayout,
+                excludeSemantics: !isYoutubeTrailer,
                 child: Stack(
                   children: <Widget>[
                     if (isYoutubeTrailer)
-                      _YoutubeTrailerSurface(
-                        controller: _exitingPlayer ? null : state.engine,
-                        loading: state.loading,
+                      TrailerViewport(
+                        videoId:
+                            widget.item.externalIds['youtube'] ??
+                            widget.item.contentMedia?.trailer?.youtubeId,
+                        onExit: () => unawaited(_exitPlayer()),
+                        onToggleFullscreen: kIsWeb || _isMobile
+                            ? null
+                            : _toggleFullscreen,
                         isFullscreen: _isFullscreen,
-                        controlsVisible: state.controlsVisible,
-                        showFlutterControls:
-                            !(state.engine?.rendersOwnTrailerControls ?? false),
-                        showFullscreenButton: !_isMobile,
-                        onActivity: _showTrailerControls,
-                        onExit: () {
-                          _showTrailerControls();
-                          unawaited(_exitPlayer());
-                        },
-                        onToggleFullscreen: () {
-                          _showTrailerControls();
-                          _toggleFullscreen();
-                        },
-                        backTooltip: context.t('Back'),
-                        fullscreenTooltip: context.t(
-                          _isFullscreen ? 'Exit fullscreen' : 'Fullscreen',
-                        ),
-                        fullscreenButtonRight: 29,
-                        fullscreenButtonBottom: 85,
+                        child: state.error != null
+                            ? _PlayerErrorOverlay(
+                                error: state.error!,
+                                onExit: () => unawaited(_exitPlayer()),
+                              )
+                            : state.loading && state.engine == null
+                            ? const Center(child: _PlayerLoadingIndicator())
+                            : PlayerVideoSurface(
+                                controller: _exitingPlayer
+                                    ? null
+                                    : state.engine,
+                                stretchVertical: false,
+                                fillSurface: true,
+                              ),
                       )
                     else
                       // The player and gesture layer remain present for native streams.
@@ -2299,11 +2260,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                           ),
                         ),
                       ),
-                    if (isYoutubeTrailer && state.error != null)
-                      _PlayerErrorOverlay(
-                        error: state.error!,
-                        onExit: () => unawaited(_exitPlayer()),
-                      ),
                     // Native PiP overlay sits OUTSIDE GestureOverlay so AbsorbPointer
                     // actually blocks mouse events before they reach it.
                     if (_nativePipActive)
@@ -2322,13 +2278,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 }
 
 class _PlayerFullscreenViewport extends StatelessWidget {
-  const _PlayerFullscreenViewport({required this.layout, required this.child});
+  const _PlayerFullscreenViewport({
+    required this.layout,
+    required this.child,
+    required this.excludeSemantics,
+  });
+  final bool excludeSemantics;
   final PlayerFullscreenLayout layout;
   final Widget child;
   @override
   Widget build(BuildContext context) => MediaQuery(
     data: layout.applyTo(MediaQuery.of(context)),
-    child: ExcludeSemantics(child: child),
+    child: ExcludeSemantics(excluding: excludeSemantics, child: child),
   );
 }
 
@@ -2342,104 +2303,6 @@ bool _isYoutubeTrailerPlayback(PlaybackState state, MediaPlaybackItem item) {
 bool _isYoutubeTrailerItem(MediaPlaybackItem item) {
   return item.externalIds['mirushin_trailer'] == 'true' ||
       (item.servers.length == 1 && item.servers.first.id == 'youtube-trailer');
-}
-
-class _YoutubeTrailerSurface extends StatelessWidget {
-  const _YoutubeTrailerSurface({
-    required this.controller,
-    required this.loading,
-    required this.isFullscreen,
-    required this.controlsVisible,
-    required this.showFlutterControls,
-    required this.showFullscreenButton,
-    required this.onActivity,
-    required this.onExit,
-    required this.onToggleFullscreen,
-    required this.backTooltip,
-    required this.fullscreenTooltip,
-    this.fullscreenButtonRight = 29,
-    this.fullscreenButtonBottom = 85,
-  });
-
-  final PlayerEngine? controller;
-  final bool loading;
-  final bool isFullscreen;
-  final bool controlsVisible;
-  final bool showFlutterControls;
-  final bool showFullscreenButton;
-  final VoidCallback onActivity;
-  final VoidCallback onExit;
-  final VoidCallback onToggleFullscreen;
-  final String backTooltip;
-  final String fullscreenTooltip;
-  final double fullscreenButtonRight;
-  final double fullscreenButtonBottom;
-
-  @override
-  Widget build(BuildContext context) {
-    final padding = MediaQuery.paddingOf(context);
-    final surface = PlayerVideoSurface(
-      controller: controller,
-      stretchVertical: false,
-      fillSurface: true,
-    );
-    final waiting = loading && controller == null;
-    if (kIsWeb) {
-      return BrowserTrailerViewport(
-        backTooltip: backTooltip,
-        onExit: onExit,
-        child: waiting
-            ? const Center(child: _PlayerLoadingIndicator())
-            : surface,
-      );
-    }
-
-    return MouseRegion(
-      cursor: controlsVisible
-          ? SystemMouseCursors.basic
-          : SystemMouseCursors.none,
-      onEnter: (_) => onActivity(),
-      onHover: (_) => onActivity(),
-      child: Listener(
-        behavior: HitTestBehavior.deferToChild,
-        onPointerDown: (_) => onActivity(),
-        onPointerSignal: (_) => onActivity(),
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            surface,
-            if (waiting) const Center(child: _PlayerLoadingIndicator()),
-            if (showFlutterControls)
-              AnimatedOpacity(
-                opacity: controlsVisible ? 1 : 0,
-                duration: const Duration(milliseconds: 160),
-                child: IgnorePointer(
-                  ignoring: !controlsVisible,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      TrailerCircleButton.back(context, backTooltip, onExit),
-                      if (showFullscreenButton)
-                        Positioned(
-                          right: padding.right + fullscreenButtonRight,
-                          bottom: padding.bottom + fullscreenButtonBottom,
-                          child: TrailerCircleButton(
-                            tooltip: fullscreenTooltip,
-                            icon: isFullscreen
-                                ? Icons.fullscreen_exit_rounded
-                                : Icons.fullscreen_rounded,
-                            onPressed: onToggleFullscreen,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 SkipMarkers _effectiveSkipMarkers(SkipMarkers? resolved, SkipMarkers fallback) {

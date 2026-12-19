@@ -14,12 +14,7 @@ abstract interface class PausedBufferProbe {
   Future<void> refreshBufferedRanges();
 }
 
-enum PlayerEngineUiCommand {
-  showControls,
-  toggleFullscreen,
-  exitFullscreen,
-  exitPlayer,
-}
+enum PlayerEngineUiCommand { toggleFullscreen, exitFullscreen }
 
 class PlayerSource {
   const PlayerSource({
@@ -200,8 +195,6 @@ abstract class PlayerEngine implements Listenable {
   Stream<PlayerEngineUiCommand> get uiCommands =>
       const Stream<PlayerEngineUiCommand>.empty();
 
-  bool get rendersOwnTrailerControls => false;
-
   /// Whether [open] owns applying its [startAt] value through completion.
   ///
   /// Engines that return true must not receive an independent startup-seek
@@ -225,8 +218,6 @@ abstract class PlayerEngine implements Listenable {
   /// demuxer becomes seekable. Automatic timeline actions must wait for this
   /// signal, otherwise they can race the startup seek and move playback twice.
   bool get initialPositionSettled => true;
-
-  Future<void> setHostFullscreen(bool fullscreen) async {}
 
   /// URL that native desktop PiP should use when taking over playback.
   ///

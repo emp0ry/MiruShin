@@ -28,7 +28,6 @@ PlayerEngine createPlayerEngine({
   double? initialAspectRatio,
   PlayerBackend backend = PlayerBackend.auto,
   bool youtubeEmbed = false,
-  String trailerBackLabel = 'Back',
 }) {
   if (youtubeEmbed) return WebYoutubeEmbedPlayerEngine();
   // Web keeps the browser video backend. The native MPV/FVP engines are FFI
