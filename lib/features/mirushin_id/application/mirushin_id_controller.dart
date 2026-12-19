@@ -344,7 +344,10 @@ class MirushinIdController extends ChangeNotifier {
     if (!kIsWeb &&
         (client.config.supportsGoogle ||
             client.config.captchaPage.isNotEmpty)) {
-      _links = AppLinks().uriLinkStream.listen((uri) {
+      // Share the router's broadcast stream. Subscribing to uriLinkStream
+      // separately replaces its handler on the same native EventChannel.
+      final links = AppLinks().stringLinkStream.map(Uri.parse);
+      _links = links.listen((uri) {
         unawaited(
           client.handleLink(uri).catchError((Object error) {
             syncError = true;

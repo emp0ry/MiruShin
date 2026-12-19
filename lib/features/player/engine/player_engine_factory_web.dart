@@ -2,6 +2,7 @@ import '../domain/playback_attempt_plan.dart';
 import '../domain/player_models.dart';
 import 'player_engine.dart';
 import 'video_player_engine.dart';
+import 'youtube_embed_player_engine_web.dart';
 
 PlayerBackend resolvePlayerEngineBackend(PlayerBackend backend) => backend;
 
@@ -29,6 +30,7 @@ PlayerEngine createPlayerEngine({
   bool youtubeEmbed = false,
   String trailerBackLabel = 'Back',
 }) {
+  if (youtubeEmbed) return WebYoutubeEmbedPlayerEngine(trailerBackLabel);
   // Web keeps the browser video backend. The native MPV/FVP engines are FFI
   // based and are intentionally not selected in web builds.
   return VideoPlayerEngine(initialAspectRatio: initialAspectRatio);
