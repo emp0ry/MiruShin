@@ -1982,9 +1982,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   children: <Widget>[
                     if (isYoutubeTrailer)
                       TrailerViewport(
-                        videoId:
-                            widget.item.externalIds['youtube'] ??
-                            widget.item.contentMedia?.trailer?.youtubeId,
                         onExit: () => unawaited(_exitPlayer()),
                         onToggleFullscreen: kIsWeb || _isMobile
                             ? null

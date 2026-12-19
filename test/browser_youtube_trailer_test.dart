@@ -103,7 +103,6 @@ void main() {
           body: SizedBox.square(
             dimension: 199,
             child: TrailerViewport(
-              videoId: item.externalIds['youtube'],
               onExit: () => exits++,
               child: PlayerVideoSurface(
                 controller: engine,
@@ -118,66 +117,50 @@ void main() {
     expect(find.byType(PlayerVideoSurface), findsNothing);
     expect(find.text('YouTube'), findsNothing);
     expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
-    expect(find.byTooltip('Copy link'), findsOneWidget);
+    expect(find.byTooltip('Copy link'), findsNothing);
     await tester.tap(find.text('Back'));
     expect(exits, 1);
   });
 
-  testWidgets(
-    'Back and Copy stay above the same player across viewport changes',
-    (tester) async {
-      const player = ValueKey('frame');
-      const insets = EdgeInsets.only(left: 12, top: 24);
-      Future<void> resize(Size size) => tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: const [_English()],
-          home: Scaffold(
-            body: MediaQuery(
-              data: const MediaQueryData(padding: insets),
-              child: SizedBox.fromSize(
-                size: size,
-                child: TrailerViewport(
-                  videoId: 'AbCdEf_1234',
-                  onExit: () {},
-                  child: const ColoredBox(key: player, color: Colors.black),
-                ),
+  testWidgets('Back stays above the same player across viewport changes', (
+    tester,
+  ) async {
+    const player = ValueKey('frame');
+    const insets = EdgeInsets.only(left: 12, top: 24);
+    Future<void> resize(Size size) => tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [_English()],
+        home: Scaffold(
+          body: MediaQuery(
+            data: const MediaQueryData(padding: insets),
+            child: SizedBox.fromSize(
+              size: size,
+              child: TrailerViewport(
+                onExit: () {},
+                child: const ColoredBox(key: player, color: Colors.black),
               ),
             ),
           ),
         ),
-      );
-      await resize(const Size(375, 580));
-      final frame = find.byKey(player);
-      final mounted = tester.element(frame);
-      for (final size in const [
-        Size(375, 580),
-        Size(620, 320),
-        Size(212, 276),
-      ]) {
-        await resize(size);
-        final back = tester.getRect(find.text('Back'));
-        final copy = tester.getRect(
-          find
-              .ancestor(
-                of: find.byIcon(Icons.copy_rounded),
-                matching: find.byWidgetPredicate(
-                  (widget) => widget is TextButton || widget is IconButton,
-                ),
-              )
-              .first,
-        );
-        final video = tester.getRect(frame);
-        expect(back.left, greaterThanOrEqualTo(insets.left));
-        expect(back.top, greaterThanOrEqualTo(insets.top));
-        expect(back.bottom, lessThanOrEqualTo(video.top));
-        expect(copy.bottom, lessThanOrEqualTo(video.top));
-        expect(copy.right, greaterThan(size.width - 64));
-        expect(video.shortestSide, greaterThanOrEqualTo(200));
-        expect(tester.element(frame), same(mounted));
-        expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
-        expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
-        expect(find.byType(HtmlElementView), findsNothing);
-      }
-    },
-  );
+      ),
+    );
+    await resize(const Size(375, 580));
+    final frame = find.byKey(player);
+    final mounted = tester.element(frame);
+    for (final size in const [Size(375, 580), Size(620, 320), Size(212, 276)]) {
+      await resize(size);
+      final back = tester.getRect(find.text('Back'));
+      final video = tester.getRect(frame);
+      expect(back.left, greaterThanOrEqualTo(insets.left));
+      expect(back.top, greaterThanOrEqualTo(insets.top));
+      expect(back.bottom, lessThanOrEqualTo(video.top));
+      expect(find.byIcon(Icons.copy_rounded), findsNothing);
+      expect(find.text('Copy link'), findsNothing);
+      expect(video.shortestSide, greaterThanOrEqualTo(200));
+      expect(tester.element(frame), same(mounted));
+      expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
+      expect(find.byType(HtmlElementView), findsNothing);
+    }
+  });
 }
