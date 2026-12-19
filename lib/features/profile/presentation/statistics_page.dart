@@ -22,7 +22,7 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
     final profile = ref.watch(provider);
     return AdaptivePage(
       maxWidth: 1230,
-      child: RefreshIndicator(
+      child: PageRefreshIndicator(
         onRefresh: () => ref
             .refresh(provider.future)
             .then<void>((_) {}, onError: (Object _, StackTrace _) {}),

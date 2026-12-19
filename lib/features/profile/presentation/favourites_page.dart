@@ -463,7 +463,7 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
         _refreshing ||
         _collections.values.any((collection) => collection.pending != null);
     return AdaptivePage(
-      child: RefreshIndicator(
+      child: PageRefreshIndicator(
         onRefresh: _refresh,
         child: CustomScrollView(
           controller: _scroll,

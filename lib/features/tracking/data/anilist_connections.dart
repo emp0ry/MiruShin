@@ -80,11 +80,12 @@ const _voices =
 const _poster = '${AniListApiClient._posterFields} format';
 const _info = 'pageInfo { hasNextPage }';
 
+// CreditsOverview renders these sections in order after Watch order.
 const _titleSections = [
+  CreditSection.recommendations,
   CreditSection.relations,
   CreditSection.characters,
   CreditSection.staff,
-  CreditSection.recommendations,
 ];
 
 List<CreditSection> _profileSections(EntityKind kind) => switch (kind) {

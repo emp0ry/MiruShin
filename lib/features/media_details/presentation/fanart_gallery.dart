@@ -14,6 +14,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/cache/artwork_cache_manager.dart';
 import '../../../core/widgets/glass_card.dart';
+import '../../../core/widgets/horizontal_scroll_arrows.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
 import '../application/fanart_gallery_provider.dart';
@@ -76,43 +77,40 @@ class FanartGalleryContent extends StatelessWidget {
     final List<FanartBackground> all = gallery.allBackgrounds;
     return GlassCard(
       key: fanartGallerySectionKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const SectionHeader(
-            title: 'Gallery',
-            subtitle: 'Backgrounds provided by Fanart.tv',
-          ),
-          _FanartGalleryGroup(
-            title: 'Backgrounds',
-            showTitle: false,
-            images: all,
-            allImages: all,
-            mediaTitle: mediaTitle,
-            media: media,
-          ),
-        ],
+      child: _FanartGalleryGroup(
+        key: ValueKey(media?.id ?? mediaTitle),
+        images: all,
+        mediaTitle: mediaTitle,
+        media: media,
       ),
     );
   }
 }
 
-class _FanartGalleryGroup extends StatelessWidget {
+class _FanartGalleryGroup extends StatefulWidget {
   const _FanartGalleryGroup({
-    required this.title,
+    super.key,
     required this.images,
-    required this.allImages,
     required this.mediaTitle,
     this.media,
-    this.showTitle = true,
   });
 
-  final String title;
   final List<FanartBackground> images;
-  final List<FanartBackground> allImages;
   final String mediaTitle;
   final MediaItem? media;
-  final bool showTitle;
+
+  @override
+  State<_FanartGalleryGroup> createState() => _FanartGalleryGroupState();
+}
+
+class _FanartGalleryGroupState extends State<_FanartGalleryGroup> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -125,25 +123,27 @@ class _FanartGalleryGroup extends StatelessWidget {
           _ => 320,
         };
         final double cardHeight = cardWidth * 9 / 16;
+        final images = widget.images;
+        final contentWidth =
+            cardWidth * images.length + AppSpacing.md * (images.length - 1);
         return Column(
-          key: ValueKey<String>('fanart-gallery-group-$title'),
+          key: const ValueKey('fanart-gallery-group-Backgrounds'),
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            if (showTitle) ...<Widget>[
-              Text(
-                context.t(title),
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-            ],
+          children: [
+            SectionHeader(
+              title: 'Gallery',
+              subtitle: 'Backgrounds provided by Fanart.tv',
+              trailing: contentWidth > constraints.maxWidth
+                  ? HorizontalScrollArrows(controller: _scroll)
+                  : null,
+            ),
             SizedBox(
               height: cardHeight,
               child: ScrollConfiguration(
                 behavior: const _GalleryScrollBehavior(),
                 child: ListView.separated(
-                  key: ValueKey<String>('fanart-gallery-row-$title'),
+                  key: const ValueKey('fanart-gallery-row-Backgrounds'),
+                  controller: _scroll,
                   scrollDirection: Axis.horizontal,
                   physics: const BouncingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),
@@ -157,14 +157,14 @@ class _FanartGalleryGroup extends StatelessWidget {
                       width: cardWidth,
                       child: _FanartGalleryCard(
                         image: image,
-                        mediaTitle: mediaTitle,
+                        mediaTitle: widget.mediaTitle,
                         onTap: () {
                           showFanartGalleryViewer(
                             context,
-                            images: allImages,
-                            initialIndex: allImages.indexOf(image),
-                            mediaTitle: mediaTitle,
-                            media: media,
+                            images: images,
+                            initialIndex: index,
+                            mediaTitle: widget.mediaTitle,
+                            media: widget.media,
                           );
                         },
                       ),

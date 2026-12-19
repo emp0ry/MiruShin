@@ -14,6 +14,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/page_back_button.dart';
+import '../../../core/widgets/page_refresh_indicator.dart';
 import '../../../core/widgets/poster_image.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../settings/application/settings_state.dart';
@@ -372,7 +373,7 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
         : ref.watch(_readIds(accountId));
     return AdaptivePage(
       maxWidth: 840,
-      child: RefreshIndicator(
+      child: PageRefreshIndicator(
         onRefresh: _refresh,
         child: CustomScrollView(
           controller: _scroll,

@@ -168,7 +168,7 @@ class _ActivitiesTimelineState extends ConsumerState<_ActivitiesTimeline> {
     return AdaptivePage(
       maxWidth: 1080,
       bottomPadding: 0,
-      child: RefreshIndicator(
+      child: PageRefreshIndicator(
         onRefresh: () => _load(reset: true),
         child: CustomScrollView(
           controller: _scroll,

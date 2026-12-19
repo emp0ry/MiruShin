@@ -25,6 +25,8 @@ void main() {
 
     expect(find.byKey(fanartGallerySectionKey), findsOneWidget);
     expect(find.text('Gallery'), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_left_rounded), findsNothing);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
     expect(find.text('4K Backgrounds'), findsNothing);
     expect(find.text('Backgrounds'), findsNothing);
     final CachedNetworkImage regularThumbnail = tester
@@ -46,6 +48,42 @@ void main() {
     );
     expect(fourK.dy, regular.dy);
     expect(fourK.dx, lessThan(regular.dx));
+  });
+
+  testWidgets('gallery arrows page through overflow and disable at both ends', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(540, 420));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _pumpGallery(
+      tester,
+      FanartGallery.fromBackgrounds([
+        for (var i = 0; i < 4; i++) _background('image-$i', 1920, 1080),
+      ]),
+    );
+    final left = find.widgetWithIcon(IconButton, Icons.chevron_left_rounded);
+    final right = find.widgetWithIcon(IconButton, Icons.chevron_right_rounded);
+    final list = tester.widget<ListView>(find.byType(ListView));
+    final controller = list.controller!;
+    expect(tester.widget<IconButton>(left).onPressed, isNull);
+    expect(tester.widget<IconButton>(right).onPressed, isNotNull);
+    await tester.tap(right);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      controller.offset,
+      closeTo(controller.position.viewportDimension * .85, .01),
+    );
+    await tester.tap(right);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controller.position.extentAfter, 0);
+    expect(tester.widget<IconButton>(right).onPressed, isNull);
+    await tester.tap(left);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(controller.position.extentAfter, greaterThan(0));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('hides an empty Gallery and empty group headers', (

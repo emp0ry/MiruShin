@@ -37,7 +37,7 @@ class _ProfileOverview extends ConsumerWidget {
     return AdaptivePage(
       maxWidth: 1360,
       bottomPadding: 0,
-      child: RefreshIndicator(
+      child: PageRefreshIndicator(
         onRefresh: () async {
           await Future.wait<void>([
             (own

@@ -17,6 +17,7 @@ import '../../../core/responsive/responsive_grid.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/horizontal_scroll_arrows.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
@@ -359,6 +360,7 @@ class _BoardScroll extends StatelessWidget {
     }
     return SingleChildScrollView(
       key: key,
+      physics: AdaptivePage.refreshPhysics,
       clipBehavior: Clip.none,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1151,56 +1153,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
             SectionHeader(
               title: widget.title,
               trailing: compact && constraints.maxWidth >= 540
-                  ? ListenableBuilder(
-                      listenable: _compactScrollController,
-                      builder: (context, _) {
-                        final pos = _compactScrollController.hasClients
-                            ? _compactScrollController.position
-                            : null;
-                        void move(int direction) {
-                          if (!_compactScrollController.hasClients) return;
-                          final current = _compactScrollController.position;
-                          _compactScrollController.animateTo(
-                            (current.pixels +
-                                    direction * current.viewportDimension * .85)
-                                .clamp(0, current.maxScrollExtent)
-                                .toDouble(),
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOutCubic,
-                          );
-                        }
-
-                        return Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: MaterialLocalizations.of(
-                                context,
-                              ).previousPageTooltip,
-                              onPressed:
-                                  pos != null &&
-                                      pos.hasContentDimensions &&
-                                      pos.extentBefore > 0
-                                  ? () => move(-1)
-                                  : null,
-                              icon: const Icon(Icons.chevron_left_rounded),
-                            ),
-                            IconButton(
-                              tooltip: MaterialLocalizations.of(
-                                context,
-                              ).nextPageTooltip,
-                              onPressed:
-                                  pos == null ||
-                                      !pos.hasContentDimensions ||
-                                      pos.extentAfter > 0
-                                  ? () => move(1)
-                                  : null,
-                              icon: const Icon(Icons.chevron_right_rounded),
-                            ),
-                          ],
-                        );
-                      },
-                    )
+                  ? HorizontalScrollArrows(controller: _compactScrollController)
                   : null,
             ),
             if (items.isEmpty)

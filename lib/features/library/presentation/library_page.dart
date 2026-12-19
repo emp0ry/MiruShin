@@ -24,6 +24,7 @@ import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
+import '../../../core/widgets/page_refresh_indicator.dart';
 import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
@@ -1148,9 +1149,7 @@ class _AniListTabContent extends StatelessWidget {
       final Widget placeholder = _LibraryRefreshScope.wrap(
         context,
         CustomScrollView(
-          physics:
-              AdaptivePage.refreshPhysics ??
-              const AlwaysScrollableScrollPhysics(),
+          physics: AdaptivePage.refreshPhysics,
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(
@@ -2020,9 +2019,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
     return _LibraryRefreshScope.wrap(
       context,
       CustomScrollView(
-        physics:
-            AdaptivePage.refreshPhysics ??
-            const AlwaysScrollableScrollPhysics(),
+        physics: AdaptivePage.refreshPhysics,
         slivers: <Widget>[
           SliverToBoxAdapter(child: _buildActionBar(context, palette: palette)),
           // _LibrarySummaryBar(
@@ -4573,7 +4570,7 @@ class _LibraryRefreshScope extends InheritedWidget {
         .dependOnInheritedWidgetOfExactType<_LibraryRefreshScope>();
     return scope == null
         ? scrollView
-        : RefreshIndicator(onRefresh: scope.onRefresh, child: scrollView);
+        : PageRefreshIndicator(onRefresh: scope.onRefresh, child: scrollView);
   }
 
   @override

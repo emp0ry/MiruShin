@@ -149,8 +149,8 @@ void main() {
           'Japan',
           'Light Novel',
           'Finished',
-          '2008-04-18',
-          '2008-04-25',
+          'Apr 18, 2008',
+          'Apr 25, 2008',
           'Drama',
         ]) {
           expect(
@@ -171,6 +171,17 @@ void main() {
 
       await show(item(false), const ContentSafetyPolicy(), 1);
       final ordinary = checkInfo();
+      final episodes = tester.getTopLeft(find.text('Episodes'));
+      final status = tester.getTopLeft(find.text('Status'));
+      final duration = tester.getTopLeft(find.text('Duration'));
+      expect(episodes.dy, status.dy);
+      expect(status.dy, duration.dy);
+      expect(episodes.dx, lessThan(status.dx));
+      expect(status.dx, lessThan(duration.dx));
+      expect(
+        tester.getTopLeft(find.text('Finished')).dy,
+        greaterThan(status.dy),
+      );
       expect(
         tester
             .widget<ExpandableDescription>(find.byType(ExpandableDescription))
@@ -256,8 +267,8 @@ void main() {
       expect(find.byKey(const ValueKey('details-read-action')), findsOneWidget);
       expect(find.byKey(const ValueKey('details-watch-action')), findsNothing);
       expect(find.byType(ExpandableDescription), findsNothing);
-      expect(find.text('Chapters: '), findsOneWidget);
-      expect(find.text('Volume count: '), findsOneWidget);
+      expect(find.text('Chapters'), findsOneWidget);
+      expect(find.text('Volume count'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       for (final profile in [
@@ -1074,9 +1085,16 @@ void main() {
     expect(find.text('Studio One'), findsOneWidget);
     expect(find.text('Second Animation Studio'), findsOneWidget);
     expect(find.widgetWithText(ActionChip, 'Producer'), findsOneWidget);
-    final row = tester.getTopLeft(find.text('Studios: ')).dy;
-    expect(row, greaterThan(tester.getTopLeft(find.text('Source: ')).dy));
-    expect(row, lessThan(tester.getTopLeft(find.text('Season: ')).dy));
+    final studios = tester.getTopLeft(find.text('Studios'));
+    final source = tester.getTopLeft(find.text('Source'));
+    final season = tester.getTopLeft(find.text('Season'));
+    expect(source.dy, lessThan(studios.dy));
+    expect(studios.dy, season.dy);
+    expect(studios.dx, lessThan(season.dx));
+    expect(
+      tester.getTopLeft(find.text('Studio One')).dy,
+      greaterThan(studios.dy),
+    );
     expect(find.text('142K'), findsOneWidget);
     expect(find.text('watching'), findsOneWidget);
     expect(find.text('4.3K'), findsOneWidget);

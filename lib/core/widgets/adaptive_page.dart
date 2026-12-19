@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../features/settings/application/settings_state.dart';
 import '../responsive/app_breakpoints.dart';
+import 'page_refresh_indicator.dart';
 
 class AdaptivePage extends ConsumerWidget {
   const AdaptivePage({
@@ -22,9 +23,9 @@ class AdaptivePage extends ConsumerWidget {
 
   // A bouncing viewport absorbs most of a mouse drag at the leading edge.
   // Forward the full overscroll to RefreshIndicator, including on short lists.
-  static const ScrollPhysics? refreshPhysics = kIsWeb
-      ? AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics())
-      : null;
+  static const ScrollPhysics refreshPhysics = AlwaysScrollableScrollPhysics(
+    parent: kIsWeb ? ClampingScrollPhysics() : null,
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -66,8 +67,8 @@ class AdaptivePage extends ConsumerWidget {
         constraints: BoxConstraints(maxWidth: maxWidth),
         child: Padding(
           padding: padding.copyWith(bottom: bottomPadding),
-          child: kIsWeb && onRefresh != null
-              ? RefreshIndicator(onRefresh: onRefresh!, child: child)
+          child: onRefresh != null
+              ? PageRefreshIndicator(onRefresh: onRefresh!, child: child)
               : child,
         ),
       ),

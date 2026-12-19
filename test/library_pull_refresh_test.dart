@@ -24,7 +24,11 @@ import 'support/library_test_labels.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb) setUpAll(() => AppLocalizations.load(const Locale('en')));
-  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+  for (final platform in [
+    TargetPlatform.android,
+    TargetPlatform.windows,
+    TargetPlatform.macOS,
+  ]) {
     testWidgets(
       'Library refreshes each tab by gesture and only reports confirmed failures ($platform)',
       (tester) async {
@@ -99,10 +103,23 @@ void main() {
         );
         await tester.pumpAndSettle();
         final scroll = find.byType(CustomScrollView).hitTestable().first;
-        final pointer = platform == TargetPlatform.windows
-            ? PointerDeviceKind.mouse
-            : PointerDeviceKind.touch;
-        await tester.drag(scroll, const Offset(0, 450), kind: pointer);
+        Future<void> pull() async {
+          if (platform == TargetPlatform.macOS) {
+            await tester.sendEventToBinding(
+              PointerScrollEvent(
+                position: tester.getCenter(scroll),
+                scrollDelta: const Offset(0, -200),
+              ),
+            );
+            return;
+          }
+          final pointer = platform == TargetPlatform.windows
+              ? PointerDeviceKind.mouse
+              : PointerDeviceKind.touch;
+          await tester.drag(scroll, const Offset(0, 450), kind: pointer);
+        }
+
+        await pull();
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
         expect(calls, ['anime']);
@@ -149,7 +166,7 @@ void main() {
         expect(find.text('Anime'), findsOneWidget);
         await tester.tap(find.text('Manga'));
         await tester.pumpAndSettle();
-        await tester.drag(scroll, const Offset(0, 450), kind: pointer);
+        await pull();
         await tester.pumpAndSettle();
         expect(calls, ['anime', 'manga']);
         expect(find.byType(SnackBar), findsOneWidget);

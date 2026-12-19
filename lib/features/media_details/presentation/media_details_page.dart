@@ -760,13 +760,19 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
     }
     final studios = credits.where((s) => s.main);
     final producers = credits.where((s) => !s.main);
-    final valueStyle = tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
-    Widget value(String text) => Text(
-      context.t(text),
-      style: valueStyle,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+    final valueStyle = tt.bodyLarge?.copyWith(
+      color: cs.onSurface,
+      height: 1.25,
+      fontWeight: FontWeight.w500,
     );
+    Widget value(String text) => Text(context.t(text), style: valueStyle);
+    String dateLabel(String raw) {
+      // AniList may only know a year or a year and month.
+      if (raw.length != 10) return raw;
+      final date = DateTime.tryParse(raw);
+      if (date == null || !date.toIso8601String().startsWith(raw)) return raw;
+      return MaterialLocalizations.of(context).formatShortDate(date);
+    }
 
     final infoRows = <(IconData, String, Widget)>[
       if (episodeLabel.isNotEmpty)
@@ -778,8 +784,12 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
       if (status.isNotEmpty) (Icons.live_tv_outlined, 'Status', value(status)),
       if (isAniListManga(widget.item) && volumes != null && volumes > 0)
         (Icons.menu_book_outlined, 'Volume count', value('$volumes')),
-      if ((widget.item.runtimeMinutes ?? 0) > 0)
-        (Icons.schedule_rounded, 'Duration', value(widget.item.durationLabel)),
+      if (widget.item.runtimeMinutes case final minutes? when minutes > 0)
+        (
+          Icons.schedule_rounded,
+          'Duration',
+          value(context.tf('{minutes} min', {'minutes': minutes})),
+        ),
       if (_ext['anilist_country'] case final country?)
         (Icons.flag_outlined, 'Origin', value(mediaCountryLabel(country))),
       if (source != null)
@@ -820,9 +830,13 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
       if (widget.includeTitles && RegExp(r'^[A-Z]{2,3}$').hasMatch(language))
         (Icons.language_rounded, 'Language', value(language)),
       if (startDate != null)
-        (Icons.calendar_month_outlined, 'Released', value(startDate)),
+        (
+          Icons.calendar_month_outlined,
+          'Released',
+          value(dateLabel(startDate)),
+        ),
       if (endDate != null)
-        (Icons.event_available_outlined, 'Ended', value(endDate)),
+        (Icons.event_available_outlined, 'Ended', value(dateLabel(endDate))),
     ];
 
     // Tags
@@ -900,26 +914,13 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
             const SizedBox(height: AppSpacing.lg),
           ],
 
-          // Info rows
-          if (infoRows.isNotEmpty) ...<Widget>[
-            for (final (icon, label, content) in infoRows)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: Row(
-                  children: [
-                    Icon(icon, size: 16, color: cs.onSurfaceVariant),
-                    const SizedBox(width: AppSpacing.sm),
-                    Text(
-                      '${context.t(label)}: ',
-                      style: tt.bodyMedium?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                    Expanded(child: content),
-                  ],
-                ),
-              ),
-            const SizedBox(height: AppSpacing.sm),
+          if (infoRows.isNotEmpty) ...[
+            _DetailsGrid(infoRows),
+            if (widget.item.genres.isNotEmpty ||
+                tags.isNotEmpty ||
+                producers.isNotEmpty ||
+                (extras?.links.isNotEmpty ?? false))
+              const SizedBox(height: AppSpacing.xl),
           ],
 
           // Genres
@@ -1024,6 +1025,60 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.xxl),
       child: card,
+    );
+  }
+}
+
+class _DetailsGrid extends StatelessWidget {
+  const _DetailsGrid(this.fields);
+
+  final List<(IconData, String, Widget)> fields;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: muted,
+      fontWeight: FontWeight.w400,
+      height: 1.25,
+    );
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        const gap = AppSpacing.md;
+        final columns = ((bounds.maxWidth + gap) / (108 * scale + gap))
+            .floor()
+            .clamp(1, 3);
+        final width = (bounds.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: 20,
+          children: [
+            for (final (icon, label, content) in fields)
+              SizedBox(
+                width: width,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(icon, size: 15, color: muted),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(context.t(label), style: labelStyle),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    content,
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

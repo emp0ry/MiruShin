@@ -56,7 +56,7 @@ class _ProfileMediaListPageState extends ConsumerState<ProfileMediaListPage> {
         .then<void>((_) {}, onError: (Object _, StackTrace _) {});
 
     return AdaptivePage(
-      child: RefreshIndicator(
+      child: PageRefreshIndicator(
         onRefresh: refresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

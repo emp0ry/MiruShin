@@ -25,6 +25,7 @@ import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
+import '../../../core/widgets/page_refresh_indicator.dart';
 import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
@@ -357,7 +358,9 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
       return const _SignedOutProfilePage(title: 'Feed');
     }
     return AdaptivePage(
+      onRefresh: () => _loadPage(1, reset: true),
       child: CustomScrollView(
+        physics: AdaptivePage.refreshPhysics,
         controller: _scrollController,
         slivers: [
           SliverToBoxAdapter(

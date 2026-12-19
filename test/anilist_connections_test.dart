@@ -6,14 +6,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/widgets/media_poster_card.dart';
+import 'package:mirushin/features/catalog/application/catalog_library.dart';
 import 'package:mirushin/features/media_details/application/anilist_connections.dart';
 import 'package:mirushin/features/media_details/presentation/anilist_connections.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
 import 'package:mirushin/features/tracking/domain/anilist_connections.dart';
+import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -187,6 +191,12 @@ void main() {
       expect(result.links.map((l) => l.language), ['EN', 'ES', '']);
       expect(result.posterUrl, 'https://s4.anilist.co/cover.jpg');
       expect(result.studios.map((e) => e.main), [true, false]);
+      expect(result.sections.keys, [
+        CreditSection.recommendations,
+        CreditSection.relations,
+        CreditSection.characters,
+        CreditSection.staff,
+      ]);
       expect(
         result.sections[CreditSection.relations]!.items.single.media!.id,
         'anilist:manga:86123',
@@ -509,6 +519,90 @@ void main() {
     },
   );
   testWidgets(
+    'recommendation shelf and View all use library badges and yellow stars',
+    (tester) async {
+      MediaItem title(int id, {bool manga = false}) => MediaItem.fromJson({
+        'id': manga ? 'anilist:manga:$id' : 'anilist:$id',
+        'title': manga ? 'Manga $id' : 'Title $id',
+        'type': manga ? 'manga' : 'anime',
+        'externalIds': {'anilist': '$id', 'anilist_is_adult': 'false'},
+        'statusLabel': 'FINISHED',
+        'rating': 8.2,
+      });
+      final anime = title(1);
+      final manga = title(1, manga: true);
+      AniListAnimeListFolder folder(MediaItem item, AniListListStatus status) =>
+          AniListAnimeListFolder(
+            name: status.label,
+            status: status,
+            entries: [
+              AniListAnimeListEntry(
+                id: 1,
+                status: status,
+                progress: 1,
+                mediaItem: item,
+              ),
+            ],
+          );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            catalogLibraryProvider(CatalogLibraryScope.anime).overrideWithValue(
+              CatalogLibrary(
+                anime: [folder(anime, AniListListStatus.completed)],
+              ),
+            ),
+            catalogLibraryProvider(CatalogLibraryScope.manga).overrideWithValue(
+              CatalogLibrary(manga: [folder(manga, AniListListStatus.current)]),
+            ),
+          ],
+          child: MaterialApp(
+            theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+            localizationsDelegates: const [AppLocalizations.delegate],
+            home: Scaffold(
+              body: CreditsOverview(
+                id: 42,
+                sections: {
+                  CreditSection.recommendations: CreditPage([
+                    Credit(media: anime),
+                    Credit(media: manga),
+                    for (int id = 2; id <= 6; id++) Credit(media: title(id)),
+                  ]),
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      void checkPosters() {
+        final cards = tester.widgetList<MediaPosterCard>(
+          find.byType(MediaPosterCard),
+        );
+        expect(cards.take(3).map((card) => card.statusBadgeLabel), [
+          'Completed',
+          'Reading',
+          null,
+        ]);
+        expect(find.text('Completed'), findsOneWidget);
+        expect(find.text('Reading'), findsOneWidget);
+        final stars = tester.widgetList<Icon>(find.byIcon(Icons.star_rounded));
+        expect(stars.length, cards.length);
+        expect(
+          stars.map((icon) => icon.color),
+          everyElement(AppColors.warning),
+        );
+        expect(tester.takeException(), isNull);
+      }
+
+      await tester.pumpAndSettle();
+      checkPosters();
+      await tester.tap(find.text('View all'));
+      await tester.pumpAndSettle();
+      checkPosters();
+      expect(find.text('Manga · Finished'), findsOneWidget);
+    },
+  );
+  testWidgets(
     'recommendations append at the end, excluding duplicate and restricted entries',
     (tester) async {
       final calls = <int>[];
@@ -544,7 +638,12 @@ void main() {
       ];
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [anilistApiClientProvider.overrideWithValue(api)],
+          overrides: [
+            anilistApiClientProvider.overrideWithValue(api),
+            catalogLibraryProvider(
+              CatalogLibraryScope.anime,
+            ).overrideWithValue(CatalogLibrary()),
+          ],
           child: MaterialApp(
             theme: EditorialTheme.fromLegacy(AppTheme.dark()),
             localizationsDelegates: const [AppLocalizations.delegate],

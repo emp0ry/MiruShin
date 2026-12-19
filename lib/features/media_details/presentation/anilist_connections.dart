@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/widgets/adaptive_page.dart';
@@ -16,6 +17,7 @@ import '../../../core/widgets/poster_image.dart';
 
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_status_formatter.dart';
+import '../../catalog/application/catalog_library.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../profile/application/anilist_profile_provider.dart';
 import '../../profile/presentation/widgets/anilist_rich_text.dart';
@@ -402,8 +404,7 @@ class _CreditShelfState extends ConsumerState<_CreditShelf> {
   CatalogRequestContext? pending;
 
   CreditSection get section => widget.source.section;
-  bool get horizontal =>
-      !widget.full && section == CreditSection.recommendations;
+  bool get recommendations => section == CreditSection.recommendations;
 
   @override
   void initState() {
@@ -612,7 +613,12 @@ class _CreditShelfState extends ConsumerState<_CreditShelf> {
     if (widget.full) {
       return LayoutBuilder(
         builder: (context, box) {
-          final columns = _columns(context, box.maxWidth);
+          final columns = recommendations
+              ? MediaPosterCard.gridDelegateFor(
+                  context,
+                  box.maxWidth,
+                ).crossAxisCount
+              : _columns(context, box.maxWidth);
           final rows = (items.length / columns).ceil();
           return ListView.builder(
             controller: scroll,
@@ -639,7 +645,7 @@ class _CreditShelfState extends ConsumerState<_CreditShelf> {
         const SizedBox(height: 8),
         if (items.isEmpty)
           footer
-        else if (horizontal)
+        else if (recommendations)
           SizedBox(
             height: MediaPosterCard.extentFor(context, 128),
             child: ListView.separated(
@@ -649,13 +655,9 @@ class _CreditShelfState extends ConsumerState<_CreditShelf> {
               separatorBuilder: (_, _) => const SizedBox(width: 12),
               itemBuilder: (context, i) {
                 if (i == items.length) return Center(child: footer);
-                final media = items[i].media!;
                 return SizedBox(
                   width: 128,
-                  child: MediaPosterCard(
-                    item: media,
-                    onTap: () => _openMedia(context, media),
-                  ),
+                  child: _RecommendationPoster(items[i].media!),
                 );
               },
             ),
@@ -680,18 +682,78 @@ class _CreditShelfState extends ConsumerState<_CreditShelf> {
   int _columns(BuildContext context, double width) =>
       width >= 760 && MediaQuery.textScalerOf(context).scale(14) < 20 ? 2 : 1;
   Widget _row(int columns, int row, String language, int count) {
+    Widget tile(int index) {
+      if (index >= count) return const SizedBox.shrink();
+      final item = items[index];
+      if (recommendations) {
+        return _RecommendationPoster(item.media!, showDetails: true);
+      }
+      return _CreditCard(item, language: language);
+    }
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
           for (int i = 0; i < columns; i++) ...[
             if (i > 0) const SizedBox(width: 12),
-            Expanded(
-              child: row * columns + i >= count
-                  ? const SizedBox.shrink()
-                  : _CreditCard(items[row * columns + i], language: language),
-            ),
+            Expanded(child: tile(row * columns + i)),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+String _mediaFacts(BuildContext context, MediaItem media) {
+  final status = humanReadableMediaStatus(media.statusLabel);
+  return [
+    context.t(
+      media.externalIds['anilist_format'] ??
+          (isAniListManga(media) ? 'Manga' : 'Anime'),
+    ),
+    if (status.isNotEmpty) context.t(status),
+  ].join(' · ');
+}
+
+class _RecommendationPoster extends ConsumerWidget {
+  const _RecommendationPoster(this.media, {this.showDetails = false});
+
+  final MediaItem media;
+  final bool showDetails;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scope = isAniListManga(media)
+        ? CatalogLibraryScope.manga
+        : CatalogLibraryScope.anime;
+    final status = ref.watch(
+      catalogLibraryProvider(
+        scope,
+      ).select((library) => library.lookup(media).status),
+    );
+    final poster = MediaPosterCard(
+      item: media,
+      statusBadgeLabel: status == null ? null : context.t(status),
+      ratingStarColor: AppColors.warning,
+      onTap: () => _openMedia(context, media),
+    );
+    if (!showDetails) return poster;
+
+    return LayoutBuilder(
+      builder: (context, box) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: MediaPosterCard.extentFor(context, box.maxWidth),
+            child: poster,
+          ),
+          Text(
+            _mediaFacts(context, media),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ],
       ),
     );
@@ -749,15 +811,9 @@ class _CreditCard extends ConsumerWidget {
       );
     }
     if (media != null) {
-      final status = humanReadableMediaStatus(media.statusLabel);
       final facts = [
         if (person == null && entry.role.isNotEmpty) context.t(entry.role),
-        if (person == null)
-          context.t(
-            media.externalIds['anilist_format'] ??
-                (isAniListManga(media) ? 'Manga' : 'Anime'),
-          ),
-        if (person == null && status.isNotEmpty) context.t(status),
+        if (person == null) _mediaFacts(context, media),
       ];
       parts.add(
         _side(
