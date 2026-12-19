@@ -28,39 +28,75 @@ String? _digest(ConnectionData? data) {
   return sha256.convert(utf8.encode(jsonEncode(sorted(data)))).toString();
 }
 
-class AutomaticConnections extends ChangeNotifier {
-  AutomaticConnections(this.client, this.transfer, {this.partyOnly = false});
+// Each new group unknown to older clients has its own cloud record, key
+// context and consent. Keep the original main and party identifiers stable.
+enum ConnectionScope { main, party, webPush }
 
-  // Old clients reject unknown groups in v1. Keep the pairing envelope,
-  // local enrollment, conflict baseline and authenticated context separate.
-  final bool partyOnly;
+class AutomaticConnections extends ChangeNotifier {
+  AutomaticConnections(
+    this.client,
+    this.transfer, {
+    this.kind = ConnectionScope.main,
+  });
+
+  final ConnectionScope kind;
   String? get _session {
     final value = client.connectionBinding;
-    return value == null || !partyOnly ? value : '$value.party';
+    return value == null || kind == ConnectionScope.main
+        ? value
+        : '$value.${kind.name}';
   }
 
-  String scope(String owner) => partyOnly ? 'watch-party/$owner' : owner;
+  String scope(String owner) => switch (kind) {
+    ConnectionScope.main => owner,
+    ConnectionScope.party => 'watch-party/$owner',
+    ConnectionScope.webPush => 'web-push/$owner',
+  };
+
+  bool owns(ConnectionGroup group) =>
+      kind ==
+      switch (group) {
+        ConnectionGroup.watchParty => ConnectionScope.party,
+        ConnectionGroup.webPush => ConnectionScope.webPush,
+        _ => ConnectionScope.main,
+      };
+
   bool accepts(ConnectionGroup group) =>
-      (group == ConnectionGroup.watchParty) == partyOnly &&
-      (kIsWeb || group != ConnectionGroup.sora);
+      owns(group) &&
+      (kIsWeb ||
+          (group != ConnectionGroup.sora && group != ConnectionGroup.webPush));
+
   Future<Map<String, dynamic>> snapshotFor(
     String owner, {
     int? expected,
     String? sealed,
     bool erase = false,
-  }) => partyOnly
-      ? client.partyConnections(
-          owner,
-          expected: expected,
-          sealed: sealed,
-          erase: erase,
-        )
-      : client.connections(
-          owner,
-          expected: expected,
-          sealed: sealed,
-          erase: erase,
-        );
+  }) {
+    final request = switch (kind) {
+      ConnectionScope.main => client.connections,
+      ConnectionScope.party => client.partyConnections,
+      ConnectionScope.webPush => client.webPushConnections,
+    };
+    return request(owner, expected: expected, sealed: sealed, erase: erase);
+  }
+
+  Future<ConnectionSet> openCopy(
+    String key,
+    String owner,
+    int revision,
+    String sealed,
+  ) async {
+    final data = await SealedConnections.open(
+      key,
+      scope(owner),
+      revision,
+      sealed,
+    );
+    if (!data.keys.every(owns)) {
+      throw const FormatException('Invalid connection scope');
+    }
+    return data;
+  }
 
   final MirushinIdClient client;
   final ConnectionTransfer transfer;
@@ -182,7 +218,7 @@ class AutomaticConnections extends ChangeNotifier {
     if (snapshot['revision'] != revision) throw StateError('Snapshot changed');
     final sealed = snapshot['sealed'] as String?;
     if (sealed != null) {
-      await SealedConnections.open(key, scope(owner), revision, sealed);
+      await openCopy(key, owner, revision, sealed);
     } else {
       SealedConnections.validateKey(key);
     }
@@ -302,9 +338,7 @@ class AutomaticConnections extends ChangeNotifier {
     }
     final ConnectionSet data;
     try {
-      data = sealed == null
-          ? {}
-          : await SealedConnections.open(key, scope(owner), revision, sealed);
+      data = sealed == null ? {} : await openCopy(key, owner, revision, sealed);
     } on Object {
       if (current()) {
         await disable();

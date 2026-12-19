@@ -45,9 +45,16 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
   final party = AutomaticConnections(
     controller.client,
     ref.read(connectionTransferProvider),
-    partyOnly: true,
+    kind: ConnectionScope.party,
   );
   controller.partyAutomatic = party;
+  if (kIsWeb) {
+    controller.pushAutomatic = AutomaticConnections(
+      controller.client,
+      ref.read(connectionTransferProvider),
+      kind: ConnectionScope.webPush,
+    );
+  }
   ref.listen(watchPartyConnectionSettingsProvider, (_, next) {
     if (next.hasValue) party.changed();
   });
@@ -202,7 +209,12 @@ class MirushinIdController extends ChangeNotifier {
   bool get viewsEnabled => syncEnabled && _cache()?['viewBaseline'] is Map;
   String? _owner;
 
-  AutomaticConnections? automatic, partyAutomatic;
+  AutomaticConnections? automatic, partyAutomatic, pushAutomatic;
+  Iterable<AutomaticConnections> get _connectionSyncs => [
+    ?automatic,
+    ?partyAutomatic,
+    ?pushAutomatic,
+  ];
   PortableJournal? _journal;
   VoidCallback? invalidatePlayer;
   DateTime? _portableWrite;
@@ -316,8 +328,9 @@ class MirushinIdController extends ChangeNotifier {
         // initialize() reconciles the restored owner once storage is ready.
         if (initializing) return;
         if (_owner == user?.id) {
-          unawaited(automatic?.bind());
-          unawaited(partyAutomatic?.bind());
+          for (final sync in _connectionSyncs) {
+            unawaited(sync.bind());
+          }
           _notify();
           return;
         }
@@ -360,8 +373,9 @@ class MirushinIdController extends ChangeNotifier {
     _syncEpoch++;
     final previous = _owner;
     _owner = user?.id;
-    unawaited(automatic?.bind());
-    unawaited(partyAutomatic?.bind());
+    for (final sync in _connectionSyncs) {
+      unawaited(sync.bind());
+    }
     if (previous != null && previous != _owner) {
       // Never interpret another profile's local changes as pending edits.
       unawaited(_preferences?.remove(_cacheKey));
@@ -429,8 +443,7 @@ class MirushinIdController extends ChangeNotifier {
   // committed, even when the remote logout request itself failed.
   Future<void> signOut() async {
     try {
-      await automatic?.disable();
-      await partyAutomatic?.disable();
+      await Future.wait(_connectionSyncs.map((sync) => sync.disable()));
     } on Object {
       storageError = true;
     }
@@ -725,8 +738,9 @@ class MirushinIdController extends ChangeNotifier {
 
   void pause() {
     _foreground = false;
-    automatic?.pause();
-    partyAutomatic?.pause();
+    for (final sync in _connectionSyncs) {
+      sync.pause();
+    }
     _resumeWrite = _resumeWrite || _timer?.isActive == true;
     _viewCheck?.cancel();
     _timer?.cancel();
@@ -751,8 +765,9 @@ class MirushinIdController extends ChangeNotifier {
   void resume() {
     if (_disposed) return;
     _foreground = true;
-    automatic?.resume();
-    partyAutomatic?.resume();
+    for (final sync in _connectionSyncs) {
+      sync.resume();
+    }
     if (_owner != user?.id && !initializing) {
       reconcileSession();
       return;
@@ -1012,8 +1027,9 @@ class MirushinIdController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _viewCheck?.cancel();
-    automatic?.dispose();
-    partyAutomatic?.dispose();
+    for (final sync in _connectionSyncs) {
+      sync.dispose();
+    }
     _timer?.cancel();
     _ageSessionExpiry?.cancel();
     _ageRecheck?.cancel();

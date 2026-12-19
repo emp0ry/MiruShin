@@ -4,11 +4,13 @@ import 'dart:js_interop';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:web/web.dart' as web;
 
 import '../../app/localization/app_localizations.dart';
 import '../../core/platform/url_opener.dart';
 import '../../core/widgets/compact_switch.dart';
 import '../../core/widgets/worker_pairing_form.dart';
+import '../mirushin_id/application/mirushin_id_controller.dart';
 import '../profile/application/anilist_user_settings_provider.dart';
 import '../settings/application/settings_state.dart';
 import '../settings/presentation/widgets/settings_widgets.dart';
@@ -23,12 +25,56 @@ external JSString _address();
 @JS('miruAiring.viewer')
 external JSString _viewer();
 @JS('miruAiring.call')
-external JSPromise<JSString> _call(JSString op, JSString viewer, JSString json);
+external JSPromise<JSString> _call(
+  JSString op,
+  JSString viewer,
+  JSString json, [
+  JSFunction current,
+]);
 
 enum _Issue { enable, disable, sync }
 
 final _access = ValueNotifier<String>(_status().toDart);
 final _issue = ValueNotifier<_Issue?>(null);
+
+// Only read the two portable fields for an explicit encrypted transfer.
+// Keep the subscription, VAPID key, viewer and schedule out of MiruShin ID.
+Map<String, dynamic>? readWebPushPairing() {
+  final raw = web.window.localStorage.getItem('mirushin.airing.connection.v1');
+  if (raw == null) return null;
+  final conf = jsonDecode(raw) as Map<String, dynamic>;
+  final address = _address().toDart;
+  if (address.isEmpty || address != conf['origin']) {
+    throw const FormatException();
+  }
+  return {'origin': address, 'key': conf['key'] as String};
+}
+
+Future<void> restoreWebPushPairing(
+  String origin,
+  String key,
+  bool Function() current,
+) async {
+  if (origin.isEmpty || !RegExp(r'^[a-f0-9]{64}$').hasMatch(key)) {
+    throw const FormatException();
+  }
+  if (!current() || _access.value == 'busy') throw StateError('Unavailable');
+  _access.value = 'busy';
+  try {
+    final result = (await _call(
+      'restore'.toJS,
+      ''.toJS,
+      jsonEncode({'address': origin, 'key': key}).toJS,
+      (() => current().toJS).toJS,
+    ).toDart).toDart;
+    if (result != 'restored' || !current()) {
+      throw StateError('Web Push restore failed');
+    }
+    _issue.value = null;
+  } finally {
+    _access.value = _status().toDart;
+  }
+}
 
 Future<String> _request(
   String action,
@@ -81,13 +127,13 @@ Widget _setupButton(BuildContext context, String access) => OutlinedButton.icon(
   label: const Text('Web Push'),
 );
 
-class _PushSetup extends StatefulWidget {
+class _PushSetup extends ConsumerStatefulWidget {
   const _PushSetup();
   @override
-  State<_PushSetup> createState() => _PushSetupState();
+  ConsumerState<_PushSetup> createState() => _PushSetupState();
 }
 
-class _PushSetupState extends State<_PushSetup> {
+class _PushSetupState extends ConsumerState<_PushSetup> {
   bool busy = false;
   bool hasError = false;
   String? message;
@@ -111,6 +157,7 @@ class _PushSetupState extends State<_PushSetup> {
       busy = true;
       message = null;
     });
+    final sync = ref.read(mirushinIdProvider)?.pushAutomatic;
     final result = await _request(
       disconnect ? 'disconnect' : 'connect',
       '',
@@ -127,6 +174,7 @@ class _PushSetupState extends State<_PushSetup> {
       _ => null,
     };
     if (failure == null) {
+      if (disconnect || key.isNotEmpty) sync?.changed();
       _issue.value = null;
       if (_access.value == 'off') unawaited(_request('prepare', ''));
     }
@@ -180,7 +228,7 @@ class _PushSetupState extends State<_PushSetup> {
             const SizedBox(height: 8),
             Text(
               context.t(
-                'Use only a Worker you control. The key stays in this browser and is excluded from backups.',
+                'Use only a Worker you control. The key stays in this browser unless you choose encrypted sync in MiruShin ID.',
               ),
             ),
             const SizedBox(height: 16),

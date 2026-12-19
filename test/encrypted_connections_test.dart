@@ -5,7 +5,11 @@ import 'package:mirushin/core/responsive/app_viewport.dart';
 import 'package:mirushin/features/mirushin_id/data/sealed_connections.dart';
 import 'package:mirushin/features/settings/presentation/third_party_licenses.dart';
 
+import 'support/web_push_bridge_stub.dart'
+    if (dart.library.js_interop) 'support/web_push_bridge_browser.dart';
+
 void main() {
+  webPushBridgeTests();
   test(
     'authenticated connection transfer isolates user, key and revision',
     () async {

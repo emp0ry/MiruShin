@@ -30,9 +30,20 @@ class _Cloud {
 }
 
 class _Client implements MirushinIdClient {
-  _Client(this.cloud);
+  _Client(this.cloud, {_Cloud? push}) : push = push ?? _Cloud();
   final _Cloud cloud;
   final _Cloud party = _Cloud();
+  final _Cloud push;
+  @override
+  Future<ConnectionData> webPushConnections(
+    String owner, {
+    int? expected,
+    String? sealed,
+    bool erase = false,
+  }) => _Client(
+    push,
+  ).connections(owner, expected: expected, sealed: sealed, erase: erase);
+
   @override
   Future<ConnectionData> partyConnections(
     String owner, {
@@ -141,15 +152,23 @@ void main() {
       setUpAll(() => Cryptography.instance = DartCryptography.defaultInstance);
       tearDownAll(() => Cryptography.instance = Cryptography.defaultInstance);
     }
-    late AutomaticConnections party;
+    late AutomaticConnections party, push;
+    const webPush = ConnectionGroup.webPush;
+    const pushPair = {
+      'origin': 'https://push.test.workers.dev',
+      'key': 'push-test-only',
+    };
     const pair = ConnectionGroup.watchParty;
     const pairing = {'relayUrl': 'https://relay.example', 'key': 'test-only'};
     setUp(() async {
-      party = AutomaticConnections(a, local, partyOnly: true);
+      party = AutomaticConnections(a, local, kind: ConnectionScope.party);
       await party.bind();
+      push = AutomaticConnections(a, local, kind: ConnectionScope.webPush);
+      if (kIsWeb) await push.bind();
       local.values[pair] = pairing;
     });
     tearDown(() => party.dispose());
+    tearDown(() => push.dispose());
 
     Future<void> tap(WidgetTester tester, String label) async {
       final button = find.text(label).last;
@@ -187,6 +206,7 @@ void main() {
                   owner: 'owner',
                   automatic: one,
                   partyAutomatic: party,
+                  pushAutomatic: push,
                 ),
               ),
             ),
@@ -204,11 +224,16 @@ void main() {
     }
 
     testWidgets(
-      'select all toggles only available groups and confirms one save for both copies',
+      'select all toggles only available groups and confirms one save for all copies',
       (tester) async {
         await open(tester);
         expect(find.text('Watch with Friends'), findsOneWidget);
         expect(find.text('Sora Web'), kIsWeb ? findsOneWidget : findsNothing);
+        expect(find.text('Web Push'), kIsWeb ? findsOneWidget : findsNothing);
+        expect(one.accepts(webPush), isFalse);
+        expect(party.accepts(webPush), isFalse);
+        expect(push.accepts(webPush), kIsWeb);
+        local.values[webPush] = pushPair;
         const sora = {'origin': 'https://sora.example', 'key': 'dummy-sora'};
         local.values[ConnectionGroup.sora] = sora;
         final generated = tester
@@ -221,7 +246,7 @@ void main() {
               .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
               .where((w) => w.value == true)
               .length,
-          kIsWeb ? 7 : 6,
+          kIsWeb ? 8 : 6,
         );
         expect(cloud.sealed, isNull);
         expect(a.party.sealed, isNull);
@@ -252,6 +277,15 @@ void main() {
           ),
           {pair: pairing},
         );
+        if (kIsWeb) {
+          expect(await push.openCopy(generated, 'owner', 1, a.push.sealed!), {
+            webPush: pushPair,
+          });
+          expect(a.push.sealed, isNot(contains('push-test-only')));
+        } else {
+          expect(a.push.sealed, isNull);
+          expect(a.push.reads, 0);
+        }
         expect(a.storage, isEmpty);
         local.values.clear();
         await enter(tester, generated);
@@ -259,12 +293,91 @@ void main() {
         await tap(tester, 'Restore selected');
         expect(find.textContaining('https://relay.example'), findsOneWidget);
         expect(find.textContaining('test-only'), findsNothing);
+        expect(
+          find.textContaining('https://push.test.workers.dev'),
+          kIsWeb ? findsOneWidget : findsNothing,
+        );
         await tap(tester, 'Restore selected');
         expect(local.values[pair], pairing);
         expect(local.values[ConnectionGroup.sora], kIsWeb ? sora : null);
+        expect(local.values[webPush], kIsWeb ? pushPair : null);
         expect(local.values[fan], first);
       },
     );
+
+    if (kIsWeb) {
+      testWidgets(
+        'different keys for three copies are checked before applying any group',
+        (tester) async {
+          final partyKey = SealedConnections.generateKey();
+          final pushKey = SealedConnections.generateKey();
+          cloud.revision = a.party.revision = a.push.revision = 1;
+          cloud.sealed = await SealedConnections.seal(key, 'owner', 1, {
+            fan: first,
+          });
+          a.party.sealed = await SealedConnections.seal(
+            partyKey,
+            party.scope('owner'),
+            1,
+            {pair: pairing},
+          );
+          a.push.sealed = await SealedConnections.seal(
+            pushKey,
+            push.scope('owner'),
+            1,
+            {webPush: pushPair},
+          );
+          local.values.clear();
+          await open(tester);
+          await enter(tester, key);
+          await tap(tester, 'Select all');
+          await enter(tester, partyKey, field: 1);
+          await tap(tester, 'Restore selected');
+          expect(local.values, isEmpty);
+          expect(find.byType(AlertDialog), findsNothing);
+          await enter(tester, pushKey, field: 2);
+          await tap(tester, 'Restore selected');
+          expect(find.textContaining('push-test-only'), findsNothing);
+          await tap(tester, 'Restore selected');
+          expect(local.values, {fan: first, pair: pairing, webPush: pushPair});
+        },
+      );
+
+      test(
+        'Web Push enrollment and disconnect are independent of the other copies',
+        () async {
+          local.values[webPush] = pushPair;
+          await push.enable(key, {webPush}, 0);
+          expect(a.push.revision, 1);
+          expect(cloud.revision, 0);
+          expect(a.party.revision, 0);
+          expect(a.storage.containsKey('owner.session.webPush'), true);
+          expect(await push.openCopy(key, 'owner', 1, a.push.sealed!), {
+            webPush: pushPair,
+          });
+          final device = AutomaticConnections(
+            _Client(cloud, push: a.push),
+            other,
+            kind: ConnectionScope.webPush,
+          );
+          addTearDown(device.dispose);
+          await device.bind();
+          expect(device.enabled, isFalse);
+          expect(other.values, isEmpty);
+          await device.enable(key, {webPush}, 1);
+          expect(other.values[webPush], pushPair);
+          other.values.clear();
+          await device.sync();
+          expect(device.issues[webPush], ConnectionIssue.disconnected);
+          expect(other.values, isEmpty);
+          await a.webPushConnections('owner', expected: 1, erase: true);
+          await device.sync();
+          expect(device.enabled, isFalse);
+          expect(a.push.sealed, isNull);
+          expect(local.values[webPush], pushPair);
+        },
+      );
+    }
 
     testWidgets(
       'two old keys work and an incorrect second key cannot partially restore',
@@ -314,6 +427,7 @@ void main() {
         expect(one.enabled || party.enabled, isFalse);
         await tap(tester, 'Enable automatic sync');
         expect(one.enabled && party.enabled, isTrue);
+        expect(push.enabled, kIsWeb);
         expect(await one.savedKey(), await party.savedKey());
         expect(one.groups.contains(pair), isFalse);
         expect(party.groups, {pair});
@@ -323,6 +437,7 @@ void main() {
         await tap(tester, 'Enable automatic sync');
         expect(party.enabled, isFalse);
         expect(a.storage['owner.session'], enrollment);
+        expect(push.enabled, kIsWeb);
         expect(a.party.sealed, isNotNull);
         await tap(tester, 'Sync connections automatically');
         expect(one.enabled, isFalse);
@@ -393,7 +508,7 @@ void main() {
   test(
     'pairing uses independent storage, revision, key scope and automatic enrollment',
     () async {
-      final party = AutomaticConnections(a, local, partyOnly: true);
+      final party = AutomaticConnections(a, local, kind: ConnectionScope.party);
       addTearDown(party.dispose);
       await party.bind();
       local.values[ConnectionGroup.watchParty] = {
@@ -417,7 +532,11 @@ void main() {
         )).keys,
         [ConnectionGroup.watchParty],
       );
-      final secondDevice = AutomaticConnections(a, other, partyOnly: true);
+      final secondDevice = AutomaticConnections(
+        a,
+        other,
+        kind: ConnectionScope.party,
+      );
       addTearDown(secondDevice.dispose);
       await secondDevice.bind();
       await secondDevice.enable(key, {ConnectionGroup.watchParty}, 1);

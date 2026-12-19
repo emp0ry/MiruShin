@@ -17,6 +17,8 @@ If the deployment tab was blocked, use the button below after copying the key.
 
 ## Other devices and removal
 
+To transfer the connection, choose **Settings → Connections → MiruShin ID → Encrypted connections → Web Push**. Save an encrypted copy or enable automatic sync. On another browser, sign in, enter your recovery key and restore Web Push. Only the Worker address and pairing key transfer. Check the address before confirming. Enable episode alerts separately in each browser.
+
 Use the same address and key on your other devices. You can import a private UTF-8 TXT file with five lines containing `MiruShin Web Push`, `Worker address`, the URL, `Pairing key` and your key, in that order. Test the connection and enable notifications separately on each device. To rotate the key, update the secret and choose **Change connection** on each device.
 
 Turning alerts off keeps the pairing. **Disconnect** removes the local pairing and requests deletion of this device’s queue and signing key. To remove the entire service, delete your Web Push Worker in Cloudflare.

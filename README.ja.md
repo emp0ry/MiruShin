@@ -269,6 +269,8 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 
 ウェブ通知には[自分の Cloudflare Worker](airing-push/README.ja.md) が必要です。**プロフィール → AniList設定 → Web Push → 新しい Worker を設定 → Cloudflare にデプロイ** を開き、コピーされたキーを Cloudflare の **PAIRING_KEY** に貼り付けます。デプロイした Worker のアドレスを MiruShin に入力して **確認して接続** を選びます。
 
+接続を移すには **設定 → 接続 → MiruShin ID → 接続情報の暗号化 → Web Push** を選び、暗号化して保存するか自動同期を有効にします。別のブラウザでサインインして復旧キーを入力し、Web Push を復元します。移行するのは Worker のアドレスとペアリングキーのみです。確定する前にアドレスを確認し、ブラウザごとに放送通知を有効にしてください。
+
 AniList にログインし、**プロフィール → AniList設定** で **放送中アニメの通知** と **この端末で新着エピソードを通知** を順にオンにして通知を許可してください。iOS と iPadOS 16.4 以降では MiruShin をホーム画面に追加して、そこから開きます。最大 64 作品の次回放送を登録できます。定期的にアプリを開くと予定が更新されます。
 
 Windows、Android、Linux では、Web Push 対応ブラウザやインストールしたウェブアプリで通知を有効にできます。単独の通知では MiruShin のアイコンと一緒にポスターが表示されることがあります。複数の作品をまとめた通知ではアイコンのみを使います。表示はブラウザと OS によって異なります。

@@ -2,7 +2,7 @@ import '../data/sealed_connections.dart';
 import 'automatic_connections.dart';
 
 /// One revision in one authenticated scope. The UI can select groups from
-/// both copies, but older clients must never see watchParty in their envelope.
+/// several copies without exposing new groups to older clients.
 class ConnectionCopy {
   ConnectionCopy._(this.sync, this.owner, ConnectionData snapshot)
     : revision = snapshot['revision'] as int,
@@ -24,19 +24,7 @@ class ConnectionCopy {
       SealedConnections.validateKey(key);
       return {};
     }
-    final data = await SealedConnections.open(
-      key,
-      sync.scope(owner),
-      revision,
-      _sealed!,
-    );
-    // Keep web-only groups on non-web clients when rewriting the main copy.
-    if (data.keys.any(
-      (g) => (g == ConnectionGroup.watchParty) != sync.partyOnly,
-    )) {
-      throw const FormatException('Invalid connection scope');
-    }
-    return data;
+    return sync.openCopy(key, owner, revision, _sealed!);
   }
 
   Future<void> checkCurrent() async {

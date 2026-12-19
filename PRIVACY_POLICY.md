@@ -32,7 +32,7 @@ For automatic updates, choose the groups on each trusted device and enable **Syn
 
 Automatic sync is off by default. Enabling it saves the key in device secure storage or in an encrypted browser record. Scripts running on this site can use browser storage, so avoid shared browsers. Turning it off or signing out of MiruShin ID removes the saved key on this device. Keep a separate copy in your password manager. A new sign-in or clearing site data requires the key again.
 
-Depending on your selection, the copy can include all AniList accounts and linked MyAnimeList and Shikimori sessions, custom OAuth settings, Google Drive account details and tokens, the Sora Web Worker address and pairing key, and personal Fanart.tv, TMDB and TVDB keys and subscriber PIN. Browsers do not save Drive refresh tokens. A provider may require a new sign-in.
+Depending on your selection, the copy can include all AniList accounts and linked MyAnimeList and Shikimori sessions, custom OAuth settings, Google Drive account details and tokens, Worker addresses and pairing keys for Sora Web and Web Push, and personal Fanart.tv, TMDB and TVDB keys and subscriber PIN. Browsers do not save Drive refresh tokens. A provider may require a new sign-in.
 
 The app encrypts the copy on your device with AES-256-GCM. Supabase stores the encrypted copy and its revision under your account. The recovery key is never sent to MiruShin ID or included in account exports. Anyone with access to the account and key can restore the copy. A lost key cannot be recovered. Delete cloud copy or delete your account to remove the live copy. This does not revoke sessions on other devices.
 
@@ -127,7 +127,7 @@ If you allow analytics, cookies configured for 90 days help estimate visitors. T
 
 ## Episode alerts on the web
 
-When you connect Web Push, this browser saves the address of your personal Cloudflare Worker, a pairing key and a random device ID. MiruShin excludes these settings from account sync. The Worker creates a signing key for that device. When you enable alerts, it receives the device ID, your browser’s push endpoint and reminder times. It sends an empty signal through the browser’s push service.
+When you connect Web Push, this browser saves the address of your personal Cloudflare Worker, a pairing key and a random device ID. If you select Web Push in MiruShin ID’s encrypted connections, only the Worker address and pairing key are included in that copy. Device IDs, subscriptions, reminder times and notification permissions stay out of account sync. The Worker creates a signing key for that device. When you enable alerts, it receives the device ID, your browser’s push endpoint and reminder times. It sends an empty signal through the browser’s push service.
 
 Your browser stores the title, episode number and optional poster URL locally. To display a poster, the browser may request it from AniList’s image server when the alert arrives. Anyone who can see your lock screen may see the title, episode number and poster.
 

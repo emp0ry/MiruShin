@@ -715,6 +715,18 @@ class MirushinIdClient {
     if (erase) 'erase': true,
   });
 
+  Future<Map<String, dynamic>> webPushConnections(
+    String owner, {
+    int? expected,
+    String? sealed,
+    bool erase = false,
+  }) => _object('mirushin_web_push_connections_v1', {
+    'subject': owner,
+    'expected': ?expected,
+    'sealed': ?sealed,
+    if (erase) 'erase': true,
+  });
+
   Future<Map<String, dynamic>> updateSettings(
     String owner,
     int revision,

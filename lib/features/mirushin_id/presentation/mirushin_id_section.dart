@@ -778,6 +778,7 @@ class _AccountFormState extends State<_AccountForm> {
         key: ValueKey('connections-${user.id}'),
         automatic: model.automatic!,
         partyAutomatic: model.partyAutomatic,
+        pushAutomatic: model.pushAutomatic,
         client: client,
         owner: user.id,
       ),

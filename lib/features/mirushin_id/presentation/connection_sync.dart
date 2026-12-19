@@ -20,10 +20,11 @@ class ConnectionSync extends ConsumerStatefulWidget {
     required this.owner,
     required this.automatic,
     this.partyAutomatic,
+    this.pushAutomatic,
   });
   final MirushinIdClient client;
   final AutomaticConnections automatic;
-  final AutomaticConnections? partyAutomatic;
+  final AutomaticConnections? partyAutomatic, pushAutomatic;
   final String owner;
   @override
   ConsumerState<ConnectionSync> createState() => _ConnectionSyncState();
@@ -33,7 +34,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   final _key = TextEditingController();
   final _selected = <ConnectionGroup>{};
   final _messages = <String>[];
-  final _otherKey = TextEditingController();
+  final _otherKeys = <AutomaticConnections, TextEditingController>{};
   final _copies = <AutomaticConnections, ConnectionCopy>{};
   bool _expanded = false;
   late final _binding = widget.client.connectionBinding;
@@ -46,6 +47,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   List<AutomaticConnections> get _sources => [
     widget.automatic,
     ?widget.partyAutomatic,
+    if (kIsWeb) ?widget.pushAutomatic,
   ];
   bool get _automatic => _sources.any((a) => a.enabled);
   Set<ConnectionGroup> get _active => {
@@ -54,28 +56,32 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   };
   bool get _new => !_copies.values.any((c) => c.exists);
 
-  // Installations that enrolled the two sections separately may have two
-  // recovery keys. Remembered keys stay in their own protected stores.
-  AutomaticConnections? get _alternate {
-    if (!_automatic && !_selected.any(widget.automatic.accepts)) return null;
-    for (final copy in _copies.values) {
-      final source = copy.sync;
-      if (copy.exists &&
-          !source.enabled &&
-          _selected.any(source.accepts) &&
-          (_automatic ||
-              (source.partyOnly &&
-                  _copies[widget.automatic]?.exists == true))) {
-        return source;
-      }
+  // Old copies can have different recovery keys. Use the primary field
+  // for the first selected copy unless this device remembers a key.
+  Iterable<AutomaticConnections> get _alternates {
+    final existing = _copies.values
+        .where(
+          (copy) =>
+              copy.exists &&
+              !copy.sync.enabled &&
+              _selected.any(copy.sync.accepts),
+        )
+        .map((copy) => copy.sync);
+    return _automatic ? existing : existing.skip(1);
+  }
+
+  void _clearOtherKeys({bool unusedOnly = false}) {
+    for (final entry in _otherKeys.entries) {
+      if (!unusedOnly || !_alternates.contains(entry.key)) entry.value.clear();
     }
-    return null;
   }
 
   @override
   void dispose() {
-    _otherKey.clear();
-    _otherKey.dispose();
+    for (final controller in _otherKeys.values) {
+      controller.clear();
+      controller.dispose();
+    }
     _key.clear();
     _key.dispose();
     super.dispose();
@@ -86,6 +92,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     ConnectionGroup.drive => 'Google Drive',
     ConnectionGroup.watchParty => context.t('Watch with Friends'),
     ConnectionGroup.sora => 'Sora Web',
+    ConnectionGroup.webPush => 'Web Push',
     ConnectionGroup.fanart => 'Fanart.tv',
     ConnectionGroup.tmdb => 'TMDB',
     ConnectionGroup.tvdb => 'TVDB',
@@ -120,7 +127,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
 
   void _clear() {
     _key.clear();
-    _otherKey.clear();
+    _clearOtherKeys();
     _copies.clear();
     _selected.clear();
     _visible = _saved = false;
@@ -152,24 +159,28 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     }
   }
 
-  String _name(AutomaticConnections source) => contextIfActive(
-    source.partyOnly ? 'Watch with Friends' : 'Other connections',
-  );
+  String _name(AutomaticConnections source) =>
+      contextIfActive(switch (source.kind) {
+        ConnectionScope.main => 'Other connections',
+        ConnectionScope.party => 'Watch with Friends',
+        ConnectionScope.webPush => 'Web Push',
+      });
 
   Future<List<OpenConnectionCopy>> _prepare() async {
     final result = <OpenConnectionCopy>[];
     final remembered = _sources.where((a) => a.enabled).firstOrNull;
-    final alternate = _alternate;
+    final alternates = _alternates.toSet();
     final selected = Set.of(_selected);
     for (final entry in _copies.entries) {
       final source = entry.key;
       final groups = selected.where(source.accepts).toSet();
       if (groups.isEmpty) continue;
       if (!_current) throw StateError('Account changed');
+      final otherKey = _otherKeys[source]?.text.trim() ?? '';
       final key = source.enabled
           ? await source.savedKey()
-          : source == alternate && _otherKey.text.trim().isNotEmpty
-          ? _otherKey.text.trim()
+          : alternates.contains(source) && otherKey.isNotEmpty
+          ? otherKey
           : remembered != null
           ? await remembered.savedKey()
           : _key.text.trim();
@@ -197,7 +208,8 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
         if (restore && item.data.containsKey(g)) ...[
           if (g == ConnectionGroup.watchParty)
             item.data[g]!['relayUrl'] as String,
-          if (g == ConnectionGroup.sora) item.data[g]!['origin'] as String,
+          if (g == ConnectionGroup.sora || g == ConnectionGroup.webPush)
+            item.data[g]!['origin'] as String,
           if (g == ConnectionGroup.drive)
             item.data[g]!['email'] as String? ?? '',
         ],
@@ -292,11 +304,14 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     if (!_current || copy == null) return;
     final source = copy.sync;
     if (!await _confirm(
-      contextIfActive(
-        source.partyOnly
-            ? 'Remove the Watch with Friends connection from MiruShin ID?'
-            : 'Remove these encrypted connections from MiruShin ID? Devices stay signed in.',
-      ),
+      contextIfActive(switch (source.kind) {
+        ConnectionScope.main =>
+          'Remove these encrypted connections from MiruShin ID? Devices stay signed in.',
+        ConnectionScope.party =>
+          'Remove the Watch with Friends connection from MiruShin ID?',
+        ConnectionScope.webPush =>
+          'Remove the Web Push connection from MiruShin ID? This keeps alerts on your devices.',
+      }),
       'Delete cloud copy',
     )) {
       return;
@@ -347,8 +362,8 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     )) {
       return;
     }
-    // Check both revisions before the first mutation. Each write also uses
-    // compare-and-swap, since the two RPCs are independent.
+    // Check all revisions before the first mutation. Each write also uses
+    // compare-and-swap, since the RPCs are independent.
     final envelopes = upload
         ? await Future.wait(items.map((item) => item.seal()))
         : <String>[];
@@ -388,7 +403,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
       ..clear()
       ..addAll(_active);
     _key.clear();
-    _otherKey.clear();
+    _clearOtherKeys();
     _visible = false;
     for (final item in items) {
       if (_current && item.copy.sync.enabled) await item.copy.sync.sync();
@@ -569,7 +584,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                       : () => setState(() {
                           _selected.clear();
                           if (!all) _selected.addAll(groups);
-                          if (_alternate == null) _otherKey.clear();
+                          _clearOtherKeys(unusedOnly: true);
                         }),
                   icon: Icon(all ? Icons.deselect : Icons.select_all),
                   label: Text(context.t(all ? 'Deselect all' : 'Select all')),
@@ -600,6 +615,11 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                     ConnectionGroup.sora => Text(
                       context.t('Worker address and pairing key only'),
                     ),
+                    ConnectionGroup.webPush => Text(
+                      context.t(
+                        'Worker address and pairing key only. Enable alerts separately on each device.',
+                      ),
+                    ),
                     ConnectionGroup.tvdb => Text(
                       context.t('Personal API key and subscriber PIN'),
                     ),
@@ -613,15 +633,18 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                           } else {
                             _selected.remove(g);
                           }
-                          if (_alternate == null) _otherKey.clear();
+                          _clearOtherKeys(unusedOnly: true);
                         }),
                 ),
-              if (_alternate case final source?)
+              for (final source in _alternates)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: TextField(
-                    key: const PageStorageKey('alternate-recovery-key'),
-                    controller: _otherKey,
+                    key: PageStorageKey(source.kind),
+                    controller: _otherKeys.putIfAbsent(
+                      source,
+                      TextEditingController.new,
+                    ),
                     enabled: !_busy,
                     obscureText: true,
                     enableSuggestions: false,

@@ -84,25 +84,29 @@
     } finally { clearTimeout(timer); }
   }
 
-  async function connect(input) {
+  async function connect(input, active) {
+    if (active && !active()) return 'failed';
     const old = current();
     let origin;
     try { origin = address(input.address); } catch { return 'address'; }
     const same = old?.origin===origin;
-    const secret = input.key || (same && old.key);
+    const secret = input.key || (!active && same && old.key);
     if (!validKey(secret)) return 'key';
     const conf = {origin,key:secret,device:same ? old.device : randomId(),updated:same ? old.updated : 0};
     try { conf.publicKey = await send(conf,'pair'); }
     catch (error) { return error.message==='key' ? 'key' : 'failed'; }
     // Verify first. A failed replacement must leave the old connection active.
+    // The account or sync enrollment can change while the Worker responds.
+    if (active && !active()) return 'failed';
     if (!same) await clear(true);
     else if (old.publicKey!==conf.publicKey) {
       // The Worker was recreated at the same address. Keep its new key.
       localStorage.removeItem(key);
       await clearLocal();
     }
+    if (active && !active()) return 'failed';
     localStorage.setItem(pairing,JSON.stringify(conf));
-    return status();
+    return active ? 'restored' : status();
   }
 
   async function clear(disconnect=false) {
@@ -170,11 +174,15 @@
     status,
     address() { return current()?.origin || ''; },
     viewer() { try { return localStorage.getItem(key) || ''; } catch { return ''; } },
-    async call(action, viewer, payload) {
+    async call(action, viewer, payload, active) {
       try {
         if (action==='prepare') { await prepare(); return status(); }
         if (action==='enable') return await enable(viewer);
         return await locked(async () => {
+          if (action==='restore') {
+            if (typeof active!=='function') return 'failed';
+            return connect(JSON.parse(payload),active);
+          }
           if (action==='connect') return connect(JSON.parse(payload));
           if (action==='disconnect') await clear(true);
           if (action==='sync') return schedule(viewer, JSON.parse(payload));

@@ -238,6 +238,40 @@ test('cancel works after browser subscription loss and a recreated Worker requir
   assert.equal(browser.storage.size,0);
 });
 
+test('MiruShin ID restores only a verified pairing and never copies device opt-in',async()=>{
+  const backend=workerEnv();
+  const a=await browserClient({},backend), b=await browserClient({},backend);
+  const first=a.load(), second=b.load();
+  assert.equal(await connect(first),'off');
+  assert.equal(await first.call('enable','42'),'on');
+  const raw=()=>JSON.stringify({address:worker,key:pairingKey});
+  assert.equal(await second.call('restore','',raw(),()=>true),'restored');
+  assert.equal(second.status(),'off');
+  assert.equal(second.viewer(),'');
+  assert.equal(b.subscribed,false);
+  assert.equal(b.sent.length,1);
+  assert.equal(b.sent[0].request.url,worker+'/v1/pair');
+  const record=tab=>JSON.parse(tab.storage.get('mirushin.airing.connection.v1'));
+  assert.notEqual(record(a).device,record(b).device);
+  assert.notEqual(record(a).publicKey,record(b).publicKey);
+  const before=record(a);
+  assert.equal(await first.call('restore','',raw(),()=>true),'restored');
+  assert.deepEqual(before,record(a));
+  assert.equal(first.status(),'on');
+  const replacement=JSON.stringify({address:'https://new.example.workers.dev',key:pairingKey});
+  let current=true;
+  const handle=backend.env.LIMIT.limit;
+  backend.env.LIMIT.limit=async()=>{current=false;return {success:true};};
+  assert.equal(await first.call('restore','',replacement,()=>current),'failed');
+  backend.env.LIMIT.limit=handle;
+  assert.deepEqual(before,record(a));
+  assert.equal(first.status(),'on');
+  assert.equal(await first.call('restore','',replacement,()=>true),'restored');
+  assert.equal(first.status(),'off');
+  assert.equal(a.unsubscribed,true);
+  assert.equal(first.viewer(),'');
+});
+
 test('legacy viewer is cleared locally without contacting a default server',async()=>{
   const browser=await browserClient();
   browser.storage.set('mirushin.airing.viewer.v1','42');

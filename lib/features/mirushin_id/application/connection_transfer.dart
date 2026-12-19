@@ -9,6 +9,7 @@ import '../../addons/data/sora_bridge.dart';
 import '../../library/application/google_drive_sync_controller.dart';
 import '../../library/data/google_drive_native_auth.dart';
 import '../../library/data/google_drive_oauth_service.dart';
+import '../../notifications/web_airing.dart';
 import '../../settings/application/settings_state.dart';
 import '../../watch_party/application/watch_party_connection_settings.dart';
 import '../../watch_party/domain/watch_party_models.dart';
@@ -77,6 +78,8 @@ class ConnectionTransfer {
             .capture();
       case ConnectionGroup.sora:
         return readSoraPairing();
+      case ConnectionGroup.webPush:
+        return readWebPushPairing();
       case ConnectionGroup.drive:
         final raw = await _store.readGoogleDriveAccountProfile();
         if (raw == null || raw.isEmpty) return null;
@@ -174,6 +177,13 @@ class ConnectionTransfer {
           'origin': data['origin'] as String,
           'key': data['key'],
         });
+      case ConnectionGroup.webPush:
+        if (!kIsWeb || data.length != 2) throw const FormatException();
+        await restoreWebPushPairing(
+          data['origin'] as String,
+          data['key'] as String,
+          current,
+        );
       case ConnectionGroup.drive:
         final account = data['id'] as String;
         final local = await ref.read(googleDriveSyncControllerProvider.future);

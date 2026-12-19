@@ -300,6 +300,8 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 
 Web Push is optional and requires [your own Cloudflare Worker](airing-push/README.md). Open **Profile → AniList Settings → Web Push → Set up a new Worker → Deploy to Cloudflare**. Paste the copied key into **PAIRING_KEY** in Cloudflare. Paste the deployed Worker address into MiruShin and choose **Test and connect**.
 
+To transfer the connection, choose **Settings → Connections → MiruShin ID → Encrypted connections → Web Push**. Save an encrypted copy or enable automatic sync. On another browser, sign in, enter your recovery key and restore Web Push. Only the Worker address and pairing key transfer. Check the address before confirming. Enable episode alerts separately in each browser.
+
 After signing in to AniList, open **Profile → AniList Settings**. Enable **Airing Anime Notifications**, then **Episode alerts on this device** and allow notifications. On iOS or iPadOS 16.4 or later, add MiruShin to the Home Screen and launch it there. The browser schedules the next episode for up to 64 titles. Reopen MiruShin regularly to refresh the schedule.
 
 On Windows, Android and Linux, you can enable alerts in a browser that supports Web Push or in the installed web app. A single episode alert can include a poster alongside the MiruShin icon. Summaries keep the icon alone. Your browser and operating system decide which images are visible.
