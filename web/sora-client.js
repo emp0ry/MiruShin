@@ -1,7 +1,10 @@
 // The account and addon VMs never receive the pairing key. Only the browser
 // client can offer a public CORS read after the paired Worker reports a denial.
 (() => {
-  const storage = 'mirushin.sora.connection.v1';
+  // Dart owns the protected IndexedDB slot. The module VM has no access to
+  // these callbacks. Cross-tab notifications carry no credentials or grants.
+  let readRecord, writeRecord, stored, channel;
+  const lockName = 'mirushin.sora.connection.v1';
   const enc = new TextEncoder();
   const hex = buffer => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2,'0')).join('');
   const active = new Map();
@@ -34,11 +37,46 @@
     return url.origin;
   }
   function current() {
-    const record = localStorage.getItem(storage);
-    if (!record) failure('offline');
-    const conf = JSON.parse(record);
-    conf.origin = endpoint(conf.origin);
-    return conf;
+    if (!stored) failure('offline');
+    return stored;
+  }
+  function adopt(raw) {
+    const before=stored;
+    const after=raw ? JSON.parse(raw) : null;
+    if (after) after.origin=endpoint(after.origin);
+    stored=after;
+    if (!before) return;
+    if (!after || before.origin!==after.origin || before.key!==after.key ||
+        JSON.stringify(before.hosts)!==JSON.stringify(after.hosts)) {
+      cancel();
+      return;
+    }
+    const saved=grants(after);
+    for (const {id,host} of grants(before)) {
+      if (!saved.some(g=>g.id===id && g.host===host)) {
+        approvals.get(id)?.delete(host);
+        if (offers.get(id)?.host===host) offers.delete(id);
+      }
+    }
+  }
+  // Serialize all grant edits across tabs. Never hold the lock during a
+  // network request, and re-read consent before a direct browser fetch.
+  async function withRecord(action) {
+    if (!readRecord || !nav?.locks) failure('storage');
+    return nav.locks.request(lockName,async()=>{
+      try { adopt(await readRecord()); }
+      catch { stored=null; failure('storage'); }
+      return action();
+    });
+  }
+  async function commit(conf) {
+    const raw=conf ? JSON.stringify(conf) : null;
+    try { await writeRecord(raw); } catch { failure('storage'); }
+    stored=conf;
+    channel?.postMessage('changed');
+  }
+  async function reload() {
+    try { await withRecord(()=>{}); } catch { stored=null; cancel(); }
   }
   async function sign(key, message) {
     const imported = await crypto.subtle.importKey('raw',enc.encode(key),
@@ -66,12 +104,12 @@
       if (saved.hosts.includes(error.host)) return checkedUrl(url,saved.hosts);
       if (!refresh && Date.now()>=refreshAt) {
         refreshAt=Date.now()+30000;
-        refresh=documentRequest(conf,null).then(hosts=>{
+        refresh=documentRequest(conf,null).then(hosts=>withRecord(async()=>{
           const latest=current();
           if (latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
           if (JSON.stringify(latest.hosts)!==JSON.stringify(hosts))
-            saveGrants({...latest,hosts},grants(latest).filter(g=>hosts.includes(g.host)));
-        }).finally(()=>{refresh=null;});
+            await saveGrants({...latest,hosts},grants(latest).filter(g=>hosts.includes(g.host)));
+        })).finally(()=>{refresh=null;});
       }
       if (refresh) await refresh;
       if (signal.aborted) failure('cancel');
@@ -93,16 +131,16 @@
       ...(direct.length?{direct}:{})};
   }
   function saveGrants(conf,direct) {
-    if (direct.length) conf.direct=direct;
-    else delete conf.direct;
-    try { localStorage.setItem(storage,JSON.stringify(conf)); }
-    catch { failure('storage'); }
+    const next={...conf};
+    if (direct.length) next.direct=direct;
+    else delete next.direct;
+    return commit(next);
   }
-  function revokeDirect(id,host) {
+  async function revokeDirect(id,host) {
     if (!id) failure('cancel');
     const conf=current(), saved=grants(conf);
     const next=saved.filter(g=>g.id!==id || (host && g.host!==host));
-    if (next.length!==saved.length) saveGrants(conf,next);
+    if (next.length!==saved.length) await saveGrants(conf,next);
     if (!host) approvals.delete(id);
     else approvals.get(id)?.delete(host);
     if (!host || offers.get(id)?.host===host) offers.delete(id);
@@ -115,7 +153,7 @@
     const {id,script,base,search}=stream.cmd;
     stream.code ??= hex(await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify([script,base,search]))));
     const code=stream.code;
-    const latest=current();
+    const latest=await withRecord(current);
     if (signal.aborted || latest.origin!==conf.origin || latest.key!==conf.key) failure('cancel');
     checkedUrl(destination, latest.hosts);
     if (approvals.get(id)?.get(host)!==code &&
@@ -397,7 +435,7 @@
           chunks.push(value);
         }
       } finally {await reader.cancel().catch(()=>{});}
-      const currentPair=current();
+      const currentPair=await withRecord(current);
       if(signal.aborted || conf.key!==currentPair.key || conf.origin!==currentPair.origin) failure('cancel');
       const bytes=new Uint8Array(size);
       let offset=0;
@@ -621,6 +659,20 @@
   const errors = new Set(['endpoint','storage','host','pairing','clock','setup','offline','cancel','limit',
     'network','direct','browserLimit','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruSora = Object.freeze({
+    async initialize(read,write) {
+      if (readRecord) return;
+      readRecord=read;
+      writeRecord=write;
+      try {
+        if (typeof BroadcastChannel==='function') {
+          channel=new BroadcastChannel(lockName);
+          channel.onmessage=reload;
+        }
+      } catch { /* The storage lock and focus refresh still work. */ }
+      window.addEventListener('pageshow',reload);
+      window.addEventListener('focus',reload);
+      await reload();
+    },
     // This binary channel is available to the reader only, never to a module VM.
     async readerImage(url,signal) {
       return request(current(),url,signal,'GET',undefined,false,null,null,true);
@@ -630,7 +682,7 @@
       // Explicit disable, removal or replacement of an individual addon.
       // Global runtime teardown also runs on startup and must not erase consent.
       if (id && !searchOnly) {
-        try { revokeDirect(id); } catch { /* No accessible pairing to update. */ }
+        return withRecord(()=>revokeDirect(id)).catch(()=>{});
       }
     },
     status() {
@@ -650,44 +702,45 @@
             let origin;
             try {origin=endpoint(cmd.origin);} catch {failure('endpoint');}
             let key=cmd.key;
-            if (!key && localStorage.getItem(storage)) {
-              const saved=current();
-              if (saved.origin===origin) key=saved.key;
-            }
+            const previous=await withRecord(()=>stored);
+            if (!key && previous?.origin===origin) key=previous.key;
             if (!/^[a-f0-9]{64}$/.test(key)) failure('pairing');
             const hosts=await documentRequest({origin,key},null);
             const missing=!cmd.key?[...missingHosts].filter(h=>!hosts.includes(h)):[];
             cancel();
             for (const host of missing) missingHosts.add(host);
             const conf={origin,key,hosts};
-            let previous;
-            try { previous=current(); } catch { /* New pairing. */ }
-            const same=previous?.origin===origin && previous.key===key;
-            saveGrants(conf,same?grants(previous).filter(g=>hosts.includes(g.host)):[]);
-            value=connectionInfo(conf,missing);
+            await withRecord(async()=>{
+              if (previous?.origin!==stored?.origin || previous?.key!==stored?.key) failure('cancel');
+              const same=stored?.origin===origin && stored.key===key;
+              await saveGrants(conf,same?grants(stored).filter(g=>hosts.includes(g.host)):[]);
+              value=connectionInfo(stored,missing);
+            });
             break;
           }
-          case 'disconnect': cancel();localStorage.removeItem(storage);break;
-          case 'get': value=(await documentRequest(current(),cmd.url)).body;break;
+          case 'disconnect': cancel();await withRecord(()=>commit(null));break;
+          case 'get': value=(await documentRequest(await withRecord(current),cmd.url)).body;break;
           case 'allowDirect': {
-            const {id,host}=cmd, offer=offers.get(id), conf=current();
-            if (!id || !host || offer?.host!==host || !conf.hosts.includes(host) ||
-                offer.conf.origin!==conf.origin || offer.conf.key!==conf.key) failure('cancel');
-            offers.delete(id);
-            if (cmd.remember===true) {
-              const next=grants(conf).filter(g=>g.id!==id || g.host!==host);
-              next.push({id,host,code:offer.code});
-              saveGrants(conf,next);
-            } else {
-              if (!approvals.has(id)) approvals.set(id,new Map());
-              approvals.get(id).set(host,offer.code);
-            }
+            await withRecord(async()=>{
+              const {id,host}=cmd, offer=offers.get(id), conf=current();
+              if (!id || !host || offer?.host!==host || !conf.hosts.includes(host) ||
+                  offer.conf.origin!==conf.origin || offer.conf.key!==conf.key) failure('cancel');
+              offers.delete(id);
+              if (cmd.remember===true) {
+                const next=grants(conf).filter(g=>g.id!==id || g.host!==host);
+                next.push({id,host,code:offer.code});
+                await saveGrants(conf,next);
+              } else {
+                if (!approvals.has(id)) approvals.set(id,new Map());
+                approvals.get(id).set(host,offer.code);
+              }
+            });
             value=true;
             break;
           }
           case 'revokeDirect':
             if (!cmd.host) failure('cancel');
-            revokeDirect(cmd.id,cmd.host);
+            await withRecord(()=>revokeDirect(cmd.id,cmd.host));
             value=true;
             break;
           case 'run': return JSON.stringify(await run(cmd));
@@ -700,25 +753,5 @@
         return JSON.stringify({error,host:error==='host'?e.host:undefined,directHost:error==='upstream403'?e.directHost:undefined});
       }
     },
-  });
-  window.addEventListener('storage',event=>{
-    if (event.key!==storage && event.key!==null) return;
-    try {
-      const before=JSON.parse(event.oldValue), after=JSON.parse(event.newValue);
-      if (before && after && before.origin===after.origin && before.key===after.key &&
-          JSON.stringify(before.hosts)===JSON.stringify(after.hosts)) {
-        // Other tabs consult local storage at each denial. Invalidate revoked
-        // offers without interrupting unrelated searches or playback.
-        const saved=grants(after);
-        for (const {id,host} of grants(before)) {
-          if (!saved.some(g=>g.id===id && g.host===host)) {
-            approvals.get(id)?.delete(host);
-            if (offers.get(id)?.host===host) offers.delete(id);
-          }
-        }
-        return;
-      }
-    } catch { /* Changed or cleared pairing. */ }
-    cancel();
   });
 })();

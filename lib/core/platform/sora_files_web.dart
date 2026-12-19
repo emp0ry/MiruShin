@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -50,8 +49,7 @@ Future<web.IDBDatabase> _open() async {
   // Only release unchanged legacy copies after the upgrade committed.
   for (final entry in copied.entries) {
     try {
-      final raw = web.window.localStorage.getItem('flutter.${entry.key}');
-      if (raw != null && jsonDecode(raw) == entry.value) {
+      if (prefs.getString(entry.key) == entry.value) {
         await prefs.remove(entry.key);
       }
     } on Object {

@@ -4,7 +4,6 @@ import 'dart:js_interop';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:web/web.dart' as web;
 
 import '../../app/localization/app_localizations.dart';
 import '../../core/platform/url_opener.dart';
@@ -39,9 +38,9 @@ final _issue = ValueNotifier<_Issue?>(null);
 
 // Only read the two portable fields for an explicit encrypted transfer.
 // Keep the subscription, VAPID key, viewer and schedule out of MiruShin ID.
-Map<String, dynamic>? readWebPushPairing() {
-  final raw = web.window.localStorage.getItem('mirushin.airing.connection.v1');
-  if (raw == null) return null;
+Future<Map<String, dynamic>?> readWebPushPairing() async {
+  final raw = await _request('export', '');
+  if (raw.isEmpty) return null;
   final conf = jsonDecode(raw) as Map<String, dynamic>;
   final address = _address().toDart;
   if (address.isEmpty || address != conf['origin']) {
@@ -368,7 +367,9 @@ class _ListenerState extends ConsumerState<_Listener> {
     super.initState();
     _access.addListener(_changed);
     _lifecycle = AppLifecycleListener(onResume: _resume);
-    ref.read(settingsProvider.notifier).ready.then((_) {
+    ref.read(settingsProvider.notifier).ready.then((_) async {
+      if (!mounted) return;
+      await _resume();
       if (mounted) setState(() => _ready = true);
     });
   }
@@ -379,8 +380,10 @@ class _ListenerState extends ConsumerState<_Listener> {
     setState(() => _last = null);
   }
 
-  void _resume() {
+  Future<void> _resume() async {
     if (_access.value == 'busy') return;
+    await _request('refresh', '');
+    if (!mounted || _access.value == 'busy') return;
     _access.value = _status().toDart;
     if (_issue.value != null || _access.value == 'on') _changed();
   }

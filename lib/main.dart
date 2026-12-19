@@ -19,15 +19,20 @@ import 'bootstrap/mirushin_media_kit_bootstrap.dart';
 import 'core/cache/artwork_cache_manager.dart';
 import 'core/constants/app_constants.dart';
 import 'core/content/distribution_profile.dart';
+import 'core/persistence/indexed_preferences_stub.dart'
+    if (dart.library.js_interop) 'core/persistence/indexed_preferences_web.dart';
 import 'core/persistence/shared_preferences_recovery.dart';
 import 'core/platform/single_instance_guard.dart';
 import 'core/platform/tv_platform.dart';
 import 'core/utils/settings_preferences.dart';
+import 'features/mirushin_id/data/sora_pairing_stub.dart'
+    if (dart.library.js_interop) 'features/mirushin_id/data/sora_pairing_web.dart';
 import 'features/settings/application/content_safety_preferences.dart';
 import 'features/settings/application/settings_state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  configurePreferences();
   DistributionProfile.releaseConfiguration.validateTarget(
     web: kIsWeb,
     platform: defaultTargetPlatform.name,
@@ -55,7 +60,9 @@ Future<void> main() async {
   }
   await AppConstants.init();
   await TvPlatform.ensureInitialized();
+  final soraReady = initializeSoraPairing();
   final SharedPreferences prefs = await MiruShinPreferences.initialize();
+  await soraReady;
   final String initialRoute = await _loadInitialRoute(prefs);
   final defaultFlutterError = FlutterError.onError;
   FlutterError.onError = (FlutterErrorDetails details) {

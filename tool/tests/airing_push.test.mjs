@@ -144,6 +144,14 @@ async function browserClient({url=edge,platform='Win32',userAgent='Edg',standalo
       serviceWorker:{register:async()=>reg,getRegistration:async()=>reg},
     },
     airingStore:async update=>state.local=update(state.local),
+    airingConnection:async update=>{
+      if (update) {
+        state.beforeCommit?.();
+        if (state.rejectWrite) throw new Error('QuotaExceededError');
+        state.connection=structuredClone(update(state.connection));
+      }
+      return structuredClone(state.connection);
+    },
     fetch:async(url,init)=>{
       if (!state.online) throw new Error('offline');
       const request=new Request(url,{...init, headers:{
@@ -235,10 +243,10 @@ test('pairing distinguishes browser storage, previous subscription and network f
   assert.equal(client.address(),'');
   assert.equal(client.viewer(),'42');
   browser.reg.pushManager.getSubscription=async()=>null;
-  browser.storage.set=()=>{throw new Error('QuotaExceededError');};
+  browser.rejectWrite=true;
   assert.equal(await connect(client),'storage');
   assert.equal(client.address(),'');
-  assert.equal(client.viewer(),'');
+  assert.equal(client.viewer(),'42');
 });
 
 test('personal Worker isolates devices, rejects replay and forgets only the disconnected device',async()=>{
@@ -311,7 +319,7 @@ test('MiruShin ID restores only a verified pairing and never copies device opt-i
   assert.equal(b.subscribed,false);
   assert.equal(b.sent.length,1);
   assert.equal(b.sent[0].request.url,worker+'/v1/pair');
-  const record=tab=>JSON.parse(tab.storage.get('mirushin.airing.connection.v1'));
+  const record=tab=>tab.connection;
   assert.notEqual(record(a).device,record(b).device);
   assert.notEqual(record(a).publicKey,record(b).publicKey);
   const before=record(a);
@@ -330,6 +338,60 @@ test('MiruShin ID restores only a verified pairing and never copies device opt-i
   assert.equal(first.status(),'off');
   assert.equal(a.unsubscribed,true);
   assert.equal(first.viewer(),'');
+});
+
+test('full localStorage does not block pairing, alerts, ID export or disconnect across tabs',async()=>{
+  const browser=await browserClient();
+  browser.storage.set('flutter.metadata.cache.demo','untouched');
+  browser.storage.set=()=>{throw new Error('QuotaExceededError');};
+  const first=browser.load();
+  assert.equal(await connect(first),'off');
+  assert.equal(await first.call('enable','42'),'on');
+  const second=browser.load();
+  assert.equal(await second.call('refresh'),'on');
+  assert.equal(second.viewer(),'42');
+  assert.deepEqual(JSON.parse(await second.call('export')),{origin:worker,key:pairingKey});
+  assert.equal(await second.call('sync','42',JSON.stringify({items:[],lang:'ru'})),'on');
+  assert.equal(await first.call('disable','42'),'off');
+  assert.equal(await second.call('refresh'),'off');
+  assert.equal(await second.call('disconnect'),'unpaired');
+  assert.equal(await first.call('export'),'');
+  assert.equal(first.viewer(),'');
+  assert.equal(browser.storage.get('flutter.metadata.cache.demo'),'untouched');
+  assert.equal(browser.connection,null);
+});
+
+test('legacy pairing migrates only after the transaction commits and preserves device opt-in',async()=>{
+  const browser=await browserClient();
+  const client=browser.load();
+  await connect(client);
+  await client.call('enable','42');
+  const {viewer,...old}=browser.connection;
+  browser.connection=null;
+  browser.storage.set('mirushin.airing.connection.v1',JSON.stringify(old));
+  browser.storage.set('mirushin.airing.viewer.v1',viewer);
+  browser.rejectWrite=true;
+  const next=browser.load();
+  assert.equal(await next.call('refresh'),'failed');
+  assert.equal(browser.storage.size,2);
+  browser.rejectWrite=false;
+  assert.equal(await next.call('refresh'),'on');
+  assert.deepEqual(browser.connection,{...old,viewer});
+  assert.equal(browser.storage.size,0);
+  assert.equal(browser.unsubscribed,false);
+  assert.equal(await next.call('disconnect'),'unpaired');
+  assert.equal(await browser.load().call('refresh'),'unpaired');
+});
+
+test('a cancelled ID restore cannot commit after IndexedDB opens',async()=>{
+  const browser=await browserClient();
+  let active=true;
+  browser.beforeCommit=()=>{active=false;};
+  const client=browser.load();
+  const payload=JSON.stringify({address:worker,key:pairingKey});
+  assert.equal(await client.call('restore','',payload,()=>active),'failed');
+  assert.equal(client.address(),'');
+  assert.equal(await client.call('export'),'');
 });
 
 test('legacy viewer is cleared locally without contacting a default server',async()=>{
@@ -354,6 +416,7 @@ async function checkSubscription(options) {
   assert.equal(await client.call('prepare'),'off');
   assert.equal(await client.call('enable','42'),'on');
   const reopened=load();
+  await reopened.call('refresh');
   assert.equal(reopened.status(),'on');
   const at=next();
   const payload=JSON.stringify({lang:'ru',items:[{...episode,poster,at}]});

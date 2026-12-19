@@ -12,16 +12,32 @@ const env={PAIRING_KEY:key,ALLOWED_HOSTS:'raw.githubusercontent.com'};
 const target='https://raw.githubusercontent.com/emp0ry/MiruShin/main/sora-web-worker/example/demo.json';
 
 function browser(network,Worker,navigator) {
-  const store=new Map();
+  let record=null, tail=Promise.resolve();
+  const locks={request(_,run){
+    const pending=tail.then(run);
+    tail=pending.catch(()=>{});
+    return pending;
+  }};
+  const channels=new Set();
+  class BroadcastChannel {
+    constructor(){channels.add(this);}
+    postMessage(msg){
+      assert.equal(msg,'changed');
+      for (const other of channels) if(other!==this) other.onmessage();
+    }
+  }
   function load() {
     const window={addEventListener(){}};
     runInNewContext(client,{
-      window,Worker,navigator,document:{baseURI:"https://mirushin.emp0ry.com/app/"},localStorage:{
-        getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k),
-      },URL,Date,btoa,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
+      window,Worker,navigator:{...navigator,locks},BroadcastChannel,document:{baseURI:"https://mirushin.emp0ry.com/app/"},
+      localStorage:{setItem(){throw new Error('QuotaExceededError');}},URL,Date,btoa,crypto,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout,fetch:network,
+    });
+    const ready=window.miruSora.initialize(async()=>record,async raw=>{
+      if(load.rejectWrite) throw new Error('storage');
+      record=raw;
     });
     const call=async (op,cmd={})=>JSON.parse(await window.miruSora.call(op,JSON.stringify(cmd)));
-    return {call,readerImage:window.miruSora.readerImage,cancel:window.miruSora.cancel,status:()=>window.miruSora.status()};
+    return {ready,settled:()=>tail,call,readerImage:window.miruSora.readerImage,cancel:window.miruSora.cancel,status:()=>window.miruSora.status()};
   }
   return load;
 }
@@ -51,13 +67,21 @@ test('client pairs with its own Worker, survives reload, and fails closed',async
   assert.equal(status(),'{}');
   const paired=await call('connect',{origin,key});
   assert.deepEqual(paired.value,{origin,hosts:['raw.githubusercontent.com']});
-  assert.deepEqual(JSON.parse(load().status()),paired.value);
+  const reopened=load();
+  await reopened.ready;
+  assert.deepEqual(JSON.parse(reopened.status()),paired.value);
+  load.rejectWrite=true;
+  assert.equal((await call('connect',{origin,key})).error,'storage');
+  assert.deepEqual(JSON.parse(status()),paired.value);
+  load.rejectWrite=false;
   assert.equal((await load().call('get',{url:target})).value,'ok');
   assert.equal((await call('get',{url:'https://unlisted.example.org'})).error,'host');
-  assert.equal(requests.length,4);
+  assert.equal(requests.length,5);
   assert.equal(upstream.mock.callCount(),1);
   await call('disconnect');
-  assert.equal(load().status(),'{}');
+  const cleared=load();
+  await cleared.ready;
+  assert.equal(cleared.status(),'{}');
   assert.equal((await call('get',{url:target})).error,'offline');
 });
 test('unsigned success response never establishes a connection',async()=>{
@@ -318,6 +342,8 @@ async function playbackTabs(t) {
   const page=await pool(direct,settings);
   const grant={id:'one',host,remember:true};
   async function attempt(client,{url=target,...cmd}={}) {
+    await client.ready;
+    await client.settled();
     const result=client.call('run',{id:'one',script:'v1',action:'streams',...cmd});
     const vm=[...page.running][0];
     await vm.onmessage({data:{type:'get',url,method:'GET'}});
@@ -343,6 +369,7 @@ test('always applies in existing and new tabs only to the agreed module and host
   const {page,tab,host,grant,attempt,direct}=await playbackTabs(t);
   assert.equal((await attempt(page)).directHost,host);
   assert.equal((await page.call('allowDirect',grant)).value,true);
+  await tab.settled();
   assert.deepEqual(JSON.parse(tab.status()).direct,[{id:'one',host}]);
   page.cancel('',false);
   assert.equal((await attempt(tab)).value,'ok');

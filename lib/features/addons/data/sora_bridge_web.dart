@@ -54,7 +54,8 @@ Future<dynamic> soraRequest(
       'This POST request is not allowed by your Worker. Check POST_RULES.',
     'update' => 'Update your Sora Worker to use POST requests.',
     'clock' => 'Check the clock on your device.',
-    'storage' => 'Could not save Legacy addon settings.',
+    'storage' =>
+      'Browser storage is full or unavailable. Allow site data or free up space and retry.',
     'offline' => 'Connect your Worker in Addons → Sora Web first.',
     'cancel' => 'Sora request cancelled.',
     'limit' => 'The Sora request or response is too large.',

@@ -4,7 +4,7 @@ Widget webAiringListener() => const SizedBox.shrink();
 Widget webAiringSetting(bool enabled) => const SizedBox.shrink();
 Widget webPushWorkerSetting() => const SizedBox.shrink();
 
-Map<String, dynamic>? readWebPushPairing() => null;
+Future<Map<String, dynamic>?> readWebPushPairing() async => null;
 
 Future<void> restoreWebPushPairing(
   String origin,

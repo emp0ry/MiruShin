@@ -5,6 +5,8 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../platform/private_qa.dart';
+import 'platform_credentials_stub.dart'
+    if (dart.library.js_interop) 'platform_credentials_web.dart';
 
 class AppSecureStorage {
   const AppSecureStorage({
@@ -148,7 +150,7 @@ class AppSecureStorage {
         return _storage.read(key: PrivateQa.key(key), mOptions: options);
       });
     }
-    return _storage.read(key: PrivateQa.key(key));
+    return readCredential(_storage, PrivateQa.key(key));
   }
 
   Future<void> writeMirushinIdSession(String project, String? session) {
@@ -162,7 +164,7 @@ class AppSecureStorage {
         );
       });
     }
-    return _storage.write(key: PrivateQa.key(key), value: session);
+    return writeCredential(_storage, PrivateQa.key(key), session);
   }
 
   Future<String?> readTmdbReadAccessToken() {
@@ -357,7 +359,7 @@ class AppSecureStorage {
 
   Future<String?> _readPlatformValue(String key) async {
     try {
-      final value = await _storage.read(key: PrivateQa.key(key));
+      final value = await readCredential(_storage, PrivateQa.key(key));
       if (value != null && value.isNotEmpty) return value;
     } on PlatformException catch (error) {
       if (!_isMissingKeychainEntitlement(error)) rethrow;
@@ -370,7 +372,7 @@ class AppSecureStorage {
 
   Future<void> _writePlatformValue(String key, String value) async {
     try {
-      await _storage.write(key: PrivateQa.key(key), value: value);
+      await writeCredential(_storage, PrivateQa.key(key), value);
     } on PlatformException catch (error) {
       if (!_isMissingKeychainEntitlement(error)) rethrow;
       // GitHub's ad-hoc-signed app can use the login Keychain. Scope entries
@@ -432,7 +434,11 @@ class AppSecureStorage {
     final SharedPreferences preferences = await SharedPreferences.getInstance();
     await preferences.remove('$_fallbackPrefix$key');
     try {
-      await _storage.delete(key: PrivateQa.key(key));
+      if (kIsWeb) {
+        await writeCredential(_storage, PrivateQa.key(key), null);
+      } else {
+        await _storage.delete(key: PrivateQa.key(key));
+      }
     } catch (_) {
       // The local fallback was already removed.
     }
