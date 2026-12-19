@@ -5,7 +5,10 @@ import 'dart:js_interop';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/localization/app_localizations.dart';
+import '../../core/platform/url_opener.dart';
 import '../../core/widgets/compact_switch.dart';
+import '../../core/widgets/worker_pairing_form.dart';
 import '../profile/application/anilist_user_settings_provider.dart';
 import '../settings/application/settings_state.dart';
 import '../settings/presentation/widgets/settings_widgets.dart';
@@ -15,13 +18,17 @@ import 'airing_notification_scope.dart';
 
 @JS('miruAiring.status')
 external JSString _status();
+@JS('miruAiring.address')
+external JSString _address();
 @JS('miruAiring.viewer')
 external JSString _viewer();
 @JS('miruAiring.call')
 external JSPromise<JSString> _call(JSString op, JSString viewer, JSString json);
 
+enum _Issue { enable, disable, sync }
+
 final _access = ValueNotifier<String>(_status().toDart);
-final _issue = ValueNotifier<bool>(false);
+final _issue = ValueNotifier<_Issue?>(null);
 
 Future<String> _request(
   String action,
@@ -38,14 +45,180 @@ Future<String> _request(
 Future<void> _toggle(String viewer, bool enabled) async {
   if (_access.value == 'busy') return;
   _access.value = 'busy';
-  _issue.value = false;
+  _issue.value = null;
   final result = await _request(enabled ? 'enable' : 'disable', viewer);
-  _issue.value = result == 'failed';
+  if (result == 'failed') {
+    _issue.value = enabled ? _Issue.enable : _Issue.disable;
+  }
   _access.value = _status().toDart;
 }
 
 Widget webAiringListener() => const _Listener();
 Widget webAiringSetting(bool enabled) => _Setting(enabled);
+
+Widget webPushWorkerSetting() => ValueListenableBuilder(
+  valueListenable: _access,
+  builder: (context, access, _) {
+    final address = _address().toDart;
+    return SettingsRow(
+      title: 'Web Push',
+      subtitle: address.isEmpty
+          ? 'Connect a personal Cloudflare Worker for episode alerts.'
+          : address,
+      trailing: _setupButton(context, access),
+    );
+  },
+);
+
+Widget _setupButton(BuildContext context, String access) => OutlinedButton.icon(
+  icon: const Icon(Icons.notifications_outlined),
+  onPressed: access == 'busy'
+      ? null
+      : () => showDialog<void>(
+          context: context,
+          builder: (_) => const _PushSetup(),
+        ),
+  label: const Text('Web Push'),
+);
+
+class _PushSetup extends StatefulWidget {
+  const _PushSetup();
+  @override
+  State<_PushSetup> createState() => _PushSetupState();
+}
+
+class _PushSetupState extends State<_PushSetup> {
+  bool busy = false;
+  bool hasError = false;
+  String? message;
+
+  void notify(String? text, {bool error = false}) {
+    if (!mounted) return;
+    setState(() {
+      message = text;
+      hasError = error;
+    });
+  }
+
+  Future<bool> save(
+    String address,
+    String key, {
+    bool disconnect = false,
+  }) async {
+    if (_access.value == 'busy') return false;
+    _access.value = 'busy';
+    setState(() {
+      busy = true;
+      message = null;
+    });
+    final result = await _request(
+      disconnect ? 'disconnect' : 'connect',
+      '',
+      jsonEncode({'address': address, 'key': key}),
+    );
+    _access.value = _status().toDart;
+    final failure = switch (result) {
+      'address' => 'Enter your HTTPS workers.dev address without a path.',
+      'key' => 'Check the pairing key and the Worker secret.',
+      'failed' =>
+        disconnect
+            ? 'Could not turn off alerts on this device. Check your browser notification settings.'
+            : 'Could not reach your Worker. Check the address and deployment.',
+      _ => null,
+    };
+    if (failure == null) {
+      _issue.value = null;
+      if (_access.value == 'off') unawaited(_request('prepare', ''));
+    }
+    if (mounted) {
+      busy = false;
+      notify(
+        failure ??
+            (disconnect
+                ? 'Worker disconnected.'
+                : result == 'off'
+                ? 'Worker verified. Turn on episode alerts in your AniList profile settings.'
+                : 'Worker verified.'),
+        error: failure != null,
+      );
+    }
+    return failure == null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final address = _address().toDart;
+    final guide = switch (Localizations.localeOf(context).languageCode) {
+      'ru' => 'README.ru.md',
+      'ja' => 'README.ja.md',
+      _ => 'README.md',
+    };
+    return AlertDialog(
+      scrollable: true,
+      title: Row(
+        children: [
+          const Expanded(child: Text('Web Push')),
+          IconButton(
+            tooltip: context.t('Close'),
+            onPressed: busy ? null : () => Navigator.pop(context),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 460,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              context.t(
+                'Your Worker receives the browser push address and reminder times. Titles and posters stay on this device.',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              context.t(
+                'Use only a Worker you control. The key stays in this browser and is excluded from backups.',
+              ),
+            ),
+            const SizedBox(height: 16),
+            WorkerPairingForm(
+              kind: WorkerKind.push,
+              address: address.isEmpty ? null : address,
+              connected: address.isNotEmpty,
+              busy: busy,
+              onConnect: save,
+              onDisconnect: () => save('', '', disconnect: true),
+              onNotice: notify,
+              guide: TextButton.icon(
+                icon: const Icon(Icons.menu_book_outlined),
+                label: Text(context.t('Setup guide')),
+                onPressed: () => openExternalUrl(
+                  'https://github.com/emp0ry/MiruShin/blob/main/airing-push/$guide',
+                ),
+              ),
+            ),
+            if (message != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    context.t(message!),
+                    style: TextStyle(
+                      color: hasError ? colors.error : colors.primary,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _Setting extends ConsumerStatefulWidget {
   const _Setting(this.enabled);
@@ -77,30 +250,43 @@ class _SettingState extends ConsumerState<_Setting> {
           final canToggle =
               viewer != null &&
               (access == 'on' || (widget.enabled && access == 'off'));
-          return SettingsRow(
-            title: 'Episode alerts on this device',
-            subtitle: switch (access) {
-              'install' =>
-                'Add MiruShin to your Home Screen, then open it there to enable notifications.',
-              'unavailable' => 'This browser does not support web push.',
-              'denied' =>
-                'Allow notifications in your browser or device settings, then reopen MiruShin.',
-              'busy' => 'Updating notification settings…',
-              _ when issue =>
-                'Could not update reminders. Check your connection and try again.',
-              _ when !widget.enabled =>
-                'Turn on Airing Anime Notifications first.',
-              'on' =>
-                'Open MiruShin regularly to refresh upcoming episodes. Alerts can appear on your lock screen.',
-              _ =>
-                'Share a browser push address and reminder times with MiruShin. Titles stay on this device.',
-            },
-            trailing: CompactSwitch(
-              value: access == 'on',
-              onChanged: canToggle
-                  ? (value) => _toggle(viewer.toString(), value)
-                  : null,
-            ),
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SettingsRow(
+                title: 'Episode alerts on this device',
+                subtitle: switch (access) {
+                  'install' =>
+                    'Add MiruShin to your Home Screen, then open it there to enable notifications.',
+                  'unavailable' => 'This browser does not support web push.',
+                  'denied' =>
+                    'Allow notifications in your browser or device settings, then reopen MiruShin.',
+                  'unpaired' =>
+                    'Connect a personal Cloudflare Worker for episode alerts.',
+                  'busy' => 'Updating notification settings…',
+                  _ when issue == _Issue.enable =>
+                    'Could not register this device for episode alerts. Try enabling alerts again.',
+                  _ when issue == _Issue.disable =>
+                    'Could not turn off alerts on this device. Check your browser notification settings.',
+                  _ when issue == _Issue.sync =>
+                    'Could not update the episode schedule. MiruShin will retry automatically.',
+                  _ when !widget.enabled =>
+                    'Turn on Airing Anime Notifications first.',
+                  'on' =>
+                    'Open MiruShin regularly to refresh upcoming episodes. Alerts can appear on your lock screen.',
+                  _ =>
+                    'Your Worker receives the browser push address and reminder times. Titles and posters stay on this device.',
+                },
+                trailing: CompactSwitch(
+                  value: access == 'on',
+                  onChanged: canToggle
+                      ? (value) => _toggle(viewer.toString(), value)
+                      : null,
+                ),
+              ),
+              if (access != 'install' && access != 'unavailable')
+                _setupButton(context, access),
+            ],
           );
         },
       ),
@@ -141,7 +327,7 @@ class _ListenerState extends ConsumerState<_Listener> {
   void _resume() {
     if (_access.value == 'busy') return;
     _access.value = _status().toDart;
-    if (_issue.value || _access.value == 'on') _changed();
+    if (_issue.value != null || _access.value == 'on') _changed();
   }
 
   @override
@@ -203,6 +389,7 @@ class _ListenerState extends ConsumerState<_Listener> {
       items[media.anilistId] = {
         'media': media.anilistId,
         'title': media.title,
+        'poster': ?airingPosterUrl(entry.mediaItem),
         'episode': entry.nextEpisode!,
         'at': ((time + 59999) ~/ 60000) * 60000,
       };
@@ -218,11 +405,12 @@ class _ListenerState extends ConsumerState<_Listener> {
     _pending = Timer(const Duration(milliseconds: 400), () async {
       final result = await _request('sync', viewer, data);
       if (!mounted || data != _last) return;
-      _issue.value = result == 'failed';
-      if (_issue.value) _last = null;
+      final failed = result == 'failed';
+      _issue.value = failed ? _Issue.sync : null;
+      if (failed) _last = null;
       _refresh?.cancel();
       _refresh = Timer(
-        _issue.value ? const Duration(minutes: 5) : const Duration(hours: 2),
+        failed ? const Duration(minutes: 5) : const Duration(hours: 2),
         () {
           if (mounted && _access.value == 'on') {
             ref.invalidate(anilistAnimeListProvider);

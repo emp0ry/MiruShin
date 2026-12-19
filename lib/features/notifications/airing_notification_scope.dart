@@ -1,5 +1,6 @@
 import '../../core/content/content_safety_policy.dart';
 import '../../shared/models/anilist_models.dart';
+import '../../shared/models/media_item.dart';
 
 enum AiringNotificationScope {
   all('all', 'All'),
@@ -32,15 +33,24 @@ enum AiringNotificationScope {
   }
 }
 
-/// Notifications may outlive the account, session and age signal. Keep
-/// opt-in metadata off the lock screen on every platform.
+// Notifications may outlive the account, session and age signal. Keep
+// opt-in metadata and artwork off the lock screen.
+const _airingPolicy = ContentSafetyPolicy(showMature: false);
+
+String? airingPosterUrl(MediaItem media) {
+  if (media.posterUrl.isEmpty ||
+      _airingPolicy.artworkFor(media) != ArtworkVisibility.normal) {
+    return null;
+  }
+  return media.posterUrl;
+}
+
 List<AniListAnimeListEntry> upcomingAirings(
   List<AniListAnimeListFolder> folders,
   DateTime now,
   AiringNotificationScope scope,
 ) {
   final cutoff = now.add(const Duration(minutes: 1));
-  const policy = ContentSafetyPolicy(showMature: false);
   return folders
       .expand((folder) => folder.entries)
       .where(
@@ -48,7 +58,7 @@ List<AniListAnimeListEntry> upcomingAirings(
             entry.nextEpisode != null &&
             (entry.airingAt?.isAfter(cutoff) ?? false) &&
             scope.includesStatus(entry.status) &&
-            policy.allowsRecommendation(entry.mediaItem),
+            _airingPolicy.allowsRecommendation(entry.mediaItem),
       )
       .toList()
     ..sort((a, b) => a.airingAt!.compareTo(b.airingAt!));

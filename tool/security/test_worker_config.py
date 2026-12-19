@@ -27,9 +27,14 @@ class WorkerConfigTest(unittest.TestCase):
         self.assertIn("--config wrangler.local.jsonc",
                       json.loads((root / "package.json").read_text())["scripts"]["deploy"])
 
-    def test_airing_push_uses_example_namespace(self):
+    def test_airing_push_is_a_personal_worker(self):
         template = json.loads((ROOT / "airing-push/wrangler.jsonc").read_text())
-        self.assertEqual(template["name"], "mirushin-airing-push-example")
+        self.assertEqual(template["name"], "mirushin-web-push")
         self.assertNotIn("account_id", template)
         self.assertNotIn("vars", template)
-        self.assertEqual(template["ratelimits"][0]["namespace_id"], "1")
+        self.assertEqual(template["ratelimits"][0]["namespace_id"], "18402")
+        root = ROOT / "airing-push"
+        self.assertEqual((root / ".dev.vars.example").read_text().strip(), "PAIRING_KEY=")
+        package = json.loads((root / "package.json").read_text())
+        self.assertEqual(list(package["cloudflare"]["bindings"]), ["PAIRING_KEY"])
+        self.assertEqual(template["migrations"][0]["new_sqlite_classes"], ["AiringSchedule"])

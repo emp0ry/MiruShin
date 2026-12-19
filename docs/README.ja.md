@@ -6,6 +6,7 @@
 
 - [アプリの概要とインストール](../README.ja.md)
 - [Sora Web と個人用 Cloudflare Worker](../sora-web-worker/README.ja.md)
+- [Web Push と個人用 Cloudflare Worker](../airing-push/README.ja.md)
 - [MiruShin の Watch with Friends リレー](../watch-party-relay/README.ja.md)
 - [macOS プレーヤーのフルスクリーン表示](macos-fullscreen.ja.md)
 - [ローカル優先のトラッカー同期](tracking-sync.ja.md)

@@ -48,6 +48,7 @@ import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/data/russian_catalog_cache.dart';
 import '../../metadata/data/tmdb_metadata_provider.dart';
 import '../../mirushin_id/presentation/mirushin_id_section.dart';
+import '../../notifications/web_airing.dart';
 import '../../player/application/player_settings.dart';
 import '../../player/data/discord_rpc_service.dart';
 import '../../player/domain/player_models.dart';
@@ -542,7 +543,7 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
             ),
             fullWidthTrailing: true,
             trailing: WorkerPairingForm(
-              sora: false,
+              kind: WorkerKind.party,
               address: loaded?.relayUrl,
               connected: loaded?.paired == true,
               busy: _testing,
@@ -1231,6 +1232,7 @@ class _ApiConnectionsSection extends ConsumerWidget {
               label: const Text('Sora Web'),
             ),
           ),
+          webPushWorkerSetting(),
         ],
         if (showAniList) ...<Widget>[
           if (kIsWeb) const SizedBox(height: AppSpacing.xxl),

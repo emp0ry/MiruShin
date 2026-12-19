@@ -1,11 +1,11 @@
-// One expiring queue per browser endpoint. The push contains no payload.
+// One expiring queue per paired browser. The push contains no payload.
 // Titles, episode numbers, account details and notification text stay in IndexedDB.
 const origin = 'https://mirushin.emp0ry.com';
 const minute = 60000;
 const ttl = 6 * 60 * 60;
 const headers = {
   'Access-Control-Allow-Origin': origin,
-  'Access-Control-Allow-Headers': 'content-type',
+  'Access-Control-Allow-Headers': 'content-type, x-push-signature',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Access-Control-Max-Age': '3600',
   'Cache-Control': 'no-store',
@@ -18,7 +18,7 @@ function validEndpoint(endpoint) {
   return /^https:\/\/(?:[a-z0-9-]+\.)*push\.apple\.com\/[A-Za-z0-9_-]{24,}={0,2}$/.test(endpoint) ||
     /^https:\/\/fcm\.googleapis\.com\/(?:wp|fcm\/send)\/[A-Za-z0-9_:-]{24,}={0,2}$/.test(endpoint) ||
     /^https:\/\/updates\.push\.services\.mozilla\.com\/wpush\/v[12]\/[A-Za-z0-9_-]{24,}={0,2}$/.test(endpoint) ||
-    /^https:\/\/[a-z0-9-]+\.notify\.windows\.com\/\?token=[a-zA-Z0-9_%+=.-]{24,}$/.test(endpoint);
+    /^https:\/\/[a-z0-9-]+\.notify\.windows\.com\/(?:w\/)?\?token=[a-zA-Z0-9_%+=.-]{24,}$/.test(endpoint);
 }
 
 export function validSchedule(data, now) {
@@ -29,26 +29,47 @@ export function validSchedule(data, now) {
       at > now && at <= now + 31 * 24 * 60 * minute && (!i || times[i - 1] < at));
 }
 
+const hex = bytes => Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,'0')).join('');
+const isId = value => typeof value==='string' && /^[0-9a-f]{32}$/.test(value);
+
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== '/v1/schedule' || request.headers.get('Origin') !== origin)
-      return response(403);
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (!['/v1/pair','/v1/schedule','/v1/cancel','/v1/disconnect'].includes(path) ||
+        url.search || request.headers.get('Origin') !== origin) return response(403);
     if (request.method === 'OPTIONS') return response(204);
     if (request.method !== 'POST' || request.headers.get('Content-Type') !== 'application/json')
       return response(400);
-    if (!env.VAPID_KEY) return response(503);
+    if (!/^[0-9a-f]{64}$/.test(env.PAIRING_KEY)) return response(503);
     const size = Number(request.headers.get('Content-Length'));
     if (!size || size > 4096) return response(413);
     if (!(await env.LIMIT.limit({key:request.headers.get('CF-Connecting-IP') || 'unknown'})).success)
       return response(429);
-    const body = await request.json().catch(() => null);
-    if (!validSchedule(body, Date.now())) return response(400);
-    // Possession of the opaque endpoint is necessary to replace or cancel a queue.
-    const id = env.SCHEDULE.idFromName(body.endpoint);
-    const result = await env.SCHEDULE.get(id).fetch('https://internal/replace', {
-      method:'POST', body:JSON.stringify(body),
+    const signature = request.headers.get('X-Push-Signature');
+    if (!/^[0-9a-f]{64}$/.test(signature)) return response(401);
+    const key = await crypto.subtle.importKey('raw',utf8(env.PAIRING_KEY),
+      {name:'HMAC',hash:'SHA-256'},false,['verify','sign']);
+    const raw = await request.text();
+    const mac = Uint8Array.from(signature.match(/../g),b=>parseInt(b,16));
+    if (!await crypto.subtle.verify('HMAC',key,mac,utf8('POST\n'+request.url+'\n'+raw)))
+      return response(401);
+    let body;
+    try { body = JSON.parse(raw); } catch { return response(400); }
+    if (!isId(body?.device) || !isId(body.nonce) || !Number.isSafeInteger(body.time) ||
+        Math.abs(Date.now()-body.time)>90000) return response(400);
+    const {device,nonce,time,...data} = body;
+    if (path==='/v1/schedule' ? !validSchedule(data, Date.now()) : Object.keys(data).length)
+      return response(400);
+    const id = env.SCHEDULE.idFromName(device);
+    const result = await env.SCHEDULE.get(id).fetch('https://internal'+path, {
+      method:'POST', body:JSON.stringify({time,...data}),
     });
-    return response(result.status);
+    if (path!=='/v1/pair' || !result.ok) return response(result.status);
+    // Prove possession of the secret before the client discloses its endpoint.
+    const publicKey = await result.text();
+    const proof = hex(await crypto.subtle.sign('HMAC',key,utf8('paired\n'+signature+'\n'+publicKey)));
+    return Response.json({publicKey,proof},{headers});
   },
 };
 
@@ -56,41 +77,55 @@ const encode = bytes => btoa(String.fromCharCode(...bytes))
   .replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 const utf8 = value => new TextEncoder().encode(value);
 const jwtPart = value => encode(utf8(JSON.stringify(value)));
-const tokens = new Map();
+const coord = v => Array.from(atob(v.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+const publicPart = jwk => encode([4,...coord(jwk.x),...coord(jwk.y)]);
 
 export async function authorization(secret, audience) {
   const now = Math.floor(Date.now()/1000);
-  const old = tokens.get(audience);
-  if (old && old.refresh > now) return old.value;
   const jwk = JSON.parse(secret);
   const key = await crypto.subtle.importKey('jwk', jwk, {name:'ECDSA',namedCurve:'P-256'}, false, ['sign']);
   const data = jwtPart({typ:'JWT',alg:'ES256'}) + '.' +
     jwtPart({aud:audience,exp:now+12*3600,sub:origin});
   const signature = await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,utf8(data));
-  const coord = v => Array.from(atob(v.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
-  const publicKey = encode([4,...coord(jwk.x),...coord(jwk.y)]);
-  const value = 'vapid t='+data+'.'+encode(new Uint8Array(signature))+', k='+publicKey;
-  if (tokens.size >= 32) tokens.clear();
-  tokens.set(audience,{value,refresh:now+10*3600});
-  return value;
+  return 'vapid t='+data+'.'+encode(new Uint8Array(signature))+', k='+publicPart(jwk);
 }
 
 export class AiringSchedule {
-  constructor(state, env) {
+  constructor(state) {
+    this.state = state;
     this.store = state.storage;
-    this.env = env;
   }
 
   async fetch(request) {
-    const {endpoint,times} = await request.json();
-    await this.replace(endpoint, times);
-    return new Response(null,{status:204});
+    const {time,endpoint,times} = await request.json();
+    const path = new URL(request.url).pathname;
+    return this.state.blockConcurrencyWhile(async () => {
+      let secret = await this.store.get('vapid');
+      if (path==='/v1/pair') {
+        if (!secret) {
+          const pair = await crypto.subtle.generateKey(
+            {name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+          secret = JSON.stringify(await crypto.subtle.exportKey('jwk',pair.privateKey));
+          await this.store.put('vapid',secret);
+        }
+        return new Response(publicPart(JSON.parse(secret)));
+      }
+      if (!secret || time <= (await this.store.get('updated') || 0))
+        return new Response(null,{status:409});
+      if (path==='/v1/disconnect') {
+        await Promise.all([this.store.deleteAlarm(),this.store.deleteAll()]);
+      } else {
+        const next = path==='/v1/cancel' ? [] : times;
+        await Promise.all([this.store.put('updated',time),this.replace(endpoint,next)]);
+      }
+      return new Response(null,{status:204});
+    });
   }
 
   async replace(endpoint, times, retries=0) {
     // Batch writes without yielding between them so storage and alarm change together.
     if (times.length === 0) {
-      await Promise.all([this.store.deleteAlarm(),this.store.deleteAll()]);
+      await Promise.all([this.store.deleteAlarm(),this.store.delete('queue')]);
       return;
     }
     const next = retries ? Date.now()+minute * 2**(retries-1) : times[0];
@@ -110,7 +145,7 @@ export class AiringSchedule {
       return this.replace(endpoint,future);
     let status = 0;
     try {
-      const auth = await authorization(this.env.VAPID_KEY, new URL(endpoint).origin);
+      const auth = await authorization(await this.store.get('vapid'), new URL(endpoint).origin);
       const res = await fetch(endpoint, {
         method:'POST', headers:{Authorization:auth, TTL:String(ttl), Urgency:'normal'},
         redirect:'manual', signal:AbortSignal.timeout(10000),

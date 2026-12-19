@@ -267,9 +267,11 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 
 ## ウェブ版の放送通知
 
+ウェブ通知には[自分の Cloudflare Worker](airing-push/README.ja.md) が必要です。**プロフィール → AniList設定 → Web Push → 新しい Worker を設定 → Cloudflare にデプロイ** を開き、コピーされたキーを Cloudflare の **PAIRING_KEY** に貼り付けます。デプロイした Worker のアドレスを MiruShin に入力して **確認して接続** を選びます。
+
 AniList にログインし、**プロフィール → AniList設定** で **放送中アニメの通知** と **この端末で新着エピソードを通知** を順にオンにして通知を許可してください。iOS と iPadOS 16.4 以降では MiruShin をホーム画面に追加して、そこから開きます。最大 64 作品の次回放送を登録できます。定期的にアプリを開くと予定が更新されます。
 
-`airing-push/wrangler.jsonc` を `airing-push/wrangler.local.jsonc` にコピーし、Worker 名とレート制限の名前空間 ID を設定します。セルフホストする場合は `airing-push/index.mjs` にサイトのオリジンを、`web/airing-client.js` に Worker の URL と VAPID 公開鍵を設定します。対応する P-256 秘密鍵は JWK 形式で Worker のシークレット `VAPID_KEY` にのみ保存し、`wrangler deploy --config airing-push/wrangler.local.jsonc` で別途デプロイしてください。
+Windows、Android、Linux では、Web Push 対応ブラウザやインストールしたウェブアプリで通知を有効にできます。単独の通知では MiruShin のアイコンと一緒にポスターが表示されることがあります。複数の作品をまとめた通知ではアイコンのみを使います。表示はブラウザと OS によって異なります。
 
 ## 試験提供中の MiruShin ID
 

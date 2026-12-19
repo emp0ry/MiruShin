@@ -8,12 +8,14 @@ import '../../app/localization/app_localizations.dart';
 import '../platform/url_opener.dart';
 import '../security/worker_pairing_file.dart';
 
+export '../security/worker_pairing_file.dart' show WorkerKind;
+
 /// A saved key never enters a text controller. An empty key is passed only
 /// when testing the saved address, never when replacing a connection.
 class WorkerPairingForm extends StatefulWidget {
   const WorkerPairingForm({
     super.key,
-    required this.sora,
+    required this.kind,
     required this.address,
     required this.connected,
     required this.busy,
@@ -23,7 +25,8 @@ class WorkerPairingForm extends StatefulWidget {
     required this.guide,
   });
 
-  final bool sora, connected, busy;
+  final WorkerKind kind;
+  final bool connected, busy;
   final String? address;
   final Future<bool> Function(String address, String key) onConnect;
   final VoidCallback onDisconnect;
@@ -77,7 +80,7 @@ class _WorkerPairingFormState extends State<WorkerPairingForm> {
         ],
       );
       if (file == null || !mounted || _saved) return;
-      final pair = await WorkerPairingFile.read(file, sora: widget.sora);
+      final pair = await WorkerPairingFile.read(file, kind: widget.kind);
       if (!mounted || _saved) return;
       _reveal = false;
       _address.text = pair.address;
@@ -123,7 +126,7 @@ class _WorkerPairingFormState extends State<WorkerPairingForm> {
     }
     // Keep the browser gesture. The key never goes in the deploy URL.
     final copied = _copy();
-    final folder = widget.sora ? 'sora-web-worker' : 'watch-party-relay';
+    final folder = widget.kind.folder;
     final opened = await openExternalUrl(
       'https://deploy.workers.cloudflare.com/?url=https://github.com/emp0ry/MiruShin/tree/main/$folder',
     );
@@ -282,16 +285,19 @@ class _WorkerPairingFormState extends State<WorkerPairingForm> {
         ),
         if (!_saved)
           ExpansionTile(
-            key: PageStorageKey(widget.sora ? 'deploy-sora' : 'deploy-party'),
+            key: PageStorageKey('deploy-${widget.kind.name}'),
             tilePadding: EdgeInsets.zero,
             title: Text(context.t('Set up a new Worker')),
             children: [
               Text(
-                context.t(
-                  widget.sora
-                      ? 'Deploy copies a new key. Paste it into PAIRING_KEY and set ALLOWED_HOSTS to the exact domains your addons need.'
-                      : 'Paste the copied key into PAIRING_KEY in Cloudflare. Use a separate key for Sora Web.',
-                ),
+                context.t(switch (widget.kind) {
+                  WorkerKind.sora =>
+                    'Deploy copies a new key. Paste it into PAIRING_KEY and set ALLOWED_HOSTS to the exact domains your addons need.',
+                  WorkerKind.party =>
+                    'Paste the copied key into PAIRING_KEY in Cloudflare. Use a separate key for Sora Web.',
+                  WorkerKind.push =>
+                    'Paste the copied key into PAIRING_KEY in Cloudflare. Your Worker creates the push keys automatically.',
+                }),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(

@@ -141,7 +141,7 @@ class _SetupState extends ConsumerState<_Setup> {
             ),
             const SizedBox(height: 16),
             WorkerPairingForm(
-              sora: true,
+              kind: WorkerKind.sora,
               address: info['origin'] as String?,
               connected: connected,
               busy: busy,

@@ -17,28 +17,37 @@ void main() {
   const address = 'https://relay.example';
   final key = List.generate(64, (i) => (i % 16).toRadixString(16)).join();
   final relay = 'Worker address\n$address\n\nPairing key\n$key\n';
-  Future<WorkerPairingFile> read(String text, {bool sora = false}) =>
-      WorkerPairingFile.read(
-        XFile.fromData(
-          Uint8List.fromList(utf8.encode(text)),
-          name: 'setup.txt',
-        ),
-        sora: sora,
-      );
+  Future<WorkerPairingFile> read(
+    String text, {
+    WorkerKind kind = WorkerKind.party,
+  }) => WorkerPairingFile.read(
+    XFile.fromData(Uint8List.fromList(utf8.encode(text)), name: 'setup.txt'),
+    kind: kind,
+  );
 
-  test('both setup formats extract only the two labelled values', () async {
+  test('all setup formats extract only the two labelled values', () async {
     final party = await read(relay);
     expect(party.address, address);
     expect(party.key, key);
     final file =
         '\uFEFFMiruShin Sora Web\r\n\r\nWorker Address\r\n$address\r\n'
         'Pairing Key\r\n$key\r\n\r\nInstructions\r\nhttps://other.example/';
-    final sora = await read(file, sora: true);
+    final sora = await read(file, kind: WorkerKind.sora);
     expect(sora.address, address);
     expect(sora.key, key);
+    final pushFile = 'MiruShin Web Push\n$relay';
+    final push = await read(pushFile, kind: WorkerKind.push);
+    expect(push.address, address);
+    expect(push.key, key);
+    await expectLater(
+      read(pushFile, kind: WorkerKind.sora),
+      throwsFormatException,
+    );
+    await expectLater(read(pushFile), throwsFormatException);
+    await expectLater(read(file, kind: WorkerKind.push), throwsFormatException);
     await expectLater(read(file), throwsFormatException);
     await expectLater(
-      read('MiruShin Watch with Friends\n$relay', sora: true),
+      read('MiruShin Watch with Friends\n$relay', kind: WorkerKind.sora),
       throwsFormatException,
     );
   });
@@ -58,14 +67,14 @@ void main() {
       await expectLater(read(text), throwsFormatException);
     }
     await expectLater(
-      read(relay.replaceFirst(address, '$address/path'), sora: true),
+      read(relay.replaceFirst(address, '$address/path'), kind: WorkerKind.sora),
       throwsFormatException,
     );
   });
 
-  for (final sora in [true, false]) {
+  for (final kind in WorkerKind.values) {
     testWidgets(
-      'saved key never enters an editor, test and cancel preserve it (sora=$sora)',
+      'saved key never enters an editor, test and cancel preserve it ($kind)',
       (tester) async {
         var connected = false;
         final calls = <(String, String)>[];
@@ -86,7 +95,7 @@ void main() {
                 builder: (context, setState) {
                   update = setState;
                   final form = WorkerPairingForm(
-                    sora: sora,
+                    kind: kind,
                     connected: connected,
                     address: connected ? address : null,
                     busy: false,
@@ -100,7 +109,7 @@ void main() {
                     },
                     onDisconnect: () => setState(() => connected = false),
                   );
-                  if (sora) {
+                  if (kind != WorkerKind.party) {
                     return AlertDialog(
                       scrollable: true,
                       content: SizedBox(width: 300, child: form),

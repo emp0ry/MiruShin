@@ -1,5 +1,5 @@
 {
-  "name": "mirushin-airing-push-example",
+  "name": "mirushin-web-push",
   "main": "index.mjs",
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
@@ -26,7 +26,7 @@
   "ratelimits": [
     {
       "name": "LIMIT",
-      "namespace_id": "1",
+      "namespace_id": "18402",
       "simple": {
         "limit": 30,
         "period": 60

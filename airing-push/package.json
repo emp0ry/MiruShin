@@ -1,0 +1,21 @@
+{
+  "name": "mirushin-web-push",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --test",
+    "deploy": "wrangler deploy"
+  },
+  "cloudflare": {
+    "bindings": {
+      "PAIRING_KEY": {
+        "description": "Paste the 64-character pairing key from MiruShin Web → Web Push. Never use your Cloudflare API token."
+      }
+    }
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

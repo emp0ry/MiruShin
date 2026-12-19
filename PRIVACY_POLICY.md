@@ -127,9 +127,11 @@ If you allow analytics, cookies configured for 90 days help estimate visitors. T
 
 ## Episode alerts on the web
 
-If you enable alerts on this device, MiruShin sends your browser’s push endpoint and scheduled times to a Cloudflare Worker. The Worker sends an empty signal through your browser’s push service. Your browser adds the title and episode number locally. Anyone who can see your lock screen may see them.
+When you connect Web Push, this browser saves the address of your personal Cloudflare Worker, a pairing key and a random device ID. MiruShin excludes these settings from account sync. The Worker creates a signing key for that device. When you enable alerts, it receives the device ID, your browser’s push endpoint and reminder times. It sends an empty signal through the browser’s push service.
 
-Turning off alerts or signing out of AniList clears local reminders and requests cancellation. If offline, the server queue expires after the last scheduled alert or when the push service rejects an expired subscription. Schedules cover up to 31 days.
+Your browser stores the title, episode number and optional poster URL locally. To display a poster, the browser may request it from AniList’s image server when the alert arrives. Anyone who can see your lock screen may see the title, episode number and poster.
+
+Turning off alerts or signing out of AniList clears local reminders and requests cancellation. The connection remains available. Disconnecting Web Push also removes local pairing settings and asks your Worker to delete this device’s signing key and queue. If unreachable, the Worker can retain the signing key. Pending reminders expire after the last scheduled alert or when the push service rejects an expired subscription. Schedules cover up to 31 days.
 
 ## User-Installed Modules
 

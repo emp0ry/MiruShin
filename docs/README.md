@@ -6,6 +6,7 @@
 
 - [MiruShin overview and installation](../README.md)
 - [Sora Web and your own Cloudflare Worker](../sora-web-worker/README.md)
+- [Web Push and your personal Cloudflare Worker](../airing-push/README.md)
 - [MiruShin Watch with Friends relay](../watch-party-relay/README.md)
 - [macOS player fullscreen](macos-fullscreen.md)
 - [Local-first tracking sync](tracking-sync.md)

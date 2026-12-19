@@ -2,6 +2,16 @@ import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
 
+enum WorkerKind {
+  sora('sora-web-worker', 'sora web'),
+  party('watch-party-relay', 'watch with friends'),
+  push('airing-push', 'web push');
+
+  const WorkerKind(this.folder, this.title);
+  final String folder;
+  final String title;
+}
+
 /// Only the labelled values in the setup text are credentials. The rest may
 /// include a title, installation instructions and unrelated URLs.
 class WorkerPairingFile {
@@ -12,7 +22,7 @@ class WorkerPairingFile {
 
   static Future<WorkerPairingFile> read(
     XFile file, {
-    required bool sora,
+    required WorkerKind kind,
   }) async {
     const limit = 16 * 1024;
     if (await file.length() > limit) throw const FormatException();
@@ -44,10 +54,11 @@ class WorkerPairingFile {
         uri.hasQuery ||
         uri.hasFragment ||
         RegExp(r'[\s\\@]').hasMatch(address) ||
-        (sora && uri.path.isNotEmpty && uri.path != '/') ||
+        (kind != WorkerKind.party && uri.path.isNotEmpty && uri.path != '/') ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(key) ||
-        lines.first.toLowerCase().contains(
-          sora ? 'watch with friends' : 'sora web',
+        WorkerKind.values.any(
+          (other) =>
+              other != kind && lines.first.toLowerCase().contains(other.title),
         )) {
       throw const FormatException();
     }

@@ -40,6 +40,9 @@ jobs:
           npm test --prefix tool/sora-web
           node --test sora-web-worker/test/*.test.mjs
 
+      - name: Test the personal Web Push Worker and browser client
+        run: node --test airing-push/test/*.test.mjs tool/tests/airing_push.test.mjs
+
       - uses: ./.github/actions/setup-flutter
         with:
           cache-policy: ${{ inputs.for_release && 'read' || 'read-write' }}

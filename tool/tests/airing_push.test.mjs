@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync, verify} from 'node:crypto';
+import {generateKeyPairSync, randomBytes, verify} from 'node:crypto';
 import service,{AiringSchedule,validSchedule,authorization} from '../../airing-push/index.mjs';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
@@ -11,6 +11,32 @@ const pair=generateKeyPairSync('ec',{namedCurve:'P-256'});
 const secret=JSON.stringify(pair.privateKey.export({format:'jwk'}));
 const minute=60000;
 const next = ()=>(Math.floor(Date.now()/minute)+2)*minute;
+
+const token = 'test-token-0123456789%2BABC%2F456%3D';
+const wns = 'https://wns2-sg2p.notify.windows.com';
+const edge = wns+'/w/?token='+token;
+const chrome = 'https://fcm.googleapis.com/wp/abc-def:0123456789_abcdefghijkl';
+const firefox = 'https://updates.push.services.mozilla.com/wpush/v2/'+'a'.repeat(80)+'==';
+
+test('allow only the expected push service hosts and paths for registration and updates', () => {
+  const now = Date.now(), at = next();
+  for (const url of [
+    edge, wns+'/?token='+token,
+    'https://fcm.googleapis.com/fcm/send/abc-def:0123456789_abcdefghijkl',
+    chrome, firefox, endpoint,
+  ]) {
+    for (const times of [[], [at]]) {
+      assert.equal(validSchedule({endpoint:url, times}, now), true, url);
+    }
+  }
+  for (const url of [
+    wns+'/other/?token='+token, wns+'/w/?token=short', edge+'&extra=1',
+    edge+'#more', edge.replace('.com/', '.com.example.org/'),
+    edge.replace('https:', 'http:'), edge.replace('wns2-', 'user@wns2-'),
+  ]) {
+    assert.equal(validSchedule({endpoint:url, times:[]}, now), false, url);
+  }
+});
 
 test('push API accepts only limited provider endpoints and a bounded future queue',async()=>{
   const at=next(), data={endpoint,times:[at]};
@@ -33,14 +59,16 @@ test('VAPID uses a signed ES256 token limited to the push service',async()=>{
   assert.equal(payload.aud,audience);
   assert.ok(payload.exp>Date.now()/1000 && payload.exp<Date.now()/1000+86400);
   assert.ok(verify('sha256',Buffer.from(a+'.'+b),{key:pair.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(sig,'base64url')));
-  assert.equal(await authorization(secret,audience),token);
+  const other=generateKeyPairSync('ec',{namedCurve:'P-256'});
+  const second=await authorization(JSON.stringify(other.privateKey.export({format:'jwk'})),audience);
+  assert.notEqual(second.split(', k=')[1],token.split(', k=')[1]);
 });
 
 test('empty push wakes a browser, coalesces overdue slots, retries briefly and purges expired subscriptions',async t=>{
   let queued,alarm;
-  const storage={get:()=>queued,put:(_,data)=>queued=data,deleteAll:()=>queued=null,
+  const storage={get:key=>key==='vapid' ? secret : queued,put:(_,data)=>queued=data,delete:()=>queued=null,
     setAlarm:time=>alarm=time,deleteAlarm:()=>alarm=null};
-  const queue=new AiringSchedule({storage},{VAPID_KEY:secret});
+  const queue=new AiringSchedule({storage});
   let code=201;
   const calls=t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:code}));
   const at=next(),now=Date.now();
@@ -62,12 +90,229 @@ test('empty push wakes a browser, coalesces overdue slots, retries briefly and p
   assert.equal(alarm,null);
 });
 
-test('push worker builds localized reminders locally, opens only MiruShin and never intercepts HTTP',async()=>{
+const poster = 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21-test.jpg';
+const scope = origin+'/app/';
+const icon = scope+'icons/Icon-192.png';
+const episode = {media:21, title:'One Piece', episode:45, at:Date.now()};
+
+const worker='https://personal.example.workers.dev';
+const pairingKey=randomBytes(32).toString('hex');
+const connect=(client,address=worker,key=pairingKey)=>
+  client.call('connect','',JSON.stringify({address,key}));
+
+function workerEnv() {
+  const devices=new Map();
+  const env={
+    PAIRING_KEY:pairingKey,LIMIT:{limit:async()=>({success:true})},
+    SCHEDULE:{idFromName:id=>id,get:id=>{
+      if (!devices.has(id)) {
+        const data=new Map();
+        const storage={
+          get:k=>data.get(k),put:(k,v)=>data.set(k,v),delete:k=>data.delete(k),
+          deleteAll:()=>data.clear(),setAlarm:t=>data.set('alarm',t),deleteAlarm:()=>data.delete('alarm'),
+        };
+        const queue=new AiringSchedule({storage,blockConcurrencyWhile:fn=>fn()});
+        devices.set(id,{data,fetch:(url,options)=>queue.fetch(new Request(url,options))});
+      }
+      return devices.get(id);
+    }},
+  };
+  return {devices,env};
+}
+
+async function browserClient({url=edge,platform='Win32',userAgent='Edg',standalone}={},backend=workerEnv()) {
+  const state={subscribed:false,unsubscribed:false,online:true,sent:[],storage:new Map(),backend};
+  const {storage}=state;
+  const subscription={endpoint:url,unsubscribe:async()=>{ state.unsubscribed=true;state.subscribed=false; }};
+  const reg={
+    scope,active:true,getNotifications:async()=>[],
+    pushManager:{
+      subscribe:async({applicationServerKey})=>{
+        assert.equal(applicationServerKey.length,65);
+        state.subscribed=true;
+        return subscription;
+      },
+      getSubscription:async()=>state.subscribed ? subscription : null,
+    },
+  };
+  const context={
+    URL,atob,crypto:globalThis.crypto,TextEncoder,AbortController,setTimeout,clearTimeout,isSecureContext:true,
+    document:{baseURI:scope},indexedDB:{},Notification:{permission:'granted',requestPermission:async()=>'granted'},PushManager:{},
+    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+    navigator:{
+      userAgent,platform,standalone,locks:{request:(_,fn)=>fn()},
+      serviceWorker:{register:async()=>reg,getRegistration:async()=>reg},
+    },
+    airingStore:async update=>state.local=update(state.local),
+    fetch:async(url,init)=>{
+      if (!state.online) throw new Error('offline');
+      const request=new Request(url,{...init, headers:{
+        ...init.headers,Origin:origin,'Content-Length':String(Buffer.byteLength(init.body)),
+      }});
+      state.sent.push({request:request.clone(),body:JSON.parse(init.body)});
+      if (state.fakeProof) return Response.json({publicKey:'A'.repeat(87),proof:'0'.repeat(64)});
+      return service.fetch(request,backend.env);
+    },
+  };
+  context.window=context;
+  const code=await readFile(new URL('../../web/airing-client.js',import.meta.url),'utf8');
+  state.load=()=>{runInNewContext(code,context);return context.miruAiring;};
+  return state;
+}
+
+test('pairing rejects invalid addresses, mismatched secrets and forged responses before subscription',async()=>{
+  const browser=await browserClient();
+  const client=browser.load();
+  assert.equal(client.status(),'unpaired');
+  assert.equal(await client.call('enable','42'),'unpaired');
+  for (const address of ['http://push.example.workers.dev',worker+'/extra',worker+'?key=x',
+    'https://push.example.org','https://user@push.example.workers.dev',worker+':8443']) {
+    assert.equal(await connect(client,address),'address');
+  }
+  assert.equal(browser.sent.length,0);
+  assert.equal(await connect(client,worker,'b'.repeat(64)),'key');
+  assert.equal(browser.backend.devices.size,0);
+  browser.fakeProof=true;
+  assert.equal(await connect(client),'key');
+  assert.equal(client.address(),'');
+  assert.equal(client.status(),'unpaired');
+  assert.equal(browser.storage.size,0);
+  for (const {body} of browser.sent)
+    assert.deepEqual(Object.keys(body).sort(),['device','nonce','time']);
+});
+
+test('personal Worker isolates devices, rejects replay and forgets only the disconnected device',async()=>{
+  const backend=workerEnv();
+  const a=await browserClient({},backend), b=await browserClient({url:firefox},backend);
+  const first=a.load(), second=b.load();
+  for (const client of [first,second]) {
+    assert.equal(await connect(client),'off');
+    assert.equal(await client.call('enable','42'),'on');
+    assert.equal(await client.call('sync','42',JSON.stringify({items:[{...episode,at:next()}]})),'on');
+  }
+  const [one,two]=Array.from(backend.devices.values(),d=>d.data);
+  assert.notEqual(one.get('vapid'),two.get('vapid'));
+  assert.equal(one.get('queue').endpoint,edge);
+  assert.equal(two.get('queue').endpoint,firefox);
+  const {request}=a.sent.at(-1);
+  assert.equal((await service.fetch(request,backend.env)).status,409);
+  const headers={Origin:origin,'Content-Type':'application/json','Content-Length':'2'};
+  const unsigned=new Request(worker+'/v1/schedule',{method:'POST',headers,body:'{}'});
+  assert.equal((await service.fetch(unsigned,backend.env)).status,401);
+  assert.equal(await connect(first,worker,''),'on');
+  assert.equal(await connect(first,'https://other.example.workers.dev','a'.repeat(64)),'key');
+  assert.equal(first.address(),worker);
+  assert.equal(first.status(),'on');
+  assert.equal(await first.call('disconnect'),'unpaired');
+  assert.equal(first.viewer(),'');
+  assert.equal(one.size,0);
+  assert.equal(second.status(),'on');
+  assert.equal(two.get('queue').endpoint,firefox);
+  assert.equal(await connect(second,'https://other.example.workers.dev'),'off');
+  assert.equal(two.size,0);
+  assert.equal(b.unsubscribed,true);
+});
+
+test('cancel works after browser subscription loss and a recreated Worker requires a new opt-in',async()=>{
+  const browser=await browserClient();
+  const client=browser.load();
+  assert.equal(await connect(client),'off');
+  assert.equal(await client.call('enable','42'),'on');
+  assert.equal(await client.call('sync','42',JSON.stringify({items:[{...episode,at:next()}]})),'on');
+  const [device]=browser.backend.devices.values();
+  assert.ok(device.data.has('queue'));
+  browser.subscribed=false;
+  assert.equal(await client.call('disable','42'),'off');
+  assert.equal(device.data.has('queue'),false);
+  assert.equal(device.data.has('vapid'),true);
+  assert.equal(await client.call('enable','42'),'on');
+  device.data.clear();
+  assert.equal(await connect(client,worker,''),'off');
+  assert.equal(browser.subscribed,false);
+  assert.equal(device.data.has('vapid'),true);
+  assert.equal(await client.call('enable','42'),'on');
+  browser.online=false;
+  assert.equal(await client.call('disconnect'),'unpaired');
+  assert.equal(client.address(),'');
+  assert.equal(browser.subscribed,false);
+  assert.equal(browser.storage.size,0);
+});
+
+test('legacy viewer is cleared locally without contacting a default server',async()=>{
+  const browser=await browserClient();
+  browser.storage.set('mirushin.airing.viewer.v1','42');
+  browser.subscribed=true;
+  const client=browser.load();
+  assert.equal(client.status(),'unpaired');
+  assert.equal(await client.call('disable','42'),'unpaired');
+  assert.equal(client.viewer(),'');
+  assert.equal(browser.unsubscribed,true);
+  assert.equal(browser.sent.length,0);
+});
+
+async function checkSubscription(options) {
+  const {url}=options;
+  const browser=await browserClient(options);
+  const {load,sent}=browser;
+  const client=load();
+  assert.equal(await connect(client),'off');
+  assert.equal(client.address(),worker);
+  assert.equal(await client.call('prepare'),'off');
+  assert.equal(await client.call('enable','42'),'on');
+  const reopened=load();
+  assert.equal(reopened.status(),'on');
+  const at=next();
+  const payload=JSON.stringify({lang:'ru',items:[{...episode,poster,at}]});
+  assert.equal(await reopened.call('sync','42',payload),'on');
+  assert.equal(browser.local.items[0].poster,poster);
+  const schedules=()=>sent.slice(1).map(({body:{device,nonce,time,...data}})=>data);
+  assert.deepEqual(schedules(),[{endpoint:url,times:[]},{endpoint:url,times:[at]}]);
+  for (const {request,body} of sent) {
+    assert.equal(new URL(request.url).origin,worker);
+    assert.equal(JSON.stringify([body,...request.headers]).includes(pairingKey),false);
+  }
+  browser.online=false;
+  assert.equal(await reopened.call('sync','42',payload),'failed');
+  assert.equal(reopened.status(),'on');
+  browser.online=true;
+  assert.equal(await reopened.call('disable','42'),'off');
+  assert.equal(browser.unsubscribed,true);
+  assert.equal(browser.local,null);
+  assert.equal(sent.at(-1).request.url,worker+'/v1/cancel');
+  assert.deepEqual(schedules().at(-1),{});
+  assert.equal([...browser.backend.devices.values()][0].data.has('queue'),false);
+  assert.equal(reopened.address(),worker);
+  browser.online=false;
+  browser.unsubscribed=false;
+  assert.equal(await reopened.call('enable','42'),'failed');
+  assert.equal(browser.unsubscribed,true);
+  assert.equal(reopened.status(),'off');
+}
+
+for (const browser of [
+  {url:edge, platform:'Win32', userAgent:'Edg', standalone:true},
+  {url:edge, platform:'Win32', userAgent:'Edg'},
+  {url:chrome, platform:'Win32', userAgent:'Chrome'},
+  {url:chrome, platform:'Linux armv8l', userAgent:'Android Chrome'},
+  {url:chrome, platform:'Linux x86_64', userAgent:'Chrome'},
+  {url:firefox, platform:'Linux x86_64', userAgent:'Firefox'},
+  {url:endpoint, platform:'MacIntel', userAgent:'Safari'},
+  {url:endpoint, platform:'iPhone', userAgent:'iPhone Safari', standalone:true},
+]) {
+  const name = [browser.platform,browser.userAgent,browser.standalone ? 'PWA' : 'tab'].join(' ');
+  test(name+' registers, syncs times only and handles offline failures',()=>checkSubscription(browser));
+}
+
+async function pushWorker(items, {platform='Win32', image=true, rejectImage=false} = {}) {
   const handlers={};
-  const scope=origin+'/app/';
-  let opened,notice;
-  let data={lang:'ru',items:[{media:21,title:'One Piece',episode:45,at:Date.now()}]};
-  const self={registration:{scope,showNotification:(title,options)=>notice={title,...options}},
+  const attempts=[];
+  let opened, data={lang:'ru',items};
+  const self={
+    navigator:{platform}, Notification:{prototype:image ? {icon:'',image:''} : {icon:''}},
+    registration:{scope,async showNotification(title,options) {
+      attempts.push({title,...options});
+      if (rejectImage && options.image) throw new TypeError('Image unavailable');
+    }},
     clients:{matchAll:async()=>[],openWindow:url=>opened=url},addEventListener:(type,fn)=>handlers[type]=fn};
   const code=await readFile(new URL('../../web/airing-worker.js',import.meta.url),'utf8');
   runInNewContext(code,{URL,self,importScripts(){},airingStore:async update=>data=update(data)});
@@ -76,13 +321,58 @@ test('push worker builds localized reminders locally, opens only MiruShin and ne
   const waitUntil=promise=>task=promise;
   handlers.push({waitUntil});
   await task;
+  return {attempts, data, async click(media) {
+    handlers.notificationclick({notification:{data:{media},close(){}},waitUntil});
+    await task;
+    return opened;
+  }};
+}
+
+test('old schedules still show reminders and open only MiruShin',async()=>{
+  const {attempts:[notice],data,click} = await pushWorker([episode]);
   assert.equal(notice.title,'One Piece');
   assert.equal(notice.body,'Вышла серия 45');
+  assert.equal(notice.icon,icon);
+  assert.equal(notice.image,undefined);
   assert.equal(data.items.length,0);
-  handlers.notificationclick({notification:{...notice,close(){}},waitUntil});
-  await task;
-  assert.equal(opened,scope+'#/media/anilist%3A21');
-  handlers.notificationclick({notification:{data:{media:'https://example.org'},close(){}},waitUntil});
-  await task;
-  assert.equal(opened,scope+'#/library');
+  assert.equal(await click(notice.data.media),scope+'#/media/anilist%3A21');
+  assert.equal(await click('https://example.org'),scope+'#/library');
+});
+
+test('single releases attach a separate poster without replacing the app logo',async()=>{
+  for (const platform of ['Win32','Windows','Linux x86_64','Android']) {
+    const {attempts,click} = await pushWorker([{...episode,poster}], {platform});
+    assert.equal(attempts.length,1);
+    const [notice] = attempts;
+    assert.equal(notice.image,poster);
+    assert.equal(notice.icon,icon);
+    assert.equal(await click(notice.data.media),scope+'#/media/anilist%3A21');
+  }
+});
+
+test('summaries, unsupported browsers and untrusted artwork keep just the app logo',async()=>{
+  const item = {...episode,poster};
+  for (const [items,options] of [
+    [[item],{image:false}], [[item],{platform:'MacIntel'}], [[item],{platform:'iPhone'}],
+    [[{...item,poster:poster.replace('anilist.co','anilist.co.example.org')}]],
+    [[{...item,poster:poster+'?private=1'}]], [[{...item,poster:'http://localhost/logo.jpg'}]],
+    [[{...item,poster:poster.replace('/large/','/large/../')}]], [[]],
+    [[item,{...item,media:99,title:'Other'}]],
+  ]) {
+    const {attempts,click} = await pushWorker(items,options);
+    assert.equal(attempts.length,1);
+    const [notice] = attempts;
+    assert.equal(notice.icon,icon);
+    assert.equal(notice.image,undefined);
+    if (items.length !== 1) assert.equal(await click(notice.data.media),scope+'#/library');
+  }
+});
+
+test('when showing a poster fails the same reminder is retried with the logo',async()=>{
+  const {attempts} = await pushWorker([{...episode,poster}], {rejectImage:true});
+  assert.equal(attempts.length,2);
+  const [{image,...initial},fallback] = attempts;
+  assert.equal(image,poster);
+  assert.equal(fallback.icon,icon);
+  assert.deepEqual(fallback,initial);
 });

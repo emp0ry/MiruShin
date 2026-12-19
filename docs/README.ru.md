@@ -7,6 +7,7 @@
 - [О приложении и установке](../README.ru.md)
 - [Чтение манги и романов](reader.ru.md)
 - [Sora Web и личный Cloudflare Worker](../sora-web-worker/README.ru.md)
+- [Web Push и личный Cloudflare Worker](../airing-push/README.ru.md)
 - [Ретранслятор MiruShin для совместного просмотра](../watch-party-relay/README.ru.md)
 - [Полноэкранный режим плеера в macOS](macos-fullscreen.ru.md)
 - [Синхронизация с трекерами с приоритетом локальных данных](tracking-sync.ru.md)
