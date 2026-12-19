@@ -14,17 +14,58 @@
       throw new Error('address');
     return url.origin;
   }
-  function current() {
-    try {
-      const conf = JSON.parse(localStorage.getItem(pairing));
-      if (conf && validKey(conf.key) && /^[a-f0-9]{32}$/.test(conf.device) &&
-          /^[a-zA-Z0-9_-]{87}$/.test(conf.publicKey) && address(conf.origin)===conf.origin) return conf;
-    } catch { /* Missing or unusable settings require a fresh pairing. */ }
-    return null;
-  }
   const key = 'mirushin.airing.viewer.v1';
+  // Synchronous UI and the subscribe gesture use the last committed snapshot.
+  // Reload under the cross-tab lock before every operation, including ID export.
+  let saved = null, legacyViewer = '';
+  const current = () => saved;
+  const viewerId = () => saved?.viewer || legacyViewer;
+  function checked(conf) {
+    if (!conf || !validKey(conf.key) || !/^[a-f0-9]{32}$/.test(conf.device) ||
+        !/^[a-zA-Z0-9_-]{87}$/.test(conf.publicKey) || address(conf.origin)!==conf.origin)
+      throw new Error('storage');
+    return conf;
+  }
+  async function save(conf, active) {
+    // Check account consent inside the IndexedDB transaction as well.
+    let cancelled = false;
+    const next = await airingConnection(previous => {
+      if (active && !active()) { cancelled = true; return previous; }
+      return conf;
+    });
+    if (cancelled) return false;
+    saved = next || null;
+    legacyViewer = '';
+    return true;
+  }
+  async function load() {
+    const record = await airingConnection();
+    if (record) {
+      saved = checked(record);
+      legacyViewer = '';
+      return;
+    }
+    saved = null;
+    legacyViewer = '';
+    let raw;
+    try {
+      legacyViewer = localStorage.getItem(key) || '';
+      raw = localStorage.getItem(pairing);
+    } catch { return; }
+    if (!raw) return;
+    let old;
+    try { old = checked(JSON.parse(raw)); } catch { return; }
+    // Preserve the same device and its opt-in. Keep the original if the
+    // IndexedDB commit fails, and never reset a live browser subscription.
+    await save({...old,viewer:legacyViewer});
+    localStorage.removeItem(pairing);
+    localStorage.removeItem(key);
+  }
   const scope = new URL('./',document.baseURI).href;
-  const locked = fn => navigator.locks.request('mirushin-airing',fn);
+  const locked = fn => navigator.locks.request('mirushin-airing',async () => {
+    await load();
+    return fn();
+  });
   let registration, preparing;
 
   function status() {
@@ -37,7 +78,7 @@
           !window.crypto?.subtle || !window.Notification || !window.PushManager || !window.airingStore) return 'unavailable';
       if (!current()) return 'unpaired';
       if (Notification.permission === 'denied') return 'denied';
-      return localStorage.getItem(key) && Notification.permission === 'granted' ? 'on' : 'off';
+      return viewerId() && Notification.permission === 'granted' ? 'on' : 'off';
     } catch { return 'unavailable'; }
   }
 
@@ -59,8 +100,7 @@
     // The browser lock covers all tabs. Keep updates ordered across reloads too.
     const lastTime = Math.max(Date.now(),(conf.updated || 0)+1);
     if (action==='schedule' || action==='cancel') {
-      conf.updated = lastTime;
-      localStorage.setItem(pairing,JSON.stringify(conf));
+      await save({...conf,updated:lastTime});
     }
     const body = JSON.stringify({device:conf.device,time:lastTime,nonce:randomId(),...data});
     const hmac = await crypto.subtle.importKey('raw',utf8(conf.key),
@@ -106,29 +146,25 @@
     // asynchronous step, as the account or sync enrollment may have changed.
     if (active && !active()) return 'failed';
     const replacing = !same || old.publicKey!==conf.publicKey;
+    const legacy = !!legacyViewer;
+    if (replacing && (old || legacy)) {
+      try { await clearLocal(); } catch { return 'subscription'; }
+    }
+    if (active && !active()) return 'failed';
+    conf.viewer = replacing ? '' : old.viewer;
     try {
-      // A fresh pairing does not need permission to inspect notifications.
-      // A viewer without a pairing belongs to the previous shared Worker.
-      if (replacing && (old || localStorage.getItem(key))) {
-        try { await clearLocal(); } catch { return 'subscription'; }
-        if (active && !active()) return 'failed';
-        localStorage.removeItem(key);
-        // A recreated Worker at the same address already has the new key.
-        if (old && !same) {
-          localStorage.removeItem(pairing);
-          await send(old,'disconnect').catch(()=>{});
-        }
-      }
-      if (active && !active()) return 'failed';
-      localStorage.setItem(pairing,JSON.stringify(conf));
+      if (!await save(conf,active)) return 'failed';
     } catch { return 'storage'; }
+    if (legacy) localStorage.removeItem(key);
+    // Do not disconnect a recreated Worker at the same address.
+    if (old && !same) await send(old,'disconnect').catch(()=>{});
     return active ? 'restored' : status();
   }
 
   async function clear(disconnect=false) {
-    const conf = current();
-    if (disconnect) localStorage.removeItem(pairing);
-    localStorage.removeItem(key);
+    const conf = current() && {...current(),viewer:''};
+    if (legacyViewer) localStorage.removeItem(key);
+    await save(disconnect ? null : conf);
     // The device ID lets us cancel even if the browser has already discarded
     // its subscription. Revoke locally even when the Worker is unreachable.
     const remote = conf && send(conf,disconnect ? 'disconnect' : 'cancel').catch(()=>{});
@@ -163,7 +199,7 @@
         if (active?.device!==conf.device || active.publicKey!==conf.publicKey) throw new Error('changed');
         await send(active,'schedule',{endpoint:sub.endpoint,times:[]});
         await airingStore(()=>null);
-        localStorage.setItem(key,viewer);
+        await save({...current(),viewer});
         return status();
       } catch (error) {
         await sub.unsubscribe().catch(()=>{});
@@ -173,7 +209,7 @@
   }
 
   async function schedule(viewer, data) {
-    if (localStorage.getItem(key)!==viewer || status()!=='on') return status();
+    if (viewerId()!==viewer || status()!=='on') return status();
     const conf = current();
     const reg = await prepare();
     const sub = await reg.pushManager.getSubscription() || await subscribe(reg,conf);
@@ -193,12 +229,16 @@
   window.miruAiring = Object.freeze({
     status,
     address() { return current()?.origin || ''; },
-    viewer() { try { return localStorage.getItem(key) || ''; } catch { return ''; } },
+    viewer:viewerId,
     async call(action, viewer, payload, active) {
       try {
         if (action==='prepare') { await prepare(); return status(); }
         if (action==='enable') return await enable(viewer);
         return await locked(async () => {
+          if (action==='export') {
+            const conf = current();
+            return conf ? JSON.stringify({origin:conf.origin,key:conf.key}) : '';
+          }
           if (action==='restore') {
             if (typeof active!=='function') return 'failed';
             return connect(JSON.parse(payload),active);
@@ -206,10 +246,13 @@
           if (action==='connect') return connect(JSON.parse(payload));
           if (action==='disconnect') await clear(true);
           if (action==='sync') return schedule(viewer, JSON.parse(payload));
-          if (action==='disable' && localStorage.getItem(key)===viewer) await clear();
+          if (action==='disable' && viewerId()===viewer) await clear();
           return status();
         });
-      } catch { return action==='enable' && status()==='denied' ? 'denied' : 'failed'; }
+      } catch {
+        if (action==='connect') return 'storage';
+        return action==='enable' && status()==='denied' ? 'denied' : 'failed';
+      }
     },
   });
 })();
