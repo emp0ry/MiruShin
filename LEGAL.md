@@ -12,7 +12,7 @@ This Legal Notice applies to **MiruShin**, published by **emp0ry**, and to the r
 
 MiruShin is a media player, discovery app, and interface layer. It does **not** host, upload, store, or provide media content.
 
-Any watch functionality depends on content, services, and modules chosen or provided by the user.
+Episode and movie playback depends on content, services, and modules chosen or provided by the user. Trailer and theme previews use external providers. Selecting Play for an opening or ending requests the video from [AnimeThemes](https://animethemes.moe/about/terms-of-service).
 
 Watch with Friends synchronizes playback between user devices. It does not
 provide, host, proxy, or redistribute media content.

@@ -377,10 +377,8 @@ class _DetailsBody extends ConsumerWidget {
         if (original == null) ...[
           if (policy.artworkFor(item) == ArtworkVisibility.normal)
             FanartGallerySection(item: item),
-          if (item.type == MediaType.anime) ...[
-            const SizedBox(height: AppSpacing.xxl),
-            _AnimeThemesPanel(item: item),
-          ],
+          if (item.type == MediaType.anime && allowSources)
+            AnimeThemesSection(item: item),
           if (int.tryParse(item.externalIds['anilist'] ?? '') case final int id)
             _RelatedCatalog(key: ValueKey(id), id: id),
           WatchOrderSection(item: item),
@@ -2019,16 +2017,16 @@ final _shikimoriRussianTitleProvider = FutureProvider.autoDispose
       return ref.watch(shikimoriClientProvider).findRussianTitleByMalId(malId);
     });
 
-class _AnimeThemesPanel extends ConsumerStatefulWidget {
-  const _AnimeThemesPanel({required this.item});
+class AnimeThemesSection extends ConsumerStatefulWidget {
+  const AnimeThemesSection({required this.item, super.key});
 
   final MediaItem item;
 
   @override
-  ConsumerState<_AnimeThemesPanel> createState() => _AnimeThemesPanelState();
+  ConsumerState<AnimeThemesSection> createState() => _AnimeThemesSectionState();
 }
 
-class _AnimeThemesPanelState extends ConsumerState<_AnimeThemesPanel> {
+class _AnimeThemesSectionState extends ConsumerState<AnimeThemesSection> {
   late Future<AnimeThemesAnime?> _future;
 
   @override
@@ -2038,10 +2036,14 @@ class _AnimeThemesPanelState extends ConsumerState<_AnimeThemesPanel> {
   }
 
   @override
-  void didUpdateWidget(covariant _AnimeThemesPanel oldWidget) {
+  void didUpdateWidget(covariant AnimeThemesSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.item.id != widget.item.id ||
-        oldWidget.item.title != widget.item.title) {
+        oldWidget.item.title != widget.item.title ||
+        oldWidget.item.originalTitle != widget.item.originalTitle ||
+        oldWidget.item.year != widget.item.year ||
+        oldWidget.item.externalIds != widget.item.externalIds ||
+        oldWidget.item.aliases != widget.item.aliases) {
       _future = _load();
     }
   }
@@ -2052,74 +2054,56 @@ class _AnimeThemesPanelState extends ConsumerState<_AnimeThemesPanel> {
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SectionHeader(title: 'Anime Themes'),
-          FutureBuilder<AnimeThemesAnime?>(
-            future: _future,
-            builder:
-                (
-                  BuildContext context,
-                  AsyncSnapshot<AnimeThemesAnime?> snapshot,
-                ) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const _AnimeThemesStatusRow(
-                      icon: Icons.music_note_rounded,
-                      label: 'Loading themes...',
-                      showProgress: true,
-                    );
-                  }
-                  if (snapshot.hasError) {
-                    return const _AnimeThemesStatusRow(
-                      icon: Icons.cloud_off_rounded,
-                      label: 'Anime Themes unavailable',
-                    );
-                  }
+    return FutureBuilder<AnimeThemesAnime?>(
+      future: _future,
+      builder: (context, snapshot) {
+        final anime = snapshot.data;
+        if (snapshot.connectionState != ConnectionState.done ||
+            snapshot.hasError ||
+            anime == null ||
+            anime.slug.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final themes = anime.themes
+            .where(
+              (theme) =>
+                  !theme.nsfw &&
+                  theme.label.isNotEmpty &&
+                  theme.videoUrl.isNotEmpty,
+            )
+            .toList();
+        if (themes.isEmpty) return const SizedBox.shrink();
 
-                  final AnimeThemesAnime? anime = snapshot.data;
-                  if (anime == null || anime.themes.isEmpty) {
-                    return const _AnimeThemesStatusRow(
-                      icon: Icons.music_off_rounded,
-                      label: 'No themes found',
-                    );
-                  }
-
-                  return Column(
-                    children: <Widget>[
-                      for (final AnimeThemeInfo theme in anime.themes.where(
-                        (theme) => !theme.nsfw,
-                      ))
-                        _AnimeThemeDetailTile(
-                          theme: theme,
-                          fallbackImageUrl: anime.imageUrl,
-                        ),
-                    ],
-                  );
-                },
+        return Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xxl),
+          child: GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SectionHeader(title: 'Anime Themes'),
+                for (final theme in themes)
+                  _AnimeThemeDetailTile(theme: theme, item: widget.item),
+              ],
+            ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
 class _AnimeThemeDetailTile extends StatelessWidget {
-  const _AnimeThemeDetailTile({
-    required this.theme,
-    required this.fallbackImageUrl,
-  });
+  const _AnimeThemeDetailTile({required this.theme, required this.item});
 
   final AnimeThemeInfo theme;
-  final String fallbackImageUrl;
+  final MediaItem item;
 
   @override
   Widget build(BuildContext context) {
     final TextTheme tt = Theme.of(context).textTheme;
     final String imageUrl = theme.imageUrl.isNotEmpty
         ? theme.imageUrl
-        : fallbackImageUrl;
+        : item.posterUrl;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -2155,26 +2139,46 @@ class _AnimeThemeDetailTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            FilledButton(
+            IconButton.filled(
+              tooltip: context.t('Play'),
+              onPressed: () => _play(context, imageUrl),
+              icon: const Icon(Icons.play_arrow_rounded),
+            ),
+            IconButton(
+              tooltip: "${context.t('Open')} · AnimeThemes",
               onPressed: () => _openAnimeTheme(context, theme),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                minimumSize: const Size(56, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              child: const Icon(Icons.play_arrow_rounded, size: 16),
+              icon: const Icon(Icons.open_in_new_rounded, size: 20),
             ),
           ],
         ),
       ),
     );
+  }
+
+  void _play(BuildContext context, String imageUrl) {
+    // This clip has its own playback identity. Never resume or track an episode.
+    final clip = MediaPlaybackItem(
+      id: 'animethemes:${item.id}:${theme.label}',
+      contentMedia: item,
+      mediaType: item.type,
+      title: item.title,
+      subtitle: '${theme.label} · ${theme.songTitle}',
+      posterUrl: imageUrl,
+      backdropUrl: item.backdropUrl,
+      servers: [
+        MediaServer(
+          id: 'animethemes',
+          name: 'AnimeThemes',
+          sourceName: 'AnimeThemes',
+          url: theme.videoUrl,
+        ),
+      ],
+      startPolicy: PlaybackStartPolicy.forceBeginning,
+      ignoreProgress: true,
+      seasonNumber: 0,
+      episodeNumber: 0,
+    );
+    context.push(AppRoutes.watchPlay, extra: clip);
   }
 
   Future<void> _openAnimeTheme(
@@ -2249,47 +2253,6 @@ class _AnimeThemePoster extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _AnimeThemesStatusRow extends StatelessWidget {
-  const _AnimeThemesStatusRow({
-    required this.icon,
-    required this.label,
-    this.showProgress = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool showProgress;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        SizedBox(
-          width: 48,
-          height: 68,
-          child: Center(
-            child: showProgress
-                ? const SizedBox.square(
-                    dimension: 22,
-                    child: CircularProgressIndicator.adaptive(strokeWidth: 2),
-                  )
-                : Icon(icon, color: AppColors.textMuted),
-          ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Text(
-            context.t(label),
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: AppColors.textMuted),
-          ),
-        ),
-      ],
     );
   }
 }

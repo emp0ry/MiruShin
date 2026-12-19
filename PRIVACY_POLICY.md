@@ -95,6 +95,7 @@ MiruShin can send requests to third-party services when you enable or use relate
 - Shikimori for login, profile data, tracker sync, title data, and metadata enrichment flows
 - Cloudflare Workers for default MyAnimeList and Shikimori OAuth authorization/token proxying, and for short-lived Watch with Friends room pairing
 - Google Drive for optional private cross-device synchronization in the user's `appDataFolder`
+- AnimeThemes for opening and ending metadata and artwork. Opening anime details can send the catalog ID or title to AnimeThemes. Selecting Play requests the video from their server.
 - AniSkip for skip-marker data
 - Discord for Rich Presence features on supported desktop platforms
 - User-installed addons and any services those modules contact

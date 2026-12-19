@@ -204,10 +204,11 @@ Love MiruShin? Fuel its development with a coffee! ☕
 ## Disclaimer
 
 > [!IMPORTANT]
-> **MiruShin is a media player and interface layer. It does not host, upload, stream, or otherwise provide any media content, and it contains no built-in sources, catalogs, or modules. Offline files are saved locally only when the user chooses to download from their own configured sources.**
+> **MiruShin is a media player and interface layer. It does not host, upload, or redistribute media files. Offline files are saved locally only when the user chooses to download from their own configured sources.**
 
 - MiruShin ships no media files, source links, addon manifests, or private API credentials. Metadata comes from external catalog services. Users supply their own addons and media sources. Builds can include provider-approved public client configuration.
-- Any watch functionality depends solely on content, services, and modules that the **user** chooses to add. The developer (`emp0ry`) neither provides nor endorses any such source.
+- Episode and movie playback depends solely on content, services, and modules that the **user** chooses to add. The developer (`emp0ry`) neither provides nor endorses any such source.
+- Trailer and theme previews use third-party services. **Anime Themes** lists openings and endings from [AnimeThemes](https://animethemes.moe/). Play requests a clip from their server. The adjacent link opens its original page. See their [terms](https://animethemes.moe/about/terms-of-service) and [project guidelines](https://animethemes.moe/about/faq) before using the integration in another distribution.
 - Addons are third-party code, created and maintained by their own authors. They may make network requests. **Only install modules from creators you trust.** Their content and behavior are the responsibility of their creators, not of MiruShin or `emp0ry`.
 - By using MiruShin you accept sole responsibility for the content you access and for complying with all applicable local, national, and international laws, including copyright, licensing terms, and other intellectual property rights. You must ensure you hold the legal right to access or use any content.
 - The software is provided **"as is"** and **"as available"**, without warranties of any kind. To the maximum extent permitted by law, the developer accepts no liability for user actions, user-provided content, or third-party services or modules.

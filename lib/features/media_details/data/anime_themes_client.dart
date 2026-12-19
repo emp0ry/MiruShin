@@ -13,15 +13,42 @@ class AnimeThemesClient {
           dio ??
           Dio(
             BaseOptions(
-              baseUrl: 'https://api.animethemes.moe',
               connectTimeout: const Duration(seconds: 8),
               receiveTimeout: const Duration(seconds: 12),
-              headers: const <String, String>{'Accept': 'application/json'},
+              headers: const {
+                'Accept': 'application/json',
+                if (!kIsWeb) 'User-Agent': 'MiruShin',
+              },
             ),
           );
 
-  static const String _include =
-      'resources,images,animethemes.song,animethemes.animethemeentries.videos';
+  static const _fields = '''
+    slug year title { romaji english native }
+    synonyms { text }
+    resourcesV2 { site externalId }
+    imagesV2 { facet link }
+    themes {
+      slug type sequence
+      song { title { romaji native } }
+      entries { episodes version nsfw spoiler videos { nodes { tags link } } }
+    }
+  ''';
+
+  static const _byId =
+      '''
+    query ThemesById(\$site: ResourceSite!, \$id: Int!) {
+      filterAnimeByExternalSite(site: \$site, id: [\$id]) { $_fields }
+    }
+  ''';
+
+  static const _byTitle =
+      '''
+    query ThemesByTitle(\$title: String!) {
+      search(search: \$title, first: 5) {
+        anime { data { $_fields } }
+      }
+    }
+  ''';
 
   final Dio _dio;
   // The shared client lives for the app session. Keep completed lookups and
@@ -30,109 +57,123 @@ class AnimeThemesClient {
   final Map<String, Future<AnimeThemesAnime?>> _pending = {};
 
   Future<AnimeThemesAnime?> findForMediaItem(MediaItem item) {
-    if (item.type != MediaType.anime || _titleQueries(item).isEmpty) {
-      return SynchronousFuture<AnimeThemesAnime?>(null);
+    if (item.type != MediaType.anime) return SynchronousFuture(null);
+    final ids = <String, int>{};
+    for (final key in const ['anilist', 'mal', 'kitsu']) {
+      final id = int.tryParse(item.externalIds[key] ?? '');
+      if (id != null && id > 0 && id <= 0x7fffffff) {
+        ids[key.toUpperCase()] = id;
+      }
     }
-    if (_sessionCache.containsKey(item.id)) {
-      // Complete synchronously so FutureBuilder does not flash its loading row.
-      return SynchronousFuture<AnimeThemesAnime?>(_sessionCache[item.id]);
+    final titles = _titleQueries(item);
+    if (ids.isEmpty && titles.isEmpty) return SynchronousFuture(null);
+    // Catalog details may add external IDs after a title-only preview.
+    final key =
+        '${item.id}|${item.year}|${ids.entries.join(',')}|${titles.join('|')}';
+    if (_sessionCache.containsKey(key)) {
+      return SynchronousFuture(_sessionCache[key]);
     }
     return _pending.putIfAbsent(
-      item.id,
-      () => _fetchForMediaItem(item)
-          .then((AnimeThemesAnime? anime) {
-            _sessionCache[item.id] = anime;
-            return anime;
-          })
+      key,
+      () => _fetchForMediaItem(item, ids, titles)
+          .then((anime) => _sessionCache[key] = anime)
           .whenComplete(() {
-            // Failed requests are not cached and can be retried on the next visit.
-            _pending.remove(item.id);
+            _pending.remove(key);
           }),
     );
   }
 
-  Future<AnimeThemesAnime?> _fetchForMediaItem(MediaItem item) async {
-    final List<String> queries = _titleQueries(item);
-    if (queries.isEmpty) return null;
+  Future<Map<String, dynamic>> _query(
+    String query,
+    Map<String, Object> variables,
+  ) async {
+    final response = await _dio.post<Object?>(
+      'https://rs.animethemes.moe/graphql',
+      data: {'query': query, 'variables': variables},
+    );
+    // GraphQL may report an error alongside HTTP 200 or partial data. Don't
+    // cache those failures as a missing anime for the rest of the session.
+    final body = response.data;
+    if (body is! Map ||
+        _list(body['errors']).isNotEmpty ||
+        body['data'] is! Map<String, dynamic>) {
+      throw const FormatException('Invalid AnimeThemes response');
+    }
+    return body['data'] as Map<String, dynamic>;
+  }
 
-    for (final String query in queries) {
-      final Response<Object?> response = await _dio.get<Object?>(
-        '/anime/',
-        queryParameters: <String, Object?>{
-          'q': query,
-          'page[size]': 5,
-          'include': _include,
-        },
-      );
-      final AnimeThemesAnime? anime = _bestAnime(response.data, item);
-      if (anime != null && anime.themes.isNotEmpty) return anime;
+  Future<AnimeThemesAnime?> _fetchForMediaItem(
+    MediaItem item,
+    Map<String, int> ids,
+    List<String> titles,
+  ) async {
+    final names = titles.map(_norm).toSet();
+    for (final id in ids.entries) {
+      final data = await _query(_byId, {'site': id.key, 'id': id.value});
+      final results = data['filterAnimeByExternalSite'];
+      if (results is! List) {
+        throw const FormatException('Invalid AnimeThemes mapping');
+      }
+      if (results.isNotEmpty) {
+        // An exact match with no themes must not fall through to a sequel.
+        return _bestAnime(results, item, ids, names, mapped: true);
+      }
     }
 
+    for (final title in titles.take(3)) {
+      final data = await _query(_byTitle, {'title': title});
+      if (data case {'search': {'anime': {'data': List results}}}) {
+        final anime = _bestAnime(results, item, ids, names, mapped: false);
+        if (anime != null) return anime;
+      } else {
+        throw const FormatException('Invalid AnimeThemes search result');
+      }
+    }
     return null;
   }
 
-  AnimeThemesAnime? _bestAnime(Object? data, MediaItem item) {
-    if (data is! Map) return null;
-    final Object? rawAnime = data['anime'];
-    final List<Object?> animeList = switch (rawAnime) {
-      List list => list.cast<Object?>(),
-      Map map => <Object?>[map],
-      _ => const <Object?>[],
-    };
-
-    AnimeThemesAnime? best;
+  AnimeThemesAnime? _bestAnime(
+    List<dynamic> results,
+    MediaItem item,
+    Map<String, int> ids,
+    Set<String> names, {
+    required bool mapped,
+  }) {
+    Map<String, dynamic>? best;
     int bestScore = -1;
-    for (final Object? raw in animeList) {
-      if (raw is! Map) continue;
-      final Map<String, dynamic> json = raw.cast<String, dynamic>();
-      final AnimeThemesAnime anime = AnimeThemesAnime.fromJson(
-        json,
-        fallbackImageUrl: item.posterUrl,
-      );
-      final int score = _scoreAnime(json, anime, item);
+    for (final row in results.whereType<Map<String, dynamic>>()) {
+      final title = row['title'];
+      final matchesTitle = [
+        if (title is Map) ...title.values,
+        for (final synonym in _list(row['synonyms']).whereType<Map>())
+          synonym['text'],
+      ].any((name) => names.contains(_norm(_string(name))));
+
+      // Search can return similarly named films and other seasons.
+      var matchesId = false;
+      var conflictingId = false;
+      for (final resource in _list(row['resourcesV2']).whereType<Map>()) {
+        final id = ids[resource['site']];
+        final candidate = _intOrNull(resource['externalId']);
+        if (id == null || candidate == null) continue;
+        if (id == candidate) {
+          matchesId = true;
+        } else {
+          conflictingId = true;
+        }
+      }
+      if (!mapped && !matchesId && (!matchesTitle || conflictingId)) continue;
+      final score =
+          (matchesId ? 4 : 0) +
+          (matchesTitle ? 2 : 0) +
+          (item.year > 0 && item.year == row['year'] ? 1 : 0);
       if (score > bestScore) {
         bestScore = score;
-        best = anime;
+        best = row;
       }
     }
-
-    return bestScore <= 0 ? null : best;
-  }
-
-  int _scoreAnime(
-    Map<String, dynamic> json,
-    AnimeThemesAnime anime,
-    MediaItem item,
-  ) {
-    int score = 0;
-
-    final Map<String, String> ids = item.externalIds;
-    final String anilistId = (ids['anilist'] ?? '').trim();
-    final String malId = (ids['mal'] ?? '').trim();
-    final String kitsuId = (ids['kitsu'] ?? '').trim();
-    for (final Object? rawResource in _list(json['resources'])) {
-      if (rawResource is! Map) continue;
-      final Map<String, dynamic> resource = rawResource.cast<String, dynamic>();
-      final String site = _string(resource['site']).toLowerCase();
-      final String externalId = _string(resource['external_id']);
-      if (anilistId.isNotEmpty &&
-          site == 'anilist' &&
-          externalId == anilistId) {
-        score += 1000;
-      }
-      if (malId.isNotEmpty && site == 'myanimelist' && externalId == malId) {
-        score += 1000;
-      }
-      if (kitsuId.isNotEmpty && site == 'kitsu' && externalId == kitsuId) {
-        score += 1000;
-      }
-    }
-
-    final Set<String> targetTitles = _titleQueries(item).map(_norm).toSet();
-    if (targetTitles.contains(_norm(anime.name))) score += 120;
-    if (anime.themes.isNotEmpty) score += 30;
-    if (anime.year != null && anime.year! > 0) score += 1;
-    return score;
+    if (best == null) return null;
+    return AnimeThemesAnime.fromJson(best, fallbackImageUrl: item.posterUrl);
   }
 
   List<String> _titleQueries(MediaItem item) {
@@ -147,7 +188,7 @@ class AnimeThemesClient {
     final Set<String> seen = <String>{};
     return <String>[
       for (final String title in titles)
-        if (title.trim().isNotEmpty && seen.add(_norm(title))) title.trim(),
+        if (_norm(title).isNotEmpty && seen.add(_norm(title))) title.trim(),
     ];
   }
 }
@@ -175,8 +216,8 @@ class AnimeThemesAnime {
     String fallbackImageUrl = '',
   }) {
     final String imageUrl =
-        _imageForFacet(json['images'], 'Large Cover') ??
-        _imageForFacet(json['images'], 'Small Cover') ??
+        _imageForFacet(json['imagesV2'], 'LARGE_COVER') ??
+        _imageForFacet(json['imagesV2'], 'SMALL_COVER') ??
         fallbackImageUrl;
 
     final String slug = _string(json['slug']);
@@ -185,7 +226,7 @@ class AnimeThemesAnime {
         : _animeThemesAnimeUrl(slug);
 
     final List<AnimeThemeInfo> themes = <AnimeThemeInfo>[
-      for (final Object? raw in _list(json['animethemes']))
+      for (final Object? raw in _list(json['themes']))
         if (raw is Map)
           AnimeThemeInfo.fromJson(
             raw.cast<String, dynamic>(),
@@ -196,7 +237,7 @@ class AnimeThemesAnime {
     ]..sort(_compareThemes);
 
     return AnimeThemesAnime(
-      name: _string(json['name']),
+      name: _title(json['title']),
       slug: slug,
       imageUrl: imageUrl,
       themes: themes,
@@ -247,7 +288,7 @@ class AnimeThemeInfo {
         ? type
         : '$type$sequence';
 
-    final List<Object?> entries = _list(json['animethemeentries']);
+    final List<Object?> entries = _list(json['entries']);
     final List<String> episodes = <String>[];
     bool nsfw = false;
     bool spoiler = false;
@@ -260,29 +301,37 @@ class AnimeThemeInfo {
       if (entryEpisodes.isNotEmpty) episodes.add(entryEpisodes);
       nsfw = nsfw || entry['nsfw'] == true;
       spoiler = spoiler || entry['spoiler'] == true;
-      for (final Object? rawVideo in _list(entry['videos'])) {
+      final videos = entry['videos'];
+      if (videoUrl.isNotEmpty || videos is! Map) continue;
+      for (final Object? rawVideo in _list(videos['nodes'])) {
         if (rawVideo is! Map) continue;
         final Map<String, dynamic> video = rawVideo.cast<String, dynamic>();
-        if (videoUrl.isEmpty) {
-          videoUrl = _string(video['link']);
+        final link = _string(video['link']);
+        final uri = Uri.tryParse(link);
+        // Only hand the player direct video links from the AnimeThemes CDN.
+        if (uri == null ||
+            uri.scheme != 'https' ||
+            uri.host != 'v.animethemes.moe' ||
+            uri.port != 443 ||
+            uri.userInfo.isNotEmpty ||
+            !uri.path.toLowerCase().endsWith('.webm')) {
+          continue;
         }
-        if (themePageUrl.isEmpty) {
-          final String videoPageSlug = _videoPageSlug(
-            themeSlug: label,
-            entryVersion: _intOrNull(entry['version']),
-            video: video,
-          );
-          if (animeSlug.isNotEmpty && videoPageSlug.isNotEmpty) {
-            themePageUrl = _animeThemesThemeUrl(animeSlug, videoPageSlug);
-          }
+        videoUrl = link;
+        final String videoPageSlug = _videoPageSlug(
+          themeSlug: label,
+          entryVersion: _intOrNull(entry['version']),
+          video: video,
+        );
+        if (animeSlug.isNotEmpty && videoPageSlug.isNotEmpty) {
+          themePageUrl = _animeThemesThemeUrl(animeSlug, videoPageSlug);
         }
+        break;
       }
     }
 
     final Object? song = json['song'];
-    final String songTitle = song is Map
-        ? _string(song.cast<String, dynamic>()['title'])
-        : '';
+    final String songTitle = song is Map ? _title(song['title']) : '';
 
     return AnimeThemeInfo(
       label: label,
@@ -324,11 +373,11 @@ String _videoPageSlug({
   required Map<String, dynamic> video,
 }) {
   final String tags = _string(video['tags']);
-  if (themeSlug.isEmpty || tags.isEmpty) return '';
+  if (themeSlug.isEmpty) return '';
   final String versionSuffix = entryVersion != null && entryVersion > 1
       ? 'v$entryVersion'
       : '';
-  return '$themeSlug$versionSuffix-$tags';
+  return '$themeSlug$versionSuffix${tags.isEmpty ? '' : '-$tags'}';
 }
 
 String _animeThemesAnimeUrl(String animeSlug) {
@@ -367,10 +416,18 @@ int? _intOrNull(Object? value) {
   return int.tryParse(_string(value));
 }
 
+String _title(Object? value) {
+  if (value is! Map) return '';
+  for (final key in const ['romaji', 'english', 'native']) {
+    final name = _string(value[key]);
+    if (name.isNotEmpty) return name;
+  }
+  return '';
+}
+
 String _norm(String value) {
   return value
       .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-      .trim()
-      .replaceAll(RegExp(r'\s+'), ' ');
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .trim();
 }
