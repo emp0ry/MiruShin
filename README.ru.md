@@ -13,19 +13,23 @@
 
 <p align="center">
   <a href="https://github.com/emp0ry/MiruShin/releases/latest">
-    <img alt="Последний выпуск" src="https://img.shields.io/github/v/release/emp0ry/MiruShin?style=flat-square&logo=github&logoColor=white&label=Release&color=8b5cf6&labelColor=1f2937">
+    <img alt="Последний выпуск" src="https://shieldcn.dev/github/release/emp0ry/MiruShin/stable.svg?size=xs&amp;label=Release&amp;color=8b5cf6&amp;split=true&amp;labelColor=1f2937">
   </a>
   <a href="https://github.com/emp0ry/MiruShin/releases/latest">
-    <img alt="Всего скачиваний" src="https://img.shields.io/github/downloads/emp0ry/MiruShin/total?style=flat-square&logo=github&logoColor=white&label=Downloads&color=ff6d00&labelColor=1f2937">
+    <img alt="Всего скачиваний" src="https://shieldcn.dev/github/downloads/emp0ry/MiruShin.svg?size=xs&amp;label=Downloads&amp;color=ff6d00&amp;split=true&amp;labelColor=1f2937">
+  </a>
+  <img alt="Просмотры" src="https://shieldcn.dev/views/repo/emp0ry/MiruShin.svg?size=xs&amp;label=Views&amp;color=2563eb&amp;split=true&amp;labelColor=1f2937">
+  <a href="https://github.com/emp0ry/MiruShin/actions/workflows/verify.yml?query=branch%3Amain">
+    <img alt="Статус CI" src="https://shieldcn.dev/github/ci/emp0ry/MiruShin.svg?workflow=verify.yml&amp;branch=main&amp;size=xs&amp;color=1f2937">
   </a>
   <a href="https://www.buymeacoffee.com/emp0ry">
-    <img alt="Buy Me a Coffee" src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-emp0ry-FFDD00?style=flat-square&logo=buymeacoffee&logoColor=111827">
+    <img alt="Buy Me a Coffee" src="https://shieldcn.dev/badge/Buy_Me_a_Coffee-emp0ry-FFDD00.svg?size=xs&amp;logo=buymeacoffee&amp;logoColor=111827">
   </a>
   <br>
-  <img alt="Платформы" src="https://img.shields.io/badge/Platforms-Android%20%7C%20Android%20TV%20%7C%20iOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-111827?style=flat-square">
-  <img alt="Трекеры" src="https://img.shields.io/badge/Trackers-AniList%20%7C%20MAL%20%7C%20Shikimori-16A34A?style=flat-square&labelColor=1f2937">
+  <img alt="Платформы" src="https://shieldcn.dev/badge/Platforms-Android_%7C_Android_TV_%7C_iOS_%7C_Windows_%7C_macOS_%7C_Linux-111827.svg?size=xs">
+  <img alt="Трекеры" src="https://shieldcn.dev/badge/Trackers-AniList_%7C_MAL_%7C_Shikimori-16A34A.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
   <a href="LICENSE">
-    <img alt="Лицензия GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-8b5cf6?style=flat-square&labelColor=1f2937">
+    <img alt="Лицензия GPL-3.0" src="https://shieldcn.dev/badge/License-GPL--3.0-8b5cf6.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
   </a>
 </p>
 
@@ -133,16 +137,16 @@ MiruShin поддерживает **AltStore**, **SideStore**, **Feather** и **
 
 <p align="center">
   <a href="https://intradeus.github.io/http-protocol-redirector/?r=altstore%3A%2F%2Fsource%3Furl%3Dhttps%3A%2F%2Fmirushin.emp0ry.com%2Fsource.json">
-    <img alt="Добавить в AltStore" src="https://img.shields.io/badge/AltStore-Add%20Source-7E3FF2?style=for-the-badge&logoColor=white&labelColor=1f2937">
+    <img alt="Добавить в AltStore" src="https://shieldcn.dev/badge/AltStore-Add_Source-7E3FF2.svg?size=sm&amp;split=true&amp;labelColor=1f2937">
   </a>
   <a href="https://intradeus.github.io/http-protocol-redirector/?r=sidestore%3A%2F%2Fsource%3Furl%3Dhttps%3A%2F%2Fmirushin.emp0ry.com%2Fsource.json">
-    <img alt="Добавить в SideStore" src="https://img.shields.io/badge/SideStore-Add%20Source-2D7CF0?style=for-the-badge&logoColor=white&labelColor=1f2937">
+    <img alt="Добавить в SideStore" src="https://shieldcn.dev/badge/SideStore-Add_Source-2D7CF0.svg?size=sm&amp;split=true&amp;labelColor=1f2937">
   </a>
   <a href="https://intradeus.github.io/http-protocol-redirector/?r=feather%3A%2F%2Fsource%2Fhttps%3A%2F%2Fmirushin.emp0ry.com%2Fsource.json">
-    <img alt="Добавить в Feather" src="https://img.shields.io/badge/Feather-Add%20Source-15B8A6?style=for-the-badge&logoColor=white&labelColor=1f2937">
+    <img alt="Добавить в Feather" src="https://shieldcn.dev/badge/Feather-Add_Source-15B8A6.svg?size=sm&amp;split=true&amp;labelColor=1f2937">
   </a>
   <a href="https://intradeus.github.io/http-protocol-redirector/?r=livecontainer%3A%2F%2Fsource%3Furl%3Dhttps%3A%2F%2Fmirushin.emp0ry.com%2Fsource.json">
-    <img alt="Добавить в LiveContainer" src="https://img.shields.io/badge/LiveContainer-Add%20Source-FF6A00?style=for-the-badge&logoColor=white&labelColor=1f2937">
+    <img alt="Добавить в LiveContainer" src="https://shieldcn.dev/badge/LiveContainer-Add_Source-FF6A00.svg?size=sm&amp;split=true&amp;labelColor=1f2937">
   </a>
 </p>
 
@@ -175,7 +179,7 @@ https://mirushin.emp0ry.com/source.json
 Нравится MiruShin? Поддержите разработку чашкой кофе! ☕
 
 <a href="https://www.buymeacoffee.com/emp0ry" target="_blank">
-  <img src="https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me A Coffee" />
+  <img src="https://shieldcn.dev/badge/Buy_Me_A_Coffee-FFDD00.svg?size=sm&amp;logo=buymeacoffee&amp;logoColor=111827" alt="Buy Me A Coffee" />
 </a>
 
 ## Отказ от ответственности
