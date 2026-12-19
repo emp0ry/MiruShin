@@ -9,8 +9,8 @@ import 'package:mirushin/features/player/engine/player_engine_factory.dart';
 import 'package:mirushin/features/player/engine/video_player_engine.dart';
 import 'package:mirushin/features/player/engine/youtube_embed_player_engine_web.dart';
 import 'package:mirushin/features/player/presentation/widgets/player_video_surface.dart';
+import 'package:mirushin/features/player/presentation/widgets/trailer_controls.dart';
 import 'package:mirushin/shared/models/media_item.dart';
-import 'package:url_launcher/link.dart';
 import 'package:web/web.dart' as web;
 
 void main() {
@@ -60,33 +60,34 @@ void main() {
     },
   );
 
-  testWidgets(
-    'a resolved trailer has its own controls and an exit on small screens',
-    (tester) async {
-      final item = await YoutubeTrailerResolver().resolve(
-        MediaItem.fromJson({
-          'id': 'demo',
-          'trailer': {'site': 'YouTube', 'id': 'https://youtu.be/AbCdEf_1234'},
-        }),
-      );
-      final server = item.servers.single;
-      final engine = createPlayerEngine(
-        youtubeEmbed: server.id == 'youtube-trailer',
-        trailerBackLabel: 'Return',
-      );
-      addTearDown(engine.dispose);
-      expect(engine, isNot(isA<VideoPlayerEngine>()));
-      await engine.open(PlayerSource(url: server.url), autoplay: false);
-      await engine.play();
-      expect(engine.rendersOwnTrailerControls, isTrue);
-      expect(engine.value.hasVideoSurface, isTrue);
-
-      // Smaller than YouTube's minimum viewport. No network requests here.
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              height: 210,
+  testWidgets('only Back remains when the browser is too small for a trailer', (
+    tester,
+  ) async {
+    final item = await YoutubeTrailerResolver().resolve(
+      MediaItem.fromJson({
+        'id': 'demo',
+        'trailer': {'site': 'YouTube', 'id': 'https://youtu.be/AbCdEf_1234'},
+      }),
+    );
+    final server = item.servers.single;
+    final engine = createPlayerEngine(
+      youtubeEmbed: server.id == 'youtube-trailer',
+    );
+    addTearDown(engine.dispose);
+    expect(engine, isNot(isA<VideoPlayerEngine>()));
+    await engine.open(PlayerSource(url: server.url), autoplay: false);
+    await engine.play();
+    expect(engine.rendersOwnTrailerControls, isFalse);
+    expect(engine.value.hasVideoSurface, isTrue);
+    var exits = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox.square(
+            dimension: 210,
+            child: BrowserTrailerViewport(
+              backTooltip: 'Return',
+              onExit: () => exits++,
               child: PlayerVideoSurface(
                 controller: engine,
                 stretchVertical: false,
@@ -95,19 +96,54 @@ void main() {
             ),
           ),
         ),
+      ),
+    );
+    expect(find.byType(HtmlElementView), findsNothing);
+    expect(find.text('YouTube'), findsNothing);
+    expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
+    await tester.tap(find.byTooltip('Return'));
+    expect(exits, 1);
+  });
+
+  testWidgets(
+    'Back keeps the app offsets and stays outside the same player on resize',
+    (tester) async {
+      const player = ValueKey('frame');
+      const insets = EdgeInsets.only(left: 12, top: 24);
+      Future<void> resize(Size size) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(padding: insets),
+              child: SizedBox.fromSize(
+                size: size,
+                child: BrowserTrailerViewport(
+                  backTooltip: 'Back',
+                  onExit: () {},
+                  child: const ColoredBox(key: player, color: Colors.black),
+                ),
+              ),
+            ),
+          ),
+        ),
       );
-      expect(find.byType(HtmlElementView), findsNothing);
-      expect(find.text('YouTube'), findsOneWidget);
-      final link = tester.widget<Link>(find.byType(Link));
-      expect(
-        link.uri.toString(),
-        'https://www.youtube.com/watch?v=AbCdEf_1234',
-      );
-      expect(link.target, LinkTarget.blank);
-      final command = engine.uiCommands.first;
-      await tester.tap(find.byTooltip('Return'));
-      await tester.pump();
-      expect(await command, PlayerEngineUiCommand.exitPlayer);
+
+      await resize(const Size(375, 580));
+      final frame = find.byKey(player);
+      final mounted = tester.element(frame);
+      for (final size in [const Size(375, 580), const Size(620, 250)]) {
+        await resize(size);
+        final back = tester.getRect(find.byTooltip('Back'));
+        final video = tester.getRect(frame);
+        expect(back, const Rect.fromLTWH(42, 40, 36, 36));
+        expect(back.overlaps(video), isFalse);
+        expect(video.shortestSide, greaterThanOrEqualTo(200));
+        expect(tester.element(frame), same(mounted));
+        expect(find.byType(IconButton), findsOneWidget);
+        expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+        expect(find.text('YouTube'), findsNothing);
+        expect(find.byType(TextButton), findsNothing);
+      }
     },
   );
 }

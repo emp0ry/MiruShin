@@ -1,10 +1,8 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
-import 'package:url_launcher/link.dart';
+import 'package:flutter/widgets.dart';
 import 'package:web/web.dart' as web;
 
 import 'player_engine.dart';
@@ -12,10 +10,6 @@ import 'player_engine.dart';
 /// The resolver supplies a YouTube embed page. Keep its scripts and playback
 /// controls inside a cross-origin frame.
 class WebYoutubeEmbedPlayerEngine extends PlayerEngine {
-  WebYoutubeEmbedPlayerEngine(this._backLabel);
-
-  final String _backLabel;
-  final _commands = StreamController<PlayerEngineUiCommand>.broadcast();
   final _state = ValueNotifier(const PlayerEngineState());
   static final _source = RegExp(
     r'^https://www\.youtube\.com/embed/([a-zA-Z0-9_-]{11})$',
@@ -24,12 +18,6 @@ class WebYoutubeEmbedPlayerEngine extends PlayerEngine {
   web.HTMLIFrameElement? _frame;
   late String _videoId;
   bool _disposed = false;
-
-  @override
-  bool get rendersOwnTrailerControls => true;
-
-  @override
-  Stream<PlayerEngineUiCommand> get uiCommands => _commands.stream;
 
   @override
   ValueListenable<PlayerEngineState> get state => _state;
@@ -90,52 +78,11 @@ class WebYoutubeEmbedPlayerEngine extends PlayerEngine {
 
   @override
   Widget buildVideoSurface(BuildContext context) {
-    // No Flutter controls over the embed. Keep navigation available even if
-    // YouTube disallows playback here or a browser extension blocks the frame.
-    return SafeArea(
-      child: Column(
-        children: [
-          Row(
-            children: [
-              IconButton(
-                tooltip: _backLabel,
-                icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                onPressed: () =>
-                    _commands.add(PlayerEngineUiCommand.exitPlayer),
-              ),
-              const Spacer(),
-              Link(
-                uri: Uri.https('www.youtube.com', '/watch', {'v': _videoId}),
-                target: LinkTarget.blank,
-                builder: (context, followLink) => TextButton.icon(
-                  onPressed: () {
-                    unawaited(pause());
-                    unawaited(followLink?.call());
-                  },
-                  label: const Text('YouTube'),
-                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
-                ),
-              ),
-            ],
-          ),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (_, size) {
-                if (size.maxWidth < 200 || size.maxHeight < 200) {
-                  return const SizedBox.shrink();
-                }
-                return HtmlElementView.fromTagName(
-                  key: ValueKey(_videoId),
-                  tagName: 'iframe',
-                  onElementCreated: (element) =>
-                      configureFrame(element as web.HTMLIFrameElement),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+    return HtmlElementView.fromTagName(
+      key: ValueKey(_videoId),
+      tagName: 'iframe',
+      onElementCreated: (element) =>
+          configureFrame(element as web.HTMLIFrameElement),
     );
   }
 
@@ -188,6 +135,5 @@ class WebYoutubeEmbedPlayerEngine extends PlayerEngine {
     _frame?.remove();
     _frame = null;
     _state.dispose();
-    unawaited(_commands.close());
   }
 }

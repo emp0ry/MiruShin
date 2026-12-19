@@ -46,6 +46,7 @@ import 'widgets/gesture_overlay.dart';
 import 'widgets/player_diagnostics_controls.dart';
 import 'widgets/player_shortcuts_view.dart';
 import 'widgets/player_video_surface.dart';
+import 'widgets/trailer_controls.dart';
 
 ButtonStyle _overlayActionButtonStyle() {
   return FilledButton.styleFrom(
@@ -2026,7 +2027,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         controlsVisible: state.controlsVisible,
                         showFlutterControls:
                             !(state.engine?.rendersOwnTrailerControls ?? false),
-                        showFullscreenButton: kIsWeb || !_isMobile,
+                        showFullscreenButton: !_isMobile,
                         onActivity: _showTrailerControls,
                         onExit: () {
                           _showTrailerControls();
@@ -2376,7 +2377,22 @@ class _YoutubeTrailerSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final EdgeInsets padding = MediaQuery.paddingOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final surface = PlayerVideoSurface(
+      controller: controller,
+      stretchVertical: false,
+      fillSurface: true,
+    );
+    final waiting = loading && controller == null;
+    if (kIsWeb) {
+      return BrowserTrailerViewport(
+        backTooltip: backTooltip,
+        onExit: onExit,
+        child: waiting
+            ? const Center(child: _PlayerLoadingIndicator())
+            : surface,
+      );
+    }
 
     return MouseRegion(
       cursor: controlsVisible
@@ -2391,15 +2407,8 @@ class _YoutubeTrailerSurface extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            PlayerVideoSurface(
-              controller: controller,
-              stretchVertical: false,
-              fillSurface: true,
-            ),
-
-            if (loading && controller == null)
-              const Center(child: _PlayerLoadingIndicator()),
-
+            surface,
+            if (waiting) const Center(child: _PlayerLoadingIndicator()),
             if (showFlutterControls)
               AnimatedOpacity(
                 opacity: controlsVisible ? 1 : 0,
@@ -2409,20 +2418,12 @@ class _YoutubeTrailerSurface extends StatelessWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: <Widget>[
-                      Positioned(
-                        top: padding.top + 16,
-                        left: padding.left + 30,
-                        child: _TrailerCircleButton(
-                          tooltip: backTooltip,
-                          icon: Icons.arrow_back_rounded,
-                          onPressed: onExit,
-                        ),
-                      ),
+                      TrailerCircleButton.back(context, backTooltip, onExit),
                       if (showFullscreenButton)
                         Positioned(
                           right: padding.right + fullscreenButtonRight,
                           bottom: padding.bottom + fullscreenButtonBottom,
-                          child: _TrailerCircleButton(
+                          child: TrailerCircleButton(
                             tooltip: fullscreenTooltip,
                             icon: isFullscreen
                                 ? Icons.fullscreen_exit_rounded
@@ -2435,43 +2436,6 @@ class _YoutubeTrailerSurface extends StatelessWidget {
                 ),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TrailerCircleButton extends StatelessWidget {
-  const _TrailerCircleButton({
-    required this.tooltip,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        label: tooltip,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onPressed,
-          child: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.55),
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Icon(icon, color: Colors.white, size: 26),
-          ),
         ),
       ),
     );
