@@ -1,6 +1,6 @@
 {
-  "commit": "8028fb6e4b6807487ce61a5c6d261f53a407061a",
-  "version": "3.3.8+196",
+  "commit": "97785d6bb2aeb068ff5326f379398a3959b440bb",
+  "version": "3.3.9+197",
   "files": {
     "airing-client.js": "009bc82255b61d5b4b85bbcb38c554b40a1f41b9b55b72de0180e5708aa7e959",
     "airing-store.js": "381e05f52f65941d588e8e5b7d99cf32060b620a6f31357645c0684fc49642f8",
@@ -37,7 +37,7 @@
     "assets/assets/fonts/licenses/Rubik-OFL.txt": "3cb6a6084f5d942a8f3b5fda0f6a90dde18d7f7f1798886f4043d18f8c1a811e",
     "assets/assets/fonts/licenses/Twemoji-CC-BY.txt": "b8eabf5cf276cea42d270cb9bb613505e024c20fc141590ca1781b38e21c55b8",
     "assets/assets/icons/tmdb.png": "6ba5d954e7ec35ef9e348ed755d0c1a1ded670c63b616ae07994202d82322d11",
-    "assets/fonts/MaterialIcons-Regular.otf": "54e0a876be33daba94eba9c49af89c700875594c6f41f1fefa99a6be247b9084",
+    "assets/fonts/MaterialIcons-Regular.otf": "c83f0eaadad5eabbd3b2aa297430091644d8ff00c495ef977c3db5a28ab74ea1",
     "assets/lib/l10n/app_en.arb": "27f0dffa7c85aa873717427a8a01d9a3df10ae8c86b152d73cf531934e8abac5",
     "assets/lib/l10n/app_ja.arb": "58e6e51a047b2d623e2797610461a135b3ce9dfc9bb3e1f95b731d019a16b99c",
     "assets/lib/l10n/app_ru.arb": "461384f8890e58839b3e864a70d33c6c5bb5c5bed99868bc9414525f5679e3b9",
@@ -70,7 +70,7 @@
     "id-callback.html": "4e031e67a1683483f4326c847347417b93b2b0c8117a567adc065dedfe0724ed",
     "id-callback.js": "5a08a758c90a218b0407e9cfd20fe5df07f91337d2dc384f7f805ff35f167b5e",
     "index.html": "fdbbcd21488120b661b346c6a1d96d455275e842aff7743904288fbef8ae1c18",
-    "main.dart.js": "750c265709b84926f11d57ef4fc5a67e8b335749855818a37fb340a199aa891a",
+    "main.dart.js": "be30dba71c9b0f845eab6ef6c95b733afed395117459ad47283b87b3a49f0793",
     "manifest.json": "0458fa4dcfcc656d2c6417b861f2eceb1049700ad356e79bb63168d574377e94",
     "player.js": "6c91b91c325118109913453a04a98e4f4655234d1e3ae575792cd5930bd0f165",
     "reader-tile.js": "1cc84cfa3edd9decab50f7026a9dcbadb759d77a70bcfa97b5c3d26aa34816dc",
@@ -92,6 +92,6 @@
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "ee449868c9d11c7cde2529b821d133985efe028f387b82a80e4143f4a6f3e20d",
     "sqlite3.wasm": "c41558c74d0ad954c2ece9d8c40ae9c3f247b4ae1c022eeb9899de44b37b9a39",
-    "version.json": "68355bdd251eeb056fa0587a6dfd4be0a35ca4978a3b6845bc9cca2a549b516f"
+    "version.json": "776af895ef0f89b9fb3a762fb618700370a23a0b0555e8a3b8470d36813aa119"
   }
 }
