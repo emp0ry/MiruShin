@@ -51,6 +51,9 @@ void main() {
         pending: false,
         playing: e.isPlaying,
         seeking: false,
+        pausedReadiness: e.isPlaying
+            ? null
+            : PausedMediaReadiness.canPlayThrough,
       );
       expect(step(0, engine), isFalse);
       expect(step(3001, engine), isTrue);
@@ -221,6 +224,77 @@ void main() {
       isFalse,
     );
   });
+
+  test('WebKit can finish a paused seek before updating buffered ranges', () {
+    final monitor = PartyBufferMonitor();
+    const target = PlayerEngineState(
+      isInitialized: true,
+      isPlaying: true,
+      position: Duration(seconds: 21),
+      buffered: [
+        PlayerBufferedRange(start: Duration.zero, end: Duration(seconds: 9)),
+      ],
+    );
+    bool sample(
+      int ms, {
+      bool paused = false,
+      PausedMediaReadiness? readiness,
+    }) => monitor.sample(
+      Duration(milliseconds: ms),
+      target.copyWith(isPlaying: !paused),
+      pending: false,
+      playing: !paused,
+      seeking: false,
+      pausedReadiness: readiness,
+    );
+    expect(sample(0), isFalse);
+    expect(sample(3250), isTrue);
+    expect(sample(3500, paused: true), isTrue);
+    expect(
+      sample(4000, paused: true, readiness: PausedMediaReadiness.waiting),
+      isTrue,
+    );
+    expect(
+      sample(
+        5000,
+        paused: true,
+        readiness: PausedMediaReadiness.canPlayThrough,
+      ),
+      isFalse,
+    );
+  });
+
+  test(
+    'Chromium canplay needs data at the playhead despite stale buffering',
+    () {
+      final monitor = PartyBufferMonitor();
+      bool sample(int ms, int endMs, PausedMediaReadiness readiness) =>
+          monitor.sample(
+            Duration(milliseconds: ms),
+            PlayerEngineState(
+              isInitialized: true,
+              isPlaying: ms <= 1500,
+              isBuffering: true,
+              position: const Duration(milliseconds: 2299),
+              buffered: [
+                PlayerBufferedRange(
+                  start: Duration.zero,
+                  end: Duration(milliseconds: endMs),
+                ),
+              ],
+            ),
+            pending: false,
+            playing: ms <= 1500,
+            seeking: false,
+            pausedReadiness: ms <= 1500 ? null : readiness,
+          );
+      expect(sample(0, 3203, PausedMediaReadiness.waiting), isFalse);
+      expect(sample(1500, 3203, PausedMediaReadiness.waiting), isTrue);
+      expect(sample(2000, 3203, PausedMediaReadiness.waiting), isTrue);
+      expect(sample(2250, 2400, PausedMediaReadiness.canPlay), isTrue);
+      expect(sample(2500, 4686, PausedMediaReadiness.canPlay), isFalse);
+    },
+  );
 
   test('seek-only correction needs sustained drift and a new host sample', () {
     final monitor = PartyDriftMonitor();

@@ -92,6 +92,9 @@ class _Engine extends Fake implements PlayerEngine, PausedBufferProbe {
 
   int probes = 0;
   @override
+  PausedMediaReadiness? pausedReadiness;
+
+  @override
   Future<void> refreshBufferedRanges() async {
     probes++;
     state.value = state.value.copyWith(
@@ -328,6 +331,75 @@ void main() {
       time.flushMicrotasks();
     }),
   );
+  test(
+    'paused relay guest reports recovery once and waits for host resume',
+    () => fakeAsync((time) {
+      SharedPreferences.setMockInitialValues({
+        'legacyAddons.enabled.v1': true,
+        'legacyAddons.acknowledgedIds.v1': [_current],
+      });
+      final store = _Store()..registry.complete([_addon(_current)]);
+      final player = _Playback();
+      final container = ProviderContainer.test(
+        overrides: [
+          soraAddonStoreProvider.overrideWithValue(store),
+          downloadsProvider.overrideWith(_Downloads.new),
+          playbackControllerProvider.overrideWith(() => player),
+          watchPartyProvider.overrideWith(
+            () => WatchPartyController(stopwatch: clock.stopwatch()),
+          ),
+          soraStreamBundleProvider.overrideWith(
+            (ref, request) async => _guestBundle(request),
+          ),
+        ],
+      );
+      final room = container.read(watchPartyProvider.notifier);
+      final line = _Transport();
+      room.debugConnect(line, WatchPartyRole.guest);
+      line.receive(
+        WatchPartyEvent(
+          type: WatchPartyEventType.stateSnapshot,
+          source: _host,
+          sourceRevision: 1,
+          isPlaying: true,
+        ),
+      );
+      time.elapse(const Duration(milliseconds: 500));
+      final engine =
+          container.read(playbackControllerProvider).engine! as _Engine;
+      engine.state.value = engine.state.value.copyWith(isBuffering: true);
+      engine.pausedReadiness = PausedMediaReadiness.waiting;
+      time.elapse(const Duration(seconds: 2));
+      expect(line.sent.last.buffering, isTrue);
+      void hostWait(bool waiting) => line.receive(
+        WatchPartyEvent(
+          type: WatchPartyEventType.positionSync,
+          waiting: waiting,
+          isPlaying: !waiting,
+          sourceRevision: 1,
+        ),
+      );
+      hostWait(true);
+      time.elapse(const Duration(seconds: 1));
+      expect(line.sent.last.buffering, isTrue);
+      final count = line.sent.length;
+      engine.pausedReadiness = PausedMediaReadiness.canPlay;
+      time.elapse(const Duration(seconds: 1));
+      expect(line.sent, hasLength(count + 1));
+      expect(line.sent.last.buffering, isFalse);
+      expect(line.sent.last.sourceRevision, 1);
+      expect(
+        container.read(playbackControllerProvider).desiredPlaying,
+        isFalse,
+      );
+      hostWait(false);
+      time.flushMicrotasks();
+      expect(container.read(playbackControllerProvider).desiredPlaying, isTrue);
+      unawaited(room.leave());
+      time.flushMicrotasks();
+    }),
+  );
+
   test(
     'two guests block playback until ready, disconnected, or bypassed',
     () async {

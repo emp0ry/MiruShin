@@ -56,6 +56,7 @@ class PartyBufferMonitor {
     required bool pending,
     required bool playing,
     required bool seeking,
+    PausedMediaReadiness? pausedReadiness,
   }) {
     final previous = _lastPosition;
     final moved =
@@ -88,12 +89,20 @@ class PartyBufferMonitor {
                   (engine.duration > Duration.zero &&
                       r.end >= engine.duration)),
         );
+    // Chromium can keep the plugin's buffering flag until play() even after
+    // canplay. WebKit can keep the pre-seek ranges until playback resumes.
+    final playable = switch (pausedReadiness) {
+      PausedMediaReadiness.waiting => false,
+      PausedMediaReadiness.canPlay => buffered,
+      PausedMediaReadiness.canPlayThrough => true,
+      null => buffered && !engine.isBuffering,
+    };
     final ready =
         engine != null &&
         engine.isInitialized &&
         !engine.hasError &&
-        !engine.isBuffering &&
-        (engine.isPlaying || engine.isCompleted || buffered);
+        (playable ||
+            (!engine.isBuffering && (engine.isPlaying || engine.isCompleted)));
     // A full buffer alone is no evidence of recovery from a frozen clock.
     if (stalled && !buffered) _awaitingData = true;
     if (stalled &&
@@ -104,7 +113,7 @@ class PartyBufferMonitor {
             // frame. Neither proves that the playhead has started again.
             (moved && playing && engine.isPlaying) ||
             engine.isCompleted ||
-            (_awaitingData && buffered))) {
+            (_awaitingData && playable))) {
       reset();
     }
     if (!stalled &&

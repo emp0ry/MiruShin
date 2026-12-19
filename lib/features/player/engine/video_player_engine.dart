@@ -3,6 +3,7 @@ import 'dart:ui_web' as ui_web;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
+import 'package:web/web.dart' as web;
 
 import '../domain/player_models.dart';
 import 'player_engine.dart';
@@ -139,6 +140,32 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
     if (controller == null) return;
     await controller.play();
     _syncState();
+  }
+
+  @override
+  PausedMediaReadiness? get pausedReadiness {
+    final controller = _controller;
+    if (_disposed || controller == null || !controller.value.isInitialized) {
+      return null;
+    }
+    // video_player_web has no canplay notification after initialization.
+    // Only trust the mounted video for this source, never a preview or trailer.
+    final videos = web.document.querySelectorAll(
+      'flutter-view video[id^="videoElement-"]',
+    );
+    if (videos.length != 1) return null;
+    final video = videos.item(0) as web.HTMLVideoElement;
+    if (video.src != controller.dataSource || !video.paused) return null;
+    // WebKit may keep HAVE_ENOUGH_DATA from the old position until seeked.
+    if (video.seeking || video.error != null) {
+      return PausedMediaReadiness.waiting;
+    }
+    return switch (video.readyState) {
+      web.HTMLMediaElement.HAVE_ENOUGH_DATA =>
+        PausedMediaReadiness.canPlayThrough,
+      web.HTMLMediaElement.HAVE_FUTURE_DATA => PausedMediaReadiness.canPlay,
+      _ => PausedMediaReadiness.waiting,
+    };
   }
 
   @override

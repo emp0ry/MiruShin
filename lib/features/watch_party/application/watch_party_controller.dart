@@ -1138,12 +1138,21 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         _sourceFailed ||
         status.loading ||
         status.error != null;
+    final probe = switch (status.engine) {
+      final PausedBufferProbe value => value,
+      _ => null,
+    };
+    final playing = playback.isEnginePlaying;
+    final seeking = playback.partySeeking;
     final stalled = _buffer.sample(
       now,
       engine,
       pending: pending,
-      playing: playback.isEnginePlaying,
-      seeking: playback.partySeeking,
+      playing: playing,
+      seeking: seeking,
+      pausedReadiness: _buffer.stalled && !pending && !playing && !seeking
+          ? probe?.pausedReadiness
+          : null,
     );
     if (stalled != _lastReport) {
       _lastReport = stalled;
@@ -1160,11 +1169,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         );
       }
     }
-    if (_buffer.needsProbe &&
-        !_probing &&
-        !pending &&
-        status.engine is PausedBufferProbe) {
-      final probe = status.engine! as PausedBufferProbe;
+    if (_buffer.needsProbe && !_probing && !pending && probe != null) {
       _probing = true;
       unawaited(
         probe.refreshBufferedRanges().whenComplete(() => _probing = false),

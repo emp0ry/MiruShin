@@ -29,7 +29,6 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
   final TextEditingController _controller = TextEditingController();
   bool _scanning = false;
   bool _submitted = false;
-  bool _closedAfterPairingStarts = false;
   bool _handlingInvite = false;
 
   // Only phones/tablets have a usable camera for the QR scanner.
@@ -199,14 +198,16 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
   @override
   Widget build(BuildContext context) {
     final WatchPartyRoomState party = ref.watch(watchPartyProvider);
-    if (!_closedAfterPairingStarts &&
-        party.isGuest &&
-        (party.status == WatchPartyConnectionStatus.connecting ||
-            party.status == WatchPartyConnectionStatus.connected)) {
-      _closedAfterPairingStarts = true;
+    if (party.isGuest &&
+        party.isConnected &&
+        ModalRoute.isCurrentOf(context) == true) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        Navigator.of(context).maybePop();
+        // Playback can open above the form as soon as the host sends a source.
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+        final current = ref.read(watchPartyProvider);
+        if (!current.isGuest || !current.isConnected) return;
+        // A direct invite can be the very first route in the app.
+        goBackOrGo(context, AppRoutes.watchParty);
       });
     }
     final bool joining =

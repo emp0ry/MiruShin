@@ -4,9 +4,13 @@ import 'package:flutter/widgets.dart';
 import '../domain/player_models.dart';
 import '../domain/video_segments.dart';
 
+enum PausedMediaReadiness { waiting, canPlay, canPlayThrough }
+
 /// Some browser backends only publish fresh buffered ranges when polled.
 /// A paused player has no playback timer to trigger that poll.
 abstract interface class PausedBufferProbe {
+  /// Null when the backend has no independent signal for the paused player.
+  PausedMediaReadiness? get pausedReadiness;
   Future<void> refreshBufferedRanges();
 }
 
