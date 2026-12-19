@@ -960,70 +960,200 @@ class _ProfileGenres extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final anime = profile.animeStats.genres.where(
-      (genre) => genre.label.isNotEmpty && genre.count > 0,
-    );
-    final manga = profile.mangaStats.genres.where(
-      (genre) => genre.label.isNotEmpty && genre.count > 0,
-    );
+    List<AniListStatisticValue> topGenres(AniListUserStatistics stats) => stats
+        .genres
+        .where((genre) => genre.label.trim().isNotEmpty && genre.count > 0)
+        .take(4)
+        .toList();
+
+    final anime = topGenres(profile.animeStats);
+    final manga = topGenres(profile.mangaStats);
     if (anime.isEmpty && manga.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final number = NumberFormat.decimalPattern(
-      Localizations.localeOf(context).toString(),
-    );
+
     return _ProfileBlock(
       title: 'Top genres',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final (label, genres) in [('Anime', anime), ('Manga', manga)])
-            if (genres.isNotEmpty)
+          if (anime.isNotEmpty) _GenreCard(title: 'Anime', genres: anime),
+          if (anime.isNotEmpty && manga.isNotEmpty) const SizedBox(height: 14),
+          if (manga.isNotEmpty) _GenreCard(title: 'Manga', genres: manga),
+        ],
+      ),
+    );
+  }
+}
+
+class _GenreCard extends StatelessWidget {
+  const _GenreCard({required this.title, required this.genres});
+
+  final String title;
+  final List<AniListStatisticValue> genres;
+
+  static const _palette = [
+    (dark: Color(0xFF93CDAE), light: Color(0xFF2B6047)),
+    (dark: Color(0xFF92BFE8), light: Color(0xFF2C5A80)),
+    (dark: Color(0xFFBEA8EF), light: Color(0xFF684793)),
+    (dark: Color(0xFFEAA6BB), light: Color(0xFF8D3D5A)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context);
+    final number = NumberFormat.decimalPattern(locale.toString());
+    Color accent(int index) => theme.brightness == Brightness.dark
+        ? _palette[index].dark
+        : _palette[index].light;
+
+    final entries = [
+      for (final (index, genre) in genres.indexed)
+        _GenreEntry(
+          label: context.t(genre.label),
+          count: number.format(genre.count),
+          unit: Intl.plural(
+            genre.count,
+            locale: locale.toString(),
+            one: context.t('Entry'),
+            few: context.t('Entries (few)'),
+            other: context.t('Entries'),
+          ),
+          accent: accent(index),
+        ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(context.t(title), style: theme.textTheme.labelMedium),
+        const SizedBox(height: 7),
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainer,
+            borderRadius: AppRadius.all(AppRadius.md),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Padding(
-                padding: const EdgeInsets.only(bottom: 9),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(context.t(label), style: theme.textTheme.labelMedium),
-                    const SizedBox(height: 5),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 16,
+                ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    const gap = 8.0;
+                    final width = constraints.maxWidth;
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(13) / 13;
+                    // Keep four genres in balanced pairs on compact screens.
+                    final paired = entries.length == 4 && width < 340 * scale;
+                    return Wrap(
+                      alignment: WrapAlignment.spaceEvenly,
+                      spacing: gap,
+                      runSpacing: 14,
                       children: [
-                        for (final genre in genres.take(4))
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: AppRadius.all(AppRadius.sm),
-                              color: theme.colorScheme.surfaceContainer,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 5,
+                        for (final entry in entries)
+                          if (paired)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minWidth: (width - gap) / 2,
                               ),
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    TextSpan(text: context.t(genre.label)),
-                                    TextSpan(
-                                      text: '  ${number.format(genre.count)}',
-                                      style: TextStyle(
-                                        color:
-                                            theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  letterSpacing: 0,
-                                ),
-                              ),
-                            ),
-                          ),
+                              child: entry,
+                            )
+                          else
+                            entry,
                       ],
-                    ),
+                    );
+                  },
+                ),
+              ),
+              SizedBox(
+                key: ValueKey('profile-genre-bar-$title'),
+                height: 10,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, genre) in genres.indexed)
+                      Expanded(
+                        flex: genre.count,
+                        child: ColoredBox(
+                          color: accent(index).withValues(alpha: .82),
+                        ),
+                      ),
                   ],
                 ),
               ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GenreEntry extends StatelessWidget {
+  const _GenreEntry({
+    required this.label,
+    required this.count,
+    required this.unit,
+    required this.accent,
+  });
+
+  final String label;
+  final String count;
+  final String unit;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MergeSemantics(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            constraints: const BoxConstraints(minWidth: 68),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: .14),
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: accent,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                letterSpacing: 0,
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: count,
+                  style: TextStyle(
+                    color: accent,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    fontSize: 14,
+                  ),
+                ),
+                TextSpan(text: ' $unit'),
+              ],
+            ),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w400,
+              letterSpacing: 0,
+            ),
+            textAlign: TextAlign.center,
+          ),
         ],
       ),
     );

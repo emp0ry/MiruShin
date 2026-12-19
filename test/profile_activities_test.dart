@@ -84,6 +84,97 @@ void main() {
   });
 
   testWidgets(
+    'profile genre bars reflect only the visible top four of each list',
+    (tester) async {
+      await _pumpPage(
+        tester,
+        _ActivityClient(),
+        page: const ProfileUserPage(userId: 2),
+        profile: const AniListUserProfile(
+          id: 2,
+          name: 'Mika',
+          animeStats: AniListUserStatistics(
+            genres: [
+              AniListStatisticValue(label: ' ', count: 50),
+              AniListStatisticValue(label: 'Action', count: 10),
+              AniListStatisticValue(label: 'Fantasy', count: 5),
+              AniListStatisticValue(label: 'Drama', count: 3),
+              AniListStatisticValue(label: 'Adventure', count: 2),
+              AniListStatisticValue(label: 'Comedy', count: 1),
+            ],
+          ),
+          mangaStats: AniListUserStatistics(
+            genres: [
+              AniListStatisticValue(label: 'Horror', count: 1),
+              AniListStatisticValue(label: 'Mystery', count: 1),
+              AniListStatisticValue(label: 'Sports', count: 0),
+            ],
+          ),
+        ),
+      );
+
+      expect(find.text('10 Entries'), findsOneWidget);
+      expect(find.text('1 Entry'), findsNWidgets(2));
+      expect(find.text('Comedy'), findsNothing);
+      expect(find.text('Sports'), findsNothing);
+      for (final (type, shares) in const [
+        ('Anime', [0.5, 0.25, 0.15, 0.1]),
+        ('Manga', [0.5, 0.5]),
+      ]) {
+        final bar = find.byKey(ValueKey('profile-genre-bar-$type'));
+        final width = tester.getSize(bar).width;
+        final segments = find.descendant(
+          of: bar,
+          matching: find.byType(ColoredBox),
+        );
+        expect(segments, findsNWidgets(shares.length));
+        for (final (index, share) in shares.indexed) {
+          expect(
+            tester.getSize(segments.at(index)).width,
+            closeTo(width * share, 0.01),
+          );
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    'profile localizes genre counts at large text sizes and hides empty lists',
+    (tester) async {
+      const locale = Locale('ru');
+      await tester.runAsync(() => AppLocalizations.load(locale));
+      await _pumpPage(
+        tester,
+        _ActivityClient(),
+        page: const ProfileUserPage(userId: 2),
+        size: const Size(360, 1600),
+        textScale: 1.6,
+        locale: locale,
+        profile: const AniListUserProfile(
+          id: 2,
+          name: 'Mika',
+          animeStats: AniListUserStatistics(
+            genres: [
+              AniListStatisticValue(label: 'Action', count: 101),
+              AniListStatisticValue(label: 'Fantasy', count: 84),
+              AniListStatisticValue(label: 'Psychological', count: 11),
+            ],
+          ),
+        ),
+      );
+      expect(find.text('101 запись'), findsOneWidget);
+      expect(find.text('84 записи'), findsOneWidget);
+      expect(find.text('11 записей'), findsOneWidget);
+      expect(find.text('Психологическое'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('profile-genre-bar-Manga')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'puts activity metadata above distinct tracking, post, and message cards',
     (tester) async {
       await _pumpPage(tester, _ActivityClient(), size: const Size(1280, 900));
@@ -299,6 +390,8 @@ Future<void> _pumpPage(
   Size size = const Size(390, 844),
   double textScale = 1,
   Widget page = const ProfileActivitiesPage(),
+  AniListUserProfile? profile,
+  Locale locale = const Locale('en'),
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -326,11 +419,14 @@ Future<void> _pumpPage(
         aniListViewerIdProvider.overrideWithValue(1),
         aniListSignedInProvider.overrideWithValue(true),
         aniListUserProfileProvider.overrideWith(
-          (ref, id) async => AniListUserProfile(
-            id: id,
-            name: 'Mika',
-            about: 'Line one\nLine two\n[Collection](https://example.com/list)',
-          ),
+          (ref, id) async =>
+              profile ??
+              AniListUserProfile(
+                id: id,
+                name: 'Mika',
+                about:
+                    'Line one\nLine two\n[Collection](https://example.com/list)',
+              ),
         ),
         aniListProfileFavouritesProvider.overrideWith((ref, id) async => {}),
         aniListProfileClientProvider.overrideWithValue(client),
@@ -344,7 +440,7 @@ Future<void> _pumpPage(
           ).copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,
         ),
-        locale: const Locale('en'),
+        locale: locale,
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: const [
           AppLocalizations.delegate,
