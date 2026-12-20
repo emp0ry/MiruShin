@@ -84,6 +84,8 @@ class MiruShinDeepLinkService {
     if (router == null) return;
     _activation++;
     switch (link) {
+      case MiruShinInboxDeepLink():
+        router.go(AppRoutes.notifications);
       case MiruShinAddonDeepLink():
         pendingAddonInstall.value = link.url;
         router.go(AppRoutes.addons);

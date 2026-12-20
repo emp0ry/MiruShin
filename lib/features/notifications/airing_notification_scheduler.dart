@@ -24,9 +24,37 @@ class AiringNotificationScheduler {
 
   static bool _initialized = false;
   static bool _channelsCreated = false;
-  static bool _permissionsRequested = false;
+  static bool? _permissionGranted;
   static bool _timeZonesInitialized = false;
   static bool _initializationFailureLogged = false;
+  static VoidCallback? openInbox;
+
+  static Future<bool> enableInbox() async =>
+      isSupported &&
+      await _ensureInitialized() &&
+      await _ensurePermissions(explicit: true);
+
+  static Future<void> showInbox(String body) async {
+    if (!isSupported || !await _ensureInitialized()) return;
+    await _plugin.show(
+      id: 2147483647,
+      title: 'MiruShin · AniList',
+      body: body,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails('anilist_inbox', 'AniList'),
+        iOS: DarwinNotificationDetails(),
+        macOS: DarwinNotificationDetails(),
+      ),
+      payload: AppRoutes.notifications,
+    );
+  }
+
+  static Future<bool> launchedFromInbox() async {
+    if (!isSupported || !await _ensureInitialized()) return false;
+    final launch = await _plugin.getNotificationAppLaunchDetails();
+    return launch?.didNotificationLaunchApp == true &&
+        launch?.notificationResponse?.payload == AppRoutes.notifications;
+  }
 
   static bool get isSupported {
     if (kIsWeb) return false;
@@ -85,12 +113,18 @@ class AiringNotificationScheduler {
         debugPrint('Could not reconcile airing notifications: $error');
       });
 
-  static Future<void> cancelAll() => _updates.run(_cancelAll);
+  static Future<void> cancelAll({bool includeDelivered = false}) =>
+      _updates.run(() => _cancelAll(includeDelivered: includeDelivered));
 
-  static Future<void> _cancelAll() async {
+  static Future<void> _cancelAll({bool includeDelivered = false}) async {
     if (!isSupported || !await _ensureInitialized()) return;
     try {
-      await _plugin.cancelAll();
+      // Turning off airing reminders must not dismiss delivered inbox alerts.
+      if (includeDelivered) {
+        await _plugin.cancelAll();
+      } else {
+        await _plugin.cancelAllPendingNotifications();
+      }
       _scheduled.clear();
     } on Object catch (error) {
       debugPrint('Unable to clear airing notifications: $error');
@@ -185,6 +219,9 @@ class AiringNotificationScheduler {
     );
     try {
       await _plugin.initialize(
+        onDidReceiveNotificationResponse: (event) {
+          if (event.payload == AppRoutes.notifications) openInbox?.call();
+        },
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
           iOS: darwin,
@@ -209,28 +246,37 @@ class AiringNotificationScheduler {
     _timeZonesInitialized = true;
   }
 
-  static Future<void> _ensurePermissions() async {
-    if (_permissionsRequested) return;
+  static Future<bool> _ensurePermissions({bool explicit = false}) async {
+    if (_permissionGranted != null && !explicit) return _permissionGranted!;
+    bool? allowed;
     if (Platform.isIOS) {
       final IOSFlutterLocalNotificationsPlugin? ios = _plugin
           .resolvePlatformSpecificImplementation<
             IOSFlutterLocalNotificationsPlugin
           >();
-      await ios?.requestPermissions(alert: true, badge: true, sound: true);
+      allowed = await ios?.requestPermissions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
     } else if (Platform.isMacOS) {
       final MacOSFlutterLocalNotificationsPlugin? mac = _plugin
           .resolvePlatformSpecificImplementation<
             MacOSFlutterLocalNotificationsPlugin
           >();
-      await mac?.requestPermissions(alert: true, badge: true, sound: true);
+      allowed = await mac?.requestPermissions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
     } else if (Platform.isAndroid) {
       final AndroidFlutterLocalNotificationsPlugin? android = _plugin
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
           >();
-      await android?.requestNotificationsPermission();
+      allowed = await android?.requestNotificationsPermission();
     }
-    _permissionsRequested = true;
+    return _permissionGranted = allowed == true;
   }
 
   static Future<void> _ensureAndroidChannel() async {

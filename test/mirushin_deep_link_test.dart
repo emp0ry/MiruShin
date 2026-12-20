@@ -6,6 +6,18 @@ import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 
 void main() {
+  test('only the exact inbox link opens local notifications', () {
+    expect(
+      MiruShinDeepLink.tryParse('mirushin://notifications'),
+      isA<MiruShinInboxDeepLink>(),
+    );
+    expect(
+      MiruShinDeepLink.tryParse('mirushin://notifications?target=other'),
+      isNull,
+    );
+    expect(MiruShinDeepLink.tryParse('mirushin://other@notifications'), isNull);
+  });
+
   group('MiruShin media deep links', () {
     final Map<String, String> appLinkCases = <String, String>{
       'mirushin://anilist/anime/21': 'anilist:21',

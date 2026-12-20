@@ -239,10 +239,7 @@ class AniListApiClient {
     return _int((data['Viewer'] as Map?)?['unreadNotificationCount']);
   }
 
-  Future<({List<Map<String, dynamic>> items, bool more})> notifications(
-    int page, {
-    bool markRead = false,
-  }) async {
+  static String _inboxFragments({bool alertsOnly = false}) {
     const media =
         'media { id type title { userPreferred } coverImage { extraLarge large medium } }';
     const user = 'user { id name avatar { medium large } } context';
@@ -256,35 +253,63 @@ class AniListApiClient {
       'FollowRequest': user,
       'FollowRequestAccepted': user,
     };
-    final fragments =
-        {
-              ...fields,
-              for (final kind in [
-                'ActivityMessage',
-                'ActivityMention',
-                'ActivityReply',
-                'ActivityReplySubscribed',
-                'ActivityLike',
-                'ActivityReplyLike',
-              ])
-                kind: '$user activityId',
-              for (final kind in [
-                'ThreadCommentMention',
-                'ThreadCommentReply',
-                'ThreadCommentSubscribed',
-                'ThreadCommentLike',
-                'ThreadLike',
-              ])
-                kind: '$user thread { id title }',
-              'MediaSubmissionUpdate': 'submittedTitle status $media',
-              'CharacterSubmissionUpdate': 'status',
-              'StaffSubmissionUpdate': 'status',
-            }.entries
-            .map(
-              (e) =>
-                  '... on ${e.key}Notification { id type createdAt ${e.value} }',
-            )
-            .join('\n');
+    return {
+          ...fields,
+          for (final kind in [
+            'ActivityMessage',
+            'ActivityMention',
+            'ActivityReply',
+            'ActivityReplySubscribed',
+            'ActivityLike',
+            'ActivityReplyLike',
+          ])
+            kind: '$user activityId',
+          for (final kind in [
+            'ThreadCommentMention',
+            'ThreadCommentReply',
+            'ThreadCommentSubscribed',
+            'ThreadCommentLike',
+            'ThreadLike',
+          ])
+            kind: '$user thread { id title }',
+          'MediaSubmissionUpdate': 'submittedTitle status $media',
+          'CharacterSubmissionUpdate': 'status',
+          'StaffSubmissionUpdate': 'status',
+        }.entries
+        .map(
+          (e) => alertsOnly
+              ? '... on ${e.key}Notification { type createdAt }'
+              : '... on ${e.key}Notification { id type createdAt ${e.value} }',
+        )
+        .join('\n');
+  }
+
+  /// Filter before paging, so unrelated activity can't crowd out a selected
+  /// event. Do not fetch message content or change the user's unread count.
+  Future<List<Map<String, dynamic>>> notificationAlerts(
+    int viewer,
+    List<String> types,
+  ) async {
+    if (types.isEmpty) return const [];
+    final fragments = _inboxFragments(alertsOnly: true);
+    final data = await _post(
+      'query Alerts(\$types:[NotificationType]) { Viewer { id } Page(page:1,perPage:25) { notifications(type_in:\$types,resetNotificationCount:false) { $fragments } } }',
+      {'types': types},
+      authenticated: true,
+    );
+    if ((data['Viewer'] as Map?)?['id'] != viewer) {
+      throw StateError('AniList account changed');
+    }
+    return ((data['Page'] as Map)['notifications'] as List)
+        .whereType<Map<String, dynamic>>()
+        .toList();
+  }
+
+  Future<({List<Map<String, dynamic>> items, bool more})> notifications(
+    int page, {
+    bool markRead = false,
+  }) async {
+    final fragments = _inboxFragments();
     final data = await _post(
       'query Inbox(\$page:Int!,\$read:Boolean!) { Page(page:\$page,perPage:25) { pageInfo { hasNextPage } notifications(resetNotificationCount:\$read) { __typename $fragments } } }',
       {'page': page, 'read': markRead},

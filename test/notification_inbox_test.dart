@@ -8,6 +8,9 @@ import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/widgets/poster_image.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
+import 'package:mirushin/features/notifications/inbox_alert_settings.dart';
+import 'package:mirushin/features/notifications/inbox_event.dart';
+import 'package:mirushin/features/notifications/native_inbox_alerts.dart';
 import 'package:mirushin/features/profile/presentation/notification_inbox.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
@@ -104,6 +107,187 @@ void main() {
   setUpAll(() => AppLocalizations.load(const Locale('en')));
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  Map<String, dynamic> related(int id) => {
+    ..._mediaNotification(id),
+    'type': 'RELATED_MEDIA_ADDITION',
+    'media': {
+      'id': id,
+      'type': 'MANGA',
+      'title': {'userPreferred': 'Manga $id'},
+    },
+  };
+
+  testWidgets(
+    'media, event and unread filters preserve the original unread prefix',
+    (tester) async {
+      final client = _InboxClient(
+        (page) async => (
+          items: [_mediaNotification(1), related(2), related(3)],
+          more: false,
+        ),
+        unread: 2,
+      );
+      await _pumpInbox(tester, client);
+      await tester.tap(find.text('Manga'));
+      await tester.pumpAndSettle();
+      expect(find.text('Series 1'), findsNothing);
+      expect(find.byTooltip('Mark as read in MiruShin'), findsOneWidget);
+      await tester.tap(find.text('All events'));
+      await tester.pumpAndSettle();
+      expect(find.text('Episode aired'), findsNothing);
+      await tester.tap(
+        find.widgetWithText(
+          CheckedPopupMenuItem<String>,
+          'Related title added',
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unread'));
+      await tester.pumpAndSettle();
+      expect(find.text('Manga 2'), findsOneWidget);
+      expect(find.text('Manga 3'), findsNothing);
+      await tester.tap(find.byTooltip('Mark as read in MiruShin'));
+      await tester.pumpAndSettle();
+      expect(find.text('No matching notifications'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear filters'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All events'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<String>, 'Episode aired'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Series 1'), findsOneWidget);
+      expect(find.text('Manga 2'), findsNothing);
+      expect(client.resetRequests, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'unread filter fills the list after marking the last visible result',
+    (tester) async {
+      final client = _InboxClient(
+        (page) async => page == 1
+            ? (items: List.generate(25, _mediaNotification), more: true)
+            : (items: [related(26)], more: false),
+        unread: 26,
+      );
+      await _pumpInbox(tester, client);
+      await tester.tap(find.text('Unread'));
+      await tester.pumpAndSettle();
+      expect(client.requests, [1]);
+      await tester.tap(find.text('Manga'));
+      await tester.pumpAndSettle();
+      expect(find.text('Manga 26'), findsOneWidget);
+      await tester.tap(find.byTooltip('Mark as read in MiruShin'));
+      await tester.pumpAndSettle();
+      expect(find.text('No matching notifications'), findsOneWidget);
+      expect(client.resetRequests, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a rare filter pauses automatic paging until the user continues',
+    (tester) async {
+      final client = _InboxClient(
+        (page) async => page < 5
+            ? (
+                items: List.generate(
+                  25,
+                  (i) => _mediaNotification(page * 25 + i),
+                ),
+                more: true,
+              )
+            : (items: [related(200)], more: false),
+      );
+      await _pumpInbox(tester, client);
+      await tester.tap(find.text('Manga'));
+      await tester.pumpAndSettle();
+      expect(client.requests, [1, 2, 3, 4]);
+      await tester.tap(find.text('Show more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Manga 200'), findsOneWidget);
+      expect(client.requests, [1, 2, 3, 4, 5]);
+    },
+  );
+
+  testWidgets(
+    'a sparse filter continues past a full page and survives refresh',
+    (tester) async {
+      final client = _InboxClient(
+        (page) async => page == 1
+            ? (items: List.generate(25, _mediaNotification), more: true)
+            : (items: [related(27)], more: false),
+      );
+      await _pumpInbox(tester, client);
+      await tester.tap(find.text('Manga'));
+      await tester.pumpAndSettle();
+      expect(find.text('Manga 27'), findsOneWidget);
+      expect(client.requests, [1, 2]);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(client.requests, [1, 2, 1, 2]);
+      expect(find.text('Manga 27'), findsOneWidget);
+      expect(find.text('Series 1'), findsNothing);
+    },
+  );
+
+  test(
+    'local alerts exclude history, unknown, disabled and scheduled events',
+    () {
+      expect(
+        recentInboxEvents(
+          [
+            related(1),
+            _mediaNotification(2),
+            {'type': 'ACTIVITY_REPLY', 'createdAt': 1},
+            {'type': 'FOLLOWING', 'createdAt': 42},
+            {'type': 'FUTURE_EVENT', 'createdAt': 42},
+          ],
+          {InboxEvent.airing, InboxEvent.related, InboxEvent.reply},
+          1,
+        ),
+        {InboxEvent.related},
+      );
+    },
+  );
+
+  testWidgets('device alert settings apply only selected events', (
+    tester,
+  ) async {
+    Set<InboxEvent>? saved;
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+        localizationsDelegates: const [AppLocalizations.delegate],
+        home: Scaffold(
+          body: InboxAlertSettings(
+            selected: const {},
+            web: true,
+            onSave: (events) async {
+              saved = events;
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose events'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Related title added'));
+    await tester.pumpAndSettle();
+    expect(saved, isNull);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(saved, {InboxEvent.related});
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows artwork and retries appending at the end of the inbox', (
     tester,
   ) async {
@@ -156,7 +340,13 @@ void main() {
     expect(find.text('Series 16'), findsOneWidget);
 
     final retry = find.text('Retry');
-    await tester.ensureVisible(retry);
+    // Variable-height rows can change the estimated extent after the failed
+    // request. Scroll to the new footer even when it hasn't been built yet.
+    await tester.scrollUntilVisible(
+      retry,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(retry);
     await tester.pumpAndSettle();

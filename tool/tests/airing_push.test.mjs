@@ -66,7 +66,7 @@ test('VAPID uses a signed ES256 token limited to the push service',async()=>{
 
 test('empty push wakes a browser, coalesces overdue slots, retries briefly and purges expired subscriptions',async t=>{
   let queued,alarm;
-  const storage={get:key=>key==='vapid' ? secret : queued,put:(_,data)=>queued=data,delete:()=>queued=null,
+  const storage={get:key=>key==='vapid' ? secret : key==='queue' ? queued : undefined,put:(_,data)=>queued=data,delete:()=>queued=null,
     setAlarm:time=>alarm=time,deleteAlarm:()=>alarm=null};
   const queue=new AiringSchedule({storage});
   let code=201;
@@ -111,8 +111,8 @@ function workerEnv() {
           get:k=>data.get(k),put:(k,v)=>data.set(k,v),delete:k=>data.delete(k),
           deleteAll:()=>data.clear(),setAlarm:t=>data.set('alarm',t),deleteAlarm:()=>data.delete('alarm'),
         };
-        const queue=new AiringSchedule({storage,blockConcurrencyWhile:fn=>fn()});
-        devices.set(id,{data,fetch:(url,options)=>queue.fetch(new Request(url,options))});
+        const queue=new AiringSchedule({storage,blockConcurrencyWhile:fn=>fn()},env);
+        devices.set(id,{data,alarm:()=>queue.alarm(),fetch:(url,options)=>queue.fetch(new Request(url,options))});
       }
       return devices.get(id);
     }},
@@ -136,7 +136,7 @@ async function browserClient({url=edge,platform='Win32',userAgent='Edg',standalo
     },
   };
   const context={
-    URL,atob,crypto:globalThis.crypto,TextEncoder,AbortController,setTimeout,clearTimeout,isSecureContext:true,
+    URL,Date,atob,crypto:globalThis.crypto,TextEncoder,AbortController,setTimeout,clearTimeout,isSecureContext:true,
     document:{baseURI:scope},indexedDB:{},Notification:{permission:'granted',requestPermission:async()=>'granted'},PushManager:{},
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     navigator:{
@@ -460,10 +460,10 @@ for (const browser of [
   test(name+' registers, syncs times only and handles offline failures',()=>checkSubscription(browser));
 }
 
-async function pushWorker(items, {platform='Win32', image=true, rejectImage=false} = {}) {
+async function pushWorker(items, {platform='Win32', image=true, rejectImage=false, inbox} = {}) {
   const handlers={};
   const attempts=[];
-  let opened, data={lang:'ru',items};
+  let opened, data={lang:'ru',items,inbox};
   const self={
     navigator:{platform}, Notification:{prototype:image ? {icon:'',image:''} : {icon:''}},
     registration:{scope,async showNotification(title,options) {
@@ -479,7 +479,7 @@ async function pushWorker(items, {platform='Win32', image=true, rejectImage=fals
   handlers.push({waitUntil});
   await task;
   return {attempts, data, async click(media) {
-    handlers.notificationclick({notification:{data:{media},close(){}},waitUntil});
+    handlers.notificationclick({notification:{data:{media,inbox:attempts[0].data.inbox},close(){}},waitUntil});
     await task;
     return opened;
   }};
@@ -532,4 +532,144 @@ test('when showing a poster fails the same reminder is retried with the logo',as
   assert.equal(image,poster);
   assert.equal(fallback.icon,icon);
   assert.deepEqual(fallback,initial);
+});
+
+test('inbox opt-in verifies the account, skips history, polls once and preserves future episodes', async t => {
+  const browser=await browserClient();
+  const client=browser.load();
+  await connect(client);
+  assert.equal(await client.call('enable','42'),'on');
+  const {env,devices}=browser.backend;
+  const device=devices.get(browser.connection.device);
+  const types=['RELATED_MEDIA_ADDITION'];
+  const label='Related title added';
+  const payload=JSON.stringify({types,label,lang:'en'});
+  assert.equal(await client.call('events','41',payload),'failed');
+  assert.equal(await client.call('events','42',payload),'failed');
+  assert.equal(client.events(),'[]');
+  let now=Date.now(), account=41, newest=1;
+  const alerts=[];
+  env.ANILIST_TOKEN=randomBytes(32).toString('hex');
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    if (url===edge) {
+      assert.equal(init.body,undefined);
+      alerts.push(now);
+      return new Response(null,{status:201});
+    }
+    assert.equal(url,'https://graphql.anilist.co');
+    assert.equal(init.headers.Authorization,'Bearer '+env.ANILIST_TOKEN);
+    const {query,variables}=JSON.parse(init.body);
+    assert.match(query,/resetNotificationCount:false/);
+    assert.deepEqual(variables.types,types);
+    return Response.json({data:{Viewer:{id:account},Page:{notifications:[{id:newest,createdAt:12345}]}}});
+  });
+  assert.equal(await client.call('events','42',payload),'failed');
+  account=42;
+  assert.equal(await client.call('events','42',payload),'on');
+  const at=Math.ceil((now+60*minute)/minute)*minute;
+  assert.equal(await client.call('sync','42',JSON.stringify({items:[{...episode,at}],lang:'en'})),'on');
+  assert.deepEqual(browser.sent.at(-1).body.inbox,{viewer:42,types});
+  assert.equal(browser.local.inbox,label);
+  assert.equal(JSON.stringify(browser.sent.map(s=>s.body)).includes(env.ANILIST_TOKEN),false);
+  assert.equal(JSON.stringify(browser.sent.map(s=>s.body)).includes(label),false);
+  now=device.data.get('alarm');
+  await device.alarm();
+  assert.equal(alerts.length,0);
+  newest++;
+  now=device.data.get('alarm');
+  await device.alarm();
+  assert.equal(alerts.length,1);
+  now=device.data.get('alarm');
+  await device.alarm();
+  assert.equal(alerts.length,1);
+  const reopened=browser.load();
+  await reopened.call('refresh');
+  assert.deepEqual(JSON.parse(reopened.events()),types);
+  assert.equal(await reopened.call('events','42',JSON.stringify({types:[],lang:'en'})),'on');
+  assert.equal(device.data.get('alarm'),at);
+  assert.equal(device.data.get('queue').watch,undefined);
+  assert.equal(browser.local.inbox,undefined);
+  now=at;
+  await device.alarm();
+  assert.equal(alerts.length,2);
+  assert.equal(device.data.has('queue'),false);
+});
+
+test('a failed inbox check still delivers episodes and expires without polling forever',async t=>{
+  const browser=await browserClient();
+  const client=browser.load();
+  await connect(client);
+  await client.call('enable','42');
+  const {env,devices}=browser.backend;
+  const device=devices.get(browser.connection.device);
+  env.ANILIST_TOKEN=randomBytes(32).toString('hex');
+  let now=Date.now(), calls=0, delivered=0;
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(globalThis,'fetch',async url=>{
+    if (url===edge) {
+      delivered++;
+      return new Response(null,{status:201});
+    }
+    if (++calls>1) return new Response(null,{status:429});
+    return Response.json({data:{Viewer:{id:42},Page:{notifications:[]}}});
+  });
+  const at=Math.ceil((now+10*minute)/minute)*minute;
+  await client.call('sync','42',JSON.stringify({items:[{...episode,at}],lang:'en'}));
+  assert.equal(await client.call('events','42',JSON.stringify({types:['FOLLOWING'],label:'Follower',lang:'en'})),'on');
+  now=at;
+  await device.alarm();
+  assert.equal(delivered,1);
+  assert.equal(device.data.get('alarm'),now+minute);
+  now=device.data.get('alarm');
+  await device.alarm();
+  assert.equal(device.data.get('alarm'),now+30*minute);
+  const second=now+31*minute;
+  await client.call('sync','42',JSON.stringify({items:[{...episode,at:second}],lang:'en'}));
+  now=device.data.get('alarm');
+  await device.alarm();
+  assert.equal(calls,3);
+  assert.equal(device.data.get('alarm'),second);
+  now=second;
+  await device.alarm();
+  assert.equal(delivered,2);
+  now=device.data.get('queue').watch.expires;
+  await device.alarm();
+  assert.equal(calls,3);
+  assert.equal(device.data.has('queue'),false);
+  assert.equal(device.data.has('alarm'),false);
+});
+
+test('a failed local commit cannot silently enable remote polling',async t=>{
+  const browser=await browserClient();
+  const client=browser.load();
+  await connect(client);
+  await client.call('enable','42');
+  const {env,devices}=browser.backend;
+  const device=devices.get(browser.connection.device);
+  env.ANILIST_TOKEN=randomBytes(32).toString('hex');
+  t.mock.method(globalThis,'fetch',async ()=>{
+    browser.rejectWrite=true;
+    return Response.json({data:{Viewer:{id:42},Page:{notifications:[]}}});
+  });
+  const payload=JSON.stringify({types:['FOLLOWING'],label:'Follower',lang:'en'});
+  assert.equal(await client.call('events','42',payload),'failed');
+  assert.equal(device.data.has('queue'),false);
+  assert.equal(client.events(),'[]');
+  assert.equal(browser.local.inbox,undefined);
+});
+
+test('inbox signals show the saved label and open the inbox',async()=>{
+  const {attempts:[notice],click}=await pushWorker([],{inbox:'Related title added'});
+  assert.equal(notice.body,'Related title added');
+  assert.equal(notice.data.inbox,true);
+  assert.equal(await click(),scope+'#/profile/notifications');
+});
+
+test('inbox schedule rejects secrets, episode polling and unknown events',()=>{
+  const data={endpoint:edge,times:[]}, viewer=1;
+  for(const item of [{viewer,types:['AIRING']},{viewer,types:['UNKNOWN']},
+      {viewer,types:[]},{viewer,types:['FOLLOWING'],token:'unwanted'}]) {
+    assert.equal(validSchedule({...data,inbox:item},Date.now()),false);
+  }
 });

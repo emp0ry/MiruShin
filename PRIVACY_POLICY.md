@@ -126,7 +126,13 @@ If you allow analytics, cookies configured for 90 days help estimate visitors. T
 
 [Change your choice](https://mirushin.emp0ry.com/privacy#no-first-party-analytics-service) in the same browser to stop future collection. An installed web app may use separate storage. Clearing its site data resets this choice along with other local settings. The app respects Global Privacy Control and Do Not Track.
 
-## Episode alerts on the web
+## AniList and episode alerts
+
+Additional AniList alerts are off by default. On Android, iOS and macOS, MiruShin saves the event choices and last check per account locally. It checks selected events when you return and every five minutes during use. A lock screen alert may reveal the event type.
+
+If you pair a native app, the device saves the Worker credentials and event choices in secure storage outside backups. The browser exchanges a single-use ten-minute code for a subscription on your Worker. It receives generic alerts through Web Push. The Worker stores the browser push endpoint and your AniList ID and event types while active. Signing out or changing accounts requests disconnection. If offline, the app retries when reopened and the registration expires after 31 days without renewal.
+
+For background inbox alerts, you separately supply your own Worker with an [AniList access token](https://docs.anilist.co/guide/auth/) that has broad account access. The app sends the viewer ID and selected event types with the schedule. The Worker checks AniList every ten minutes and stores the selection and latest event ID and time for up to 31 days after the last schedule update. It does not request message contents or mark notifications read. The browser stores the alert label and selection locally. Disabling alerts requests cancellation. Remove the secret from Cloudflare separately.
 
 When you connect Web Push, this browser saves the address of your personal Cloudflare Worker, a pairing key and a random device ID. If you select Web Push in MiruShin ID’s encrypted connections, only the Worker address and pairing key are included in that copy. Device IDs, subscriptions, reminder times and notification permissions stay out of account sync. The Worker creates a signing key for that device. When you enable alerts, it receives the device ID, your browser’s push endpoint and reminder times. It sends an empty signal through the browser’s push service.
 

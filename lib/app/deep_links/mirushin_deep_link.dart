@@ -26,6 +26,10 @@ sealed class MiruShinDeepLink {
     try {
       final Uri? parsedUri = Uri.tryParse(value);
       if (parsedUri == null) return null;
+      if (value == 'mirushin://notifications' ||
+          value == 'mirushin://notifications/') {
+        return const MiruShinInboxDeepLink();
+      }
       if (parsedUri.scheme == 'stremio') {
         return MiruShinAddonDeepLink(addonManifestUri(value));
       }
@@ -289,4 +293,10 @@ class MiruShinAddonDeepLink extends MiruShinDeepLink {
   @override
   String get deduplicationKey =>
       'addon:${sha256.convert(utf8.encode(url.toString()))}';
+}
+
+class MiruShinInboxDeepLink extends MiruShinDeepLink {
+  const MiruShinInboxDeepLink();
+  @override
+  String get deduplicationKey => 'notifications';
 }

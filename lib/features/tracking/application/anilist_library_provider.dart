@@ -1044,7 +1044,7 @@ Future<List<AniListAnimeListFolder>> _fetchCollection(
       'anilist.library.$mediaType.$scope.$titleLanguage.${viewerId ?? 'viewer'}';
   if (token.isEmpty || viewerId == null) {
     if (mediaType == 'ANIME' && statuses == null) {
-      unawaited(AiringNotificationScheduler.cancelAll());
+      unawaited(AiringNotificationScheduler.cancelAll(includeDelivered: true));
     }
     final Map<String, dynamic>? cached = await cache.read(cacheKey);
     _setAniListLibraryLoadStatus(

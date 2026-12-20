@@ -1,7 +1,13 @@
 import 'package:flutter/widgets.dart';
 
-Widget webAiringListener() => const SizedBox.shrink();
-Widget webAiringSetting(bool enabled) => const SizedBox.shrink();
+import 'airing_notification_scheduler.dart';
+import 'native_inbox_alerts.dart';
+
+Widget notificationListener(VoidCallback open) =>
+    AiringNotificationScheduler.isSupported
+    ? NativeInboxListener(open)
+    : const SizedBox.shrink();
+Widget deviceAlertSettings() => const NativeInboxSettings();
 Widget webPushWorkerSetting() => const SizedBox.shrink();
 
 Future<Map<String, dynamic>?> readWebPushPairing() async => null;

@@ -232,6 +232,17 @@ void main() {
             onRequest: (o, h) {
               expect(o.headers['Authorization'], 'Bearer fixture');
               final vars = o.data['variables'] as Map;
+              if (vars.containsKey('types')) {
+                expect(vars['types'], ['ACTIVITY_MENTION']);
+                final query = o.data['query'] as String;
+                expect(query, contains('type_in:'));
+                expect(query, contains('resetNotificationCount:false'));
+                expect(
+                  query,
+                  contains('ActivityMentionNotification { type createdAt }'),
+                );
+                expect(query, isNot(contains('avatar')));
+              }
               if (vars.containsKey('read')) {
                 reset.add(vars['read']);
                 expect(
@@ -245,7 +256,7 @@ void main() {
                   requestOptions: o,
                   data: {
                     'data': {
-                      'Viewer': {'unreadNotificationCount': 4},
+                      'Viewer': {'id': 42, 'unreadNotificationCount': 4},
                       'Page': {
                         'pageInfo': {'hasNextPage': true},
                         'notifications': [
@@ -280,6 +291,14 @@ void main() {
       });
       expect(inbox.items.last['deletedMediaTitle'], 'Old title');
       expect((await client.notifications(1, markRead: true)).more, isTrue);
+      expect(
+        await client.notificationAlerts(42, ['ACTIVITY_MENTION']),
+        hasLength(2),
+      );
+      await expectLater(
+        client.notificationAlerts(43, ['ACTIVITY_MENTION']),
+        throwsStateError,
+      );
       expect(reset, [false, true]);
     },
   );

@@ -349,6 +349,12 @@ class AppSecureStorage {
   Future<void> writeAddonRegistry(String value) =>
       _writePlatformValue(_addonRegistryKey, value);
 
+  // The native receiver belongs to one installation. Never include this
+  // pairing in backups or fall back to unencrypted preferences.
+  Future<String?> readPushDevice() => _readPlatformValue('native.push.v1');
+  Future<void> writePushDevice(String value) =>
+      _writePlatformValue('native.push.v1', value);
+
   Future<void> _writeOrDelete(String key, String value) {
     final String trimmed = value.trim();
     if (trimmed.isEmpty) {

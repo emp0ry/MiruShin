@@ -253,7 +253,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
             children: <Widget>[
               child ?? const SizedBox.shrink(),
               const _AniListLibraryWarmup(),
-              if (kIsWeb) webAiringListener(),
+              notificationListener(() => _router.push(AppRoutes.notifications)),
             ],
           ),
         );

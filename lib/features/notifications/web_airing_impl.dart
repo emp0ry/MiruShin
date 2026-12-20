@@ -16,6 +16,8 @@ import '../settings/presentation/widgets/settings_widgets.dart';
 import '../tracking/application/anilist_library_provider.dart';
 import 'airing_notification_scheduler.dart' show MediaItemSnapshot;
 import 'airing_notification_scope.dart';
+import 'inbox_alert_settings.dart';
+import 'inbox_event.dart';
 
 @JS('miruAiring.status')
 external JSString _status();
@@ -23,6 +25,8 @@ external JSString _status();
 external JSString _address();
 @JS('miruAiring.viewer')
 external JSString _viewer();
+@JS('miruAiring.events')
+external JSString _events();
 @JS('miruAiring.call')
 external JSPromise<JSString> _call(
   JSString op,
@@ -98,8 +102,8 @@ Future<void> _toggle(String viewer, bool enabled) async {
   _access.value = _status().toDart;
 }
 
-Widget webAiringListener() => const _Listener();
-Widget webAiringSetting(bool enabled) => _Setting(enabled);
+Widget notificationListener(VoidCallback open) => const _Listener();
+Widget deviceAlertSettings() => const _Setting();
 
 Widget webPushWorkerSetting() => ValueListenableBuilder(
   valueListenable: _access,
@@ -108,7 +112,7 @@ Widget webPushWorkerSetting() => ValueListenableBuilder(
     return SettingsRow(
       title: 'Web Push',
       subtitle: address.isEmpty
-          ? 'Connect a personal Cloudflare Worker for episode alerts.'
+          ? 'Connect a personal Cloudflare Worker for push alerts.'
           : address,
       trailing: _setupButton(context, access),
     );
@@ -191,7 +195,7 @@ class _PushSetupState extends ConsumerState<_PushSetup> {
             (disconnect
                 ? 'Worker disconnected.'
                 : result == 'off'
-                ? 'Worker verified. Turn on episode alerts in your AniList profile settings.'
+                ? 'Worker verified. Turn on push alerts in your AniList profile settings.'
                 : 'Worker verified.'),
         error: failure != null,
       );
@@ -275,14 +279,37 @@ class _PushSetupState extends ConsumerState<_PushSetup> {
 }
 
 class _Setting extends ConsumerStatefulWidget {
-  const _Setting(this.enabled);
-  final bool enabled;
+  const _Setting();
 
   @override
   ConsumerState<_Setting> createState() => _SettingState();
 }
 
 class _SettingState extends ConsumerState<_Setting> {
+  Future<bool> _saveEvents(int viewer, Set<InboxEvent> events) async {
+    if (!mounted ||
+        _access.value != 'on' ||
+        ref.read(settingsProvider).anilistViewerId != viewer) {
+      return false;
+    }
+    final data = jsonEncode({
+      'lang': Localizations.localeOf(context).languageCode,
+      'label': context.t(
+        events.length == 1 ? events.single.label : 'New AniList notifications',
+      ),
+      'types': [
+        for (final e in InboxEvent.values)
+          if (events.contains(e)) e.code,
+      ],
+    });
+    _access.value = 'busy';
+    try {
+      return await _request('events', viewer.toString(), data) == 'on';
+    } finally {
+      _access.value = _status().toDart;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -302,13 +329,12 @@ class _SettingState extends ConsumerState<_Setting> {
         valueListenable: _issue,
         builder: (context, issue, child) {
           final canToggle =
-              viewer != null &&
-              (access == 'on' || (widget.enabled && access == 'off'));
+              viewer != null && (access == 'on' || access == 'off');
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SettingsRow(
-                title: 'Episode alerts on this device',
+                title: 'Push alerts on this device',
                 subtitle: switch (access) {
                   'install' =>
                     'Add MiruShin to your Home Screen, then open it there to enable notifications.',
@@ -316,16 +342,14 @@ class _SettingState extends ConsumerState<_Setting> {
                   'denied' =>
                     'Allow notifications in your browser or device settings, then reopen MiruShin.',
                   'unpaired' =>
-                    'Connect a personal Cloudflare Worker for episode alerts.',
+                    'Connect a personal Cloudflare Worker for push alerts.',
                   'busy' => 'Updating notification settings…',
                   _ when issue == _Issue.enable =>
-                    'Could not register this device for episode alerts. Try enabling alerts again.',
+                    'Could not register this device for push alerts. Try enabling alerts again.',
                   _ when issue == _Issue.disable =>
                     'Could not turn off alerts on this device. Check your browser notification settings.',
                   _ when issue == _Issue.sync =>
-                    'Could not update the episode schedule. MiruShin will retry automatically.',
-                  _ when !widget.enabled =>
-                    'Turn on Airing Anime Notifications first.',
+                    'Could not update alerts. MiruShin will retry automatically.',
                   'on' =>
                     'Open MiruShin regularly to refresh upcoming episodes. Alerts can appear on your lock screen.',
                   _ =>
@@ -340,6 +364,16 @@ class _SettingState extends ConsumerState<_Setting> {
               ),
               if (access != 'install' && access != 'unavailable')
                 _setupButton(context, access),
+              if (viewer != null &&
+                  access == 'on' &&
+                  _viewer().toDart == viewer.toString())
+                InboxAlertSettings(
+                  web: true,
+                  selected: InboxEvent.alerts(
+                    (jsonDecode(_events().toDart) as List).whereType<String>(),
+                  ),
+                  onSave: (events) => _saveEvents(viewer, events),
+                ),
             ],
           );
         },
@@ -423,22 +457,20 @@ class _ListenerState extends ConsumerState<_Listener> {
     }
     final prefs = ref.watch(aniListUserSettingsProvider).asData?.value;
     if (prefs == null) return empty;
-    if (!prefs.airingNotifications) {
-      _disable(viewer);
-      return empty;
-    }
-    final folders = ref
-        .watch(
-          prefs.titleLanguage == 'RUSSIAN'
-              ? anilistAnimeRussianListProvider
-              : anilistAnimeListProvider,
-        )
-        .asData
-        ?.value;
-    if (folders == null) return empty;
+    final folders = !prefs.airingNotifications
+        ? null
+        : ref
+              .watch(
+                prefs.titleLanguage == 'RUSSIAN'
+                    ? anilistAnimeRussianListProvider
+                    : anilistAnimeListProvider,
+              )
+              .asData
+              ?.value;
+    if (prefs.airingNotifications && folders == null) return empty;
     final items = <int, Map<String, Object>>{};
     for (final entry in upcomingAirings(
-      folders,
+      folders ?? const [],
       DateTime.now(),
       prefs.airingNotificationScope,
     )) {
@@ -471,7 +503,9 @@ class _ListenerState extends ConsumerState<_Listener> {
         failed ? const Duration(minutes: 5) : const Duration(hours: 2),
         () {
           if (mounted && _access.value == 'on') {
-            ref.invalidate(anilistAnimeListProvider);
+            if (prefs.airingNotifications) {
+              ref.invalidate(anilistAnimeListProvider);
+            }
             setState(() => _last = null);
           }
         },

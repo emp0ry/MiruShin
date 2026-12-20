@@ -1148,6 +1148,13 @@ class _ProfileAniListSettingsPageState
                           : null,
                     ),
                   ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              SettingsSection(
+                title: 'Notifications',
+                icon: Icons.notifications_outlined,
+                children: <Widget>[
                   SettingsRow(
                     title: 'Airing Anime Notifications',
                     trailing: CompactSwitch(
@@ -1158,9 +1165,6 @@ class _ProfileAniListSettingsPageState
                         );
                       },
                     ),
-                  ),
-                  webAiringSetting(
-                    draft.airingNotifications && value.airingNotifications,
                   ),
                   SettingsRow(
                     title: 'Airing Notification Scope',
@@ -1199,6 +1203,7 @@ class _ProfileAniListSettingsPageState
                       ),
                     ),
                   ),
+                  deviceAlertSettings(),
                 ],
               ),
               const SizedBox(height: AppSpacing.xl),

@@ -17,6 +17,7 @@ import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_refresh_indicator.dart';
 import '../../../core/widgets/poster_image.dart';
 import '../../metadata/application/metadata_providers.dart';
+import '../../notifications/inbox_event.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/data/anilist_api_client.dart';
 
@@ -206,6 +207,22 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
   bool _loading = false;
   bool _loadFailed = false;
   bool _markingRead = false;
+  String? _media;
+  InboxEvent? _event;
+  bool _unreadOnly = false;
+  int _autoPages = 0;
+
+  bool get _filtered => _media != null || _event != null || _unreadOnly;
+
+  void _filter(VoidCallback update) {
+    setState(() {
+      update();
+      if (_event?.supports(_media) == false) _event = null;
+      _autoPages = 0;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadWhenNearEnd());
+  }
 
   @override
   void initState() {
@@ -223,12 +240,16 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
 
   void _loadWhenNearEnd() {
     if (!mounted || _loading || _loadFailed || !_hasMore) return;
+    if (_unreadOnly && _items.length >= (ref.read(_count).value ?? 0)) return;
+    // A rare filter must not silently fetch the entire account history.
+    if (_filtered && _autoPages >= 3) return;
     if (_items.isNotEmpty &&
         (!_scroll.hasClients ||
             !_scroll.position.hasContentDimensions ||
             _scroll.position.extentAfter >= _prefetchThreshold)) {
       return;
     }
+    if (_filtered) _autoPages++;
     unawaited(_loadNextPage());
   }
 
@@ -271,6 +292,7 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
     setState(() {
       _generation++;
       _nextPage = 1;
+      _autoPages = 0;
       _hasMore = true;
       _loading = false;
       _items.clear();
@@ -316,29 +338,74 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
       OutlinedButton(onPressed: _loadNextPage, child: Text(context.t('Retry')));
 
   Widget _buildFeed(int unread, Set<int> readIds, int? accountId) {
-    if (_items.isEmpty) {
+    // The AniList count refers to the unfiltered prefix, even after a local read.
+    bool isUnread(int i) =>
+        i < unread &&
+        _items[i]['id'] is int &&
+        !readIds.contains(_items[i]['id']);
+    bool matches(int i) {
+      final item = _items[i];
+      final type = item['type'];
+      final media =
+          (item['media'] as Map?)?['type'] ??
+          (type == 'AIRING' ? 'ANIME' : null);
+      return (_media == null || media == _media) &&
+          (_event == null || type == _event!.code) &&
+          (!_unreadOnly || isUnread(i));
+    }
+
+    final visible = _filtered
+        ? [
+            for (int i = 0; i < _items.length; i++)
+              if (matches(i)) i,
+          ]
+        : null;
+    final count = visible?.length ?? _items.length;
+    final more = _hasMore && (!_unreadOnly || _items.length < unread);
+    final manual = _filtered && more && _autoPages >= 3;
+    // The count may arrive after the first page, or marking a row read can
+    // empty a filtered view without producing a scroll event.
+    if (_unreadOnly && more && !manual && !_loading && !_loadFailed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadWhenNearEnd());
+    }
+    Widget loadMore() => OutlinedButton(
+      onPressed: () {
+        _autoPages = 0;
+        unawaited(_loadNextPage());
+      },
+      child: Text(context.t('Show more')),
+    );
+    if (count == 0) {
       return SliverFillRemaining(
         hasScrollBody: false,
         child: Center(
           child: _loadFailed
               ? _retryButton(context)
-              : _hasMore
+              : manual && !_loading
+              ? loadMore()
+              : more || _loading
               ? const CircularProgressIndicator()
-              : Text(context.t('No notifications')),
+              : Text(
+                  context.t(
+                    _filtered
+                        ? 'No matching notifications'
+                        : 'No notifications',
+                  ),
+                ),
         ),
       );
     }
     return SliverPadding(
       padding: const EdgeInsets.only(bottom: AppSpacing.lg),
       sliver: SliverList.separated(
-        itemCount: _items.length + (_loading || _loadFailed ? 1 : 0),
+        itemCount: count + (_loading || _loadFailed || manual ? 1 : 0),
         separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
         itemBuilder: (context, i) {
-          if (i < _items.length) {
-            final notice = _InboxNotice(_items[i]);
+          if (i < count) {
+            final index = visible?[i] ?? i;
+            final notice = _InboxNotice(_items[index]);
             final id = notice.id;
-            final unreadItem =
-                id != null && i < unread && !readIds.contains(id);
+            final unreadItem = id != null && isUnread(index);
             return _NotificationTile(
               notice: notice,
               unread: unreadItem,
@@ -352,6 +419,8 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
             child: Center(
               child: _loadFailed
                   ? _retryButton(context)
+                  : manual && !_loading
+                  ? loadMore()
                   : const SizedBox.square(
                       dimension: 24,
                       child: CircularProgressIndicator(strokeWidth: 2),
@@ -360,6 +429,87 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
           );
         },
       ),
+    );
+  }
+
+  Widget _filters(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Wrap(
+      spacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final (value, label) in const [
+          (null, 'All'),
+          ('ANIME', 'Anime'),
+          ('MANGA', 'Manga'),
+        ])
+          ChoiceChip(
+            labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+            showCheckmark: false,
+            selected: _media == value,
+            label: Text(context.t(label)),
+            onSelected: (_) => _filter(() => _media = value),
+          ),
+        FilterChip(
+          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+          label: Text(context.t('Unread')),
+          selected: _unreadOnly,
+          onSelected: (value) => _filter(() => _unreadOnly = value),
+        ),
+        PopupMenuButton<String>(
+          tooltip: context.t('Event type'),
+          initialValue: _event?.code ?? '',
+          onSelected: (code) => _filter(() {
+            _event = InboxEvent.values.where((e) => e.code == code).firstOrNull;
+          }),
+          itemBuilder: (_) => [
+            CheckedPopupMenuItem(
+              value: '',
+              checked: _event == null,
+              child: Text(context.t('All events')),
+            ),
+            for (final group in InboxGroup.values)
+              if (InboxEvent.values.any(
+                (e) => e.group == group && e.supports(_media),
+              )) ...[
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  enabled: false,
+                  height: 32,
+                  child: Text(
+                    context.t(group.label),
+                    style: TextStyle(color: colors.primary),
+                  ),
+                ),
+                for (final event in InboxEvent.values)
+                  if (event.group == group && event.supports(_media))
+                    CheckedPopupMenuItem(
+                      value: event.code,
+                      checked: _event == event,
+                      child: Text(context.t(event.label)),
+                    ),
+              ],
+          ],
+          child: Chip(
+            avatar: const Icon(Icons.tune_rounded, size: 18),
+            backgroundColor: _event == null ? null : colors.secondaryContainer,
+            label: Text(
+              context.t(_event?.label ?? 'All events'),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        if (_filtered)
+          IconButton(
+            tooltip: context.t('Clear filters'),
+            icon: const Icon(Icons.filter_alt_off_outlined),
+            onPressed: () => _filter(() {
+              _event = null;
+              _media = null;
+              _unreadOnly = false;
+            }),
+          ),
+      ],
     );
   }
 
@@ -400,6 +550,8 @@ class _InboxFeedState extends ConsumerState<_InboxFeed> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: AppSpacing.sm),
+                  _filters(context),
                   if (unread > 0 || _markingRead)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(
@@ -447,11 +599,19 @@ class _InboxNotice {
     'MEDIA_DATA_CHANGE' => context.t('Title updated'),
     'MEDIA_MERGE' => context.t('Titles merged'),
     'MEDIA_DELETION' => context.t('Title removed'),
-    final type => [
-      user?['name'],
-      item['context'] ?? type?.toString().toLowerCase().replaceAll('_', ' '),
-    ].whereType<String>().join(' ').trim(),
+    final type => _activityLabel(context, type),
   };
+
+  String _activityLabel(BuildContext context, Object? type) {
+    final event = InboxEvent.values.where((e) => e.code == type).firstOrNull;
+    if (event == null) {
+      return item['context'] as String? ?? context.t('Notifications');
+    }
+    return [
+      user?['name'],
+      context.t(event.label),
+    ].whereType<String>().join(' · ');
+  }
 
   String? date(BuildContext context) => switch (item['createdAt']) {
     final int timestamp => MaterialLocalizations.of(
