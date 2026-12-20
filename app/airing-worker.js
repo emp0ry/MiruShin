@@ -19,16 +19,23 @@ function canAttachPoster(poster) {
 }
 
 async function showReleases() {
-  let due = [], lang;
+  let due = [], lang, inbox;
   const now = Date.now();
   try {
     await airingStore(schedule => {
       if (!schedule) return null;
       lang = schedule.lang;
+      inbox = schedule.inbox;
       due = schedule.items.filter(item => item.at <= now+30000 && item.at >= now-6*3600000);
       return {...schedule, items:schedule.items.filter(item=>item.at>now+30000)};
     });
   } catch { /* Storage may have been evicted while the app was closed. */ }
+  if (!due.length && inbox) {
+    return self.registration.showNotification('MiruShin · AniList', {
+      body:inbox, icon:new URL('icons/Icon-192.png',app).href,
+      tag:'anilist-inbox', data:{inbox:true},
+    });
+  }
   // Apple requires every push to display a notification, even if storage
   // was cleared or a cancellation raced with an in-flight push.
   const single = due.length === 1 ? due[0] : null;
@@ -54,7 +61,8 @@ self.addEventListener('push', event => event.waitUntil(showReleases()));
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const id = event.notification.data?.media;
-  const url = app+(Number.isSafeInteger(id) && id>0 ? '#/media/anilist%3A'+id : '#/library');
+  const url = app+(event.notification.data?.inbox === true ? '#/profile/notifications' :
+    Number.isSafeInteger(id) && id>0 ? '#/media/anilist%3A'+id : '#/library');
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
     const tab = windows.find(client => client.url.split('#')[0] === app);

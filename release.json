@@ -1,16 +1,16 @@
 {
-  "commit": "4fdf1cf03beeceeed555d5ce1b923d03efb01b6d",
-  "version": "3.3.11+199",
+  "commit": "89237b3e61503afcd3b135c669b35665691661a0",
+  "version": "3.3.12+200",
   "files": {
-    "airing-client.js": "009bc82255b61d5b4b85bbcb38c554b40a1f41b9b55b72de0180e5708aa7e959",
+    "airing-client.js": "dbfbbb38df8e9a3856dda281a122b02c32f9855db6ef91f2d04c9e25d0fa1149",
     "airing-store.js": "381e05f52f65941d588e8e5b7d99cf32060b620a6f31357645c0684fc49642f8",
-    "airing-worker.js": "8075c71eefb22de034542ab89cb6ac9cb638f16cc1395dc63d4d63530f1ba0fa",
+    "airing-worker.js": "7d0de845e92e73d3295e2848c0479da1a2d29ad66a07b7d4db72a218ea12349d",
     "app-links.js": "1e2d4f48b3bd7f2d54299865562fb509a016b39aa018eec4c3bbeaf3b2031374",
     "app-viewport.js": "58c7365f03f2bd92b2e4670ba1f6ff0d62878058d70af9d07fca45a822ffa0d6",
     "assets/AssetManifest.bin": "22002c81c03b6bf3ca6fbcd59d723450a77556408ddc47755f4753bd2f26da9d",
     "assets/AssetManifest.bin.json": "39862edcf2ffa70c2e1d1ee9553ab63cb98795b3589ff8d503b0fd62f6fe2353",
     "assets/FontManifest.json": "f923dcf8fa973710588ef43f5d343cad5b25ae93844bee0e475fcdc682b632c0",
-    "assets/NOTICES": "7a2b5a2323528cbf2c2308e5c86761b3571799feadc94bd35b1aa1de9971d7a6",
+    "assets/NOTICES": "49932a3a067b25a09e4d48f81e4f32950c48dd00e73c5ad44c1fa89fe22f4529",
     "assets/assets/fonts/HanHK.otf": "52dbdb165d1cafd5a5e56a3efc83ba6aeaab1cbc50cd1b47bbbabfbfadbc5811",
     "assets/assets/fonts/HanJP.otf": "8c351faec7cc6ea33bca7b79eaf643696f131cb2031cff4759501fbd776eda3b",
     "assets/assets/fonts/HanKR.otf": "ed121c3d13161ae782635aa70021e9c21376156c1257de3e89a9183dc5a8a9f5",
@@ -37,10 +37,10 @@
     "assets/assets/fonts/licenses/Rubik-OFL.txt": "3cb6a6084f5d942a8f3b5fda0f6a90dde18d7f7f1798886f4043d18f8c1a811e",
     "assets/assets/fonts/licenses/Twemoji-CC-BY.txt": "b8eabf5cf276cea42d270cb9bb613505e024c20fc141590ca1781b38e21c55b8",
     "assets/assets/icons/tmdb.png": "6ba5d954e7ec35ef9e348ed755d0c1a1ded670c63b616ae07994202d82322d11",
-    "assets/fonts/MaterialIcons-Regular.otf": "f50d28caecda81eff4cbe5c6e17508195a8fb880f8d0bd49eca267619266c3b1",
-    "assets/lib/l10n/app_en.arb": "30e5b10efcc8e06849018d7c18a17d91aa8f6622751fec1467387fa304cf59b1",
-    "assets/lib/l10n/app_ja.arb": "94319453b3a6023d1b16a31e550a8550818c841c8246fe2aba873cf3e3a8a996",
-    "assets/lib/l10n/app_ru.arb": "41f7c135229309f69eaff1d36a2c387619b1589cee8bdd8ab5321e7a68de85bb",
+    "assets/fonts/MaterialIcons-Regular.otf": "148bb382751e6a66c0a7bd4acbb01c93683706965ca13cb0799ca093ba944232",
+    "assets/lib/l10n/app_en.arb": "a5127a5985af5b3d65bf45cb8f5347764e30c534cbd52642a92a025b7eaa21da",
+    "assets/lib/l10n/app_ja.arb": "d63b05f214e1a70626b180083a4e4ec9f25fe657210664d6d06076242fb2e4ea",
+    "assets/lib/l10n/app_ru.arb": "1b9b1a5ac298d15f098c618141c16db2bb0ae9dca4a7a536d97451edf9edd03f",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.css": "2e563220bd855e11f230dc27a0d6f2fd5b839a2996f86edc8025aab45e6fa5c3",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.html": "dc72cfc1f1d2a5013bb9de34f8cacf5e26e542d7d713fcbe09b865b4aaca6ddf",
     "assets/packages/flutter_inappwebview_web/assets/web/web_support.js": "2f9ccef9db4da6b73d3c678ffe570aad402791b00dfa520730fdb66d0dc209fc",
@@ -70,7 +70,7 @@
     "id-callback.html": "4e031e67a1683483f4326c847347417b93b2b0c8117a567adc065dedfe0724ed",
     "id-callback.js": "5a08a758c90a218b0407e9cfd20fe5df07f91337d2dc384f7f805ff35f167b5e",
     "index.html": "fdbbcd21488120b661b346c6a1d96d455275e842aff7743904288fbef8ae1c18",
-    "main.dart.js": "97a6ae8b133cdb5128068ebbbc5a3b8194fcf893f8611ea20899ec67fe9fb399",
+    "main.dart.js": "17b281a5e6c5835c42b3b98bba74de55ff909f647e7059bc15af89efe60e46f5",
     "manifest.json": "0458fa4dcfcc656d2c6417b861f2eceb1049700ad356e79bb63168d574377e94",
     "player.js": "6c91b91c325118109913453a04a98e4f4655234d1e3ae575792cd5930bd0f165",
     "reader-tile.js": "1cc84cfa3edd9decab50f7026a9dcbadb759d77a70bcfa97b5c3d26aa34816dc",
@@ -92,6 +92,6 @@
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "ee449868c9d11c7cde2529b821d133985efe028f387b82a80e4143f4a6f3e20d",
     "sqlite3.wasm": "c41558c74d0ad954c2ece9d8c40ae9c3f247b4ae1c022eeb9899de44b37b9a39",
-    "version.json": "286799efad9a2ed21dee893fbea3e9e84371a6e3af907795f8bff85d51f92f84"
+    "version.json": "8bb093570e05186739c7b1bb34d87dd77ce5525dfa86c595e50e83d0e325c0fc"
   }
 }

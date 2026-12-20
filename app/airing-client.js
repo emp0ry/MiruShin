@@ -95,11 +95,11 @@
     const applicationServerKey = Uint8Array.from(atob(base64), c=>c.charCodeAt(0));
     return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey});
   }
-  async function send(conf, action, data={}) {
+  async function send(conf, action, data={}, rollback=false) {
     const url = conf.origin+'/v1/'+action;
     // The browser lock covers all tabs. Keep updates ordered across reloads too.
     const lastTime = Math.max(Date.now(),(conf.updated || 0)+1);
-    if (action==='schedule' || action==='cancel') {
+    if (!rollback && (action==='schedule' || action==='cancel')) {
       await save({...conf,updated:lastTime});
     }
     const body = JSON.stringify({device:conf.device,time:lastTime,nonce:randomId(),...data});
@@ -152,6 +152,7 @@
     }
     if (active && !active()) return 'failed';
     conf.viewer = replacing ? '' : old.viewer;
+    if (!replacing && old.events) conf.events = old.events;
     try {
       if (!await save(conf,active)) return 'failed';
     } catch { return 'storage'; }
@@ -163,6 +164,7 @@
 
   async function clear(disconnect=false) {
     const conf = current() && {...current(),viewer:''};
+    if (conf) delete conf.events;
     if (legacyViewer) localStorage.removeItem(key);
     await save(disconnect ? null : conf);
     // The device ID lets us cancel even if the browser has already discarded
@@ -199,7 +201,9 @@
         if (active?.device!==conf.device || active.publicKey!==conf.publicKey) throw new Error('changed');
         await send(active,'schedule',{endpoint:sub.endpoint,times:[]});
         await airingStore(()=>null);
-        await save({...current(),viewer});
+        const next = {...current(),viewer};
+        delete next.events;
+        await save(next);
         return status();
       } catch (error) {
         await sub.unsubscribe().catch(()=>{});
@@ -208,21 +212,42 @@
     });
   }
 
-  async function schedule(viewer, data) {
+  async function schedule(viewer, data, changeEvents=false) {
     if (viewerId()!==viewer || status()!=='on') return status();
     const conf = current();
     const reg = await prepare();
     const sub = await reg.pushManager.getSubscription() || await subscribe(reg,conf);
     const now = Date.now();
+    const events = changeEvents ? (data.types.length ? data : null) : conf.events;
+    const inbox = events ? {viewer:Number(viewer),types:events.types} : null;
+    if (changeEvents) {
+      const previous = await airingStore(old=>old);
+      const times = [...new Set((previous?.items || []).map(item=>item.at).filter(at=>at>now))];
+      await send(conf,'schedule',{endpoint:sub.endpoint,times,...(inbox ? {inbox} : {})});
+      const next = {...current(),events};
+      if (!events) delete next.events;
+      try {
+        await airingStore(old=>({...old,items:old?.items || [],lang:data.lang,inbox:events?.label}));
+        await save(next);
+      } catch (error) {
+        // If IndexedDB failed after registration, undo the change without
+        // requiring another local write. The next sync also restores it.
+        const prior = conf.events ? {inbox:{viewer:Number(viewer),types:conf.events.types}} : {};
+        await send(current(),'schedule',{endpoint:sub.endpoint,times,...prior},true).catch(()=>{});
+        await airingStore(old=>old && {...old,lang:previous?.lang,inbox:previous?.inbox}).catch(()=>{});
+        throw error;
+      }
+      return 'on';
+    }
     // Coalesce simultaneous premieres. Keep the short period around a due
     // push locally, even if the refreshed library already has the next episode.
     const next = await airingStore(old => {
       const due = (old?.items || []).filter(item=>item.at<=now && item.at>now-6*3600000);
       const items = data.items.filter(item=>item.at>now && item.at<=now+31*86400000);
-      return {items:[...due,...items],lang:data.lang};
+      return {items:[...due,...items],lang:data.lang,...(events ? {inbox:events.label} : {})};
     });
     const times = [...new Set(next.items.map(item=>item.at).filter(at=>at>now))];
-    await send(conf,'schedule',{endpoint:sub.endpoint,times});
+    await send(conf,'schedule',{endpoint:sub.endpoint,times,...(inbox ? {inbox} : {})});
     return 'on';
   }
 
@@ -230,6 +255,7 @@
     status,
     address() { return current()?.origin || ''; },
     viewer:viewerId,
+    events() { return JSON.stringify(current()?.events?.types || []); },
     async call(action, viewer, payload, active) {
       try {
         if (action==='prepare') { await prepare(); return status(); }
@@ -246,6 +272,10 @@
           if (action==='connect') return connect(JSON.parse(payload));
           if (action==='disconnect') await clear(true);
           if (action==='sync') return schedule(viewer, JSON.parse(payload));
+          if (action==='events') {
+            if (!viewer || viewerId()!==viewer || status()!=='on') return 'failed';
+            return schedule(viewer, JSON.parse(payload),true);
+          }
           if (action==='disable' && viewerId()===viewer) await clear();
           return status();
         });
