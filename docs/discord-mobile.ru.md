@@ -45,6 +45,12 @@ FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET=15.1 flutter build ios --release --dart
 
 Если вы переключили параметр для iOS, после первой сборки выполните `pod install` в папке `ios`. Сборка без параметра не содержит код SDK и скрывает настройки Discord на телефонах.
 
+## Официальные сборки
+
+Сборки для Android и iOS на GitHub включают SDK. [Действие discord-sdk](../.github/actions/discord-sdk/action.yml) берёт его из закрытого репозитория `MiruShin-Discord-SDK` с ключом только для чтения из секрета `DISCORD_SDK_DEPLOY_KEY` и проверяет SHA-256. Форк без ключа собирается без Discord на телефонах.
+
+Чтобы обновить SDK, упакуйте `discord_partner_sdk.aar`, `discord_partner_sdk.xcframework` и `License-Notices.txt` в один ZIP-файл и добавьте его в закрытый репозиторий. Затем измените имя файла и контрольную сумму в действии и скопируйте уведомления в `assets/licenses/Discord-Social-SDK.txt`.
+
 ## Лицензия
 
 MiruShin распространяется по GPL-3.0, а SDK закрытый. [Дополнительное разрешение](../LICENSE-EXCEPTIONS.md) по разделу 7 GPL позволяет распространять сборки, где они соединены. Для самого SDK действуют его условия.

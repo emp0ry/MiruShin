@@ -4,7 +4,7 @@
 
 > Перевод с английского подготовлен с помощью автоматических средств. [Свериться с оригиналом](../../THIRD_PARTY_NOTICES.md)
 
-MiruShin распространяется по лицензии [GPL-3.0](../../LICENSE) с [дополнительным разрешением](../../LICENSE-EXCEPTIONS.md) для Discord Social SDK. Зависимости Flutter перечислены в [pubspec.lock](../../pubspec.lock), а зависимости Workers — в соответствующих файлах фиксации версий npm. При распространении сборки сохраняйте уведомления о зависимостях и лицензии на включённые ресурсы.
+MiruShin распространяется по лицензии [GPL-3.0](../../LICENSE) с [дополнительным разрешением](../../LICENSE-EXCEPTIONS.md) для Discord Social SDK. Сборки для Android и iOS с этим SDK содержат также [его уведомления об открытом коде](../../assets/licenses/Discord-Social-SDK.txt). Зависимости Flutter перечислены в [pubspec.lock](../../pubspec.lock), а зависимости Workers — в соответствующих файлах фиксации версий npm. При распространении сборки сохраняйте уведомления о зависимостях и лицензии на включённые ресурсы.
 
 Клиент MiruShin ID использует [Supabase Dart SDK](https://github.com/supabase/supabase-flutter) под лицензией MIT. Облачный сервис работает отдельно в соответствии с [условиями Supabase](https://supabase.com/terms). Опциональное испытание для браузера использует [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/), когда оператор его настроивает. Вход в систему с помощью Google и Apple подлежит условиям своего поставщика услуг.
 

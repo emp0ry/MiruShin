@@ -30,6 +30,7 @@ import 'core/platform/tv_platform.dart';
 import 'core/utils/settings_preferences.dart';
 import 'features/mirushin_id/data/legacy_js_pairing_stub.dart'
     if (dart.library.js_interop) 'features/mirushin_id/data/legacy_js_pairing_web.dart';
+import 'features/player/data/discord_mobile_presence.dart';
 import 'features/settings/application/content_safety_preferences.dart';
 import 'features/settings/application/settings_state.dart';
 import 'features/welcome/application/welcome_prompt.dart';
@@ -51,6 +52,11 @@ Future<void> main() async {
         names,
         await rootBundle.loadString('assets/fonts/licenses/$file'),
       );
+    }
+    if (DiscordMobilePresence.isSupported) {
+      yield LicenseEntryWithLineBreaks(const [
+        'Discord Social SDK',
+      ], await rootBundle.loadString('assets/licenses/Discord-Social-SDK.txt'));
     }
   });
   // MiruShin intentionally opens one Drift database per AniList workspace.

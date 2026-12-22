@@ -43,6 +43,12 @@ FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET=15.1 flutter build ios --release --dart
 
 If you switch the define for iOS, run `pod install` in `ios` after the first build. A build without the define contains no SDK code and hides the Discord settings on phones.
 
+## Official builds
+
+The GitHub builds for Android and iOS include the SDK. The [discord-sdk action](../.github/actions/discord-sdk/action.yml) reads it from the private repository `MiruShin-Discord-SDK` with the read-only key in the `DISCORD_SDK_DEPLOY_KEY` secret and checks its SHA-256. A fork without the key builds without Discord on phones.
+
+To update the SDK, put `discord_partner_sdk.aar`, `discord_partner_sdk.xcframework` and `License-Notices.txt` in one ZIP file and add it to the private repository. Then change the file name and checksum in the action, and copy the notices to `assets/licenses/Discord-Social-SDK.txt`.
+
 ## Licence
 
 MiruShin uses GPL-3.0 and the SDK is proprietary. [An additional permission](../LICENSE-EXCEPTIONS.md) under section 7 of the GPL allows you to distribute builds that combine them. The SDK keeps its own terms.

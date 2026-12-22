@@ -9,6 +9,8 @@ on:
         required: false
       ANDROID_KEYSTORE_BASE64:
         required: false
+      DISCORD_SDK_DEPLOY_KEY:
+        required: false
   workflow_dispatch:
 
 permissions:

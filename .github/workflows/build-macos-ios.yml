@@ -59,9 +59,26 @@ jobs:
             echo "CODE_SIGN_STYLE=Manual"
           } >> ios/Flutter/Release.xcconfig
 
+      - name: Prepare the Discord Social SDK
+        id: discord
+        uses: ./.github/actions/discord-sdk
+        with:
+          deploy-key: ${{ secrets.DISCORD_SDK_DEPLOY_KEY }}
+
       - name: Build iOS (release, no codesign)
-        run: flutter build ios --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=ios-independent --no-codesign
+        env:
+          DISCORD: ${{ steps.discord.outputs.define }}
+        run: |
+          # The SDK needs iOS 15.1.
+          if [ -n "$DISCORD" ]; then export FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET=15.1; fi
+          flutter build ios --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=ios-independent --no-codesign $DISCORD
       - run: python3 tool/security/check_apple_preview_symbols.py build/ios/iphoneos/Runner.app/Runner
+
+      - name: Check the Discord Social SDK in the app
+        if: steps.discord.outputs.define != ''
+        run: |
+          test -f build/ios/iphoneos/Runner.app/Frameworks/discord_partner_sdk.framework/discord_partner_sdk
+          test "$(plutil -extract MinimumOSVersion raw build/ios/iphoneos/Runner.app/Info.plist)" = 15.1
 
       - name: Read version from pubspec.yaml
         id: ver

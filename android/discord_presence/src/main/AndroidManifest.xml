@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
 
     <application>
+        <service
+            android:name="com.discord.socialsdk.ForegroundService"
+            tools:node="remove" />
         <activity
             android:name="com.discord.socialsdk.AuthenticationActivity"
             android:exported="true">

@@ -45,6 +45,12 @@ FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET=15.1 flutter build ios --release --dart
 
 iOS で定義を切り替えた場合は、最初のビルド後に `ios` で `pod install` を実行してください。定義のないビルドには SDK のコードが含まれず、スマートフォンでは Discord の設定も表示されません。
 
+## 公式ビルド
+
+GitHub の Android / iOS ビルドには SDK が含まれます。[discord-sdk アクション](../.github/actions/discord-sdk/action.yml)が、シークレット `DISCORD_SDK_DEPLOY_KEY` の読み取り専用キーで非公開リポジトリ `MiruShin-Discord-SDK` から取得し、SHA-256 を検証します。キーのないフォークでは、スマートフォン向け Discord 機能なしでビルドされます。
+
+SDK を更新するには、`discord_partner_sdk.aar`、`discord_partner_sdk.xcframework`、`License-Notices.txt` を 1 つの ZIP にまとめて非公開リポジトリに追加します。続いてアクション内のファイル名とチェックサムを変更し、通知を `assets/licenses/Discord-Social-SDK.txt` にコピーします。
+
 ## ライセンス
 
 MiruShin は GPL-3.0、SDK はプロプライエタリです。GPL 第 7 条に基づく[追加許可](../LICENSE-EXCEPTIONS.md)により、両者を組み合わせたビルドを配布できます。SDK 自体には SDK の規約が適用されます。

@@ -71,7 +71,7 @@ Install and open the app to browse the available metadata catalogs. If your buil
 - 🖥️ **Full-display fullscreen on macOS**, including the space beside the camera housing, with an optional switch in Player settings. [Behavior and validation](macos-fullscreen.md).
 - 🖼️ **Picture-in-Picture** and native player handoff where the platform supports it.
 - 🔐 **Host-controlled watch-party permissions** for guest play/pause, seek, and speed changes.
-- 🎮 **Discord Rich Presence** on supported desktops. Android and iOS builds [with the Discord Social SDK](discord-mobile.md) support it too.
+- 🎮 **Discord Rich Presence** on supported desktops, Android and iOS 15.1 or later. [Phones](discord-mobile.md) use the Discord Social SDK.
 
 ## Linux
 

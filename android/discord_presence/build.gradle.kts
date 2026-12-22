@@ -22,6 +22,10 @@ android {
         minSdk = 24
         manifestPlaceholders["discordApplicationId"] = "1507695411635159110"
         consumerProguardFiles("consumer-rules.pro")
+        ndk {
+            // The same list as Flutter. It has no 32-bit x86 engine.
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+        }
         externalNativeBuild {
             cmake {
                 arguments += "-DMIRUSHIN_DISCORD_ROOT=${nativeRoot.absolutePath}"

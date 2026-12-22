@@ -55,7 +55,7 @@ MiruShin ID は一部の設定を引き継ぐための任意のアカウント�
 - 🖥️ **macOS の全画面表示**。プレーヤーの設定でカメラの切り欠きの左右まで使うことができます。[動作と検証方法](macos-fullscreen.ja.md)
 - 🖼️ **ピクチャ・イン・ピクチャ** と、対応環境でのネイティブプレーヤーへの引き継ぎ。
 - 🔐 **ゲストの操作権限**。再生、一時停止、シーク、速度変更を許可するかはホストが決めます。
-- 🎮 **Discord Rich Presence** を対応デスクトップ環境で利用できます。[Discord Social SDK を含む](discord-mobile.ja.md) Android / iOS ビルドにも対応します。
+- 🎮 **Discord Rich Presence** を対応デスクトップ環境、Android、iOS 15.1 以降で利用できます。[スマートフォン](discord-mobile.ja.md)では Discord Social SDK を使用します。
 
 ## Linux
 

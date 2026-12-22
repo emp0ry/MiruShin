@@ -148,6 +148,7 @@ flutter:
   assets:
     - lib/l10n/
     - assets/fonts/licenses/
+    - assets/licenses/
     # Primary full (blue) from https://www.themoviedb.org/about/logos-attribution
     - assets/icons/tmdb.png
   fonts:

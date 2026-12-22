@@ -1,0 +1,51 @@
+name: Prepare the Discord Social SDK
+description: >
+  The SDK terms do not allow this public repository to contain the SDK.
+  Official builds read it from a private repository with a read-only key.
+  A fork without the key builds without Discord on phones.
+
+inputs:
+  deploy-key:
+    description: Read-only SSH key of the private repository (DISCORD_SDK_DEPLOY_KEY).
+    required: false
+    default: ''
+
+outputs:
+  define:
+    description: The Flutter argument that turns the SDK on, or an empty value.
+    value: ${{ steps.prepare.outputs.define }}
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the SDK
+      if: inputs.deploy-key != ''
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      with:
+        repository: emp0ry/MiruShin-Discord-SDK
+        ssh-key: ${{ inputs.deploy-key }}
+        persist-credentials: false
+        path: .discord-sdk
+
+    - name: Verify and unpack the SDK
+      id: prepare
+      shell: bash
+      env:
+        HAS_KEY: ${{ inputs.deploy-key != '' }}
+        ARCHIVE: .discord-sdk/discord-social-sdk-mobile-1.11.25943.zip
+        SHA256: 2d61e827c413580e9ba5c0ad1c9a352886e1dd5f40f33e8ea22dd30564d40a03
+      run: |
+        set -euo pipefail
+        if [ "$HAS_KEY" != true ]; then
+          if [ "$GITHUB_REPOSITORY" = emp0ry/MiruShin ]; then
+            echo "::error::DISCORD_SDK_DEPLOY_KEY is empty. See docs/discord-mobile.md."
+            exit 1
+          fi
+          echo "::notice::Building without Discord on phones."
+          exit 0
+        fi
+        echo "$SHA256  $ARCHIVE" | shasum -a 256 -c -
+        mkdir -p native/discord_presence/sdk
+        unzip -q "$ARCHIVE" -d native/discord_presence/sdk
+        rm -rf .discord-sdk
+        echo "define=--dart-define=MIRUSHIN_DISCORD_SDK=true" >> "$GITHUB_OUTPUT"

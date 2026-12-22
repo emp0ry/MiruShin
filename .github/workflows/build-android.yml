@@ -72,9 +72,17 @@ jobs:
       - name: Prepare Android NDK r27
         run: bash .github/scripts/prepare-android-ndk.sh
 
+      - name: Prepare the Discord Social SDK
+        id: discord
+        uses: ./.github/actions/discord-sdk
+        with:
+          deploy-key: ${{ secrets.DISCORD_SDK_DEPLOY_KEY }}
+
       - name: Build APK (release)
+        env:
+          DISCORD: ${{ steps.discord.outputs.define }}
         run: |
-          flutter build apk --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=android-independent \
+          flutter build apk --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=android-independent $DISCORD \
             --build-name "${{ steps.ver.outputs.version }}" \
             --build-number "${{ steps.ver.outputs.build_number }}"
 
@@ -108,6 +116,30 @@ jobs:
           grep -F "package: name='com.emp0ry.mirushin'" "$RUNNER_TEMP/badging" | grep -F "versionName='${{ steps.ver.outputs.version }}'"
           code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" "$RUNNER_TEMP/badging")
           test "$code" -gt 29948940
+
+      - name: Check the Discord Social SDK in the APK
+        if: steps.discord.outputs.define != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          apk="${{ steps.apk.outputs.apk_path }}"
+          unzip -l "$apk" > "$RUNNER_TEMP/files"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            grep -F "lib/$abi/libdiscord_partner_sdk.so" "$RUNNER_TEMP/files"
+            grep -F "lib/$abi/libmirushin_discord.so" "$RUNNER_TEMP/files"
+          done
+          # Flutter has no x86 engine. A library for it would let the app
+          # install on devices where it cannot start.
+          if grep -F "lib/x86/" "$RUNNER_TEMP/files"; then exit 1; fi
+          # MiruShin only sets the activity. Voice chat must stay out.
+          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest"
+          grep -F "com.discord.socialsdk.AuthenticationActivity" "$RUNNER_TEMP/manifest"
+          if grep -E "RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|permission\.BLUETOOTH|FOREGROUND_SERVICE|socialsdk\.ForegroundService" "$RUNNER_TEMP/manifest"; then
+            echo "::error::The APK contains voice chat parts of the Discord SDK."
+            exit 1
+          fi
+
       - name: Upload Android artifact
         uses: actions/upload-artifact@v6
         with:
