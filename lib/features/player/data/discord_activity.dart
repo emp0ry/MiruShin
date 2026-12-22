@@ -51,7 +51,7 @@ class DiscordActivity {
       assets: DiscordActivityAssets(
         largeImage: largeImage,
         largeText: details,
-        largeUrl: AppConstants.appWebsiteUrl,
+        largeUrl: mediaUrl.isEmpty ? AppConstants.appWebsiteUrl : mediaUrl,
         smallImage: AppConstants.discordRpcLogoImageUrl,
         smallText: AppConstants.appName,
         smallUrl: AppConstants.appWebsiteUrl,
@@ -66,7 +66,7 @@ class DiscordActivity {
           ),
         const DiscordActivityButton(
           label: 'Download MiruShin',
-          url: AppConstants.githubLatestReleaseUrl,
+          url: AppConstants.appDownloadsUrl,
         ),
       ],
     );

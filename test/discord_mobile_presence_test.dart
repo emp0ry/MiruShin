@@ -64,6 +64,35 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  test('the poster opens the title and the download button the website', () {
+    Map<String, Object?> activity(String mediaUrl) => DiscordActivity.of(
+      DiscordRpcPresence(
+        title: 'Frieren',
+        mediaType: MediaType.anime,
+        position: Duration.zero,
+        duration: const Duration(minutes: 24),
+        mediaUrl: mediaUrl,
+        isPlaying: true,
+      ),
+    ).toJson();
+    Object? poster(Map<String, Object?> json) =>
+        (json['assets']! as Map<String, Object?>)['large_url'];
+
+    final linked = activity('https://mirushin.emp0ry.com/open/1');
+    expect(poster(linked), 'https://mirushin.emp0ry.com/open/1');
+    expect(linked['buttons'], [
+      {
+        'label': 'Open in MiruShin',
+        'url': 'https://mirushin.emp0ry.com/open/1',
+      },
+      {
+        'label': 'Download MiruShin',
+        'url': 'https://mirushin.emp0ry.com/#downloads',
+      },
+    ]);
+    expect(poster(activity('')), 'https://mirushin.emp0ry.com/');
+  });
+
   Map<String, Object?> tokens(String suffix, {int expiresIn = 604800}) => {
     'access': 'access-$suffix',
     'refresh': 'refresh-$suffix',
