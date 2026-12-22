@@ -19,8 +19,8 @@
     <img alt="Total Downloads" src="https://shieldcn.dev/github/downloads/emp0ry/MiruShin.svg?size=xs&amp;label=Downloads&amp;color=ff6d00&amp;split=true&amp;labelColor=1f2937">
   </a>
   <img alt="Views" src="https://shieldcn.dev/views/repo/emp0ry/MiruShin.svg?size=xs&amp;label=Views&amp;color=2563eb&amp;split=true&amp;labelColor=1f2937">
-  <a href="https://github.com/emp0ry/MiruShin/actions/workflows/verify.yml?query=branch%3Amain">
-    <img alt="CI status" src="https://shieldcn.dev/github/ci/emp0ry/MiruShin.svg?workflow=verify.yml&amp;branch=main&amp;size=xs&amp;color=1f2937">
+  <a href="https://github.com/emp0ry/MiruShin/actions/workflows/release-all.yml?query=branch%3Amain">
+    <img alt="CI status" src="https://shieldcn.dev/github/ci/emp0ry/MiruShin.svg?workflow=release-all.yml&amp;branch=main&amp;size=xs&amp;color=1f2937">
   </a>
   <a href="https://www.buymeacoffee.com/emp0ry">
     <img alt="Buy Me a Coffee" src="https://shieldcn.dev/badge/Buy_Me_a_Coffee-emp0ry-FFDD00.svg?size=xs&amp;logo=buymeacoffee&amp;logoColor=111827">
