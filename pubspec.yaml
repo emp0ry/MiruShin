@@ -1,7 +1,7 @@
 name: mirushin
 description: "A New Way to Watch. A media player, reader and personal library for anime, manga, films and TV."
 publish_to: 'none'
-version: 3.3.12+205
+version: 3.3.12+206
 
 environment:
   sdk: ^3.11.4

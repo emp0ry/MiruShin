@@ -17,3 +17,13 @@ test('only the logo appears at startup and leaves on the first frame', () => {
   window.dispatchEvent(new Event('flutter-first-frame'));
   assert.deepEqual(removed, ['splash']);
 });
+
+test('shared web links have a card with an absolute picture', () => {
+  const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
+  const meta = name => html.match(new RegExp(`<meta (?:property|name)="${name}" content="([^"]+)">`))?.[1];
+  for (const name of ['og:title', 'og:description', 'og:image:alt']) assert.ok(meta(name), name);
+  assert.match(meta('og:image'), /^https:\/\/mirushin\.emp0ry\.com\//);
+  assert.equal(meta('twitter:card'), 'summary_large_image');
+  // Profile and title links share this file, so one fixed address would be wrong.
+  assert.equal(meta('og:url'), undefined);
+});
