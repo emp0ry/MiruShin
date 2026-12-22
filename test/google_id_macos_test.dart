@@ -13,6 +13,12 @@ import 'package:supabase/supabase.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+    group(platform.name, () => googleSessionTests(platform));
+  }
+}
+
+void googleSessionTests(TargetPlatform platform) {
   const channel = MethodChannel('mirushin/id_challenge');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -22,7 +28,7 @@ void main() {
   late Completer<String> response;
   late List<String> cancelled;
   setUp(() {
-    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    debugDefaultTargetPlatformOverride = platform;
     requests = [];
     started = Completer();
     response = Completer();
@@ -102,6 +108,24 @@ void main() {
       expect(jsonDecode(requests.single.body)['auth_code'], 'system-fixture');
     },
   );
+  test('dismissing the system sheet allows a fresh Google sign-in', () async {
+    final first = client.startGoogle();
+    final oldRedirect = (await started.future).queryParameters['redirect_to'];
+    final dismissed = expectLater(first, throwsA(isA<AuthCancelled>()));
+    response.completeError(PlatformException(code: 'challenge_canceled'));
+    await dismissed;
+    expect(requests, isEmpty);
+
+    started = Completer();
+    response = Completer();
+    final retry = client.startGoogle();
+    final redirect = (await started.future).queryParameters['redirect_to'];
+    expect(redirect, isNot(oldRedirect));
+    final done = expectLater(retry, throwsA(isA<AuthException>()));
+    response.complete('$redirect&code=fresh-fixture');
+    await done;
+    expect(jsonDecode(requests.single.body)['auth_code'], 'fresh-fixture');
+  });
   test(
     'explicit cancellation targets only the pending system window and blocks late returns',
     () async {

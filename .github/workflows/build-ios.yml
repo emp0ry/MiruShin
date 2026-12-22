@@ -65,6 +65,9 @@ jobs:
         if: steps.discord.outputs.define != ''
         run: |
           test -f build/ios/iphoneos/Runner.app/Frameworks/discord_partner_sdk.framework/discord_partner_sdk
+          # AppDelegate discovers this optional bridge by its Objective-C class name.
+          otool -L build/ios/iphoneos/Runner.app/Runner | grep -F 'MiruDiscordPresence.framework/MiruDiscordPresence'
+          otool -L build/ios/iphoneos/Runner.app/Frameworks/MiruDiscordPresence.framework/MiruDiscordPresence | grep -F 'discord_partner_sdk.framework/discord_partner_sdk'
           test "$(plutil -extract MinimumOSVersion raw build/ios/iphoneos/Runner.app/Info.plist)" = 15.1
 
       - name: Read version from pubspec.yaml

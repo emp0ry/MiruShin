@@ -206,6 +206,11 @@ class MirushinIdClient {
   String? _oauthState;
   DateTime? _googleDeadline;
 
+  static bool get _usesGoogleSession =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
   void cancelBrowser({bool expired = false}) {
     final state = _captchaState ?? _oauthState;
     _challenge?.cancel();
@@ -213,8 +218,9 @@ class MirushinIdClient {
     _captchaState = null;
     _captcha = null;
     if (state != null &&
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.macOS) {
+        _usesGoogleSession &&
+        (_oauthState != null ||
+            defaultTargetPlatform == TargetPlatform.macOS)) {
       unawaited(
         _captchaSession
             .invokeMethod<void>('cancel', state)
@@ -512,7 +518,7 @@ class MirushinIdClient {
       final String code;
       if (kIsWeb) {
         code = await openGoogleWindow(authorization, redirect, result.future);
-      } else if (defaultTargetPlatform == TargetPlatform.macOS) {
+      } else if (_usesGoogleSession) {
         // Bind the response to the initiating app even if another build is
         // registered for the same scheme. Never accept a generic app link.
         String? response;
@@ -583,7 +589,7 @@ class MirushinIdClient {
   }
 
   Future<void> completeGoogle(Uri uri) async {
-    if (kIsWeb || defaultTargetPlatform == TargetPlatform.macOS) return;
+    if (kIsWeb || _usesGoogleSession) return;
     _acceptGoogle(uri);
   }
 

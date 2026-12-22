@@ -4,6 +4,7 @@ import UIKit
 import MediaPlayer
 import AVFoundation
 import AVKit
+import AuthenticationServices
 import CoreGraphics
 import Darwin
 #if canImport(DeclaredAgeRange)
@@ -13,6 +14,7 @@ import DeclaredAgeRange
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var mediaChannel: FlutterMethodChannel?
+  private var googleSignIn: GoogleSignInSession?
   private var nativePlayerCoordinator: NativePlayerCoordinator?
   private var commandsRegistered = false
   private var lastArtworkUrl = ""
@@ -42,6 +44,31 @@ import DeclaredAgeRange
     guard let msReg = engineBridge.pluginRegistry.registrar(forPlugin: "MiruShinMediaSession") else {
       return
     }
+    FlutterMethodChannel(name: "mirushin/id_challenge", binaryMessenger: msReg.messenger())
+      .setMethodCallHandler { [weak self] call, result in
+        guard let self else {
+          return result(FlutterError(code: "challenge_unavailable", message: nil, details: nil))
+        }
+        if call.method == "cancel" {
+          if let active = self.googleSignIn, let id = call.arguments as? String,
+             UUID(uuidString: id) == active.attempt {
+            self.googleSignIn = nil
+            active.cancel()
+          }
+          return result(nil)
+        }
+        guard call.method == "google" else { return result(FlutterMethodNotImplemented) }
+        guard self.googleSignIn == nil, let window = msReg.viewController?.viewIfLoaded?.window else {
+          return result(FlutterError(code: "challenge_unavailable", message: nil, details: nil))
+        }
+        guard let login = GoogleSignInSession(call.arguments, window: window, result: result) else {
+          return result(FlutterError(code: "challenge_invalid_url", message: nil, details: nil))
+        }
+        self.googleSignIn = login
+        login.start { [weak self, weak login] in
+          if self?.googleSignIn === login { self?.googleSignIn = nil }
+        }
+      }
     let imageQueue = DispatchQueue(label: "mirushin.reader.crop", qos: .userInitiated)
     FlutterMethodChannel(name: "mirushin/reader", binaryMessenger: msReg.messenger())
       .setMethodCallHandler { call, result in
@@ -291,6 +318,73 @@ import DeclaredAgeRange
     DispatchQueue.main.async {
       self.mediaChannel?.invokeMethod("audioInterruption", arguments: type == .began)
     }
+  }
+}
+
+// Keep the OAuth return inside the initiating scene, even when a host such as
+// LiveContainer owns the process and cannot route the guest's URL scheme.
+private final class GoogleSignInSession: NSObject, ASWebAuthenticationPresentationContextProviding {
+  let attempt: UUID
+  private let url: URL
+  private let window: UIWindow
+  private var reply: FlutterResult?
+  private var session: ASWebAuthenticationSession?
+
+  init?(_ argument: Any?, window: UIWindow, result: @escaping FlutterResult) {
+    guard let raw = argument as? String, let url = URL(string: raw),
+          url.scheme == "https", url.host?.isEmpty == false, url.user == nil, url.password == nil,
+          url.path == "/auth/v1/authorize", url.fragment == nil,
+          let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+          fields.filter({ $0.name == "provider" }).map(\.value) == ["google"],
+          fields.filter({ $0.name == "redirect_to" }).count == 1,
+          let target = fields.first(where: { $0.name == "redirect_to" })?.value,
+          let redirect = URLComponents(string: target),
+          redirect.scheme == "mirushin", redirect.host == "id-auth", redirect.path == "/callback",
+          redirect.user == nil, redirect.password == nil, redirect.port == nil, redirect.fragment == nil,
+          let items = redirect.queryItems, items.count == 1, items[0].name == "attempt",
+          let value = items[0].value, let id = UUID(uuidString: value) else { return nil }
+    self.attempt = id
+    self.url = url
+    self.window = window
+    self.reply = result
+  }
+
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    window
+  }
+
+  func start(onFinish: @escaping () -> Void) {
+    let handler: ASWebAuthenticationSession.CompletionHandler = { [weak self] callback, error in
+      let canceled = (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
+      DispatchQueue.main.async {
+        guard let self, let reply = self.reply else { return }
+        self.reply = nil
+        onFinish()
+        // MirushinIdClient checks the exact route, attempt and PKCE response.
+        if let callback {
+          reply(callback.absoluteString)
+        } else {
+          let code = canceled ? "challenge_canceled" : "challenge_unavailable"
+          reply(FlutterError(code: code, message: nil, details: nil))
+        }
+      }
+    }
+    let auth: ASWebAuthenticationSession
+    if #available(iOS 17.4, *) {
+      auth = ASWebAuthenticationSession(url: url, callback: .customScheme("mirushin"), completionHandler: handler)
+    } else {
+      auth = ASWebAuthenticationSession(url: url, callbackURLScheme: "mirushin", completionHandler: handler)
+    }
+    session = auth
+    auth.presentationContextProvider = self
+    if !auth.start() { handler(nil, nil) }
+  }
+
+  func cancel() {
+    let pending = reply
+    reply = nil
+    session?.cancel()
+    pending?(FlutterError(code: "challenge_canceled", message: nil, details: nil))
   }
 }
 
