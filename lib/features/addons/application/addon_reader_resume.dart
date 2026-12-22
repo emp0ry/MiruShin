@@ -22,15 +22,6 @@ final lastAddonReadingProvider = FutureProvider<AddonReaderResume?>(
   (ref) => _read(_key, ref.watch(readerOwnerProvider)),
 );
 
-final libraryAddonReadingProvider = FutureProvider.autoDispose
-    .family<AddonReaderResume?, String>(
-      (ref, libraryId) =>
-          _read(_libraryKey(libraryId), ref.watch(readerOwnerProvider)),
-    );
-
-String _libraryKey(String id) =>
-    '$_key.library.${base64Url.encode(utf8.encode(id))}';
-
 Future<AddonReaderResume?> _read(String key, String owner) async {
   final preferences = await SharedPreferences.getInstance();
   final saved = preferences.getStringList(
@@ -79,25 +70,18 @@ Future<void> rememberAddonReading(
     if (reading.rating != null) reading.rating!,
   ];
   final library = reading.library;
-  Future<void> save(String key) async {
-    if (repository == null) {
-      await preferences.setStringList(key, data);
-    } else {
-      // The library association belongs only to this workspace and edition.
-      // Keep the short checkpoint for older clients and per-title resume.
-      await repository.saveCheckpoint(
-        preferences,
-        key,
-        data,
-        scopedValue: key == _key && library != null && reading.rating != null
-            ? [...data, jsonEncode(library.toJson())]
-            : null,
-      );
-    }
+  if (repository == null) {
+    await preferences.setStringList(_key, data);
+    return;
   }
-
-  await save(_key);
-  if (library != null) {
-    await save(_libraryKey(library.id));
-  }
+  // The library association belongs only to this workspace and edition.
+  // Keep the short checkpoint for older clients.
+  await repository.saveCheckpoint(
+    preferences,
+    _key,
+    data,
+    scopedValue: library != null && reading.rating != null
+        ? [...data, jsonEncode(library.toJson())]
+        : null,
+  );
 }

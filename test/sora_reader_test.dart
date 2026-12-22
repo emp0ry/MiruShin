@@ -702,7 +702,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
+    // The chapter list opens first. Reading starts only when it is chosen.
     await tap('From home');
+    expect(find.text('Text two'), findsNothing);
+    expect(find.text('Continue reading'), findsOneWidget);
+    await tap('Continue reading');
     expect(find.text('Text two'), findsOneWidget);
     await container.read(legacyAddonAccessProvider.notifier).setEnabled(false);
     await tester.pumpAndSettle();

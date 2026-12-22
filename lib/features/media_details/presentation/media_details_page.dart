@@ -35,12 +35,8 @@ import '../../../shared/utils/media_duration_label.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../../shared/utils/score_label.dart';
 import '../../addons/application/addon_capabilities.dart';
-import '../../addons/application/addon_reader_resume.dart';
-import '../../addons/application/universal_addons.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
-import '../../addons/presentation/sora_reader_page.dart';
-import '../../addons/protocol/addon_protocol.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
 import '../../downloads/application/downloads_provider.dart';
@@ -746,7 +742,7 @@ class _DetailsInfoPanelState extends ConsumerState<_DetailsInfoPanel> {
 
     // The alternative titles below already cover the limited presentation.
     final names = widget.includeTitles || widget.limited
-        ? const <(String, String)>[]
+        ? const <String>{}
         : _catalogNames(ref, widget.item);
 
     final extras = widget.extras;
@@ -997,9 +993,12 @@ class _DetailsInfoPanelState extends ConsumerState<_DetailsInfoPanel> {
 
           if (names.isNotEmpty) ...[
             Text(context.t('Names'), style: tt.titleSmall),
-            const SizedBox(height: AppSpacing.xs),
-            for (final (label, name) in names)
-              _CopyableName(label: label, name: name),
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [for (final name in names) _CopyableName(name)],
+            ),
             const SizedBox(height: AppSpacing.lg),
           ],
 
@@ -1101,81 +1100,59 @@ class _DetailsGrid extends StatelessWidget {
   }
 }
 
-/// Every name of a title, whatever the title language setting is.
-List<(String, String)> _catalogNames(WidgetRef ref, MediaItem item) {
+/// Every name of a title, whatever the title language setting is: native,
+/// romaji, English and Russian. Equal names appear once.
+Set<String> _catalogNames(WidgetRef ref, MediaItem item) {
   final ids = item.externalIds;
   final malId = int.tryParse(ids['mal'] ?? '') ?? 0;
-  final country = ids['anilist_country'];
-  return [
-    for (final (label, name) in [
-      (
-        country == null || country == 'JP' ? 'Japanese' : 'Native',
-        ids['anilist_title_native'] ??
-            (item.id.startsWith('mal:') ? item.originalTitle : null),
-      ),
-      ('Romaji', ids['anilist_title_romaji']),
-      ('English', ids['anilist_title_english']),
-      (
-        'Russian',
-        malId <= 0
-            ? null
-            : ref
-                  .watch(
-                    russianCatalogTitleProvider((
-                      mal: malId,
-                      manga: isAniListManga(item),
-                    )),
-                  )
-                  .value,
-      ),
+  return {
+    for (final name in [
+      ids['anilist_title_native'] ??
+          (item.id.startsWith('mal:') ? item.originalTitle : null),
+      ids['anilist_title_romaji'],
+      ids['anilist_title_english'],
+      if (malId > 0)
+        ref
+            .watch(
+              russianCatalogTitleProvider((
+                mal: malId,
+                manga: isAniListManga(item),
+              )),
+            )
+            .value,
     ])
-      if (name != null && name.trim().isNotEmpty) (label, name.trim()),
-  ];
+      if (name != null && name.trim().isNotEmpty) name.trim(),
+  };
 }
 
 class _CopyableName extends StatelessWidget {
-  const _CopyableName({required this.label, required this.name});
+  const _CopyableName(this.name);
 
-  final String label;
   final String name;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final muted = theme.colorScheme.onSurfaceVariant;
-    return Tooltip(
-      message: context.t('Copy title'),
-      child: InkWell(
-        key: ValueKey('details-name-$label'),
-        borderRadius: AppRadius.all(AppRadius.sm),
-        onTap: () {
-          Clipboard.setData(ClipboardData(text: name));
-          _showSnack(context, context.t('Title copied'));
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      context.t(label),
-                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                    ),
-                    Text(name, style: theme.textTheme.bodyLarge),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Icon(Icons.copy_rounded, size: 18, color: muted),
-            ],
-          ),
+  Widget build(BuildContext context) => ActionChip(
+    key: ValueKey('details-name-$name'),
+    tooltip: context.t('Copy title'),
+    visualDensity: VisualDensity.compact,
+    onPressed: () {
+      Clipboard.setData(ClipboardData(text: name));
+      _showSnack(context, context.t('Title copied'));
+    },
+    label: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // A long name wraps instead of being cut off.
+        Flexible(child: Text(name, softWrap: true, maxLines: 4)),
+        const SizedBox(width: AppSpacing.sm),
+        Icon(
+          Icons.copy_rounded,
+          size: 14,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
 class _AniListStat extends StatelessWidget {
@@ -1756,29 +1733,9 @@ class _ActionPanel extends ConsumerWidget {
         ? _findAniListEntry(ref, item)
         : null;
 
-    final resume = canRead
-        ? ref.watch(libraryAddonReadingProvider(item.id)).value
-        : null;
-    final addonPolicy = AddonContentPolicy.fromPolicy(
-      ref.watch(metadataContentPolicyProvider),
-    );
-    final soraReader = availableReader(ref, resume);
-    final reader = resume == null || soraReader != null
-        ? null
-        : ref
-              .watch(universalAddonsProvider)
-              .value
-              ?.where(
-                (addon) =>
-                    addon.key == resume.addon &&
-                    addon.canRead(resume.type) &&
-                    addonPolicy.allowsTransport([addon.rating]),
-              )
-              .firstOrNull;
-
     // Without an addon Watch and Read lead to an empty source list, so the
     // library becomes the main action. Unknown while addons are loading.
-    final bool? hasSource = hasDownloads || reader != null || soraReader != null
+    final bool? hasSource = hasDownloads
         ? true
         : canRead
         ? watchHasReadingAddons(ref)
@@ -1826,18 +1783,9 @@ class _ActionPanel extends ConsumerWidget {
       if (canRead)
         _DetailsActionButton(
           key: const ValueKey<String>('details-read-action'),
-          onPressed: () => soraReader != null
-              ? openSoraReader(context, soraReader, item: item, resume: resume)
-              : openLibraryAddonReader(
-                  context,
-                  item,
-                  resume: resume,
-                  addon: reader,
-                ),
+          onPressed: () => openLibraryAddonReader(context, item),
           icon: Icons.menu_book_outlined,
-          label: context.t(
-            reader == null && soraReader == null ? 'Read' : 'Continue reading',
-          ),
+          label: context.t('Read'),
           style: sourceStyle,
         ),
       if (canWatch)
@@ -1871,11 +1819,6 @@ class _ActionPanel extends ConsumerWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ...actions,
-              if (reader != null)
-                TextButton(
-                  onPressed: () => openLibraryAddonReader(context, item),
-                  child: Text(context.t('Reading Sources')),
-                ),
               if (hasDownloadedChapters)
                 TextButton.icon(
                   onPressed: () =>

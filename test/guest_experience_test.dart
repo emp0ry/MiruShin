@@ -205,8 +205,9 @@ void main() {
       ),
     );
     await pumpDetails(tester, addons: const []);
-    for (final label in ['Japanese', 'Romaji', 'English', 'Russian']) {
-      final name = find.byKey(ValueKey('details-name-$label'));
+    const names = ['静かな港', 'Shizuka na Minato', 'Quiet Harbor', 'Тихая гавань'];
+    for (final text in names) {
+      final name = find.byKey(ValueKey('details-name-$text'));
       await tester.ensureVisible(name);
       await tester.pumpAndSettle();
       await tester.tap(name);
@@ -216,12 +217,8 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
     }
-    expect(copied, [
-      '静かな港',
-      'Shizuka na Minato',
-      'Quiet Harbor',
-      'Тихая гавань',
-    ]);
+    expect(copied, names);
+    expect(find.text('Romaji'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));

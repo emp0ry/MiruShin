@@ -267,7 +267,6 @@ class AddonContinueReading extends ConsumerWidget {
               builder: (_) => AddonTitlePage(
                 addon: addon,
                 extended: true,
-                resumeOnOpen: true,
                 libraryManga: reading.library,
                 preview: AddonMedia({
                   'id': reading.id,
@@ -284,43 +283,14 @@ class AddonContinueReading extends ConsumerWidget {
   }
 }
 
-Future<void> openLibraryAddonReader(
-  BuildContext context,
-  MediaItem item, {
-  AddonReaderResume? resume,
-  NetworkAddon? addon,
-}) {
-  if (resume != null &&
-      addon != null &&
-      addon.key == resume.addon &&
-      addon.canRead(resume.type)) {
-    return Navigator.of(context).push<void>(
+/// Opens the source list, like Watch does. Nothing starts until a chapter or
+/// the Continue reading row in the chapter list is chosen.
+Future<void> openLibraryAddonReader(BuildContext context, MediaItem item) =>
+    Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => AddonTitlePage(
-          addon: addon,
-          preview: AddonMedia(
-            {
-              'id': resume.id,
-              'type': resume.type,
-              'name': resume.title,
-              'classification': resume.rating,
-            },
-            expectedType: resume.type,
-            extended: true,
-          ),
-          extended: true,
-          libraryManga: item,
-          resumeOnOpen: true,
-        ),
+        builder: (_) => LibraryAddonReadingSourcesPage(item: item),
       ),
     );
-  }
-  return Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) => LibraryAddonReadingSourcesPage(item: item),
-    ),
-  );
-}
 
 class LibraryAddonReadingSourcesPage extends ConsumerStatefulWidget {
   const LibraryAddonReadingSourcesPage({super.key, required this.item});

@@ -544,14 +544,12 @@ class AddonTitlePage extends ConsumerStatefulWidget {
     required this.preview,
     required this.extended,
     this.libraryManga,
-    this.resumeOnOpen = false,
     this.embedded = false,
   });
   final NetworkAddon addon;
   final AddonMedia preview;
   final bool extended;
   final MediaItem? libraryManga;
-  final bool resumeOnOpen;
   final bool embedded;
 
   @override
@@ -604,7 +602,6 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       .then((response) => addonObjects(response['chapters']));
   AddonCancellation? _playback;
   bool get _busy => _playback != null;
-  bool _resumeOpened = false;
 
   Future<List<String>?>? _checkpoint;
   ReaderRepository? _checkpointRepo;
@@ -820,18 +817,16 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                   ), repository: checkpointOwner);
                   if (mounted) {
                     ref.invalidate(lastAddonReadingProvider);
-                    if (matches) {
-                      ref.invalidate(libraryAddonReadingProvider(canonical.id));
-                      if (part != null &&
-                          owner != null &&
-                          identity?.user?.id == owner &&
-                          identical(identity, ref.read(mirushinIdProvider))) {
-                        await identity?.recordPoint(
-                          resumeKey(canonical.type, canonical.externalIds),
-                          (season: 0, part: part, offset: index),
-                          sourceHint: widget.addon.sourceHint,
-                        );
-                      }
+                    if (matches &&
+                        part != null &&
+                        owner != null &&
+                        identity?.user?.id == owner &&
+                        identical(identity, ref.read(mirushinIdProvider))) {
+                      await identity?.recordPoint(
+                        resumeKey(canonical.type, canonical.externalIds),
+                        (season: 0, part: part, offset: index),
+                        sourceHint: widget.addon.sourceHint,
+                      );
                     }
                   }
                 },
@@ -1152,21 +1147,6 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                           );
                           if (page == null || page < 0 || matches.length != 1) {
                             return const SizedBox.shrink();
-                          }
-                          if (widget.resumeOnOpen && !_resumeOpened) {
-                            _resumeOpened = true;
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (mounted) {
-                                _openChapter(
-                                  media,
-                                  selected[0],
-                                  addonText(matches.single['name']) ??
-                                      selected[0],
-                                  page,
-                                  chapters: snapshot.data!,
-                                );
-                              }
-                            });
                           }
                           return SourceChapterTile(
                             label:

@@ -130,7 +130,6 @@ class _Search extends ConsumerStatefulWidget {
 class _SearchState extends ConsumerState<_Search> {
   bool expanded = false;
   SoraSearchResult? selected;
-  bool autoOpen = false;
   int tab = 0;
   late final query = TextEditingController(
     text: widget.resume?.title ?? widget.source.item?.title,
@@ -160,7 +159,6 @@ class _SearchState extends ConsumerState<_Search> {
           setState(() {
             selected = matches.single;
             tab = 1;
-            autoOpen = true;
           });
         }
       }).ignore();
@@ -254,11 +252,7 @@ class _SearchState extends ConsumerState<_Search> {
                               ? widget.resume?.library
                               : null),
                       match: match,
-                      resumeOnOpen: autoOpen,
-                      onFindSources: () => setState(() {
-                        autoOpen = false;
-                        tab = 0;
-                      }),
+                      onFindSources: () => setState(() => tab = 0),
                     )
                   : FutureBuilder<List<SoraSearchResult>>(
                       future: results,
@@ -333,14 +327,12 @@ class SoraChapterPicker extends ConsumerStatefulWidget {
     required this.addon,
     required this.match,
     required this.onFindSources,
-    this.resumeOnOpen = false,
     this.item,
   });
   final SoraInstalledAddon addon;
   final MediaItem? item;
   final SoraSearchResult match;
   final VoidCallback onFindSources;
-  final bool resumeOnOpen;
   @override
   ConsumerState<SoraChapterPicker> createState() => _ChaptersState();
 }
@@ -349,7 +341,6 @@ typedef _Loaded = ({Object? chapters, SharedPreferences prefs});
 
 class _ChaptersState extends ConsumerState<SoraChapterPicker> {
   late Future<_Loaded> data = load();
-  bool resumed = false;
   String? recent;
   String get book => readerId(['sora', widget.addon.id, widget.match.href]);
   late final key =
@@ -444,13 +435,6 @@ class _ChaptersState extends ConsumerState<SoraChapterPicker> {
             recent = (await store.read(book, 'position'))?['slot'] as String?;
           }
           if (mounted) setState(() {});
-        }
-
-        if (widget.resumeOnOpen && !resumed && last >= 0) {
-          resumed = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) open(last);
-          });
         }
 
         return ListView.separated(
@@ -759,7 +743,6 @@ class _ReadState extends ConsumerState<_Read> {
             );
             if (remembered || !mounted || token.isCancelled) return;
             remembered = true;
-            final library = widget.source.item?.id;
             await rememberAddonReading((
               addon: addon.id,
               type: 'sora-reader',
@@ -768,11 +751,7 @@ class _ReadState extends ConsumerState<_Read> {
               rating: readerRating(widget.match.raw).name,
               library: widget.source.item,
             ), repository: repository);
-            if (!mounted) return;
-            ref.invalidate(lastAddonReadingProvider);
-            if (library != null) {
-              ref.invalidate(libraryAddonReadingProvider(library));
-            }
+            if (mounted) ref.invalidate(lastAddonReadingProvider);
           },
           previousChapter: previous == null ? null : () => go(previous),
           nextChapter: next == null ? null : () => go(next),
