@@ -1,6 +1,6 @@
 {
-  "commit": "230763e6a3058315842660463971fc03220a856a",
-  "version": "3.3.15+215",
+  "commit": "4610fb68625ea080930d0fa12d70f332f767622d",
+  "version": "3.3.16+216",
   "files": {
     "airing-client.js": "566fc30459926ccafc75b1c61c61bfc40e34a49d798db8d92fa6da7b6229eda5",
     "airing-store.js": "381e05f52f65941d588e8e5b7d99cf32060b620a6f31357645c0684fc49642f8",
@@ -11,7 +11,7 @@
     "assets/AssetManifest.bin.json": "39862edcf2ffa70c2e1d1ee9553ab63cb98795b3589ff8d503b0fd62f6fe2353",
     "assets/DeferredFonts.json": "1370e3ea3d0a8858eb17b510ccf9bf7c2604f793bdffceec3c744b5bfd39a572",
     "assets/FontManifest.json": "83c9e40d6e82d41cd0992240c9bc81878eb3010d4a819e368ce10d3f31f37ffc",
-    "assets/NOTICES": "49932a3a067b25a09e4d48f81e4f32950c48dd00e73c5ad44c1fa89fe22f4529",
+    "assets/NOTICES": "019db3175f579f842f6301f423b274768fa176a5c9a82d76fb997ff23082b68e",
     "assets/assets/fonts/HanHK.otf": "52dbdb165d1cafd5a5e56a3efc83ba6aeaab1cbc50cd1b47bbbabfbfadbc5811",
     "assets/assets/fonts/HanJP.otf": "8c351faec7cc6ea33bca7b79eaf643696f131cb2031cff4759501fbd776eda3b",
     "assets/assets/fonts/HanKR.otf": "ed121c3d13161ae782635aa70021e9c21376156c1257de3e89a9183dc5a8a9f5",
@@ -41,10 +41,10 @@
     "assets/assets/fonts/licenses/Rubik-OFL.txt": "3cb6a6084f5d942a8f3b5fda0f6a90dde18d7f7f1798886f4043d18f8c1a811e",
     "assets/assets/fonts/licenses/Twemoji-CC-BY.txt": "b8eabf5cf276cea42d270cb9bb613505e024c20fc141590ca1781b38e21c55b8",
     "assets/assets/icons/tmdb.png": "6ba5d954e7ec35ef9e348ed755d0c1a1ded670c63b616ae07994202d82322d11",
-    "assets/fonts/MaterialIcons-Regular.otf": "6caf886720137cd478571e0974ceae3ee6e7d3592160cf29beb272f3ffc6bc59",
-    "assets/lib/l10n/app_en.arb": "dc6fbc25d4e72abd2a78d261a451425da74405696b50c2b57492df3b4254781e",
-    "assets/lib/l10n/app_ja.arb": "2e557f1835b8f23486d9d5d91cc636a73e5cb4a7af1ee47a47d3846b64094b7d",
-    "assets/lib/l10n/app_ru.arb": "24b725437ed3c60652fff6e68054e6afa6f98d259525b7d79133bea75bf46a4c",
+    "assets/fonts/MaterialIcons-Regular.otf": "f2daee8185204dc2494aec5c368b0b2cb4d6d294d2b0cfb902007017cac375cf",
+    "assets/lib/l10n/app_en.arb": "976782e908c3ce35d1e1970300187e33cd2f90833b4bcbaac2ec56cda77f2539",
+    "assets/lib/l10n/app_ja.arb": "9d155c4f69df07a37d695a14d53f2aa9373966fd5c00685aa52112ca787d9e23",
+    "assets/lib/l10n/app_ru.arb": "320195e869211eca593e4fa0cc3dbd6902194c6ddfca485ce324a8e155f34772",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.css": "2e563220bd855e11f230dc27a0d6f2fd5b839a2996f86edc8025aab45e6fa5c3",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.html": "dc72cfc1f1d2a5013bb9de34f8cacf5e26e542d7d713fcbe09b865b4aaca6ddf",
     "assets/packages/flutter_inappwebview_web/assets/web/web_support.js": "2f9ccef9db4da6b73d3c678ffe570aad402791b00dfa520730fdb66d0dc209fc",
@@ -78,7 +78,7 @@
     "legacy-web/quickjs.wasm": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
     "legacy-web/sandbox.js": "3f00cdd6625bd905874acd71964aff71c5adb0701a138c5105be8ff0639036b7",
     "legacy-web-client.js": "35cc33843936d00b983c5eacb935c25e2c57f00bad45cc017b6348f5af777b64",
-    "main.dart.js": "3b51eb073b65ff748e2792e6a1706cb97b0e5eb09e055e6081649bcbfb41c57b",
+    "main.dart.js": "6754329427587bc8878e48e1b65d8a0630a388c5ceada84490d535002c4d6758",
     "manifest.json": "0458fa4dcfcc656d2c6417b861f2eceb1049700ad356e79bb63168d574377e94",
     "player.js": "6c91b91c325118109913453a04a98e4f4655234d1e3ae575792cd5930bd0f165",
     "reader-tile.js": "1cc84cfa3edd9decab50f7026a9dcbadb759d77a70bcfa97b5c3d26aa34816dc",
@@ -96,6 +96,6 @@
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "ee449868c9d11c7cde2529b821d133985efe028f387b82a80e4143f4a6f3e20d",
     "sqlite3.wasm": "13d3f11d05b39ba0618a7115fb41640a5d48b6300f5d3f325f554b42bd6688a4",
-    "version.json": "acf6460ffe40e6c142a54dd7207e790036830df310c34aada69635bfc6e3c68c"
+    "version.json": "371d8fbe6dd4efc08c682d8b9f7046747cefc9cee7445fbebaf2e31e2f8759c5"
   }
 }
