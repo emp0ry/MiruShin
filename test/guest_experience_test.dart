@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,6 +56,9 @@ const _anime = MediaItem(
   runtimeMinutes: 24,
   statusLabel: 'FINISHED',
 );
+
+// Almost as wide as the page: one line fits without the chip's own padding only.
+const _russianName = 'Тихая гавань и маяки';
 
 Widget _app(Widget home) => MaterialApp(
   locale: const Locale('en'),
@@ -113,7 +117,7 @@ void main() {
         titleConnectionsProvider.overrideWith((ref, key) async => null),
         watchOrderProvider(1).overrideWith((ref) async => const WatchOrder()),
         russianCatalogTitleProvider.overrideWith(
-          (ref, key) async => 'Тихая гавань',
+          (ref, key) async => _russianName,
         ),
       ],
     );
@@ -205,11 +209,19 @@ void main() {
       ),
     );
     await pumpDetails(tester, addons: const []);
-    const names = ['静かな港', 'Shizuka na Minato', 'Quiet Harbor', 'Тихая гавань'];
+    const names = ['静かな港', 'Shizuka na Minato', 'Quiet Harbor', _russianName];
     for (final text in names) {
       final name = find.byKey(ValueKey('details-name-$text'));
       await tester.ensureVisible(name);
       await tester.pumpAndSettle();
+      // The whole name is visible, on several lines when one is too short.
+      final line = tester.renderObject<RenderParagraph>(
+        find.descendant(of: name, matching: find.byType(RichText)).first,
+      );
+      expect(
+        line.size.height,
+        greaterThanOrEqualTo(line.getMaxIntrinsicHeight(line.size.width)),
+      );
       await tester.tap(name);
       await tester.pumpAndSettle();
       expect(find.text('Title copied'), findsOneWidget);

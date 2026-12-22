@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -994,10 +995,15 @@ class _DetailsInfoPanelState extends ConsumerState<_DetailsInfoPanel> {
           if (names.isNotEmpty) ...[
             Text(context.t('Names'), style: tt.titleSmall),
             const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [for (final name in names) _CopyableName(name)],
+            LayoutBuilder(
+              builder: (context, constraints) => Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final name in names)
+                    _CopyableName(name, maxWidth: constraints.maxWidth),
+                ],
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
           ],
@@ -1126,9 +1132,10 @@ Set<String> _catalogNames(WidgetRef ref, MediaItem item) {
 }
 
 class _CopyableName extends StatelessWidget {
-  const _CopyableName(this.name);
+  const _CopyableName(this.name, {required this.maxWidth});
 
   final String name;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) => ActionChip(
@@ -1139,18 +1146,32 @@ class _CopyableName extends StatelessWidget {
       Clipboard.setData(ClipboardData(text: name));
       _showSnack(context, context.t('Title copied'));
     },
-    label: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // A long name wraps instead of being cut off.
-        Flexible(child: Text(name, softWrap: true, maxLines: 4)),
-        const SizedBox(width: AppSpacing.sm),
-        Icon(
-          Icons.copy_rounded,
-          size: 14,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      ],
+    // A chip measures its label at full width and then takes its own padding
+    // away, so a name that only just fits would lose its second line.
+    // The limit makes both steps agree.
+    label: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: math.max(0, maxWidth - AppSpacing.xxl * 2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              name,
+              softWrap: true,
+              maxLines: 10,
+              overflow: TextOverflow.clip,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Icon(
+            Icons.copy_rounded,
+            size: 14,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ],
+      ),
     ),
   );
 }
