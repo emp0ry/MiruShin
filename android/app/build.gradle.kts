@@ -105,6 +105,12 @@ android {
     }
 }
 
+if (discordPresence != null) {
+    androidComponents {
+        onVariants { it.sources.manifests.addStaticManifestFile("src/discord/AndroidManifest.xml") }
+    }
+}
+
 flutter {
     source = "../.."
 }

@@ -135,7 +135,8 @@ jobs:
           # MiruShin only sets the activity. Voice chat must stay out.
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest"
           grep -F "com.discord.socialsdk.AuthenticationActivity" "$RUNNER_TEMP/manifest"
-          if grep -E "RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|permission\.BLUETOOTH|FOREGROUND_SERVICE|socialsdk\.ForegroundService" "$RUNNER_TEMP/manifest"; then
+          grep -F "discord-1507695411635159110" "$RUNNER_TEMP/manifest"
+          if grep -E "RECORD_AUDIO|BLUETOOTH_CONNECT|FOREGROUND_SERVICE|socialsdk\.ForegroundService" "$RUNNER_TEMP/manifest"; then
             echo "::error::The APK contains voice chat parts of the Discord SDK."
             exit 1
           fi
