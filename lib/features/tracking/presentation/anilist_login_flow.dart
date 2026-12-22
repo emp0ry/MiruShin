@@ -13,6 +13,7 @@ import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../settings/application/settings_state.dart';
+import '../../welcome/application/welcome_prompt.dart';
 import '../application/anilist_library_provider.dart';
 import '../application/tracker_sync_coordinator.dart';
 import '../data/anilist_api_client.dart';
@@ -99,6 +100,7 @@ Future<void> loginAniList(BuildContext context, WidgetRef ref) async {
       accessToken: oauth.accessToken,
     ).fetchViewer();
     await controller.connectAniList(oauth: oauth, viewer: viewer);
+    await finishWelcome();
     if (!context.mounted) return;
     invalidateAniListLibraryProviders(ref.invalidate);
     unawaited(

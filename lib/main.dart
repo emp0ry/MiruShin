@@ -31,7 +31,7 @@ import 'features/mirushin_id/data/sora_pairing_stub.dart'
     if (dart.library.js_interop) 'features/mirushin_id/data/sora_pairing_web.dart';
 import 'features/settings/application/content_safety_preferences.dart';
 import 'features/settings/application/settings_state.dart';
-import 'features/welcome/presentation/welcome_page.dart';
+import 'features/welcome/application/welcome_prompt.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -116,7 +116,7 @@ bool _isRecoverableEmbeddedBrowserStartupError(Object error) {
 }
 
 Future<String> _loadInitialRoute(SharedPreferences preferences) async {
-  if (!PrivateQa.isolated && shouldShowWelcome(preferences)) {
+  if (!PrivateQa.isolated && await claimWelcome(preferences)) {
     return AppRoutes.welcome;
   }
   final Object? storedRoute = preferences.get(

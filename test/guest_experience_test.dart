@@ -22,6 +22,7 @@ import 'package:mirushin/features/profile/domain/local_statistics.dart';
 import 'package:mirushin/features/profile/presentation/profile_page.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
+import 'package:mirushin/features/welcome/application/welcome_prompt.dart';
 import 'package:mirushin/features/welcome/presentation/welcome_page.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -308,7 +309,7 @@ void main() {
   test('welcome appears only on a fresh installation', () async {
     Future<bool> show(Map<String, Object> values) async {
       SharedPreferences.setMockInitialValues(values);
-      return shouldShowWelcome(await SharedPreferences.getInstance());
+      return claimWelcome(await SharedPreferences.getInstance());
     }
 
     expect(await show({}), isTrue);
@@ -317,11 +318,22 @@ void main() {
     expect(await show({'welcome.pending': false}), isFalse);
   });
 
+  test('welcome waits for the next start after a shared link', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    expect(await claimWelcome(preferences), isTrue);
+    // The linked title page saves settings without showing the welcome page.
+    await preferences.setString('settings.themeMode', 'dark');
+    expect(await claimWelcome(preferences), isTrue);
+    await finishWelcome();
+    expect(await claimWelcome(preferences), isFalse);
+  });
+
   testWidgets('welcome saves the choices and opens the Board as a guest', (
     tester,
   ) async {
     useSize(tester, const Size(320, 640));
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'welcome.pending': true});
     final router = GoRouter(
       initialLocation: '/welcome',
       routes: [

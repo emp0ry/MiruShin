@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -13,13 +10,7 @@ import '../../../core/widgets/app_logo.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/presentation/anilist_login_flow.dart';
-
-const String _pendingKey = 'welcome.pending';
-
-/// True on a fresh installation, and again after a restart until the person
-/// leaves the page. Existing installations already have saved preferences.
-bool shouldShowWelcome(SharedPreferences preferences) =>
-    preferences.getBool(_pendingKey) ?? preferences.getKeys().isEmpty;
+import '../application/welcome_prompt.dart';
 
 class WelcomePage extends ConsumerStatefulWidget {
   const WelcomePage({super.key});
@@ -37,17 +28,6 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
 
   Locale? _language;
   bool _leaving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_setPending(true));
-  }
-
-  Future<void> _setPending(bool value) async {
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.setBool(_pendingKey, value);
-  }
 
   Future<void> _setLanguage(Locale language) async {
     _language = language;
@@ -70,7 +50,7 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
   Future<void> _leave() async {
     if (_leaving) return;
     _leaving = true;
-    await _setPending(false);
+    await finishWelcome();
     if (mounted) context.go(AppRoutes.board);
   }
 
