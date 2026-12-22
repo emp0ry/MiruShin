@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show immutable, mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/models/anime_airing.dart';
@@ -12,8 +13,29 @@ final addonAnimeMappingProvider = Provider<AnimeEpisodeMetadataClient>(
   (_) => AnimeEpisodeMetadataClient(),
 );
 
+/// A title to look up addon IDs for. A page can pass the same title as a new
+/// object on every rebuild, so only the fields the lookup reads are compared.
+/// Comparing objects would restart the lookup, and the page, without end.
+@immutable
+class LibraryAddonTitle {
+  const LibraryAddonTitle(this.item);
+
+  final MediaItem item;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibraryAddonTitle &&
+      other.item.id == item.id &&
+      other.item.type == item.type &&
+      mapEquals(other.item.externalIds, item.externalIds);
+
+  @override
+  int get hashCode => Object.hash(item.id, item.type);
+}
+
 final libraryAddonIdentityProvider = FutureProvider.autoDispose
-    .family<LibraryAddonIdentity, MediaItem>((ref, item) async {
+    .family<LibraryAddonIdentity, LibraryAddonTitle>((ref, title) async {
+      final item = title.item;
       final AnimeEpisodeMetadataClient anime = ref.watch(
         addonAnimeMappingProvider,
       );

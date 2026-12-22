@@ -502,7 +502,9 @@ class _LibraryAddonEpisodePickerState
     ref.watch(managedTorrentEngineProvider);
     final policy = ref.watch(metadataContentPolicyProvider);
     final classified = policy.requiresSelectedSource(widget.item);
-    final identity = ref.watch(libraryAddonIdentityProvider(widget.item));
+    final identity = ref.watch(
+      libraryAddonIdentityProvider(LibraryAddonTitle(widget.item)),
+    );
     final resolved = identity.value;
     final fallback = LibraryAddonIdentity(
       widget.item,
