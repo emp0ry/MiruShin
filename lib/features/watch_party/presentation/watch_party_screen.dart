@@ -6,10 +6,10 @@ import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
 import '../../addons/application/legacy_addon_access.dart';
-import '../../addons/application/sora_addons_provider.dart';
-import '../../addons/data/sora_bridge.dart';
-import '../../addons/domain/sora_models.dart';
-import '../../addons/presentation/sora_message.dart';
+import '../../addons/application/legacy_js_addons_provider.dart';
+import '../../addons/data/legacy_js_bridge.dart';
+import '../../addons/domain/legacy_js_models.dart';
+import '../../addons/presentation/legacy_js_message.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../watch/presentation/direct_playback_dialog.dart';
 import '../application/watch_party_controller.dart';
@@ -111,7 +111,8 @@ class _ActivePartyCardState extends ConsumerState<_ActivePartyCard> {
       return room.isGuest &&
           room.isConnected &&
           room.directPlayback == offer &&
-          ref.read(soraAddonsProvider).byId(offer.addon.id) == offer.addon &&
+          ref.read(legacyJsAddonsProvider).byId(offer.addon.id) ==
+              offer.addon &&
           offer.addon.enabled &&
           ref.read(legacyAddonAccessProvider).value?.allows(offer.addon.id) ==
               true &&
@@ -126,7 +127,7 @@ class _ActivePartyCardState extends ConsumerState<_ActivePartyCard> {
     );
     if (permission == null || !current()) return;
     try {
-      final ok = await soraRequest('allowDirect', {
+      final ok = await legacyJsRequest('allowDirect', {
         'id': offer.addon.id,
         'host': offer.host,
         'remember': permission == DirectPlaybackPermission.always,
@@ -134,10 +135,10 @@ class _ActivePartyCardState extends ConsumerState<_ActivePartyCard> {
       if (ok == true && current()) {
         ref.read(watchPartyProvider.notifier).retryHostSource();
       }
-    } on SoraAddonException catch (error) {
+    } on LegacyJsAddonException catch (error) {
       if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(soraMessage(context, error.message))),
+          SnackBar(content: Text(legacyJsMessage(context, error.message))),
         );
       }
     }
@@ -152,7 +153,7 @@ class _ActivePartyCardState extends ConsumerState<_ActivePartyCard> {
         party.isGuest &&
         party.isConnected &&
         offer.addon.enabled &&
-        ref.watch(soraAddonsProvider).byId(offer.addon.id) == offer.addon &&
+        ref.watch(legacyJsAddonsProvider).byId(offer.addon.id) == offer.addon &&
         ref.watch(legacyAddonAccessProvider).value?.allows(offer.addon.id) ==
             true &&
         ref.watch(metadataContentPolicyProvider).allowsSources(offer.media);
@@ -215,7 +216,7 @@ class _ActivePartyCardState extends ConsumerState<_ActivePartyCard> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              soraMessage(context, party.lastError!),
+              legacyJsMessage(context, party.lastError!),
               textAlign: TextAlign.center,
               style: Theme.of(
                 context,

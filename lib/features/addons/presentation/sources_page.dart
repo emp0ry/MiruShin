@@ -25,13 +25,13 @@ import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../downloads/application/downloads_provider.dart'
     show offlineDownloadsAvailable;
 import '../application/addon_sources_provider.dart';
-import '../application/sora_addons_provider.dart';
+import '../application/legacy_js_addons_provider.dart';
 import '../application/universal_addons.dart';
 import '../domain/addon_source_models.dart';
-import '../domain/sora_models.dart';
+import '../domain/legacy_js_models.dart';
 import 'addon_artwork.dart';
 import 'addons_page.dart';
-import 'sora_message.dart';
+import 'legacy_js_message.dart';
 
 class SourcesPage extends ConsumerWidget {
   const SourcesPage({super.key});
@@ -399,7 +399,9 @@ class _AddSourceDialogState extends ConsumerState<_AddSourceDialog> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = error is SoraAddonException ? error.message : error.toString();
+        _error = error is LegacyJsAddonException
+            ? error.message
+            : error.toString();
       });
     }
   }
@@ -450,7 +452,7 @@ class _AddSourceDialogState extends ConsumerState<_AddSourceDialog> {
             if (_error != null) ...<Widget>[
               const SizedBox(height: AppSpacing.md),
               Text(
-                soraMessage(context, _error!),
+                legacyJsMessage(context, _error!),
                 style: Theme.of(
                   context,
                 ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),
@@ -811,7 +813,7 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
       addonCatalogProvider(widget.source.url),
     );
     final installedUrls = {
-      for (final addon in ref.watch(soraAddonsProvider).installed)
+      for (final addon in ref.watch(legacyJsAddonsProvider).installed)
         addon.manifestUrl.trim().toLowerCase(),
       for (final addon
           in ref.watch(universalAddonsProvider).value ?? const <NetworkAddon>[])
@@ -878,8 +880,8 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
                   const SkeletonBox(height: 320, radius: AppRadius.xxl),
               error: (Object error, _) => NeutralPlaceholder(
                 title: context.t('Could not load catalog'),
-                message: error is SoraAddonException
-                    ? soraMessage(context, error.message)
+                message: error is LegacyJsAddonException
+                    ? legacyJsMessage(context, error.message)
                     : error.toString(),
                 height: 320,
                 icon: Icons.cloud_off_rounded,

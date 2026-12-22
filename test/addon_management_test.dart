@@ -16,10 +16,10 @@ import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/features/addons/application/legacy_addon_access.dart';
-import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
+import 'package:mirushin/features/addons/application/legacy_js_addons_provider.dart';
 import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/addons/data/addon_transport.dart';
-import 'package:mirushin/features/addons/data/sora_addon_store.dart';
+import 'package:mirushin/features/addons/data/legacy_js_addon_store.dart';
 import 'package:mirushin/features/addons/presentation/addons_page.dart';
 import 'package:mirushin/features/addons/presentation/legacy_warning.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
@@ -51,10 +51,10 @@ void main() {
   });
 
   for (final (language, title, phrase, done) in [
-    ('ru', 'Безопасность аддонов Legacy Sora', 'сетевые запросы', 'Готово'),
-    ('ja', 'Legacy Sora のセキュリティ警告', '外部との通信', '完了'),
+    ('ru', 'Безопасность аддонов Legacy JS', 'сетевые запросы', 'Готово'),
+    ('ja', 'Legacy JS のセキュリティ警告', '外部との通信', '完了'),
   ]) {
-    testWidgets('Legacy Sora warning uses the $language translation', (
+    testWidgets('Legacy JS warning uses the $language translation', (
       tester,
     ) async {
       final locale = Locale(language);
@@ -138,14 +138,14 @@ void main() {
     final ProviderContainer container = ProviderContainer(
       overrides: [
         addonProtocolProvider.overrideWithValue(protocol),
-        soraAddonStoreProvider.overrideWithValue(
-          SoraAddonStore(supportDirectoryProvider: () async => support),
+        legacyJsAddonStoreProvider.overrideWithValue(
+          LegacyJsAddonStore(supportDirectoryProvider: () async => support),
         ),
       ],
     );
     addTearDown(container.dispose);
     await tester.runAsync(
-      () => container.read(soraAddonsProvider.notifier).load(),
+      () => container.read(legacyJsAddonsProvider.notifier).load(),
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -265,7 +265,7 @@ void main() {
     await tester.ensureVisible(legacy);
     await tester.tap(legacy);
     await tester.pumpAndSettle();
-    expect(find.text('Legacy Sora security warning'), findsOneWidget);
+    expect(find.text('Legacy JS security warning'), findsOneWidget);
     expect(container.read(legacyAddonAccessProvider).value?.enabled, isFalse);
     await tester.tap(find.widgetWithText(FilledButton, 'Enable Legacy Engine'));
     await tester.pumpAndSettle();

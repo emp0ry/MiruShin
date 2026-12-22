@@ -16,10 +16,10 @@ import '../core/platform/native_exit_handshake.dart';
 import '../core/platform/tv_platform.dart';
 import '../core/responsive/app_viewport.dart';
 import '../features/addons/application/cloudflare_challenge_service.dart';
-import '../features/addons/application/sora_addons_provider.dart';
+import '../features/addons/application/legacy_js_addons_provider.dart';
 import '../features/addons/application/universal_addons.dart';
 import '../features/addons/data/addon_transport.dart';
-import '../features/addons/data/sora_js_runtime.dart';
+import '../features/addons/data/legacy_js_runtime.dart';
 import '../features/addons/presentation/cloudflare_challenge_page.dart';
 import '../features/catalog/application/catalog_mode.dart';
 import '../features/downloads/application/downloads_provider.dart';
@@ -60,7 +60,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
   late final ProviderContainer _providerContainer;
   late final AppLifecycleListener _lifecycleListener;
   late final PlaybackController _playbackController;
-  late final SoraJsRuntime _soraRuntime;
+  late final LegacyJsRuntime _legacyJsRuntime;
   late final AddonTransport _addonTransport;
   late final GoogleDriveSyncController _googleDriveSyncController;
   late final CanonicalLibraryDatabaseRegistry _libraryDatabaseRegistry;
@@ -79,7 +79,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
       _nativeExitHandshake.attach(_cleanupForExit);
     }
     _playbackController = ref.read(playbackControllerProvider.notifier);
-    _soraRuntime = ref.read(soraJsRuntimeProvider);
+    _legacyJsRuntime = ref.read(legacyJsRuntimeProvider);
     _addonTransport = ref.read(addonProtocolProvider).transport;
     _googleDriveSyncController = ref.read(
       googleDriveSyncControllerProvider.notifier,
@@ -173,7 +173,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
       final drive = step('Drive', _googleDriveSyncController.prepareForExit);
       final legacyResources = step('addon WebViews', () async {
         try {
-          await _soraRuntime.shutdown().timeout(_exitWebViewCleanupTimeout);
+          await _legacyJsRuntime.shutdown().timeout(_exitWebViewCleanupTimeout);
         } on TimeoutException {
           debugPrint('MiruShin shutdown: addon WebViews reached the deadline.');
         } on Object {
@@ -216,7 +216,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
   Widget build(BuildContext context) {
     final SettingsState settings = ref.watch(settingsProvider);
     final metadataCache = ref.watch(metadataCacheStoreProvider);
-    ref.watch(soraAddonsProvider);
+    ref.watch(legacyJsAddonsProvider);
     ref.watch(googleDriveSyncLifecycleProvider);
     ref.watch(mirushinIdProvider);
     ref.watch(trackerReconciliationLifecycleProvider);

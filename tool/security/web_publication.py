@@ -17,8 +17,8 @@ REQUIRED = {
     'app-links.js', 'app-viewport.js', 'drift_worker.js', 'favicon.png', 'flutter.js',
     'flutter_bootstrap.js', 'id-callback.css', 'id-callback.html', 'id-callback.js',
     'index.html', 'main.dart.js', 'manifest.json', 'player.js', 'reader-tile.js',
-    'sora-client.js', 'sqlite3.wasm', 'version.json', 'assets/NOTICES', 'assets/DeferredFonts.json',
-    'canvaskit/canvaskit.wasm', 'sora/LICENSE.txt', 'sora/quickjs.wasm', 'sora/sandbox.js',
+    'legacy-web-client.js', 'sqlite3.wasm', 'version.json', 'assets/NOTICES', 'assets/DeferredFonts.json',
+    'canvaskit/canvaskit.wasm', 'legacy-web/LICENSE.txt', 'legacy-web/quickjs.wasm', 'legacy-web/sandbox.js',
 }
 ASSET = re.compile(
     r'(?:assets/(?:AssetManifest\.bin(?:\.json)?|FontManifest\.json|DeferredFonts\.json|'

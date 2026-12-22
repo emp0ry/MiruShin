@@ -128,7 +128,7 @@ Tap the logo at the top left, or **More** on a phone, to switch between AniList 
 - [Library sync and Google Drive](docs/guide.md#library-sync-and-google-drive)
 - [Notifications](docs/guide.md#notifications)
 - [MiruShin ID](docs/guide.md#mirushin-id)
-- [Sora modules in the browser](sora-web-worker/README.md)
+- [Legacy JS modules in the browser](legacy-web-worker/README.md)
 - [Full user guide](docs/guide.md) · [All documentation](docs/README.md)
 
 ## Support the Project

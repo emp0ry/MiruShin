@@ -7,11 +7,11 @@ import '../../../core/utils/serial_async_executor.dart';
 
 const bool legacyRuntimeIncluded = true;
 
-const bool soraWebAvailable =
+const bool legacyWebAvailable =
     kIsWeb && DistributionProfile.current == DistributionProfile.officialWeb;
 
 final bool legacyAddonBuildAvailable =
-    soraWebAvailable ||
+    legacyWebAvailable ||
     legacyRuntimeIncluded &&
         !kIsWeb &&
         const bool.fromEnvironment(

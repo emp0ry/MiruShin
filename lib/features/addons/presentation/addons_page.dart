@@ -23,6 +23,7 @@ import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/compact_switch.dart';
@@ -34,22 +35,22 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/legacy_addon_access.dart';
-import '../application/sora_addons_provider.dart';
+import '../application/legacy_js_addons_provider.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
-import '../data/sora_addon_clipboard.dart';
-import '../data/sora_addon_store.dart';
-import '../data/sora_bridge.dart';
-import '../domain/sora_models.dart';
+import '../data/legacy_js_addon_clipboard.dart';
+import '../data/legacy_js_addon_store.dart';
+import '../data/legacy_js_bridge.dart';
+import '../domain/legacy_js_models.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_artwork.dart';
 import 'addon_catalog_page.dart';
 import 'addon_help.dart';
+import 'legacy_js_message.dart';
+import 'legacy_js_reader_page.dart';
 import 'legacy_warning.dart';
-import 'sora_message.dart';
-import 'sora_reader_page.dart';
-import 'sora_web_setup.dart';
+import 'legacy_web_setup.dart';
 
 class AddonsPage extends ConsumerStatefulWidget {
   const AddonsPage({super.key});
@@ -61,7 +62,7 @@ class AddonsPage extends ConsumerStatefulWidget {
 enum _AddonProtocol {
   stremio('Stremio'),
   extended('MiruShin Extended'),
-  legacy('Legacy Sora');
+  legacy('Legacy JS');
 
   const _AddonProtocol(this.label);
   final String label;
@@ -88,7 +89,7 @@ class _InstalledAddon {
   const _InstalledAddon.legacy(this.legacy) : network = null;
 
   final NetworkAddon? network;
-  final SoraInstalledAddon? legacy;
+  final LegacyJsInstalledAddon? legacy;
 
   String get id =>
       network == null ? 'legacy:${legacy!.id}' : 'network:${network!.key}';
@@ -217,7 +218,9 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
     List<NetworkAddon> network,
     bool legacyEnabled,
   ) async {
-    if (legacyEnabled) await ref.read(soraAddonsProvider.notifier).updateAll();
+    if (legacyEnabled) {
+      await ref.read(legacyJsAddonsProvider.notifier).updateAll();
+    }
     bool failed = false;
     // Reserve request capacity for visible artwork and other surfaces.
     final pending = network.where((addon) => addon.enabled).iterator;
@@ -229,7 +232,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
 
     await Future.wait([worker(), worker(), worker()]);
     if (mounted) {
-      final legacy = ref.read(soraAddonsProvider);
+      final legacy = ref.read(legacyJsAddonsProvider);
       failed =
           failed ||
           (legacyEnabled &&
@@ -256,10 +259,10 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
         await ref.read(universalAddonsProvider.notifier).move(addon.key, step);
       }
     } else if (target.legacy != null) {
-      final legacy = ref.read(soraAddonsProvider).installed;
+      final legacy = ref.read(legacyJsAddonsProvider).installed;
       final old = legacy.indexWhere((addon) => addon.id == entry.legacy!.id);
       final next = legacy.indexWhere((addon) => addon.id == target.legacy!.id);
-      await ref.read(soraAddonsProvider.notifier).reorder(old, next);
+      await ref.read(legacyJsAddonsProvider.notifier).reorder(old, next);
     }
     final reordered = [...all];
     reordered.insert(from + step, reordered.removeAt(from));
@@ -278,7 +281,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
           .setEnabled(addon.key, enabled);
     } else {
       await ref
-          .read(soraAddonsProvider.notifier)
+          .read(legacyJsAddonsProvider.notifier)
           .setEnabled(entry.legacy!.id, enabled);
     }
   }
@@ -288,13 +291,13 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
     if (entry.network case final NetworkAddon addon) {
       await ref.read(universalAddonsProvider.notifier).remove(addon.key);
     } else {
-      await ref.read(soraAddonsProvider.notifier).remove(entry.legacy!.id);
+      await ref.read(legacyJsAddonsProvider.notifier).remove(entry.legacy!.id);
     }
   }
 
   List<_InstalledAddon> _ordered(
     List<NetworkAddon> network,
-    List<SoraInstalledAddon> legacy,
+    List<LegacyJsInstalledAddon> legacy,
   ) {
     final byId = {
       for (final addon in network)
@@ -307,11 +310,11 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final legacy = ref.watch(soraAddonsProvider);
+    final legacy = ref.watch(legacyJsAddonsProvider);
     final network = ref.watch(universalAddonsProvider);
     final access = ref.watch(legacyAddonAccessProvider);
     final legacyEnabled = access.value?.enabled == true;
-    final storageHint = SoraAddonStore.storageHint(legacy.error);
+    final storageHint = LegacyJsAddonStore.storageHint(legacy.error);
     final addons = network.value ?? const <NetworkAddon>[];
     final all = _ordered(addons, legacy.installed);
     final query = _search.text.trim().toLowerCase();
@@ -363,13 +366,13 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                 tooltip: context.t('More'),
                 onSelected: (action) => action(),
                 itemBuilder: (_) => [
-                  if (soraWebAvailable)
+                  if (legacyWebAvailable)
                     _pageAction(
-                      legacyEnabled && soraConnection().isNotEmpty
+                      legacyEnabled && legacyJsConnection().isNotEmpty
                           ? Icons.cloud_done_outlined
                           : Icons.cloud_outlined,
-                      'Sora Web',
-                      _busy ? null : () => showSoraWebSetup(context),
+                      'Legacy Web',
+                      _busy ? null : () => showLegacyWebSetup(context),
                     ),
                   _pageAction(
                     Icons.travel_explore_rounded,
@@ -528,7 +531,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
               trailing: TextButton(
                 onPressed: legacy.loading
                     ? null
-                    : () => ref.read(soraAddonsProvider.notifier).load(),
+                    : () => ref.read(legacyJsAddonsProvider.notifier).load(),
                 child: Text(context.t('Retry')),
               ),
             ),
@@ -606,7 +609,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
     final allowReading =
         entry.legacy != null &&
         !legacyUnavailable &&
-        canBrowseSoraReader(
+        canBrowseLegacyJsReader(
           entry.legacy!,
           ref.watch(metadataContentPolicyProvider),
         );
@@ -723,7 +726,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                     if (allowReading)
                       _menu(
                         'Browse',
-                        () => openSoraReader(context, entry.legacy!),
+                        () => openLegacyJsReader(context, entry.legacy!),
                       ),
                     if (network?.manifest.configurable == true)
                       _menu('Configure', () => _openAddonConfig(network!)),
@@ -751,7 +754,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                       _menu(
                         'Check for updates',
                         () => ref
-                            .read(soraAddonsProvider.notifier)
+                            .read(legacyJsAddonsProvider.notifier)
                             .updateAddon(entry.legacy!.id),
                       ),
                     if (index > 0)
@@ -810,7 +813,7 @@ class _AddonSettings extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(legacyAddonAccessProvider);
-    final installed = ref.watch(soraAddonsProvider);
+    final installed = ref.watch(legacyJsAddonsProvider);
     final companion = torrentBuildIncluded && !kIsWeb
         ? ref.watch(addonTorrentCompanionProvider).value
         : null;
@@ -828,9 +831,9 @@ class _AddonSettings extends ConsumerWidget {
                 title: Text(context.t('Enable Legacy Engine')),
                 subtitle: Text(
                   context.t(
-                    soraWebAvailable
-                        ? 'Legacy Sora addons run in an isolated browser environment and use your personal Worker.'
-                        : 'Legacy Sora addons run JavaScript on this device.',
+                    legacyWebAvailable
+                        ? 'Legacy JS addons run in an isolated browser environment and use your personal Worker.'
+                        : 'Legacy JS addons run JavaScript on this device.',
                   ),
                 ),
                 trailing: CompactSwitch(
@@ -868,17 +871,19 @@ class _AddonSettings extends ConsumerWidget {
                         },
                 ),
               ),
-            if (soraWebAvailable)
+            if (legacyWebAvailable)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Sora Web'),
+                title: const Text('Legacy Web'),
                 subtitle: Text(
                   context.t(
-                    soraConnection().isEmpty ? 'Not connected' : 'Connected',
+                    legacyJsConnection().isEmpty
+                        ? 'Not connected'
+                        : 'Connected',
                   ),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => showSoraWebSetup(context),
+                onTap: () => showLegacyWebSetup(context),
               ),
             if (torrentBuildIncluded && !kIsWeb)
               ListTile(
@@ -1133,7 +1138,10 @@ Future<void> _exportAddons(BuildContext context, WidgetRef ref) async {
         .where((addon) => !addon.allowLocal && _portableNetworkUrl(addon.url))
         .toList();
     final excluded = network.length - included.length;
-    final includesLegacy = ref.read(soraAddonsProvider).installed.isNotEmpty;
+    final includesLegacy = ref
+        .read(legacyJsAddonsProvider)
+        .installed
+        .isNotEmpty;
     if ((excluded > 0 || includesLegacy) &&
         !await _confirmAddonExport(
           context,
@@ -1146,16 +1154,16 @@ Future<void> _exportAddons(BuildContext context, WidgetRef ref) async {
     final legacy = includesLegacy
         ? jsonDecode(
                 await ref
-                    .read(soraAddonsProvider.notifier)
+                    .read(legacyJsAddonsProvider.notifier)
                     .exportInstalledJson(),
               )
               as Map<String, Object?>
         : <String, Object?>{
             'version': 1,
-            'format': 'mirushin.sora.addons.v1',
+            'format': LegacyJsNames.exportFormat,
             'addons': [],
           };
-    // Keep the existing Sora document shape so older clients can still read it.
+    // Keep the existing Legacy JS document shape so older clients can still read it.
     final raw = const JsonEncoder.withIndent('  ').convert({
       ...legacy,
       'networkAddons': [
@@ -1232,9 +1240,9 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
         document is! Map ||
         network == null ||
         (document['addons'] is List && (document['addons'] as List).isNotEmpty);
-    if (soraWebAvailable && legacy && soraConnection().isEmpty) {
-      await showSoraWebSetup(context);
-      if (!context.mounted || soraConnection().isEmpty) return;
+    if (legacyWebAvailable && legacy && legacyJsConnection().isEmpty) {
+      await showLegacyWebSetup(context);
+      if (!context.mounted || legacyJsConnection().isEmpty) return;
     }
     var imported = 0;
     String? failureHint;
@@ -1244,7 +1252,7 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
         await confirmLegacyAddon(context, action: 'Import Legacy addons')) {
       if (!context.mounted) return;
       final result = await ref
-          .read(soraAddonsProvider.notifier)
+          .read(legacyJsAddonsProvider.notifier)
           .importInstalledJson(raw);
       if (!context.mounted) return;
       if (result.addonIds.isNotEmpty) {
@@ -1293,7 +1301,7 @@ Future<void> _importAddons(BuildContext context, WidgetRef ref) async {
     );
   } on Object catch (error) {
     if (context.mounted) {
-      final storage = SoraAddonStore.storageHint(error);
+      final storage = LegacyJsAddonStore.storageHint(error);
       _showSnack(
         context,
         context.tf('Addon import failed: {error}', <String, Object?>{
@@ -1459,7 +1467,7 @@ class _AddAddonDialog extends ConsumerStatefulWidget {
 class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
   late final _controller = TextEditingController(text: widget.initialUrl);
   final _cancellation = AddonCancellation();
-  SoraAddonPreview? _preview;
+  LegacyJsAddonPreview? _preview;
   NetworkAddon? _network;
   late bool _manualLegacy = widget.legacyFormat;
   String? _error;
@@ -1484,7 +1492,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     final Future<ClipboardReader> reader = event.getClipboardReader();
     unawaited(
       _readPaste(
-        () async => ref.read(soraAddonClipboardProvider).read(await reader),
+        () async => ref.read(legacyJsAddonClipboardProvider).read(await reader),
         replaceText: false,
       ),
     );
@@ -1492,13 +1500,13 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
 
   Future<void> _pasteFromClipboard({bool replaceText = true}) {
     return _readPaste(
-      ref.read(soraAddonClipboardProvider).readSystemClipboard,
+      ref.read(legacyJsAddonClipboardProvider).readSystemClipboard,
       replaceText: replaceText,
     );
   }
 
   Future<void> _readPaste(
-    Future<SoraAddonClipboardContent> Function() read, {
+    Future<LegacyJsAddonClipboardContent> Function() read, {
     required bool replaceText,
   }) async {
     if (_loading) return;
@@ -1507,22 +1515,24 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
       _error = null;
     });
     try {
-      final SoraAddonClipboardContent content = await read();
-      final SoraLocalAddonFiles? localFiles = content.localFiles;
+      final LegacyJsAddonClipboardContent content = await read();
+      final LegacyJsLocalAddonFiles? localFiles = content.localFiles;
       if (localFiles != null) {
         if (!legacyAddonBuildAvailable) {
-          throw const SoraAddonException('Sora is unavailable in this build.');
+          throw const LegacyJsAddonException(
+            'Legacy JS is unavailable in this build.',
+          );
         }
         if (!await _ensureConnection()) return;
-        final SoraAddonPreview? result = await ref
-            .read(soraAddonsProvider.notifier)
+        final LegacyJsAddonPreview? result = await ref
+            .read(legacyJsAddonsProvider.notifier)
             .previewFromLocalFiles(localFiles);
         if (!mounted) return;
         setState(() {
           _network = null;
           _preview = result;
           _error = result == null
-              ? ref.read(soraAddonsProvider).error ??
+              ? ref.read(legacyJsAddonsProvider).error ??
                     context.t('Could not preview addon.')
               : null;
         });
@@ -1536,7 +1546,9 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
       if (!mounted) return;
       setState(() {
         _preview = null;
-        _error = error is SoraAddonException ? error.message : error.toString();
+        _error = error is LegacyJsAddonException
+            ? error.message
+            : error.toString();
       });
     } finally {
       if (mounted) {
@@ -1666,7 +1678,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
                   )))
                 CompactSwitchTile(
                   value: _manualLegacy,
-                  title: Text(context.t('Use Legacy Sora format')),
+                  title: Text(context.t('Use Legacy JS format')),
                   onChanged: _loading
                       ? null
                       : (value) => setState(() {
@@ -1681,7 +1693,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
               if (_error != null) ...<Widget>[
                 const SizedBox(height: AppSpacing.md),
                 Text(
-                  soraMessage(context, _error!),
+                  legacyJsMessage(context, _error!),
                   style: Theme.of(
                     context,
                   ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),
@@ -1700,7 +1712,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
           onPressed: _loading
               ? null
               : () {
-                  ref.read(soraAddonsProvider.notifier).clearPreview();
+                  ref.read(legacyJsAddonsProvider.notifier).clearPreview();
                   Navigator.of(context).pop();
                 },
           child: Text(context.t('Cancel')),
@@ -1764,8 +1776,8 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
   Future<bool> _ensureConnection() async {
     if (!kIsWeb) return true;
     if (!mounted) return false;
-    if (soraConnection().isEmpty) await showSoraWebSetup(context);
-    return mounted && soraConnection().isNotEmpty;
+    if (legacyJsConnection().isEmpty) await showLegacyWebSetup(context);
+    return mounted && legacyJsConnection().isNotEmpty;
   }
 
   Future<void> _previewUrl() => _run(() async {
@@ -1802,19 +1814,19 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     if (!legacyAddonBuildAvailable) {
       throw const AddonException(
         kIsWeb
-            ? 'Sora is unavailable in this build.'
+            ? 'Legacy JS is unavailable in this build.'
             : 'Enter the addon URL ending in /manifest.json.',
       );
     }
     if (!await _ensureConnection()) return;
     final result = await ref
-        .read(soraAddonsProvider.notifier)
+        .read(legacyJsAddonsProvider.notifier)
         .previewFromUrl(input);
     if (mounted) {
       setState(() {
         _preview = result;
         _error = result == null
-            ? ref.read(soraAddonsProvider).error ??
+            ? ref.read(legacyJsAddonsProvider).error ??
                   context.t('Could not preview addon.')
             : null;
       });
@@ -1841,7 +1853,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
       return;
     }
     final installed = await ref
-        .read(soraAddonsProvider.notifier)
+        .read(legacyJsAddonsProvider.notifier)
         .installPreview(current, acknowledged: true);
     if (!mounted) return;
     if (installed != null) {
@@ -1849,7 +1861,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     } else {
       setState(
         () => _error =
-            ref.read(soraAddonsProvider).error ??
+            ref.read(legacyJsAddonsProvider).error ??
             context.t('Could not install addon.'),
       );
     }
@@ -1920,11 +1932,11 @@ class _NetworkPreview extends StatelessWidget {
 class _PreviewCard extends StatelessWidget {
   const _PreviewCard({required this.preview});
 
-  final SoraAddonPreview preview;
+  final LegacyJsAddonPreview preview;
 
   @override
   Widget build(BuildContext context) {
-    final SoraAddonManifest manifest = preview.manifest;
+    final LegacyJsAddonManifest manifest = preview.manifest;
     final AppThemeExtension palette = AppThemeExtension.of(context);
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -2000,7 +2012,7 @@ class _PreviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.md),
-          Text(context.t('Legacy Sora addons run JavaScript on this device.')),
+          Text(context.t('Legacy JS addons run JavaScript on this device.')),
         ],
       ),
     );

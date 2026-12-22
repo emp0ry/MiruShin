@@ -16,6 +16,6 @@ MiruShin распространяется по лицензии [GPL-3.0](../../
 
 Приложение упаковывает пакет [Rubik](../../assets/fonts/licenses/Rubik-OFL.txt) под лицензией SIL Open Font License. Региональные, японские и эмодзи-лица сохраняют свои собственные уведомления в [assets/fonts/licenses](../../assets/fonts/licenses).
 
-## Sora Web
+## Legacy Web
 
-Браузерный сандкад объединяет [QuickJS](https://bellard.org/quickjs/) и [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) под лицензией MIT. Компиляция копирует полный движок и уведомления об связывании в [веб-сборку](https://mirushin.emp0ry.com/app/sora/LICENSE.txt).
+Браузерный сандкад объединяет [QuickJS](https://bellard.org/quickjs/) и [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten) под лицензией MIT. Компиляция копирует полный движок и уведомления об связывании в [веб-сборку](https://mirushin.emp0ry.com/app/legacy-web/LICENSE.txt).

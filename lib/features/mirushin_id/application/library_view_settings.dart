@@ -5,8 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/utils/settings_preferences.dart';
 import '../../../shared/models/anilist_models.dart';
-import '../../addons/application/sora_source_providers.dart';
-import '../../addons/domain/sora_models.dart';
+import '../../addons/application/legacy_js_source_providers.dart';
+import '../../addons/domain/legacy_js_models.dart';
 import '../../settings/data/workspace_preferences_store.dart';
 
 const _languages = 'searchLanguages';
@@ -38,7 +38,7 @@ const _catalogLists = [
 ];
 const _localLists = ['statuses', 'types', 'providers', 'genres'];
 const _toggles = ['adultFilter', 'licensedFilter'];
-const _languageKey = SoraSourceLanguageController.preferenceKey;
+const _languageKey = LegacyJsSourceLanguageController.preferenceKey;
 
 typedef ViewValues = Map<String, Object?>;
 
@@ -184,7 +184,7 @@ class LibraryViewSettings {
   static List<String>? _priority(List<String> list) {
     if (list.isEmpty ||
         list.toSet().length != list.length ||
-        !list.every(SoraSearchLanguage.defaultPriority.contains)) {
+        !list.every(LegacyJsSearchLanguage.defaultPriority.contains)) {
       return null;
     }
     return list;
@@ -204,7 +204,8 @@ class LibraryViewSettings {
     if (key == _languages) {
       final order = _priority(prefs.getStringList(_languageKey) ?? []);
       return order == null ||
-              order.join(',') == SoraSearchLanguage.defaultPriority.join(',')
+              order.join(',') ==
+                  LegacyJsSearchLanguage.defaultPriority.join(',')
           ? null
           : order.join(',');
     }
@@ -275,7 +276,7 @@ class LibraryViewSettings {
     if (_aniFields[key] case final String field) return _applyAni(field, value);
     if (key == _languages) {
       final languages = value == null
-          ? SoraSearchLanguage.defaultPriority
+          ? LegacyJsSearchLanguage.defaultPriority
           : _priority((value as String).split(','));
       if (languages == null ||
           !await prefs.setStringList(_languageKey, languages)) {

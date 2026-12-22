@@ -1,12 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/watch/application/stream_selection_preferences.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  const SoraEpisode episode = SoraEpisode(
+  const LegacyJsEpisode episode = LegacyJsEpisode(
     number: 1,
     href: '/episode-1',
     title: 'Episode 1',

@@ -8,12 +8,12 @@ backed-up profiles and disposable test accounts. The
 supplies the baseline binaries. Phase 4 retains the existing protocol and
 storage formats. [Reference addons](examples/README.md) provide synthetic
 video, comics and independent timing. [Protocol v1](protocol-v1.md), the
-[schemas](schemas/), and the [Sora migration guide](sora-migration.md) cover
+[schemas](schemas/), and the [Legacy JS migration guide](legacy-js-migration.md) cover
 deployment, local-network permission, validation and the conversion prompt.
 
 ## Upgrade a copied profile
 
-1. In v3.0.10, install two fixture Sora addons. Set their priority and enabled
+1. In v3.0.10, install two fixture Legacy JS addons. Set their priority and enabled
    state, pick a source, and add an anime and manga entry. Set a favorite,
    watch part of an episode, record chapter progress, and download a fixture
    episode. Choose a non-default theme, playback speed and OP/ED settings.
@@ -78,7 +78,7 @@ deployment, local-network permission, validation and the conversion prompt.
 
 Use [the Phase 3 platform commands](phase-3.md) and
 [`verify.yml`](../../.github/workflows/verify.yml) for Flutter and schema tests.
-Run the redirected-host Sora test on Windows with WebView2. Test authorized
+Run the redirected-host Legacy JS test on Windows with WebView2. Test authorized
 LAN traffic from a real device and remote HTTPS from outside the local test
 network. Check keyboard focus on desktop and D-pad focus on Android TV.
 Compare CORS, localhost consent and MP4 in Firefox, Chromium and a disposable

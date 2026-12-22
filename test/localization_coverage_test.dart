@@ -15,7 +15,7 @@ const _names = {
   'FVP / MDK',
   'Google Drive',
   'JetBrains Mono',
-  'Legacy Sora',
+  'Legacy JS',
   'M PLUS Rounded 1c',
   'MiruShin',
   'MiruShin ID',
@@ -41,7 +41,7 @@ const _untranslated = {
   'MyAnimeList',
   'MyAnimeList / Shikimori',
   'Shikimori',
-  'Sora Web',
+  'Legacy Web',
   'TXT',
   'The Movie Database',
   'US',
@@ -51,7 +51,14 @@ const _untranslated = {
 /// Names and technical terms that stay in English inside a translated text.
 const _terms = {
   'MiruShin', 'AniList', 'MyAnimeList', 'Shikimori', 'AnimeShin', 'AniSkip', //
-  'Anira', 'Sora', 'Legacy', 'Stremio', 'Extended', 'TMDB', 'MAL', 'Discord',
+  'Anira',
+  'Legacy JS',
+  'Legacy',
+  'Stremio',
+  'Extended',
+  'TMDB',
+  'MAL',
+  'Discord',
   'Rich', 'Presence', 'Google', 'Drive', 'Cloudflare', 'Worker', 'Web', 'Push',
   'Android', 'iOS', 'macOS', 'Windows', 'Linux', 'iPhone', 'iPad', 'WebView',
   'AppImage', 'GitHub', 'YouTube', 'IMDb', 'Fanart', 'TheTVDB', 'Safari',

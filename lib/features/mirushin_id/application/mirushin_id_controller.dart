@@ -11,7 +11,7 @@ import 'package:supabase/supabase.dart';
 
 import '../../../core/content/distribution_profile.dart';
 import '../../../core/security/app_secure_storage.dart';
-import '../../addons/application/sora_source_providers.dart';
+import '../../addons/application/legacy_js_source_providers.dart';
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/google_drive_sync_controller.dart';
 import '../../player/application/player_settings.dart';
@@ -66,7 +66,7 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
       ref.read(libraryWorkspaceScopeProvider).workspaceId;
   controller.openTabs = () => ref.read(libraryTabsProvider);
   controller.invalidateLanguages = () =>
-      ref.invalidate(soraSourceLanguagesProvider);
+      ref.invalidate(legacyJsSourceLanguagesProvider);
   controller.invalidateLibrary = () =>
       ref.read(drivePreferencesRevisionProvider.notifier).changed();
   ref.listen(
@@ -78,7 +78,7 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
     drivePreferencesRevisionProvider,
     (_, _) => controller.viewsChanged(),
   );
-  ref.listen(soraSourceLanguagesProvider, (previous, _) {
+  ref.listen(legacyJsSourceLanguagesProvider, (previous, _) {
     if (previous?.isNotEmpty == true) controller.viewsChanged();
   });
   controller.invalidatePlayer = () => ref.invalidate(playerSettingsProvider);

@@ -9,8 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/core/security/app_secure_storage.dart';
 import 'package:mirushin/core/utils/settings_preferences.dart';
-import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
-import 'package:mirushin/features/addons/data/sora_addon_store.dart';
+import 'package:mirushin/features/addons/application/legacy_js_addons_provider.dart';
+import 'package:mirushin/features/addons/data/legacy_js_addon_store.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
 import 'package:mirushin/features/library/application/google_drive_sync_controller.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
@@ -150,8 +150,8 @@ void main() {
         canonicalLibraryRepositoryProvider.overrideWithValue(repository),
         googleDriveDioFactoryProvider.overrideWithValue(fixture.client),
         googleDriveSyncControllerProvider.overrideWith(_ConnectedDrive.new),
-        soraAddonStoreProvider.overrideWithValue(
-          SoraAddonStore(supportDirectoryProvider: () async => directory),
+        legacyJsAddonStoreProvider.overrideWithValue(
+          LegacyJsAddonStore(supportDirectoryProvider: () async => directory),
         ),
       ],
     );

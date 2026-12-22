@@ -80,7 +80,7 @@ LiveContainer separately on their supported devices. The simulator build
 uses a separate package. Staging for Store remains optional. Full beta
 packages retain the existing native torrent and Legacy capabilities.
 
-The [v1 specification](protocol-v1.md), [schemas](schemas/), and [Sora
-migration guide and reusable prompt](sora-migration.md) document the API,
+The [v1 specification](protocol-v1.md), [schemas](schemas/), and [Legacy JS
+migration guide and reusable prompt](legacy-js-migration.md) document the API,
 reference server and conversion workflow. The beta does not change the wire
 protocol or require a hosted MiruShin proxy.

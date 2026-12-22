@@ -404,7 +404,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     final LocalLibraryController library = ref.read(
       localLibraryProvider.notifier,
     );
-    final String? soraMediaId = soraEpisodeProgressMediaId(
+    final String? legacyJsMediaId = legacyJsEpisodeProgressMediaId(
       addonId: ep.addonId,
       episodeHref: ep.episodeHref,
     );
@@ -419,10 +419,10 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
         ep.seasonNumber,
         ep.episodeNumber,
       ),
-      legacySource: soraMediaId == null
+      legacySource: legacyJsMediaId == null
           ? null
           : library.episodeProgress(
-              soraMediaId,
+              legacyJsMediaId,
               ep.seasonNumber,
               ep.episodeNumber,
             ),
@@ -1188,7 +1188,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
         episode.seasonNumber,
         episode.episodeNumber,
       );
-      final String? legacyMediaId = soraEpisodeProgressMediaId(
+      final String? legacyMediaId = legacyJsEpisodeProgressMediaId(
         addonId: episode.addonId,
         episodeHref: episode.episodeHref,
       );

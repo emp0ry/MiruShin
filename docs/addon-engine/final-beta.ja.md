@@ -27,4 +27,4 @@
 
 iOSデバイスの署名に関するリリース構成を保持します。サポートされているデバイスで、標準のサイドローディング、AltStore、SideStore、Feather、TrollStore、Jailbreak、LiveContainerを個別に確認してください。シミュレータービルドは別のパッケージを使用します。Store用のステージングはオプションのままです。フルベータパッケージは、既存のネイティブトローントとレガシーの機能を保持しています。
 
-[v1仕様](protocol-v1.ja.md)、[スキーマ](schemas/)、[Soraの移行ガイドと再利用可能なプロンプト](sora-migration.ja.md)はAPI、参照サーバー、および変換ワークフローを文書化しています。ベータ版はワイヤプロトコルを変更せず、ホストされたMiruShinプロキシを必要としません。
+[v1仕様](protocol-v1.ja.md)、[スキーマ](schemas/)、[Legacy JSの移行ガイドと再利用可能なプロンプト](legacy-js-migration.ja.md)はAPI、参照サーバー、および変換ワークフローを文書化しています。ベータ版はワイヤプロトコルを変更せず、ホストされたMiruShinプロキシを必要としません。

@@ -1,5 +1,6 @@
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../shared/models/media_item.dart';
-import '../../addons/domain/sora_models.dart';
+import '../../addons/domain/legacy_js_models.dart';
 
 /// Who controls global playback. The room creator is always [host] for the
 /// room's lifetime; everyone else is a [guest] that only receives and applies
@@ -93,9 +94,9 @@ class SourceDescriptor {
     required this.backdropUrl,
     required this.mediaType,
     required this.externalIds,
-    required this.soraAddonId,
-    this.soraAddonFingerprint,
-    required this.soraEpisodeHref,
+    required this.legacyJsAddonId,
+    this.legacyJsAddonFingerprint,
+    required this.legacyJsEpisodeHref,
     required this.seasonNumber,
     required this.episodeNumber,
     this.streamKey,
@@ -112,9 +113,9 @@ class SourceDescriptor {
   final String backdropUrl;
   final MediaType mediaType;
   final Map<String, String> externalIds;
-  final String soraAddonId;
-  final String? soraAddonFingerprint;
-  final String soraEpisodeHref;
+  final String legacyJsAddonId;
+  final String? legacyJsAddonFingerprint;
+  final String legacyJsEpisodeHref;
   final int seasonNumber;
   final double episodeNumber;
   final String? streamKey;
@@ -126,10 +127,10 @@ class SourceDescriptor {
   SourceDescriptor withAddonId(String id) => _copy(id);
 
   SourceDescriptor withStream(PartyStreamChoice choice) =>
-      _copy(soraAddonId, choice);
+      _copy(legacyJsAddonId, choice);
 
   SourceDescriptor _copy(String id, [PartyStreamChoice? choice]) {
-    if (id == soraAddonId && choice == null) return this;
+    if (id == legacyJsAddonId && choice == null) return this;
     return SourceDescriptor(
       mediaId: mediaId,
       title: title,
@@ -137,10 +138,10 @@ class SourceDescriptor {
       posterUrl: posterUrl,
       backdropUrl: backdropUrl,
       mediaType: mediaType,
-      externalIds: {...externalIds, 'sora_addon_id': id},
-      soraAddonId: id,
-      soraAddonFingerprint: soraAddonFingerprint,
-      soraEpisodeHref: soraEpisodeHref,
+      externalIds: {...externalIds, LegacyJsNames.addonId: id},
+      legacyJsAddonId: id,
+      legacyJsAddonFingerprint: legacyJsAddonFingerprint,
+      legacyJsEpisodeHref: legacyJsEpisodeHref,
       seasonNumber: seasonNumber,
       episodeNumber: episodeNumber,
       streamKey: choice?.key ?? streamKey,
@@ -154,9 +155,9 @@ class SourceDescriptor {
   bool sameEpisodeAs(SourceDescriptor? other) {
     if (other == null) return false;
     return _sameMediaAs(other) &&
-        soraAddonId == other.soraAddonId &&
-        _normalizeEpisodeHref(soraEpisodeHref) ==
-            _normalizeEpisodeHref(other.soraEpisodeHref) &&
+        legacyJsAddonId == other.legacyJsAddonId &&
+        _normalizeEpisodeHref(legacyJsEpisodeHref) ==
+            _normalizeEpisodeHref(other.legacyJsEpisodeHref) &&
         seasonNumber == other.seasonNumber &&
         episodeNumber == other.episodeNumber;
   }
@@ -199,10 +200,10 @@ class SourceDescriptor {
     'backdropUrl': backdropUrl,
     'mediaType': mediaType.name,
     'externalIds': externalIds,
-    'soraAddonId': soraAddonId,
-    if (soraAddonFingerprint != null)
-      'soraAddonFingerprint': soraAddonFingerprint,
-    'soraEpisodeHref': soraEpisodeHref,
+    LegacyJsNames.partyAddonId: legacyJsAddonId,
+    if (legacyJsAddonFingerprint != null)
+      LegacyJsNames.partyAddonFingerprint: legacyJsAddonFingerprint,
+    LegacyJsNames.partyEpisodeHref: legacyJsEpisodeHref,
     'seasonNumber': seasonNumber,
     'episodeNumber': episodeNumber,
     if (streamKey != null) 'streamKey': streamKey,
@@ -235,11 +236,12 @@ class SourceDescriptor {
       backdropUrl: '${json['backdropUrl'] ?? ''}',
       mediaType: type,
       externalIds: ids,
-      soraAddonId: '${json['soraAddonId'] ?? ''}',
-      soraAddonFingerprint: json['soraAddonFingerprint'] is String
-          ? json['soraAddonFingerprint'] as String
+      legacyJsAddonId: '${json[LegacyJsNames.partyAddonId] ?? ''}',
+      legacyJsAddonFingerprint:
+          json[LegacyJsNames.partyAddonFingerprint] is String
+          ? json[LegacyJsNames.partyAddonFingerprint] as String
           : null,
-      soraEpisodeHref: '${json['soraEpisodeHref'] ?? ''}',
+      legacyJsEpisodeHref: '${json[LegacyJsNames.partyEpisodeHref] ?? ''}',
       seasonNumber: (json['seasonNumber'] as num?)?.toInt() ?? 1,
       episodeNumber: (json['episodeNumber'] as num?)?.toDouble() ?? 1.0,
       streamKey: json['streamKey'] as String?,
@@ -434,11 +436,11 @@ class WatchPartyEvent {
   }
 }
 
-/// A local Sora Web offer. Never serialized into a room event.
+/// A local Legacy Web offer. Never serialized into a room event.
 class WatchPartyDirectPlaybackOffer {
   const WatchPartyDirectPlaybackOffer(this.addon, this.media, this.host);
 
-  final SoraInstalledAddon addon;
+  final LegacyJsInstalledAddon addon;
   final MediaItem media;
   final String host;
 }

@@ -117,7 +117,7 @@ void main() {
         SettingsPreferences.tmdbRegionKey: 'JP',
         SettingsPreferences.tmdbShowAdultContentKey: true,
         SettingsPreferences.tvdbEnabledKey: true,
-        SettingsPreferences.soraWebProxyUrlKey: 'https://proxy.example',
+        SettingsPreferences.legacyWebProxyUrlKey: 'https://proxy.example',
         SettingsPreferences.anilistMobileClientIdKey: 'mobile-client',
         SettingsPreferences.anilistDesktopClientIdKey: 'desktop-client',
         SettingsPreferences.anilistDesktopPortKey: 7357,

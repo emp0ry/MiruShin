@@ -1,4 +1,4 @@
-import 'sora_models.dart';
+import 'legacy_js_models.dart';
 
 /// A user-added module catalog endpoint (e.g. `example.com/modules.json`) that
 /// lists modules the user can browse and install. There are no bundled
@@ -120,7 +120,7 @@ class AddonCatalogEntry {
   final String baseUrl;
   final bool softsub;
   final bool downloadSupport;
-  final SoraAddonAuthor author;
+  final LegacyJsAddonAuthor author;
   final bool isNetwork;
 
   /// The install pipeline resolves the manifest URL into a manifest + script,
@@ -157,7 +157,7 @@ class AddonCatalogEntry {
         baseUrl: '',
         softsub: false,
         downloadSupport: false,
-        author: SoraAddonAuthor.fromJson(manifest['author']),
+        author: LegacyJsAddonAuthor.fromJson(manifest['author']),
         isNetwork: true,
       );
     }
@@ -196,7 +196,7 @@ class AddonCatalogEntry {
       baseUrl: _string(json, const <String>['baseUrl', 'baseURL']),
       softsub: _bool(json['softsub']),
       downloadSupport: _bool(json['downloadSupport']),
-      author: SoraAddonAuthor.fromJson(json['author']),
+      author: LegacyJsAddonAuthor.fromJson(json['author']),
     );
   }
 

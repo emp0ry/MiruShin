@@ -7,26 +7,23 @@ import 'package:mirushin/features/tracking/data/anilist_api_client.dart';
 
 void main() {
   for (final status in [401, 429]) {
-    test(
-      'AniList interprets GraphQL status $status inside HTTP 200',
-      () async {
-        final adapter = _AniListLibraryAdapter()..graphQlStatus = status;
-        final client = AniListApiClient(
-          accessToken: 'token',
-          dio: Dio()..httpClientAdapter = adapter,
-        );
-        await expectLater(
-          client.fetchAnimeListCollection(userId: 7),
-          throwsA(
-            isA<DioException>().having(
-              (error) => error.response?.statusCode,
-              'status from GraphQL',
-              status,
-            ),
+    test('AniList interprets GraphQL status $status inside HTTP 200', () async {
+      final adapter = _AniListLibraryAdapter()..graphQlStatus = status;
+      final client = AniListApiClient(
+        accessToken: 'token',
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+      await expectLater(
+        client.fetchAnimeListCollection(userId: 7),
+        throwsA(
+          isA<DioException>().having(
+            (error) => error.response?.statusCode,
+            'status from GraphQL',
+            status,
           ),
-        );
-      },
-    );
+        ),
+      );
+    });
   }
 
   test(

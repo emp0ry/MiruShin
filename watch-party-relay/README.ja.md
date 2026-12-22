@@ -49,7 +49,7 @@ npm test
 npm run deploy
 ```
 
-`openssl rand -hex 32` で新しいキーを生成し、パスワードマネージャーに保存します。Cloudflare で Worker のシークレット **PAIRING_KEY** を設定するか、このディレクトリで `npx wrangler secret put PAIRING_KEY` を実行して入力してください。Sora Web には別のキーを使います。シークレットが未設定の間はルームを作成できません。ストレージは自動で作成されます。
+`openssl rand -hex 32` で新しいキーを生成し、パスワードマネージャーに保存します。Cloudflare で Worker のシークレット **PAIRING_KEY** を設定するか、このディレクトリで `npx wrangler secret put PAIRING_KEY` を実行して入力してください。Legacy Web には別のキーを使います。シークレットが未設定の間はルームを作成できません。ストレージは自動で作成されます。
 
 ## MiruShin の設定
 

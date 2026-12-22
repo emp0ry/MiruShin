@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/deep_links/mirushin_deep_link.dart';
 import '../../../core/diagnostics/player_diagnostics.dart';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/data/addon_media_session.dart';
@@ -1133,7 +1134,8 @@ class PlaybackController extends Notifier<PlaybackState> {
 
       if (progress == null) continue;
 
-      if (!mediaId.startsWith('sora:') && !mediaId.startsWith('external:')) {
+      if (!mediaId.startsWith(LegacyJsNames.mediaPrefix) &&
+          !mediaId.startsWith('external:')) {
         best = progress;
         break;
       }
@@ -1246,11 +1248,11 @@ class PlaybackController extends Notifier<PlaybackState> {
         add('external:$cleanKey:$cleanValue');
       }
     });
-    final String? soraMediaId = soraEpisodeProgressMediaId(
-      addonId: item.externalIds['sora_addon_id'] ?? '',
-      episodeHref: item.externalIds['sora_episode_href'] ?? '',
+    final String? legacyJsMediaId = legacyJsEpisodeProgressMediaId(
+      addonId: item.externalIds[LegacyJsNames.addonId] ?? '',
+      episodeHref: item.externalIds[LegacyJsNames.episodeHref] ?? '',
     );
-    if (soraMediaId != null) add(soraMediaId);
+    if (legacyJsMediaId != null) add(legacyJsMediaId);
 
     return ids.toList(growable: false);
   }
@@ -3982,8 +3984,8 @@ class PlaybackController extends Notifier<PlaybackState> {
             mediaType: item.mediaType,
             mediaId: item.id,
             preference: StreamSelectionPreference(
-              addonId: item.externalIds['sora_addon_id'] ?? '',
-              sourceId: item.externalIds['sora_source_id'] ?? '',
+              addonId: item.externalIds[LegacyJsNames.addonId] ?? '',
+              sourceId: item.externalIds[LegacyJsNames.sourceId] ?? '',
               serverId: server.id,
               serverTitle: server.name,
               voiceoverId: state.voiceover?.id ?? '',
@@ -5158,7 +5160,8 @@ MediaItem _trackingMediaItem(MediaPlaybackItem item) {
     sourceProvider: 'MiruShin Local',
     externalIds: <String, String>{
       for (final MapEntry<String, String> entry in item.externalIds.entries)
-        if (!entry.key.startsWith('sora_')) entry.key: entry.value,
+        if (!entry.key.startsWith(LegacyJsNames.itemPrefix))
+          entry.key: entry.value,
     },
     episodeCount: item.episodeCount,
     statusLabel: item.mediaStatusLabel,

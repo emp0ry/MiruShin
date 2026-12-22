@@ -2,10 +2,11 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/platform/legacy_js_names.dart';
 import '../application/addon_sources_provider.dart';
 import '../domain/addon_source_models.dart';
 import '../domain/addon_sync_models.dart';
-import 'sora_addon_store.dart';
+import 'legacy_js_addon_store.dart';
 
 class AddonDriveSyncResult {
   const AddonDriveSyncResult({
@@ -22,7 +23,7 @@ class AddonDriveSyncResult {
 class AddonDriveSyncService {
   AddonDriveSyncService({
     required SharedPreferences preferences,
-    required SoraAddonStore store,
+    required LegacyJsAddonStore store,
     DateTime Function()? now,
   }) : _preferences = preferences,
        _store = store,
@@ -33,7 +34,7 @@ class AddonDriveSyncService {
   static const String _processedKey = 'addons.drive.processed.v1';
 
   final SharedPreferences _preferences;
-  final SoraAddonStore _store;
+  final LegacyJsAddonStore _store;
   final DateTime Function() _now;
 
   Future<AddonDriveSyncResult> sync({
@@ -278,13 +279,14 @@ class AddonDriveSyncService {
                 (b['order'] as num?)?.toInt() ?? 0,
               ),
         );
-      final SoraAddonImportResult result = await _store.reconcileInstalledJson(
-        jsonEncode(<String, dynamic>{
-          'version': 1,
-          'format': 'mirushin.sora.addons.v1',
-          'addons': ordered,
-        }),
-      );
+      final LegacyJsAddonImportResult result = await _store
+          .reconcileInstalledJson(
+            jsonEncode(<String, dynamic>{
+              'version': 1,
+              'format': LegacyJsNames.exportFormat,
+              'addons': ordered,
+            }),
+          );
       if (result.hasFailures) {
         throw StateError(
           'Could not restore ${result.failed} synced addon(s): '

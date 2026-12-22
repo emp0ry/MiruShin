@@ -6,9 +6,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
-import '../../../core/platform/sora_files_stub.dart'
-    if (dart.library.js_interop) '../../../core/platform/sora_files_web.dart'
+import '../../../core/platform/legacy_js_files_stub.dart'
+    if (dart.library.js_interop) '../../../core/platform/legacy_js_files_web.dart'
     as web_files;
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/security/app_secure_storage.dart';
 
 class MiruShinBackupException implements Exception {
@@ -56,8 +57,8 @@ class MiruShinBackupService {
       key.startsWith('google.drive.') ||
       key.contains('.drive.') ||
       key == 'settings.googleDriveLibrarySyncEnabled' ||
-      key == 'settings.soraWebProxyUrl' ||
-      key == 'sora.moduleSources' ||
+      key == LegacyJsNames.workerUrlKey ||
+      key == LegacyJsNames.moduleSourcesKey ||
       key.startsWith('network_addon') ||
       RegExp(
         r'(password|accessToken|refreshToken|apiKey|clientSecret|subscriberPin)',
@@ -66,8 +67,7 @@ class MiruShinBackupService {
 
   static const String _siteCookiesFile = 'cloudflare_cookies.json';
   static const String _secureFallbackPrefix = 'secureStorageFallback.';
-  static const String _webSoraFilePrefix =
-      'mirushin.web_file.mirushin_web/sora_addons/';
+  static const String _webLegacyJsFilePrefix = LegacyJsNames.webFilePrefix;
   static const List<String> _temporaryPreferencePrefixes = <String>[
     'metadata.cache.',
     'metadata.cacheTouched.',
@@ -83,7 +83,7 @@ class MiruShinBackupService {
   }
 
   Future<String> createBackupJson() async {
-    final files = await _snapshotSoraFiles()
+    final files = await _snapshotLegacyJsFiles()
       ..remove(_siteCookiesFile);
     final registry = files['registry.json'];
     if (registry != null) {
@@ -111,14 +111,15 @@ class MiruShinBackupService {
       'containsSecrets': false,
       'includedData': includedData,
       'preferences': _snapshotPreferences(includeInternalValues: false),
-      'files': <String, dynamic>{'soraAddons': files},
+      'files': <String, dynamic>{LegacyJsNames.backupFiles: files},
     };
     return const JsonEncoder.withIndent('  ').convert(document);
   }
 
   Future<void> importBackupJson(String raw) async {
     final _ParsedBackup backup = _parse(raw);
-    final Map<String, String> previousSoraFiles = await _snapshotSoraFiles();
+    final Map<String, String> previousLegacyJsFiles =
+        await _snapshotLegacyJsFiles();
     final Map<String, dynamic> previousPreferences = _snapshotPreferences(
       includeInternalValues: true,
     );
@@ -133,15 +134,15 @@ class MiruShinBackupService {
           if (_privatePreferenceKeys.contains(entry.key))
             entry.key: entry.value,
       });
-      await _replaceSoraFiles({
-        ...backup.soraFiles,
-        if (previousSoraFiles[_siteCookiesFile] != null)
-          _siteCookiesFile: previousSoraFiles[_siteCookiesFile]!,
+      await _replaceLegacyJsFiles({
+        ...backup.legacyJsFiles,
+        if (previousLegacyJsFiles[_siteCookiesFile] != null)
+          _siteCookiesFile: previousLegacyJsFiles[_siteCookiesFile]!,
       });
     } on Object catch (error) {
       try {
         await _replacePreferences(previousPreferences);
-        await _replaceSoraFiles(previousSoraFiles);
+        await _replaceLegacyJsFiles(previousLegacyJsFiles);
       } on Object catch (rollbackError) {
         throw MiruShinBackupException(
           'Import failed ($error) and rollback failed ($rollbackError).',
@@ -162,7 +163,7 @@ class MiruShinBackupService {
           (_deviceOnly(key) ||
               _privatePreferenceKeys.contains(key) ||
               key.startsWith(_secureFallbackPrefix) ||
-              key.startsWith(_webSoraFilePrefix) ||
+              key.startsWith(_webLegacyJsFilePrefix) ||
               _temporaryPreferencePrefixes.any(key.startsWith))) {
         continue;
       }
@@ -255,14 +256,14 @@ class MiruShinBackupService {
     }
 
     final Map<String, dynamic> files = _stringMap(root['files'], 'files');
-    final Map<String, dynamic> rawSoraFiles = _stringMap(
-      files['soraAddons'],
-      'files.soraAddons',
+    final Map<String, dynamic> rawLegacyJsFiles = _stringMap(
+      files[LegacyJsNames.backupFiles],
+      'files.legacyJsAddons',
     );
-    final Map<String, String> soraFiles = <String, String>{};
-    for (final MapEntry<String, dynamic> entry in rawSoraFiles.entries) {
+    final Map<String, String> legacyJsFiles = <String, String>{};
+    for (final MapEntry<String, dynamic> entry in rawLegacyJsFiles.entries) {
       final String relative = _safeRelativePath(entry.key);
-      if (soraFiles.containsKey(relative)) {
+      if (legacyJsFiles.containsKey(relative)) {
         throw MiruShinBackupException(
           'Backup contains the addon file path more than once: $relative.',
         );
@@ -273,11 +274,14 @@ class MiruShinBackupService {
         );
       }
       if (relative != _siteCookiesFile) {
-        soraFiles[relative] = entry.value as String;
+        legacyJsFiles[relative] = entry.value as String;
       }
     }
 
-    return _ParsedBackup(preferences: preferences, soraFiles: soraFiles);
+    return _ParsedBackup(
+      preferences: preferences,
+      legacyJsFiles: legacyJsFiles,
+    );
   }
 
   Map<String, dynamic> _validatePreference(String key, Object? value) {
@@ -362,16 +366,16 @@ class MiruShinBackupService {
     }
   }
 
-  Future<Map<String, String>> _snapshotSoraFiles() async {
+  Future<Map<String, String>> _snapshotLegacyJsFiles() async {
     if (kIsWeb) {
       final files = await web_files.snapshot();
-      return _rewriteSoraRegistryPaths({
+      return _rewriteLegacyJsRegistryPaths({
         for (final entry in files.entries)
           _safeRelativePath(entry.key): entry.value,
       });
     }
 
-    final Directory? root = await _soraRootDirectory();
+    final Directory? root = await _legacyJsRootDirectory();
     if (root == null || !await root.exists()) return <String, String>{};
     final Map<String, String> files = <String, String>{};
     await for (final FileSystemEntity entity in root.list(
@@ -387,14 +391,14 @@ class MiruShinBackupService {
     final Map<String, String> sorted = Map<String, String>.fromEntries(
       files.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
     );
-    return _rewriteSoraRegistryPaths(sorted);
+    return _rewriteLegacyJsRegistryPaths(sorted);
   }
 
-  Future<void> _replaceSoraFiles(Map<String, String> files) async {
+  Future<void> _replaceLegacyJsFiles(Map<String, String> files) async {
     if (kIsWeb) {
-      final Map<String, String> rebased = _rewriteSoraRegistryPaths(
+      final Map<String, String> rebased = _rewriteLegacyJsRegistryPaths(
         files,
-        rootPath: 'mirushin_web/sora_addons',
+        rootPath: 'mirushin_web/${LegacyJsNames.addonFolder}',
         posixRoot: true,
       );
       await web_files.commit({
@@ -404,7 +408,7 @@ class MiruShinBackupService {
       return;
     }
 
-    final Directory? root = await _soraRootDirectory();
+    final Directory? root = await _legacyJsRootDirectory();
     if (root == null) {
       if (files.isNotEmpty) {
         throw const MiruShinBackupException(
@@ -413,7 +417,7 @@ class MiruShinBackupService {
       }
       return;
     }
-    final Map<String, String> rebased = _rewriteSoraRegistryPaths(
+    final Map<String, String> rebased = _rewriteLegacyJsRegistryPaths(
       files,
       rootPath: root.path,
     );
@@ -430,7 +434,7 @@ class MiruShinBackupService {
     }
   }
 
-  Map<String, String> _rewriteSoraRegistryPaths(
+  Map<String, String> _rewriteLegacyJsRegistryPaths(
     Map<String, String> files, {
     String? rootPath,
     bool posixRoot = false,
@@ -490,7 +494,7 @@ class MiruShinBackupService {
     return RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(value);
   }
 
-  Future<Directory?> _soraRootDirectory() async {
+  Future<Directory?> _legacyJsRootDirectory() async {
     try {
       final Future<dynamic> Function()? provider = _supportDirectoryProvider;
       final dynamic support = provider == null
@@ -498,7 +502,7 @@ class MiruShinBackupService {
           : await provider();
       final String supportPath = support.path as String;
       if (supportPath.trim().isEmpty) return null;
-      return Directory(p.join(supportPath, 'sora_addons'));
+      return Directory(p.join(supportPath, LegacyJsNames.addonFolder));
     } on Object {
       return null;
     }
@@ -519,8 +523,8 @@ class MiruShinBackupService {
 }
 
 class _ParsedBackup {
-  const _ParsedBackup({required this.preferences, required this.soraFiles});
+  const _ParsedBackup({required this.preferences, required this.legacyJsFiles});
 
   final Map<String, dynamic> preferences;
-  final Map<String, String> soraFiles;
+  final Map<String, String> legacyJsFiles;
 }

@@ -64,7 +64,8 @@ class AutomaticConnections extends ChangeNotifier {
   bool accepts(ConnectionGroup group) =>
       owns(group) &&
       (kIsWeb ||
-          (group != ConnectionGroup.sora && group != ConnectionGroup.webPush));
+          (group != ConnectionGroup.legacyWeb &&
+              group != ConnectionGroup.webPush));
 
   Future<Map<String, dynamic>> snapshotFor(
     String owner, {
@@ -165,7 +166,7 @@ class AutomaticConnections extends ChangeNotifier {
   void _activate(ConnectionData record) {
     final groups = (record['groups'] as List)
         .cast<String>()
-        .map(ConnectionGroup.values.byName)
+        .map(ConnectionGroup.fromStoredName)
         .toSet();
     if (groups.isEmpty || !groups.every(accepts)) {
       throw const FormatException();
@@ -229,7 +230,7 @@ class AutomaticConnections extends ChangeNotifier {
     final record = <String, dynamic>{
       'lease': const Uuid().v4(),
       'key': key,
-      'groups': groups.map((g) => g.name).toList(),
+      'groups': groups.map((g) => g.storedName).toList(),
       // An empty copy can be created only at the revision explicitly seen.
       if (sealed == null) 'createAt': revision,
     };
@@ -358,7 +359,7 @@ class AutomaticConnections extends ChangeNotifier {
         if (!current()) return;
         final cloud = data[group];
         var l = _digest(local), r = _digest(cloud);
-        final old = base[group.name] as Map?;
+        final old = base[group.storedName] as Map?;
         final edited = old != null && old['local'] != l;
         final incoming = old == null || old['cloud'] != r;
         if (l != r && (edited || incoming)) {
@@ -388,7 +389,7 @@ class AutomaticConnections extends ChangeNotifier {
             upload = true;
           }
         }
-        next[group.name] = {'local': l, 'cloud': r};
+        next[group.storedName] = {'local': l, 'cloud': r};
       } on DriveLoginRequired {
         pending[group] = ConnectionIssue.driveLogin;
       } on Object {

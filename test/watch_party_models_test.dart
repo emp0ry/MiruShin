@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
@@ -80,7 +80,7 @@ void main() {
     );
     const NormalizedStreamBundle bundle = NormalizedStreamBundle(
       addonId: 'addon',
-      episode: SoraEpisode(
+      episode: LegacyJsEpisode(
         number: 1,
         href: '/episode-1',
         title: '',
@@ -181,8 +181,8 @@ SourceDescriptor _descriptor({
     backdropUrl: '',
     mediaType: MediaType.anime,
     externalIds: const <String, String>{'mal': '1'},
-    soraAddonId: 'addon',
-    soraEpisodeHref: '/episode-1',
+    legacyJsAddonId: 'addon',
+    legacyJsEpisodeHref: '/episode-1',
     seasonNumber: 1,
     episodeNumber: 1,
     serverId: serverId,

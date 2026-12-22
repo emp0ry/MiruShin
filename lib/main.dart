@@ -28,8 +28,8 @@ import 'core/platform/private_qa.dart';
 import 'core/platform/single_instance_guard.dart';
 import 'core/platform/tv_platform.dart';
 import 'core/utils/settings_preferences.dart';
-import 'features/mirushin_id/data/sora_pairing_stub.dart'
-    if (dart.library.js_interop) 'features/mirushin_id/data/sora_pairing_web.dart';
+import 'features/mirushin_id/data/legacy_js_pairing_stub.dart'
+    if (dart.library.js_interop) 'features/mirushin_id/data/legacy_js_pairing_web.dart';
 import 'features/settings/application/content_safety_preferences.dart';
 import 'features/settings/application/settings_state.dart';
 import 'features/welcome/application/welcome_prompt.dart';
@@ -64,9 +64,9 @@ Future<void> main() async {
   }
   await AppConstants.init();
   await TvPlatform.ensureInitialized();
-  final soraReady = initializeSoraPairing();
+  final legacyJsReady = initializeLegacyJsPairing();
   final SharedPreferences prefs = await MiruShinPreferences.initialize();
-  await soraReady;
+  await legacyJsReady;
   final fonts = kIsWeb
       ? DeferredFonts.instance.start(japanese: _startsInJapanese(prefs))
       : null;

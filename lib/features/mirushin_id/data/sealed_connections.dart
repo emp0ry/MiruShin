@@ -3,17 +3,26 @@ import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 
+import '../../../core/platform/legacy_js_names.dart';
+
 /// These are independent of settings sync. No preferences, ID session, bundled
 /// keys, provider cookies or addon scripts are part of this projection.
 enum ConnectionGroup {
   trackers,
   drive,
-  sora,
+  legacyWeb,
   fanart,
   tmdb,
   tvdb,
   watchParty,
-  webPush,
+  webPush;
+
+  /// The name inside encrypted copies and saved sync choices.
+  String get storedName =>
+      this == legacyWeb ? LegacyJsNames.connectionGroup : name;
+
+  static ConnectionGroup fromStoredName(String value) =>
+      values.firstWhere((group) => group.storedName == value);
 }
 
 typedef ConnectionData = Map<String, dynamic>;
@@ -60,7 +69,7 @@ abstract final class SealedConnections {
       throw const FormatException('Invalid connections');
     }
     final plain = utf8.encode(
-      jsonEncode({for (final e in data.entries) e.key.name: e.value}),
+      jsonEncode({for (final e in data.entries) e.key.storedName: e.value}),
     );
     if (plain.length > maxLength) throw const FormatException('Too large');
     final box = await _cipher.encrypt(
@@ -102,7 +111,7 @@ abstract final class SealedConnections {
     final data = jsonDecode(utf8.decode(plain)) as ConnectionData;
     return {
       for (final e in data.entries)
-        ConnectionGroup.values.byName(e.key): e.value as ConnectionData,
+        ConnectionGroup.fromStoredName(e.key): e.value as ConnectionData,
     };
   }
 }

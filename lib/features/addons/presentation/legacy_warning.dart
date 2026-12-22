@@ -17,8 +17,8 @@ Future<bool> confirmLegacyAddon(
             kIsWeb
                 ? action == 'Enable Legacy Engine'
                       ? 'Enable Legacy Engine'
-                      : 'Allow this Sora addon?'
-                : 'Legacy Sora security warning',
+                      : 'Allow this Legacy JS addon?'
+                : 'Legacy JS security warning',
           ),
         ),
         content: SingleChildScrollView(
@@ -26,12 +26,12 @@ Future<bool> confirmLegacyAddon(
             context.t(
               kIsWeb
                   ? action == 'Enable Legacy Engine'
-                        ? 'Installed Sora addons can send searches and title data to domains allowed by your Worker. Only enable addons you trust.'
+                        ? 'Installed Legacy JS addons can send searches and title data to domains allowed by your Worker. Only enable addons you trust.'
                         : 'This addon runs in an isolated browser environment. Its author can send search terms and title data to domains you allow on your Worker. Only install modules you trust.'
-                  : 'Legacy Sora addons run third-party JavaScript on your device. '
+                  : 'Legacy JS addons run third-party JavaScript on your device. '
                         'They can make network requests and put your security and privacy at risk. '
                         'MiruShin does not review or maintain these addons. Only continue if you trust the authors.\n\n'
-                        'Legacy Sora support is deprecated and will be removed in a future release.',
+                        'Legacy JS support is deprecated and will be removed in a future release.',
             ),
           ),
         ),

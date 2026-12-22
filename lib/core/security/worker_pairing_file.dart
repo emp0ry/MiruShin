@@ -2,14 +2,20 @@ import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
 
+import '../platform/legacy_js_names.dart';
+
 enum WorkerKind {
-  sora('sora-web-worker', 'sora web'),
+  legacyWeb('legacy-web-worker', 'legacy web', LegacyJsNames.pairingFileTitle),
   party('watch-party-relay', 'watch with friends'),
   push('airing-push', 'web push');
 
-  const WorkerKind(this.folder, this.title);
+  const WorkerKind(this.folder, this.title, [this.oldTitle]);
   final String folder;
   final String title;
+  final String? oldTitle;
+
+  bool _names(String line) =>
+      line.contains(title) || (oldTitle != null && line.contains(oldTitle!));
 }
 
 /// Only the labelled values in the setup text are credentials. The rest may
@@ -57,8 +63,7 @@ class WorkerPairingFile {
         (kind != WorkerKind.party && uri.path.isNotEmpty && uri.path != '/') ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(key) ||
         WorkerKind.values.any(
-          (other) =>
-              other != kind && lines.first.toLowerCase().contains(other.title),
+          (other) => other != kind && other._names(lines.first.toLowerCase()),
         )) {
       throw const FormatException();
     }

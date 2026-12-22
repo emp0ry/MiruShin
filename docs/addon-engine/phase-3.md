@@ -81,7 +81,7 @@ finished title with a known chapter total can be marked complete automatically.
 4. Run `flutter build windows --dart-define=MIRUSHIN_DISTRIBUTION=desktop`
    or the corresponding Linux command on its host OS
    using `.github/workflows/build-windows.yml` or `build-linux.yml`. On Windows
-   specifically run `flutter test test/sora_js_runtime_test.dart --plain-name
+   specifically run `flutter test test/legacy_js_runtime_test.dart --plain-name
    'Windows replays Cloudflare clearance on the effective redirected host'`.
    Use an isolated legacy fixture profile with existing source preferences,
    progress, and downloads. Enable and disable Legacy and verify the stored
@@ -106,6 +106,6 @@ download and playback share the per-request destination policy, DNS pinning,
 HLS rewrite and key decryption. The downstream downloader is restricted to
 the gateway's exact loopback origin and bypasses system proxies. Web applies
 browser DNS and local-network policy and fetches directly from the addon.
-Legacy Sora remains separately consented in Full builds and still runs an
+Legacy JS remains separately consented in Full builds and still runs an
 in-process compatibility JavaScript runtime. Keep third-party Legacy code
 disabled unless you trust its author.

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/mirushin_id/application/library_view_settings.dart';
 import 'package:mirushin/features/settings/data/workspace_preferences_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,7 +91,7 @@ void main() {
       const manga = 'library.anilist.MANGA.current';
       const custom = 'library.anilist.MANGA.新しい 本';
       final original = await device({
-        'sora.sourceLanguages': <String>['ja', 'ru'],
+        LegacyJsNames.sourceLanguagesKey: <String>['ja', 'ru'],
         key('$anime.sort'): 'airingNearest',
         key('$anime.flags'): <String>['behind'],
         key('$anime.tags.excluded'): <String>['Drama'],
@@ -122,7 +123,10 @@ void main() {
       expect(other.prefs.getString(key('$manga.sort')), 'avgScoreLow');
       expect(other.prefs.getString(key('$custom.sort')), 'updatedOldest');
       expect(other.prefs.getStringList(key('$anime.tags.excluded')), ['Drama']);
-      expect(other.prefs.getStringList('sora.sourceLanguages'), ['ja', 'ru']);
+      expect(other.prefs.getStringList(LegacyJsNames.sourceLanguagesKey), [
+        'ja',
+        'ru',
+      ]);
       expect(other.prefs.getDouble(key('library.local.minRating')), 8);
       expect(other.prefs.containsKey(key('$anime.grid')), false);
       final isolated = LibraryViewSettings(other.prefs, 'owner', 'local', {});

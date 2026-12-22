@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/section_header.dart';
@@ -19,20 +20,20 @@ import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_reader_resume.dart';
 import '../application/legacy_addon_access.dart';
-import '../application/sora_addons_provider.dart';
-import '../application/sora_source_providers.dart';
+import '../application/legacy_js_addons_provider.dart';
+import '../application/legacy_js_source_providers.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
-import '../domain/sora_models.dart';
-import '../domain/sora_reader.dart';
+import '../domain/legacy_js_models.dart';
+import '../domain/legacy_js_reader.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import 'addon_catalog_page.dart';
 import 'addon_help.dart';
+import 'legacy_js_reader_page.dart';
+import 'legacy_js_source_widgets.dart';
 import 'network_source_row.dart';
-import 'sora_reader_page.dart';
-import 'sora_source_widgets.dart';
 import 'source_artwork_stub.dart'
     if (dart.library.js_interop) 'source_artwork_web.dart'
     show readerArtworkLayer;
@@ -193,9 +194,12 @@ class AddonCatalogShelf extends ConsumerWidget {
   }
 }
 
-SoraInstalledAddon? availableReader(WidgetRef ref, AddonReaderResume? reading) {
+LegacyJsInstalledAddon? availableReader(
+  WidgetRef ref,
+  AddonReaderResume? reading,
+) {
   if (reading == null ||
-      reading.type != 'sora-reader' ||
+      reading.type != LegacyJsNames.readerType ||
       reading.rating == null) {
     return null;
   }
@@ -207,8 +211,10 @@ SoraInstalledAddon? availableReader(WidgetRef ref, AddonReaderResume? reading) {
           true) {
     return null;
   }
-  final addon = ref.watch(soraAddonsProvider).byId(reading.addon);
-  return addon != null && canBrowseSoraReader(addon, content) ? addon : null;
+  final addon = ref.watch(legacyJsAddonsProvider).byId(reading.addon);
+  return addon != null && canBrowseLegacyJsReader(addon, content)
+      ? addon
+      : null;
 }
 
 class AddonContinueReading extends ConsumerWidget {
@@ -226,8 +232,8 @@ class AddonContinueReading extends ConsumerWidget {
     if (!policy.allows([AddonContentPolicy.rating(reading.rating)])) {
       return const SizedBox.shrink();
     }
-    final sora = availableReader(ref, reading);
-    if (sora != null) {
+    final legacyJs = availableReader(ref, reading);
+    if (legacyJs != null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -235,9 +241,9 @@ class AddonContinueReading extends ConsumerWidget {
           SectionHeader(title: context.t('Continue reading')),
           ListTile(
             title: Text(reading.title),
-            subtitle: Text(sora.manifest.sourceName),
+            subtitle: Text(legacyJs.manifest.sourceName),
             leading: const Icon(Icons.menu_book_outlined),
-            onTap: () => openSoraReader(context, sora, resume: reading),
+            onTap: () => openLegacyJsReader(context, legacyJs, resume: reading),
           ),
         ],
       );
@@ -305,7 +311,7 @@ class LibraryAddonReadingSourcesPage extends ConsumerStatefulWidget {
 class _LibraryAddonReadingSourcesPageState
     extends ConsumerState<LibraryAddonReadingSourcesPage> {
   AddonCatalogResult? _selected;
-  ({SoraInstalledAddon addon, SoraSearchResult match})? _reader;
+  ({LegacyJsInstalledAddon addon, LegacyJsSearchResult match})? _reader;
   final _expanded = <String>{};
   final _queries = <String, String>{};
   int _tab = 0;
@@ -358,10 +364,10 @@ class _LibraryAddonReadingSourcesPageState
     );
     final consent = ref.watch(legacyAddonAccessProvider);
     final access = consent.value;
-    // Extended readers do not depend on the Legacy Sora store.
+    // Extended readers do not depend on the Legacy JS store.
     final legacy = access != null && access.addonIds.any(access.allows)
-        ? ref.watch(soraAddonsProvider)
-        : const SoraAddonsState(loading: false);
+        ? ref.watch(legacyJsAddonsProvider)
+        : const LegacyJsAddonsState(loading: false);
     final checking =
         legacy.enabledOrdered.isNotEmpty &&
         ref.watch(contentSafetyPreferencesProvider).isLoading;
@@ -371,7 +377,7 @@ class _LibraryAddonReadingSourcesPageState
       for (final addon in legacy.enabledOrdered)
         if (!checking &&
             access?.allows(addon.id) == true &&
-            canBrowseSoraReader(addon, content))
+            canBrowseLegacyJsReader(addon, content))
           'legacy:${addon.id}': addon,
     }, priority);
     final matches = _tab == 0 && isReadingMedia(item)
@@ -396,7 +402,7 @@ class _LibraryAddonReadingSourcesPageState
     final hasSelection = selectedAvailable || readerAvailable;
     final showChapters = hasSelection && _tab == 1;
     final languages = !showChapters && readers.isNotEmpty
-        ? ref.watch(soraSourceLanguagesProvider)
+        ? ref.watch(legacyJsSourceLanguagesProvider)
         : const <String>[];
     final rows = orderAddonEntries<Widget>(
       {
@@ -422,10 +428,10 @@ class _LibraryAddonReadingSourcesPageState
           ),
         if (languages.isNotEmpty)
           for (final addon in readers)
-            'legacy:${addon.id}': SoraAddonSearchRow(
+            'legacy:${addon.id}': LegacyJsAddonSearchRow(
               key: ValueKey((addon.id, addon.updatedAt, item.id)),
               addon: addon,
-              request: SoraSourceSearchRequest(
+              request: LegacyJsSourceSearchRequest(
                 media: item,
                 languageCodes: languages,
                 addonId: addon.id,
@@ -473,7 +479,7 @@ class _LibraryAddonReadingSourcesPageState
             const SizedBox(height: AppSpacing.lg),
             Expanded(
               child: showChapters && readerAvailable
-                  ? SoraChapterPicker(
+                  ? LegacyJsChapterPicker(
                       key: ValueKey((
                         reader.addon.id,
                         reader.addon.updatedAt,
@@ -532,12 +538,14 @@ class _LibraryAddonReadingSourcesPageState
                                   languages: languages,
                                   onMove: ref
                                       .read(
-                                        soraSourceLanguagesProvider.notifier,
+                                        legacyJsSourceLanguagesProvider
+                                            .notifier,
                                       )
                                       .move,
                                   onToggle: ref
                                       .read(
-                                        soraSourceLanguagesProvider.notifier,
+                                        legacyJsSourceLanguagesProvider
+                                            .notifier,
                                       )
                                       .toggle,
                                 ),

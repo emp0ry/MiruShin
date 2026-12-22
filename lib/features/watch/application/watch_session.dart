@@ -1,5 +1,5 @@
 import '../../../shared/models/media_item.dart';
-import '../../addons/domain/sora_models.dart';
+import '../../addons/domain/legacy_js_models.dart';
 
 enum WatchStep {
   pickSeason,
@@ -41,10 +41,10 @@ class WatchSession {
 
   final WatchStep step;
   final int seasonNumber;
-  final SoraSearchResult? source;
-  final SoraEpisode? episode;
+  final LegacyJsSearchResult? source;
+  final LegacyJsEpisode? episode;
   final String? voiceover;
-  final SoraStreamCandidate? candidate;
+  final LegacyJsStreamCandidate? candidate;
   final String? error;
   final bool isResolving;
   final bool seasonPicked;
@@ -66,13 +66,13 @@ class WatchSession {
   WatchSession copyWith({
     WatchStep? step,
     int? seasonNumber,
-    SoraSearchResult? source,
+    LegacyJsSearchResult? source,
     bool clearSource = false,
-    SoraEpisode? episode,
+    LegacyJsEpisode? episode,
     bool clearEpisode = false,
     String? voiceover,
     bool clearVoiceover = false,
-    SoraStreamCandidate? candidate,
+    LegacyJsStreamCandidate? candidate,
     bool clearCandidate = false,
     String? error,
     bool clearError = false,
@@ -218,18 +218,14 @@ class OnlineNextPreparationCache<T> {
   T? _ready;
 
   bool isFor({required String currentKey, required int playbackGeneration}) =>
-      _currentKey == currentKey &&
-      _playbackGeneration == playbackGeneration;
+      _currentKey == currentKey && _playbackGeneration == playbackGeneration;
 
   Future<T?> begin({
     required String currentKey,
     required int playbackGeneration,
     required Future<T?> Function() resolve,
   }) {
-    if (isFor(
-      currentKey: currentKey,
-      playbackGeneration: playbackGeneration,
-    )) {
+    if (isFor(currentKey: currentKey, playbackGeneration: playbackGeneration)) {
       return _pending ?? Future<T?>.value(_ready);
     }
 
@@ -383,43 +379,46 @@ class EpisodeAdvanceCoordinator {
       '$playbackGeneration|$currentKey';
 }
 
-class SoraNextEpisodeLookup {
-  const SoraNextEpisodeLookup({required this.episode, required this.reason});
+class LegacyJsNextEpisodeLookup {
+  const LegacyJsNextEpisodeLookup({
+    required this.episode,
+    required this.reason,
+  });
 
-  final SoraEpisode? episode;
+  final LegacyJsEpisode? episode;
   final String reason;
 }
 
-SoraNextEpisodeLookup findNextSoraEpisode({
-  required List<SoraEpisode> episodes,
+LegacyJsNextEpisodeLookup findNextLegacyJsEpisode({
+  required List<LegacyJsEpisode> episodes,
   required String currentHref,
   required int currentSeason,
   required double currentNumber,
 }) {
   if (episodes.isEmpty) {
-    return const SoraNextEpisodeLookup(
+    return const LegacyJsNextEpisodeLookup(
       episode: null,
       reason: 'provider-list-empty',
     );
   }
   final String exactHref = currentHref.trim();
   final String normalizedHref = normalizeEpisodeHref(exactHref);
-  SoraEpisode? matched;
-  for (final SoraEpisode episode in episodes) {
+  LegacyJsEpisode? matched;
+  for (final LegacyJsEpisode episode in episodes) {
     if (episode.href.trim() == exactHref) {
       matched = episode;
       break;
     }
   }
-  matched ??= episodes.cast<SoraEpisode?>().firstWhere(
-    (SoraEpisode? episode) =>
+  matched ??= episodes.cast<LegacyJsEpisode?>().firstWhere(
+    (LegacyJsEpisode? episode) =>
         episode != null &&
         normalizedHref.isNotEmpty &&
         normalizeEpisodeHref(episode.href) == normalizedHref,
     orElse: () => null,
   );
-  matched ??= episodes.cast<SoraEpisode?>().firstWhere(
-    (SoraEpisode? episode) =>
+  matched ??= episodes.cast<LegacyJsEpisode?>().firstWhere(
+    (LegacyJsEpisode? episode) =>
         episode != null &&
         episode.number == currentNumber &&
         (currentSeason <= 0 || episode.season == currentSeason),
@@ -430,7 +429,7 @@ SoraNextEpisodeLookup findNextSoraEpisode({
   final double logicalNumber = matched?.number ?? currentNumber;
   if (logicalNumber <= 0) {
     final int index = matched == null ? -1 : episodes.indexOf(matched);
-    return SoraNextEpisodeLookup(
+    return LegacyJsNextEpisodeLookup(
       episode: index >= 0 && index + 1 < episodes.length
           ? episodes[index + 1]
           : null,
@@ -438,9 +437,9 @@ SoraNextEpisodeLookup findNextSoraEpisode({
     );
   }
 
-  final List<SoraEpisode> candidates =
+  final List<LegacyJsEpisode> candidates =
       episodes
-          .where((SoraEpisode episode) {
+          .where((LegacyJsEpisode episode) {
             if (episode.number <= 0) return false;
             final int season = episode.season;
             if (logicalSeason > 0 && season > 0) {
@@ -450,7 +449,7 @@ SoraNextEpisodeLookup findNextSoraEpisode({
             return episode.number > logicalNumber;
           })
           .toList(growable: false)
-        ..sort((SoraEpisode left, SoraEpisode right) {
+        ..sort((LegacyJsEpisode left, LegacyJsEpisode right) {
           if (logicalSeason > 0 && left.season > 0 && right.season > 0) {
             final int season = left.season.compareTo(right.season);
             if (season != 0) return season;
@@ -461,7 +460,7 @@ SoraNextEpisodeLookup findNextSoraEpisode({
             left.href,
           ).compareTo(normalizeEpisodeHref(right.href));
         });
-  return SoraNextEpisodeLookup(
+  return LegacyJsNextEpisodeLookup(
     episode: candidates.isEmpty ? null : candidates.first,
     reason: candidates.isEmpty ? 'final-episode' : 'logical-successor',
   );
@@ -493,15 +492,17 @@ String normalizeEpisodeHref(String value) {
 
 /// A refreshed playlist may rotate its URLs. Never guess between episodes
 /// with the same number (for example, two seasons without season metadata).
-SoraEpisode? refreshedSoraEpisode(
-  SoraEpisode previous,
-  List<SoraEpisode> episodes,
+LegacyJsEpisode? refreshedLegacyJsEpisode(
+  LegacyJsEpisode previous,
+  List<LegacyJsEpisode> episodes,
 ) {
   final matches = episodes.where(
     (e) => e.number == previous.number && e.season == previous.season,
   );
   final fresh =
-      matches.where((e) => sameSoraPlaybackEpisode(previous, e)).singleOrNull ??
+      matches
+          .where((e) => sameLegacyJsPlaybackEpisode(previous, e))
+          .singleOrNull ??
       matches.singleOrNull;
   return fresh?.copyWith(
     metadataTitle: previous.metadataTitle,
@@ -510,7 +511,10 @@ SoraEpisode? refreshedSoraEpisode(
   );
 }
 
-bool sameSoraPlaybackEpisode(SoraEpisode expected, SoraEpisode actual) {
+bool sameLegacyJsPlaybackEpisode(
+  LegacyJsEpisode expected,
+  LegacyJsEpisode actual,
+) {
   return expected.href.trim() == actual.href.trim() &&
       expected.number == actual.number &&
       expected.season == actual.season;

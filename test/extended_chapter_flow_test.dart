@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
-import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
+import 'package:mirushin/features/addons/application/legacy_js_addons_provider.dart';
 import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/addons/data/addon_transport.dart';
 import 'package:mirushin/features/addons/presentation/addon_catalog_shelf.dart';
@@ -156,7 +156,7 @@ void main() {
       t.element(find.byType(LibraryAddonReadingSourcesPage)),
       listen: false,
     );
-    expect(container.exists(soraAddonsProvider), isFalse);
+    expect(container.exists(legacyJsAddonsProvider), isFalse);
     await t.tap(find.text('Paper Moon · English'));
     await t.pumpAndSettle();
     await t.tap(find.text('Retry'));

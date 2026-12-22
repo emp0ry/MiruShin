@@ -5,11 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
-import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
-import 'package:mirushin/features/addons/application/sora_source_providers.dart';
-import 'package:mirushin/features/addons/data/sora_addon_store.dart';
-import 'package:mirushin/features/addons/data/sora_js_runtime.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/application/legacy_js_addons_provider.dart';
+import 'package:mirushin/features/addons/application/legacy_js_source_providers.dart';
+import 'package:mirushin/features/addons/data/legacy_js_addon_store.dart';
+import 'package:mirushin/features/addons/data/legacy_js_runtime.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/addons/presentation/stream_ready_sheet.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
@@ -44,7 +44,7 @@ const _item = MediaItem(
   episodeCount: 12,
 );
 
-const _result = SoraSearchResult(
+const _result = LegacyJsSearchResult(
   addonId: 'fixture',
   addonName: 'Demo Source',
   title: 'Ночь дурака',
@@ -55,15 +55,15 @@ const _result = SoraSearchResult(
   score: 1,
 );
 
-class _InstalledAddon extends SoraAddonsController {
+class _InstalledAddon extends LegacyJsAddonsController {
   @override
-  SoraAddonsState build() => SoraAddonsState(
+  LegacyJsAddonsState build() => LegacyJsAddonsState(
     loading: false,
     installed: [
-      SoraInstalledAddon(
+      LegacyJsInstalledAddon(
         id: 'fixture',
         manifestUrl: '',
-        manifest: SoraAddonManifest.fromJson({'sourceName': 'Demo Source'}),
+        manifest: LegacyJsAddonManifest.fromJson({'sourceName': 'Demo Source'}),
         manifestPath: '',
         scriptPath: '',
         enabled: true,
@@ -77,33 +77,35 @@ class _InstalledAddon extends SoraAddonsController {
   );
 }
 
-class _EpisodeRuntime extends SoraJsRuntime {
-  _EpisodeRuntime() : super(store: SoraAddonStore());
+class _EpisodeRuntime extends LegacyJsRuntime {
+  _EpisodeRuntime() : super(store: LegacyJsAddonStore());
 
   int streamCalls = 0;
 
   @override
-  Future<SoraResolvedStreams> extractStreams({
-    required SoraInstalledAddon addon,
-    required SoraEpisode episode,
+  Future<LegacyJsResolvedStreams> extractStreams({
+    required LegacyJsInstalledAddon addon,
+    required LegacyJsEpisode episode,
     String? voiceover,
     bool Function()? shouldCancel,
   }) async {
     streamCalls++;
     if (streamCalls == 1) {
-      throw const SoraAddonException('The Worker could not read the source.');
+      throw const LegacyJsAddonException(
+        'The Worker could not read the source.',
+      );
     }
-    return SoraResolvedStreams(
+    return LegacyJsResolvedStreams(
       addonId: addon.id,
       episode: episode,
       candidates: streamCalls == 2
           ? const []
           : const [
-              SoraStreamCandidate(
+              LegacyJsStreamCandidate(
                 title: 'Server A',
                 url: 'https://example.org/a',
               ),
-              SoraStreamCandidate(
+              LegacyJsStreamCandidate(
                 title: 'Server B',
                 url: 'https://example.org/b',
               ),
@@ -113,12 +115,12 @@ class _EpisodeRuntime extends SoraJsRuntime {
   }
 
   @override
-  Future<List<SoraEpisode>> extractEpisodes({
-    required SoraInstalledAddon addon,
-    required SoraSearchResult result,
+  Future<List<LegacyJsEpisode>> extractEpisodes({
+    required LegacyJsInstalledAddon addon,
+    required LegacyJsSearchResult result,
   }) async => [
     for (int number = 1; number <= 4; number++)
-      SoraEpisode(
+      LegacyJsEpisode(
         number: number.toDouble(),
         href: '${result.href}/$number',
         title: 'Fool Night · Part $number',
@@ -133,14 +135,14 @@ class _SeasonRuntime extends _EpisodeRuntime {
   int loads = 0;
 
   @override
-  Future<List<SoraEpisode>> extractEpisodes({
-    required SoraInstalledAddon addon,
-    required SoraSearchResult result,
+  Future<List<LegacyJsEpisode>> extractEpisodes({
+    required LegacyJsInstalledAddon addon,
+    required LegacyJsSearchResult result,
   }) async {
-    if (++loads < 3) throw const SoraAddonException('Source unavailable');
+    if (++loads < 3) throw const LegacyJsAddonException('Source unavailable');
     return [
       for (final season in [1, 2])
-        SoraEpisode(
+        LegacyJsEpisode(
           number: 1,
           href: '${result.href}/$season/1',
           title: 'S${season}E1',
@@ -168,7 +170,7 @@ class _LocalLibrary extends LocalLibraryController {
   List<LibraryItem> build() => [];
 }
 
-class _LanguagePriority extends SoraSourceLanguageController {
+class _LanguagePriority extends LegacyJsSourceLanguageController {
   @override
   List<String> build() => ['ru'];
 }
@@ -220,21 +222,21 @@ void main() {
       ProviderScope(
         overrides: [
           mediaDetailsProvider.overrideWith((ref, id) async => series),
-          soraAddonsProvider.overrideWith(_InstalledAddon.new),
-          soraSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
+          legacyJsAddonsProvider.overrideWith(_InstalledAddon.new),
+          legacyJsSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
           localLibraryProvider.overrideWith(_LocalLibrary.new),
           streamSelectionPreferenceStoreProvider.overrideWithValue(
             _Preferences(),
           ),
-          soraJsRuntimeProvider.overrideWith((ref) => runtime),
-          soraSourceSearchProvider.overrideWith((ref, request) async {
+          legacyJsRuntimeProvider.overrideWith((ref) => runtime),
+          legacyJsSourceSearchProvider.overrideWith((ref, request) async {
             searches++;
             if (searches == 1) {
-              return const SoraSourceSearchBundle(
+              return const LegacyJsSourceSearchBundle(
                 variants: [],
                 results: [],
                 errors: [
-                  SoraSourceError(
+                  LegacyJsSourceError(
                     addonId: 'fixture',
                     addonName: 'Demo Source',
                     message: 'HTTP 520',
@@ -242,7 +244,7 @@ void main() {
                 ],
               );
             }
-            return const SoraSourceSearchBundle(
+            return const LegacyJsSourceSearchBundle(
               variants: [],
               results: [_result],
               errors: [],
@@ -316,15 +318,15 @@ void main() {
             animeEpisodeMetadataProvider.overrideWith(
               (ref, request) async => AnimeEpisodeMetadataBundle.empty,
             ),
-            soraAddonsProvider.overrideWith(_InstalledAddon.new),
-            soraSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
+            legacyJsAddonsProvider.overrideWith(_InstalledAddon.new),
+            legacyJsSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
             localLibraryProvider.overrideWith(_LocalLibrary.new),
             streamSelectionPreferenceStoreProvider.overrideWithValue(
               _Preferences(),
             ),
-            soraJsRuntimeProvider.overrideWith((ref) => runtime),
-            soraSourceSearchProvider.overrideWith(
-              (ref, request) async => const SoraSourceSearchBundle(
+            legacyJsRuntimeProvider.overrideWith((ref) => runtime),
+            legacyJsSourceSearchProvider.overrideWith(
+              (ref, request) async => const LegacyJsSourceSearchBundle(
                 variants: [],
                 results: [_result],
                 errors: [],

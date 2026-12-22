@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/addons/application/sora_source_providers.dart';
+import 'package:mirushin/features/addons/application/legacy_js_source_providers.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/watch/application/watch_session.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -97,7 +97,7 @@ void main() {
   });
 
   test('title variants do not append synthetic season suffixes', () async {
-    final List<String> titles = (await buildSoraTitleVariantsForTest(
+    final List<String> titles = (await buildLegacyJsTitleVariantsForTest(
       media: _item(<MediaSeason>[
         _season(1, 'Blue Box'),
         _season(2, 'Blue Box Season 2'),

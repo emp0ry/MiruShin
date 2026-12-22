@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 
 void main() {
-  test('playback route key distinguishes adjacent Sora episodes', () {
+  test('playback route key distinguishes adjacent Legacy JS episodes', () {
     final MediaPlaybackItem episode1 = _item(
       episodeNumber: 1,
       episodeHref: '/watch/episode-1',
@@ -17,7 +18,7 @@ void main() {
   });
 
   test(
-    'playback route key treats the same Sora episode as current route item',
+    'playback route key treats the same Legacy JS episode as current route item',
     () {
       final MediaPlaybackItem current = _item(
         episodeNumber: 12,
@@ -67,8 +68,8 @@ MediaPlaybackItem _item({
     mediaType: MediaType.anime,
     servers: const <MediaServer>[],
     externalIds: <String, String>{
-      'sora_addon_id': 'test-addon',
-      'sora_episode_href': episodeHref,
+      LegacyJsNames.addonId: 'test-addon',
+      LegacyJsNames.episodeHref: episodeHref,
     },
     currentEpisodeId: '1_$episodeNumber',
     seasonNumber: 1,

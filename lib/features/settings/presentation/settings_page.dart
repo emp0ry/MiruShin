@@ -31,8 +31,8 @@ import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../core/widgets/worker_pairing_form.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../addons/application/addon_sources_provider.dart';
-import '../../addons/application/sora_addons_provider.dart';
-import '../../addons/presentation/sora_web_setup.dart';
+import '../../addons/application/legacy_js_addons_provider.dart';
+import '../../addons/presentation/legacy_web_setup.dart';
 import '../../calendar/application/calendar_items_provider.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../downloads/application/download_settings.dart';
@@ -1223,14 +1223,14 @@ class _ApiConnectionsSection extends ConsumerWidget {
         if (kIsWeb) ...<Widget>[
           if (showTmdb) const SizedBox(height: AppSpacing.xxl),
           SettingsRow(
-            title: 'Sora Web',
+            title: 'Legacy Web',
             subtitle: context.t(
-              'Connect a personal Cloudflare Worker for Sora addons.',
+              'Connect a personal Cloudflare Worker for Legacy JS addons.',
             ),
             trailing: OutlinedButton.icon(
               icon: const Icon(Icons.cloud_outlined),
-              onPressed: () => showSoraWebSetup(context),
-              label: const Text('Sora Web'),
+              onPressed: () => showLegacyWebSetup(context),
+              label: const Text('Legacy Web'),
             ),
           ),
           webPushWorkerSetting(),
@@ -3148,7 +3148,7 @@ void _refreshRestoredState(WidgetRef ref) {
   ref.invalidate(downloadSettingsProvider);
   ref.invalidate(addonSourcesProvider);
   ref.invalidate(addonCatalogProvider);
-  ref.invalidate(soraAddonsProvider);
+  ref.invalidate(legacyJsAddonsProvider);
   ref.invalidate(watchPartyConnectionSettingsProvider);
   ref.invalidate(aniListUserSettingsProvider);
   ref.invalidate(trackerAnimeListProvider);

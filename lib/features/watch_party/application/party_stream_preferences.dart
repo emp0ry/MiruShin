@@ -12,7 +12,7 @@ class PartyStreamPreferences {
     final fields = [
       source.mediaType.name,
       id,
-      source.soraAddonFingerprint ?? source.soraAddonId,
+      source.legacyJsAddonFingerprint ?? source.legacyJsAddonId,
     ];
     return 'party.stream.v1.${sha256.convert(utf8.encode(jsonEncode(fields)))}';
   }

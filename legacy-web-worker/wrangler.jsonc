@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mirushin-legacy-web",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-06-24",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": { "ALLOWED_HOSTS": "raw.githubusercontent.com" }
+}

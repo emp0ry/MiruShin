@@ -63,12 +63,12 @@ jobs:
         with:
           bundle: build/windows/x64/runner/Release
 
-      - name: Test Legacy Sora redirected-host replay on Windows
+      - name: Test Legacy JS redirected-host replay on Windows
         shell: pwsh
         run: |
           $runner = Resolve-Path 'build/windows/x64/runner/Release'
           $env:PATH = "$runner;$env:PATH"
-          flutter test --no-pub test/sora_js_runtime_test.dart --plain-name 'Windows replays Cloudflare clearance on the effective redirected host'
+          flutter test --no-pub test/legacy_js_runtime_test.dart --plain-name 'Windows replays Cloudflare clearance on the effective redirected host'
 
       - name: Read version from pubspec.yaml
         id: ver

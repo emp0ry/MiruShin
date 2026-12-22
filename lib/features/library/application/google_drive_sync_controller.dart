@@ -9,10 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/diagnostics/player_diagnostics.dart';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/security/app_secure_storage.dart';
 import '../../addons/application/addon_sources_provider.dart';
-import '../../addons/application/sora_addons_provider.dart';
+import '../../addons/application/legacy_js_addons_provider.dart';
 import '../../addons/data/addon_drive_sync_service.dart';
 import '../../player/application/playback_activity.dart';
 import '../../player/application/player_settings.dart';
@@ -254,7 +255,7 @@ final googleDriveSyncLifecycleProvider = Provider<VoidCallback>((Ref ref) {
     }
     scheduleFullSync();
   });
-  ref.listen<String>(soraAddonsProvider.select(_driveAddonFingerprint), (
+  ref.listen<String>(legacyJsAddonsProvider.select(_driveAddonFingerprint), (
     String? previous,
     String next,
   ) {
@@ -396,7 +397,7 @@ String _drivePreferenceFingerprint(SettingsState settings) =>
       'tvdbEnabled': settings.tvdbEnabled,
       'tvdbApiKey': settings.tvdbApiKey,
       'tvdbSubscriberPin': settings.tvdbSubscriberPin,
-      'soraWebProxyUrl': settings.soraWebProxyUrl,
+      LegacyJsNames.workerUrlField: settings.legacyWebProxyUrl,
       'anilistMobileClientId': settings.anilistMobileClientId,
       'anilistDesktopClientId': settings.anilistDesktopClientId,
       'anilistDesktopPort': settings.anilistDesktopPort,
@@ -407,7 +408,7 @@ String _drivePreferenceFingerprint(SettingsState settings) =>
       'defaultLibraryPage': settings.anilistLibraryDefaultPage.name,
     });
 
-String _driveAddonFingerprint(SoraAddonsState state) {
+String _driveAddonFingerprint(LegacyJsAddonsState state) {
   final List<Map<String, dynamic>> addons =
       state.installed
           .map((addon) {
@@ -1410,15 +1411,15 @@ class GoogleDriveSyncController extends AsyncNotifier<GoogleDriveSyncState> {
       try {
         final AddonDriveSyncResult addonResult = await AddonDriveSyncService(
           preferences: await SharedPreferences.getInstance(),
-          store: ref.read(soraAddonStoreProvider),
+          store: ref.read(legacyJsAddonStoreProvider),
         ).sync(cloud: cloud, deviceId: leaseDeviceId);
         _requirePlaybackIdle(cancelToken);
         if (addonResult.localStateChanged) {
           _applyingRemoteChanges = true;
           try {
-            ref.invalidate(soraJsRuntimeProvider);
+            ref.invalidate(legacyJsRuntimeProvider);
             ref.invalidate(addonCatalogProvider);
-            await ref.read(soraAddonsProvider.notifier).load();
+            await ref.read(legacyJsAddonsProvider.notifier).load();
             await ref.read(addonSourcesProvider.notifier).load();
           } finally {
             _applyingRemoteChanges = false;

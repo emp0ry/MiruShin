@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/downloads/application/download_episode_availability.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 
@@ -11,13 +11,13 @@ void main() {
       nextEpisode: 5,
       airingAt: now.add(const Duration(days: 1)),
     );
-    final List<SoraEpisode> available = airedDownloadEpisodes(
+    final List<LegacyJsEpisode> available = airedDownloadEpisodes(
       _episodes(12),
       item,
       now: now,
     );
 
-    expect(available.map((SoraEpisode episode) => episode.number), <double>[
+    expect(available.map((LegacyJsEpisode episode) => episode.number), <double>[
       1,
       2,
       3,
@@ -134,7 +134,7 @@ void main() {
   });
 
   test('leaves non-AniList episode lists unchanged', () {
-    final List<SoraEpisode> episodes = _episodes(12);
+    final List<LegacyJsEpisode> episodes = _episodes(12);
     final MediaItem item = _item(nextEpisode: null, airingAt: null);
 
     expect(airedDownloadEpisodes(episodes, item, now: now), same(episodes));
@@ -209,10 +209,10 @@ MediaItem _tmdbItem({required String statusLabel, required int episodeCount}) {
   );
 }
 
-List<SoraEpisode> _episodes(int count) {
-  return List<SoraEpisode>.generate(
+List<LegacyJsEpisode> _episodes(int count) {
+  return List<LegacyJsEpisode>.generate(
     count,
-    (int index) => SoraEpisode(
+    (int index) => LegacyJsEpisode(
       number: (index + 1).toDouble(),
       href: '/${index + 1}',
       title: '',

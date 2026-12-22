@@ -1,9 +1,0 @@
-{
-  "sourceName": "Sora Web Demo",
-  "author": {"name": "MiruShin"},
-  "type": "anime",
-  "version": "1.0",
-  "baseUrl": "https://raw.githubusercontent.com/emp0ry/MiruShin/main/sora-web-worker/example/",
-  "scriptUrl": "./demo.js",
-  "asyncJS": true
-}

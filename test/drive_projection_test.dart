@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/addons/domain/addon_sync_models.dart';
 import 'package:mirushin/features/library/data/drive_projection.dart';
 import 'package:mirushin/features/settings/domain/account_sync_models.dart';
@@ -38,7 +39,7 @@ void main() {
           'settings.themeMode': {'value': 'oled'},
           'player.v2.playbackSpeed': {'value': 1.5},
           'secure.tmdb.readAccessToken': {'value': 'private-b'},
-          'settings.soraWebProxyUrl': {
+          LegacyJsNames.workerUrlKey: {
             'value': 'https://example.test/private-c',
           },
           'mirushin.workspace.v1.local.library.local.providers': {

@@ -150,7 +150,7 @@ class DownloadedEpisode {
   final String episodeImageFileName;
   final DownloadStreamPreference streamPreference;
 
-  /// Serialized `SoraEpisode` (raw fields) so the stream can be re-resolved
+  /// Serialized `LegacyJsEpisode` (raw fields) so the stream can be re-resolved
   /// faithfully on resume because module URLs expire and are never persisted.
   final Map<String, dynamic> episodeData;
   final List<DownloadedSubtitle> subtitles;

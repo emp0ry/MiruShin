@@ -6,7 +6,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
-import '../../addons/domain/sora_models.dart';
+import '../../addons/domain/legacy_js_models.dart';
 import '../../addons/presentation/source_selection_widgets.dart';
 import '../../downloads/domain/download_models.dart';
 import '../../metadata/domain/anime_episode_metadata.dart';
@@ -36,7 +36,7 @@ class WatchEpisodeTile extends StatelessWidget {
   final bool downloadMode;
   final bool selectedForDownload;
   final DownloadStatus? downloadStatus;
-  final SoraEpisode episode;
+  final LegacyJsEpisode episode;
   final String displayTitle;
   final List<String> imageUrls;
   final bool isSelected;
@@ -190,7 +190,7 @@ String watchEpisodeMetadataLanguage(SettingsState settings) {
 }
 
 String watchEpisodeCardTitle(
-  SoraEpisode episode,
+  LegacyJsEpisode episode,
   AnimeEpisodeMetadata? metadata,
   TmdbEpisodeMetadata? tmdbMetadata,
 ) {
@@ -224,7 +224,7 @@ String _cleanEpisodePrefix(String title) {
 }
 
 List<String> watchEpisodeImageUrls({
-  required SoraEpisode episode,
+  required LegacyJsEpisode episode,
   required AnimeEpisodeMetadata? metadata,
   required TmdbEpisodeMetadata? tmdbMetadata,
   required MediaItem item,

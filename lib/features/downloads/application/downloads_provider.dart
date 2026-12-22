@@ -7,17 +7,18 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/content/distribution_profile.dart';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_chapter.dart';
 import '../../addons/application/addon_playback.dart';
+import '../../addons/application/legacy_js_addons_provider.dart';
+import '../../addons/application/legacy_js_source_providers.dart';
 import '../../addons/application/library_addon_identity.dart';
-import '../../addons/application/sora_addons_provider.dart';
-import '../../addons/application/sora_source_providers.dart';
 import '../../addons/application/universal_addons.dart';
 import '../../addons/data/addon_transport.dart';
-import '../../addons/domain/sora_models.dart';
-import '../../addons/domain/sora_parsers.dart';
+import '../../addons/domain/legacy_js_models.dart';
+import '../../addons/domain/legacy_js_parsers.dart';
 import '../../addons/protocol/addon_download_target.dart';
 import '../../addons/protocol/addon_media.dart';
 import '../../addons/protocol/addon_protocol.dart';
@@ -398,8 +399,8 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
 
   Future<bool> enqueue({
     required MediaItem item,
-    required SoraSearchResult source,
-    required SoraEpisode episode,
+    required LegacyJsSearchResult source,
+    required LegacyJsEpisode episode,
     required int seasonNumber,
     int? availableEpisodeLimit,
     DownloadStreamPreference streamPreference = DownloadStreamPreference.empty,
@@ -424,8 +425,8 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       return false;
     }
 
-    final SoraInstalledAddon? addon = ref
-        .read(soraAddonsProvider)
+    final LegacyJsInstalledAddon? addon = ref
+        .read(legacyJsAddonsProvider)
         .byId(source.addonId);
     final String addonName = addon?.manifest.sourceName.isNotEmpty == true
         ? addon!.manifest.sourceName
@@ -509,7 +510,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   bool _hasDownloadTarget({
     required String mediaId,
     required String addonId,
-    required SoraEpisode episode,
+    required LegacyJsEpisode episode,
     required int seasonNumber,
     required DownloadStreamPreference streamPreference,
   }) {
@@ -612,17 +613,17 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         }
         return;
       }
-      final SoraInstalledAddon? addon = ref
-          .read(soraAddonsProvider)
+      final LegacyJsInstalledAddon? addon = ref
+          .read(legacyJsAddonsProvider)
           .byId(item.addonId);
       if (addon == null) {
         throw Exception('Module “${item.addonName}” is not installed.');
       }
 
-      SoraEpisode episode = _episodeFromMap(item.episodeData, item);
-      SoraSearchResult? source = _sourceFromEpisodeMap(item.episodeData);
-      SoraResolvedStreams streams = await ref
-          .read(soraJsRuntimeProvider)
+      LegacyJsEpisode episode = _episodeFromMap(item.episodeData, item);
+      LegacyJsSearchResult? source = _sourceFromEpisodeMap(item.episodeData);
+      LegacyJsResolvedStreams streams = await ref
+          .read(legacyJsRuntimeProvider)
           .extractStreams(
             addon: addon,
             episode: episode,
@@ -630,7 +631,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
           );
       if (token.isCancelled) throw const DownloadCancelledException();
 
-      NormalizedStreamBundle bundle = parseSoraStreamBundle(
+      NormalizedStreamBundle bundle = parseLegacyJsStreamBundle(
         streams,
         streamType: addon.manifest.streamType,
       );
@@ -775,28 +776,29 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
             candidates.isEmpty || candidateErrors.any(_isStaleStreamFailure);
         if (!descriptorMayBeStale) break;
 
-        final ({SoraEpisode episode, SoraSearchResult source})? refreshed =
-            await _refreshDownloadEpisode(
-              item: item,
-              addon: addon,
-              savedSource: source,
-              cancelToken: token,
-            );
+        final ({LegacyJsEpisode episode, LegacyJsSearchResult source})?
+        refreshed = await _refreshDownloadEpisode(
+          item: item,
+          addon: addon,
+          savedSource: source,
+          cancelToken: token,
+        );
         if (refreshed == null) break;
         if (token.isCancelled) throw const DownloadCancelledException();
 
         streams = await ref
-            .read(soraJsRuntimeProvider)
+            .read(legacyJsRuntimeProvider)
             .extractStreams(
               addon: addon,
               episode: refreshed.episode,
               voiceover: _downloadVoiceover(item.streamPreference),
             );
         if (token.isCancelled) throw const DownloadCancelledException();
-        final NormalizedStreamBundle refreshedBundle = parseSoraStreamBundle(
-          streams,
-          streamType: addon.manifest.streamType,
-        );
+        final NormalizedStreamBundle refreshedBundle =
+            parseLegacyJsStreamBundle(
+              streams,
+              streamType: addon.manifest.streamType,
+            );
         final List<DownloadStreamCandidate> parsedRefreshedCandidates =
             buildDownloadStreamCandidates(
               refreshedBundle,
@@ -1239,21 +1241,21 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     return voiceover.isEmpty ? null : voiceover;
   }
 
-  Future<({SoraEpisode episode, SoraSearchResult source})?>
+  Future<({LegacyJsEpisode episode, LegacyJsSearchResult source})?>
   _refreshDownloadEpisode({
     required DownloadedEpisode item,
-    required SoraInstalledAddon addon,
-    required SoraSearchResult? savedSource,
+    required LegacyJsInstalledAddon addon,
+    required LegacyJsSearchResult? savedSource,
     required CancelToken cancelToken,
   }) async {
-    final runtime = ref.read(soraJsRuntimeProvider);
+    final runtime = ref.read(legacyJsRuntimeProvider);
 
-    Future<SoraEpisode?> episodeFor(SoraSearchResult result) async {
+    Future<LegacyJsEpisode?> episodeFor(LegacyJsSearchResult result) async {
       if (cancelToken.isCancelled) {
         throw const DownloadCancelledException();
       }
       try {
-        final List<SoraEpisode> episodes = await runtime.extractEpisodes(
+        final List<LegacyJsEpisode> episodes = await runtime.extractEpisodes(
           addon: addon,
           result: result,
         );
@@ -1273,7 +1275,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     // episode descriptor. Re-extracting its episode list is the cheapest and
     // most accurate way to replace embedded, short-lived media data.
     if (savedSource != null) {
-      final SoraEpisode? refreshed = await episodeFor(savedSource);
+      final LegacyJsEpisode? refreshed = await episodeFor(savedSource);
       if (refreshed != null) {
         return (episode: refreshed, source: savedSource);
       }
@@ -1295,44 +1297,47 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     for (final String alias in item.media.aliases) {
       addTitle(alias);
     }
-    addTitle(item.media.externalIds['sora_season_name'] ?? '');
-    addTitle(item.media.externalIds['sora_season_original_name'] ?? '');
+    addTitle(item.media.externalIds[LegacyJsNames.seasonName] ?? '');
+    addTitle(item.media.externalIds[LegacyJsNames.seasonOriginalName] ?? '');
     for (final String alias
-        in (item.media.externalIds['sora_season_aliases'] ?? '').split('\n')) {
+        in (item.media.externalIds[LegacyJsNames.seasonAliases] ?? '').split(
+          '\n',
+        )) {
       addTitle(alias);
     }
     if (titles.isEmpty) return null;
 
     final List<String> configuredLanguages = ref.read(
-      soraSourceLanguagesProvider,
+      legacyJsSourceLanguagesProvider,
     );
     final List<String> languages = configuredLanguages.isEmpty
-        ? SoraSearchLanguage.defaultPriority
+        ? LegacyJsSearchLanguage.defaultPriority
         : configuredLanguages;
-    final List<SoraTitleVariant> variants = <SoraTitleVariant>[
+    final List<LegacyJsTitleVariant> variants = <LegacyJsTitleVariant>[
       for (final String language in languages)
         for (final String title in titles)
-          SoraTitleVariant(
+          LegacyJsTitleVariant(
             languageCode: language,
             title: title,
             source: 'download-refresh',
           ),
     ];
-    final Map<String, SoraSearchResult> results = <String, SoraSearchResult>{};
+    final Map<String, LegacyJsSearchResult> results =
+        <String, LegacyJsSearchResult>{};
     for (final String query in titles.take(6)) {
       if (cancelToken.isCancelled) {
         throw const DownloadCancelledException();
       }
       try {
-        final List<SoraSearchResult> found = await runtime.searchResults(
+        final List<LegacyJsSearchResult> found = await runtime.searchResults(
           addon: addon,
           keyword: query,
           languageCode: languages.first,
           titleVariants: variants,
           shouldCancel: () => cancelToken.isCancelled,
         );
-        for (final SoraSearchResult result in found) {
-          final SoraSearchResult? previous = results[result.href];
+        for (final LegacyJsSearchResult result in found) {
+          final LegacyJsSearchResult? previous = results[result.href];
           if (previous == null || result.score > previous.score) {
             results[result.href] = result;
           }
@@ -1347,12 +1352,13 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       }
     }
 
-    final List<SoraSearchResult> ordered = results.values.toList()
+    final List<LegacyJsSearchResult> ordered = results.values.toList()
       ..sort(
-        (SoraSearchResult a, SoraSearchResult b) => b.score.compareTo(a.score),
+        (LegacyJsSearchResult a, LegacyJsSearchResult b) =>
+            b.score.compareTo(a.score),
       );
-    for (final SoraSearchResult result in ordered.take(6)) {
-      final SoraEpisode? refreshed = await episodeFor(result);
+    for (final LegacyJsSearchResult result in ordered.take(6)) {
+      final LegacyJsEpisode? refreshed = await episodeFor(result);
       if (refreshed != null) {
         return (episode: refreshed, source: result);
       }
@@ -1360,19 +1366,19 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     return null;
   }
 
-  SoraEpisode? _matchingDownloadEpisode(
-    List<SoraEpisode> episodes,
+  LegacyJsEpisode? _matchingDownloadEpisode(
+    List<LegacyJsEpisode> episodes,
     DownloadedEpisode item,
   ) {
-    final List<SoraEpisode> numbered = episodes
+    final List<LegacyJsEpisode> numbered = episodes
         .where(
-          (SoraEpisode episode) =>
+          (LegacyJsEpisode episode) =>
               (episode.number - item.episodeNumber).abs() < 0.001,
         )
         .toList(growable: false);
     if (numbered.isEmpty) return null;
     if (item.seasonNumber > 0) {
-      for (final SoraEpisode episode in numbered) {
+      for (final LegacyJsEpisode episode in numbered) {
         if (episode.season == item.seasonNumber) return episode;
       }
     }
@@ -1579,8 +1585,8 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   }
 
   Map<String, dynamic> _episodeToMap(
-    SoraEpisode e, {
-    SoraSearchResult? source,
+    LegacyJsEpisode e, {
+    LegacyJsSearchResult? source,
   }) => <String, dynamic>{
     'number': e.number,
     'href': e.href,
@@ -1599,7 +1605,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     if (source != null) '_downloadSource': _searchResultToMap(source),
   };
 
-  Map<String, dynamic> _searchResultToMap(SoraSearchResult result) =>
+  Map<String, dynamic> _searchResultToMap(LegacyJsSearchResult result) =>
       <String, dynamic>{
         'addonId': result.addonId,
         'addonName': result.addonName,
@@ -1612,13 +1618,15 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         'raw': result.raw,
       };
 
-  SoraSearchResult? _sourceFromEpisodeMap(Map<String, dynamic> episodeData) {
+  LegacyJsSearchResult? _sourceFromEpisodeMap(
+    Map<String, dynamic> episodeData,
+  ) {
     final Object? rawSource = episodeData['_downloadSource'];
     if (rawSource is! Map) return null;
     final Map<String, dynamic> source = rawSource.cast<String, dynamic>();
     final String href = source['href'] as String? ?? '';
     if (href.trim().isEmpty) return null;
-    return SoraSearchResult(
+    return LegacyJsSearchResult(
       addonId: source['addonId'] as String? ?? '',
       addonName: source['addonName'] as String? ?? '',
       title: source['title'] as String? ?? '',
@@ -1633,9 +1641,12 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     );
   }
 
-  SoraEpisode _episodeFromMap(Map<String, dynamic> m, DownloadedEpisode fb) {
+  LegacyJsEpisode _episodeFromMap(
+    Map<String, dynamic> m,
+    DownloadedEpisode fb,
+  ) {
     if (m.isEmpty) {
-      return SoraEpisode(
+      return LegacyJsEpisode(
         number: fb.episodeNumber,
         href: fb.episodeHref,
         title: fb.episodeTitle,
@@ -1644,7 +1655,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         duration: '',
       );
     }
-    return SoraEpisode(
+    return LegacyJsEpisode(
       number: (m['number'] as num?)?.toDouble() ?? fb.episodeNumber,
       href: m['href'] as String? ?? fb.episodeHref,
       title: m['title'] as String? ?? fb.episodeTitle,

@@ -8,9 +8,9 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 LEGACY_DATA = "lib/features/addons/data"
 RUNTIME_FILES = {
-    f"{LEGACY_DATA}/sora_title_page.dart",
-    f"{LEGACY_DATA}/sora_js_runtime_io.dart",
-    f"{LEGACY_DATA}/sora_js_runtime_web.dart",
+    f"{LEGACY_DATA}/legacy_js_title_page.dart",
+    f"{LEGACY_DATA}/legacy_js_runtime_io.dart",
+    f"{LEGACY_DATA}/legacy_js_runtime_web.dart",
 }
 PROFILES_WITHOUT_LEGACY = (
     "apple-app-store", "google-play", "microsoft-store", "official-web",
@@ -30,7 +30,7 @@ def stage(destination: Path, profile: str) -> None:
     for path in sorted(set(paths) - {""}):
         source = ROOT / path
         if ((path in RUNTIME_FILES and not (profile == "official-web" and path.endswith("_web.dart")))
-                or (profile != "official-web" and path.startswith("web/sora"))
+                or (profile != "official-web" and path.startswith("web/legacy-web"))
                 or path.startswith("android/vendor/android-js-runtimes/")
                 or (profile != "microsoft-store" and path.startswith("tool/addon-torrent-companion/"))
                 or not source.is_file()):
@@ -39,9 +39,9 @@ def stage(destination: Path, profile: str) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
 
-    (destination / LEGACY_DATA / "sora_js_runtime.dart").write_text(
-        "export 'sora_js_runtime_web.dart';\n" if profile == "official-web"
-        else "export 'sora_js_runtime_disabled.dart';\n",
+    (destination / LEGACY_DATA / "legacy_js_runtime.dart").write_text(
+        "export 'legacy_js_runtime_web.dart';\n" if profile == "official-web"
+        else "export 'legacy_js_runtime_disabled.dart';\n",
         encoding="utf-8",
     )
     manifest = destination / "pubspec.yaml"

@@ -2,16 +2,17 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import '../../addons/domain/sora_models.dart';
+import '../../../core/platform/legacy_js_names.dart';
+import '../../addons/domain/legacy_js_models.dart';
 
-String? soraEpisodeProgressMediaId({
+String? legacyJsEpisodeProgressMediaId({
   required String addonId,
   required String episodeHref,
 }) {
   final String cleanAddonId = addonId.trim();
   final String cleanHref = episodeHref.trim();
   if (cleanAddonId.isEmpty || cleanHref.isEmpty) return null;
-  return 'sora:${Uri.encodeComponent(cleanAddonId)}:'
+  return '${LegacyJsNames.mediaPrefix}${Uri.encodeComponent(cleanAddonId)}:'
       '${sha256.convert(utf8.encode(cleanHref))}';
 }
 
@@ -19,18 +20,22 @@ String? soraEpisodeProgressMediaId({
 /// addon payload or URL in every SharedPreferences key. Some source payloads
 /// are tens of kilobytes long, so fewer than a thousand checkpoints could make
 /// NSUserDefaults exceed its platform limit and stall the app.
-String compactSoraEpisodeProgressMediaId(String mediaId) {
+String compactLegacyJsEpisodeProgressMediaId(String mediaId) {
   final String value = mediaId.trim();
-  if (!value.startsWith('sora:')) return value;
-  final int separator = value.indexOf(':', 'sora:'.length);
-  if (separator <= 'sora:'.length || separator >= value.length - 1) {
+  if (!value.startsWith(LegacyJsNames.mediaPrefix)) return value;
+  final int separator = value.indexOf(':', LegacyJsNames.mediaPrefix.length);
+  if (separator <= LegacyJsNames.mediaPrefix.length ||
+      separator >= value.length - 1) {
     return value;
   }
-  final String encodedAddon = value.substring('sora:'.length, separator);
+  final String encodedAddon = value.substring(
+    LegacyJsNames.mediaPrefix.length,
+    separator,
+  );
   final String hrefOrHash = value.substring(separator + 1);
   if (RegExp(r'^[0-9a-f]{64}$').hasMatch(hrefOrHash)) return value;
   try {
-    return soraEpisodeProgressMediaId(
+    return legacyJsEpisodeProgressMediaId(
           addonId: Uri.decodeComponent(encodedAddon),
           episodeHref: Uri.decodeComponent(hrefOrHash),
         ) ??
@@ -189,7 +194,7 @@ class NormalizedStreamBundle {
   });
 
   final String addonId;
-  final SoraEpisode episode;
+  final LegacyJsEpisode episode;
   final NormalizedServer selectedServer;
   final List<NormalizedServer> availableServers;
   final NormalizedVoiceOver? selectedVoiceOver;

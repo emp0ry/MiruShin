@@ -7,7 +7,7 @@
 - [MiruShin overview and installation](../README.md)
 - [User guide](guide.md)
 - [Build from source](development.md)
-- [Sora Web and your own Cloudflare Worker](../sora-web-worker/README.md)
+- [Legacy Web and your own Cloudflare Worker](../legacy-web-worker/README.md)
 - [Web Push and your personal Cloudflare Worker](../airing-push/README.md)
 - [MiruShin Watch with Friends relay](../watch-party-relay/README.md)
 - [macOS player fullscreen](macos-fullscreen.md)
@@ -28,8 +28,8 @@
 - [Universal Addon Engine](addon-engine/README.md)
 - [Local examples](addon-engine/examples/README.md)
 - [MiruShin Extended Protocol v1](addon-engine/protocol-v1.md)
-- [Sora to Stremio + MiruShin Extended Migration Guide](addon-engine/sora-migration.md)
-- [Reusable AI prompt for an authorized Sora addon migration](addon-engine/sora-migration-prompt.md)
+- [Legacy JS to Stremio + MiruShin Extended Migration Guide](addon-engine/legacy-js-migration.md)
+- [Reusable AI prompt for an authorized Legacy JS addon migration](addon-engine/legacy-js-migration-prompt.md)
 
 ## Services and integration
 

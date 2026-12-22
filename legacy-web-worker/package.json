@@ -1,0 +1,18 @@
+{
+  "name": "mirushin-legacy-web-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test"
+  },
+  "cloudflare": {
+    "bindings": {
+      "PAIRING_KEY": { "description": "Paste the 64-character pairing key from MiruShin Web → Addons → Legacy Web. Never use your Cloudflare API token." },
+      "ALLOWED_HOSTS": { "description": "Comma-separated exact public hostnames of your manifest, script and permitted APIs. No URLs or wildcards. Example: raw.githubusercontent.com,api.example.org" }
+    }
+  },
+  "devDependencies": { "wrangler": "4.173.1" }
+}

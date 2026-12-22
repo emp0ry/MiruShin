@@ -18,6 +18,7 @@ import '../../../app/router.dart' show PlayerRouteArgs;
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
@@ -29,18 +30,18 @@ import '../../../shared/models/media_item.dart';
 import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_display_priority.dart';
 import '../../addons/application/legacy_addon_access.dart';
+import '../../addons/application/legacy_js_addons_provider.dart';
+import '../../addons/application/legacy_js_source_providers.dart';
 import '../../addons/application/library_addon_identity.dart';
-import '../../addons/application/sora_addons_provider.dart';
-import '../../addons/application/sora_source_providers.dart';
-import '../../addons/data/sora_bridge.dart' show soraRequest;
-import '../../addons/domain/sora_models.dart';
-import '../../addons/domain/sora_parsers.dart';
+import '../../addons/data/legacy_js_bridge.dart' show legacyJsRequest;
+import '../../addons/domain/legacy_js_models.dart';
+import '../../addons/domain/legacy_js_parsers.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../addons/presentation/addon_help.dart';
+import '../../addons/presentation/legacy_js_message.dart';
+import '../../addons/presentation/legacy_js_source_widgets.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../addons/presentation/network_source_row.dart';
-import '../../addons/presentation/sora_message.dart';
-import '../../addons/presentation/sora_source_widgets.dart';
 import '../../addons/presentation/source_artwork_stub.dart'
     if (dart.library.js_interop) '../../addons/presentation/source_artwork_web.dart'
     show sourceArtworkLayer;
@@ -146,8 +147,8 @@ class _OnlineAdvanceSnapshot {
     required this.startInFullscreen,
   });
 
-  final SoraSearchResult source;
-  final SoraEpisode current;
+  final LegacyJsSearchResult source;
+  final LegacyJsEpisode current;
   final int currentSeason;
   final MediaItem item;
   final String currentKey;
@@ -163,8 +164,8 @@ class _PreparedOnlineAdvance {
     required this.bundle,
   });
 
-  final List<SoraEpisode> episodes;
-  final SoraEpisode nextEpisode;
+  final List<LegacyJsEpisode> episodes;
+  final LegacyJsEpisode nextEpisode;
   final NormalizedStreamBundle bundle;
 }
 
@@ -194,7 +195,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   final EpisodeAdvanceCoordinator _advanceCoordinator =
       EpisodeAdvanceCoordinator();
   _OnlineAdvanceSnapshot? _pendingAdvance;
-  SoraEpisode? _pendingAdvanceTarget;
+  LegacyJsEpisode? _pendingAdvanceTarget;
   final OnlineNextResolutionUiState _onlineNextResolutionUi =
       OnlineNextResolutionUiState();
   final OnlineNextPreparationCache<_PreparedOnlineAdvance>
@@ -216,14 +217,14 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   final GlobalKey _streamKey = GlobalKey();
   final GlobalKey _streamErrorKey = GlobalKey();
   int _visibleTab = 0; // 0 = Find Sources, 1 = Choose Episode
-  SoraEpisode? _continueEpisode;
+  LegacyJsEpisode? _continueEpisode;
   ({int episode, VoidCallback play})? _networkContinue;
   AnimeEpisodeMetadata? _continueEpisodeMeta;
   TmdbEpisodeMetadata? _continueTmdbEpisodeMeta;
   int _continueDisplayNum = 0;
   bool _episodeDownloadMode = false;
-  Future<List<SoraEpisode>>? _sourceEpisodesFuture;
-  List<SoraEpisode>? _sourceEpisodes;
+  Future<List<LegacyJsEpisode>>? _sourceEpisodesFuture;
+  List<LegacyJsEpisode>? _sourceEpisodes;
 
   @override
   void didUpdateWidget(covariant WatchPage oldWidget) {
@@ -368,7 +369,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   LibraryVideoSource? _networkSource;
 
   void _pickNetworkSource(LibraryVideoSource source) {
-    cancelAllSoraSearches(ref.read(soraJsRuntimeProvider));
+    cancelAllLegacyJsSearches(ref.read(legacyJsRuntimeProvider));
     setState(() {
       _networkSource = source;
       _networkContinue = null;
@@ -378,16 +379,16 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _scrollToKey(_episodeKey);
   }
 
-  void _pickSource(SoraSearchResult result) {
+  void _pickSource(LegacyJsSearchResult result) {
     // Synchronously bump the epoch so every in-flight search loop sees a stale
     // epoch on its next await and exits without restarting providers.
-    cancelAllSoraSearches(ref.read(soraJsRuntimeProvider));
+    cancelAllLegacyJsSearches(ref.read(legacyJsRuntimeProvider));
     final bool sourceSeasonFlow = _usesSourceSeasonFlow(_lastItem);
-    final SoraSourceRequest request = SoraSourceRequest(
+    final LegacyJsSourceRequest request = LegacyJsSourceRequest(
       addonId: result.addonId,
       result: result,
     );
-    final Future<List<SoraEpisode>> episodesFuture = _loadSourceEpisodes(
+    final Future<List<LegacyJsEpisode>> episodesFuture = _loadSourceEpisodes(
       request,
     );
     setState(() {
@@ -422,7 +423,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   }
 
   void _onContinueResolved(
-    SoraEpisode? ep,
+    LegacyJsEpisode? ep,
     AnimeEpisodeMetadata? meta,
     TmdbEpisodeMetadata? tmdbMeta,
     int effectiveContinued,
@@ -443,31 +444,30 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     });
   }
 
-  Future<List<SoraEpisode>> _loadSourceEpisodes(
-    SoraSourceRequest request,
+  Future<List<LegacyJsEpisode>> _loadSourceEpisodes(
+    LegacyJsSourceRequest request,
   ) async {
-    final SoraInstalledAddon? addon = ref
-        .read(soraAddonsProvider)
+    final LegacyJsInstalledAddon? addon = ref
+        .read(legacyJsAddonsProvider)
         .byId(request.addonId);
     if (addon == null) {
-      throw const SoraAddonException('Addon is no longer installed.');
+      throw const LegacyJsAddonException('Addon is no longer installed.');
     }
     return ref
-        .read(soraJsRuntimeProvider)
+        .read(legacyJsRuntimeProvider)
         .extractEpisodes(addon: addon, result: request.result);
   }
 
   void _watchSourceEpisodeLoad(
-    Future<List<SoraEpisode>> future,
+    Future<List<LegacyJsEpisode>> future,
     bool sourceSeasonFlow,
   ) {
     unawaited(
       future
-          .then((List<SoraEpisode> episodes) {
+          .then((List<LegacyJsEpisode> episodes) {
             if (!mounted || !identical(_sourceEpisodesFuture, future)) return;
-            final List<SoraSeasonGroup> groups = groupSoraEpisodesIntoSeasons(
-              episodes,
-            );
+            final List<LegacyJsSeasonGroup> groups =
+                groupLegacyJsEpisodesIntoSeasons(episodes);
             setState(() {
               _sourceEpisodes = episodes;
               if (sourceSeasonFlow &&
@@ -491,7 +491,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           .catchError((Object _) {
             if (!mounted || !identical(_sourceEpisodesFuture, future)) return;
             setState(() {
-              _sourceEpisodes = const <SoraEpisode>[];
+              _sourceEpisodes = const <LegacyJsEpisode>[];
             });
           }),
     );
@@ -534,7 +534,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   }
 
   void _pickEpisode(
-    SoraEpisode episode, {
+    LegacyJsEpisode episode, {
     bool isAutoNext = false,
     int? transitionId,
     int resolutionAttempt = 1,
@@ -659,19 +659,19 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       _retryOnlineStreamResolution(claim!, error);
       return;
     }
-    final SoraEpisode? failedEpisode = _session?.episode;
-    final SoraSearchResult? failedSource = _session?.source;
+    final LegacyJsEpisode? failedEpisode = _session?.episode;
+    final LegacyJsSearchResult? failedSource = _session?.source;
     _retryPendingAdvance = failedEpisode == null || failedSource == null
         ? null
         : () {
-            invalidateSoraStreamCaches(
+            invalidateLegacyJsStreamCaches(
               ref.invalidate,
-              SoraStreamRequest(
+              LegacyJsStreamRequest(
                 addonId: failedSource.addonId,
                 episode: failedEpisode,
               ),
             );
-            if (error is SoraUnverifiedVideoLink) {
+            if (error is LegacyJsUnverifiedVideoLink) {
               unawaited(_retryWithFreshPlaylist(failedSource, failedEpisode));
               return;
             }
@@ -683,13 +683,13 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         // watch page instead of being dropped to the episode picker.
         step: wasAutoNext ? WatchStep.streamReady : WatchStep.pickEpisode,
         isResolving: false,
-        error: error is SoraAddonException
+        error: error is LegacyJsAddonException
             ? error.message
             : 'Stream resolution failed',
       );
     });
-    final host = error is SoraAddonException ? error.directHost : null;
-    if (soraWebAvailable &&
+    final host = error is LegacyJsAddonException ? error.directHost : null;
+    if (legacyWebAvailable &&
         host != null &&
         failedSource != null &&
         failedEpisode != null &&
@@ -703,15 +703,15 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   }
 
   Future<void> _retryWithFreshPlaylist(
-    SoraSearchResult source,
-    SoraEpisode previous,
+    LegacyJsSearchResult source,
+    LegacyJsEpisode previous,
   ) async {
     // Re-run the local addon. Retrying an opaque episode alone cannot
     // restore the browser's expired proof of the original media URL.
     _retryPendingAdvance = null;
     _pickSource(source);
     final future = _sourceEpisodesFuture!;
-    final List<SoraEpisode> episodes;
+    final List<LegacyJsEpisode> episodes;
     try {
       episodes = await future;
     } on Object {
@@ -726,21 +726,21 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         _visibleTab != 1) {
       return;
     }
-    final fresh = refreshedSoraEpisode(previous, episodes);
+    final fresh = refreshedLegacyJsEpisode(previous, episodes);
     if (fresh == null) return;
-    invalidateSoraStreamCaches(
+    invalidateLegacyJsStreamCaches(
       ref.invalidate,
-      SoraStreamRequest(addonId: source.addonId, episode: fresh),
+      LegacyJsStreamRequest(addonId: source.addonId, episode: fresh),
     );
     _pickEpisode(fresh);
   }
 
   Future<void> _offerDirectPlayback(
-    SoraSearchResult source,
+    LegacyJsSearchResult source,
     String host,
   ) async {
     final retry = _retryPendingAdvance;
-    final addon = ref.read(soraAddonsProvider).byId(source.addonId);
+    final addon = ref.read(legacyJsAddonsProvider).byId(source.addonId);
     if (retry == null || addon == null || !addon.enabled) return;
     final permission = await showDirectPlaybackDialog(
       context,
@@ -753,7 +753,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         _visibleTab == 1 &&
         _networkSource == null &&
         _session?.source == source &&
-        ref.read(soraAddonsProvider).byId(source.addonId) == addon &&
+        ref.read(legacyJsAddonsProvider).byId(source.addonId) == addon &&
         ref.read(legacyAddonAccessProvider).value?.allows(source.addonId) ==
             true &&
         _lastItem != null &&
@@ -761,7 +761,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     if (!current()) return;
     if (permission != null) {
       try {
-        final ok = await soraRequest('allowDirect', {
+        final ok = await legacyJsRequest('allowDirect', {
           'id': source.addonId,
           'host': host,
           'remember': permission == DirectPlaybackPermission.always,
@@ -770,10 +770,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           retry();
           return;
         }
-      } on SoraAddonException catch (error) {
+      } on LegacyJsAddonException catch (error) {
         if (mounted && current()) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(soraMessage(context, error.message))),
+            SnackBar(content: Text(legacyJsMessage(context, error.message))),
           );
         }
       }
@@ -787,8 +787,8 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   ) {
     final int transitionId = claim.transitionId!;
     final EpisodeAdvanceOperation? active = _advanceCoordinator.active;
-    final SoraEpisode? target = _session?.episode;
-    final SoraSearchResult? source = _session?.source;
+    final LegacyJsEpisode? target = _session?.episode;
+    final LegacyJsSearchResult? source = _session?.source;
     if (active == null || !_isCurrentAdvance(transitionId) || target == null) {
       debugPrint(
         'OnlineNext: transition=$transitionId state=cancelled '
@@ -813,9 +813,9 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         if (!mounted || !_isCurrentAdvance(transitionId)) {
           return;
         }
-        invalidateSoraStreamCaches(
+        invalidateLegacyJsStreamCaches(
           ref.invalidate,
-          SoraStreamRequest(addonId: source.addonId, episode: target),
+          LegacyJsStreamRequest(addonId: source.addonId, episode: target),
         );
         _pickEpisode(
           target,
@@ -829,7 +829,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
   void _failOnlineAdvance(int transitionId, String reason) {
     final _OnlineAdvanceSnapshot? snapshot = _pendingAdvance;
-    final SoraEpisode? target = _pendingAdvanceTarget;
+    final LegacyJsEpisode? target = _pendingAdvanceTarget;
     if (!_advanceCoordinator.fail(transitionId)) return;
     _onlineNextResolutionUi.fail();
     final bool retryAllowed = snapshot != null;
@@ -1213,17 +1213,17 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _OnlineAdvanceSnapshot snapshot,
   ) async {
     try {
-      List<SoraEpisode>? episodes;
+      List<LegacyJsEpisode>? episodes;
       for (int attempt = 1; attempt <= 3 && episodes == null; attempt++) {
         try {
-          final SoraInstalledAddon? addon = ref
-              .read(soraAddonsProvider)
+          final LegacyJsInstalledAddon? addon = ref
+              .read(legacyJsAddonsProvider)
               .byId(snapshot.source.addonId);
           if (addon == null) {
-            throw const SoraAddonException('Addon is no longer installed.');
+            throw const LegacyJsAddonException('Addon is no longer installed.');
           }
           episodes = await ref
-              .read(soraJsRuntimeProvider)
+              .read(legacyJsRuntimeProvider)
               .extractEpisodes(addon: addon, result: snapshot.source);
         } on Object catch (error) {
           debugPrint(
@@ -1241,13 +1241,13 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         return null;
       }
 
-      final SoraNextEpisodeLookup lookup = findNextSoraEpisode(
+      final LegacyJsNextEpisodeLookup lookup = findNextLegacyJsEpisode(
         episodes: episodes,
         currentHref: snapshot.current.href,
         currentSeason: snapshot.currentSeason,
         currentNumber: snapshot.current.number,
       );
-      final SoraEpisode? rawNext = lookup.episode;
+      final LegacyJsEpisode? rawNext = lookup.episode;
       if (rawNext == null) {
         debugPrint(
           'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
@@ -1264,21 +1264,21 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           _activePlayerPlaybackGeneration != snapshot.playbackGeneration) {
         return null;
       }
-      final SoraEpisode next = _episodeForPlayback(rawNext, metadata, null);
-      final SoraStreamRequest request = SoraStreamRequest(
+      final LegacyJsEpisode next = _episodeForPlayback(rawNext, metadata, null);
+      final LegacyJsStreamRequest request = LegacyJsStreamRequest(
         addonId: snapshot.source.addonId,
         episode: next,
       );
       NormalizedStreamBundle? resolvedBundle;
       for (int attempt = 1; attempt <= 3 && resolvedBundle == null; attempt++) {
         try {
-          ref.invalidate(soraStreamResolveProvider(request));
-          ref.invalidate(soraStreamBundleProvider(request));
+          ref.invalidate(legacyJsStreamResolveProvider(request));
+          ref.invalidate(legacyJsStreamBundleProvider(request));
           final NormalizedStreamBundle candidate = await ref.read(
-            soraStreamBundleProvider(request).future,
+            legacyJsStreamBundleProvider(request).future,
           );
-          if (!sameSoraPlaybackEpisode(next, candidate.episode)) {
-            throw SoraAddonException(
+          if (!sameLegacyJsPlaybackEpisode(next, candidate.episode)) {
+            throw LegacyJsAddonException(
               'Resolved S${candidate.episode.season}'
               'E${candidate.episode.displayNumber} while requesting '
               'S${next.season}E${next.displayNumber}.',
@@ -1288,7 +1288,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
             candidate,
           );
           if (preferred.bundle.activeUrl.trim().isEmpty) {
-            throw const SoraAddonException(
+            throw const LegacyJsAddonException(
               'Next episode did not return a playable stream.',
             );
           }
@@ -1314,7 +1314,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         'E${next.displayNumber} state=ready',
       );
       return _PreparedOnlineAdvance(
-        episodes: List<SoraEpisode>.unmodifiable(episodes),
+        episodes: List<LegacyJsEpisode>.unmodifiable(episodes),
         nextEpisode: next,
         bundle: resolvedBundle,
       );
@@ -1333,8 +1333,8 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   }) {
     final WatchSession? session = _session;
     final MediaItem? item = _lastItem;
-    final SoraSearchResult? source = session?.source;
-    final SoraEpisode? current = session?.episode;
+    final LegacyJsSearchResult? source = session?.source;
+    final LegacyJsEpisode? current = session?.episode;
     if (session == null || item == null || source == null || current == null) {
       return null;
     }
@@ -1360,7 +1360,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   Future<void> _requestOnlineAdvance(
     _OnlineAdvanceSnapshot snapshot, {
     required String reason,
-    SoraEpisode? forcedNext,
+    LegacyJsEpisode? forcedNext,
   }) async {
     if (_activePlayerPlaybackGeneration != snapshot.playbackGeneration) {
       debugPrint(
@@ -1414,12 +1414,12 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     }
     if (prepared != null) {
       _onlineNextPreparation.clear();
-      final SoraEpisode preparedNext = prepared.nextEpisode;
+      final LegacyJsEpisode preparedNext = prepared.nextEpisode;
       final AppliedStreamSelection applied = _applyStreamPreferences(
         prepared.bundle,
       );
       final NormalizedStreamBundle playableBundle = applied.bundle;
-      if (sameSoraPlaybackEpisode(preparedNext, playableBundle.episode) &&
+      if (sameLegacyJsPlaybackEpisode(preparedNext, playableBundle.episode) &&
           playableBundle.activeUrl.trim().isNotEmpty) {
         _pendingAdvanceTarget = preparedNext;
         _sourceEpisodes = prepared.episodes;
@@ -1459,20 +1459,20 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       );
     }
 
-    List<SoraEpisode>? episodes = forcedNext == null
+    List<LegacyJsEpisode>? episodes = forcedNext == null
         ? null
-        : (_sourceEpisodes ?? <SoraEpisode>[forcedNext]);
+        : (_sourceEpisodes ?? <LegacyJsEpisode>[forcedNext]);
     Object? lookupError;
     for (int attempt = 1; attempt <= 3 && episodes == null; attempt++) {
       try {
-        final SoraInstalledAddon? addon = ref
-            .read(soraAddonsProvider)
+        final LegacyJsInstalledAddon? addon = ref
+            .read(legacyJsAddonsProvider)
             .byId(snapshot.source.addonId);
         if (addon == null) {
-          throw const SoraAddonException('Addon is no longer installed.');
+          throw const LegacyJsAddonException('Addon is no longer installed.');
         }
         episodes = await ref
-            .read(soraJsRuntimeProvider)
+            .read(legacyJsRuntimeProvider)
             .extractEpisodes(addon: addon, result: snapshot.source);
       } on Object catch (error) {
         lookupError = error;
@@ -1497,15 +1497,15 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       return;
     }
 
-    final SoraNextEpisodeLookup? lookup = forcedNext == null
-        ? findNextSoraEpisode(
+    final LegacyJsNextEpisodeLookup? lookup = forcedNext == null
+        ? findNextLegacyJsEpisode(
             episodes: episodes,
             currentHref: snapshot.current.href,
             currentSeason: snapshot.currentSeason,
             currentNumber: snapshot.current.number,
           )
         : null;
-    final SoraEpisode? rawNext = forcedNext ?? lookup?.episode;
+    final LegacyJsEpisode? rawNext = forcedNext ?? lookup?.episode;
     if (rawNext == null) {
       _advanceCoordinator.noNext(operation.id);
       _pendingAdvance = null;
@@ -1556,8 +1556,12 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       _advanceCoordinator.cancel(operation.id);
       return;
     }
-    final SoraEpisode next = _episodeForPlayback(rawNext, nextMetadata, null);
-    _sourceEpisodes = List<SoraEpisode>.unmodifiable(episodes);
+    final LegacyJsEpisode next = _episodeForPlayback(
+      rawNext,
+      nextMetadata,
+      null,
+    );
+    _sourceEpisodes = List<LegacyJsEpisode>.unmodifiable(episodes);
     _streamResolutionState.clear();
 
     // Auto-next owns its stream request directly. Rendering the generic
@@ -1576,7 +1580,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       );
     });
 
-    final SoraStreamRequest request = SoraStreamRequest(
+    final LegacyJsStreamRequest request = LegacyJsStreamRequest(
       addonId: snapshot.source.addonId,
       episode: next,
     );
@@ -1590,13 +1594,13 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       try {
         // The bundle provider depends on the lower-level resolve provider.
         // Invalidating only the bundle can preserve a stale resolved episode.
-        ref.invalidate(soraStreamResolveProvider(request));
-        ref.invalidate(soraStreamBundleProvider(request));
+        ref.invalidate(legacyJsStreamResolveProvider(request));
+        ref.invalidate(legacyJsStreamBundleProvider(request));
         final NormalizedStreamBundle candidate = await ref.read(
-          soraStreamBundleProvider(request).future,
+          legacyJsStreamBundleProvider(request).future,
         );
-        if (!sameSoraPlaybackEpisode(next, candidate.episode)) {
-          throw SoraAddonException(
+        if (!sameLegacyJsPlaybackEpisode(next, candidate.episode)) {
+          throw LegacyJsAddonException(
             'Resolved S${candidate.episode.season}'
             'E${candidate.episode.displayNumber} while requesting '
             'S${next.season}E${next.displayNumber}.',
@@ -1606,7 +1610,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           candidate,
         );
         if (preferred.bundle.activeUrl.trim().isEmpty) {
-          throw const SoraAddonException(
+          throw const LegacyJsAddonException(
             'Next episode did not return a playable stream.',
           );
         }
@@ -1660,12 +1664,15 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   /// in-player Episodes sheet mirrors the addon's episode picker. Episode ids
   /// carry the addon href so a tapped episode can be resolved and played.
   List<Season> _playerEpisodeSeasons() {
-    final List<SoraEpisode> episodes = _sourceEpisodes ?? const <SoraEpisode>[];
+    final List<LegacyJsEpisode> episodes =
+        _sourceEpisodes ?? const <LegacyJsEpisode>[];
     if (episodes.isEmpty) return const <Season>[];
-    final List<SoraSeasonGroup> groups = groupSoraEpisodesIntoSeasons(episodes);
+    final List<LegacyJsSeasonGroup> groups = groupLegacyJsEpisodesIntoSeasons(
+      episodes,
+    );
     final bool multiSeason = groups.length > 1;
     return <Season>[
-      for (final SoraSeasonGroup group in groups)
+      for (final LegacyJsSeasonGroup group in groups)
         Season(
           number: group.season,
           title: multiSeason
@@ -1674,7 +1681,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                 })
               : context.t('Episodes'),
           episodes: <Episode>[
-            for (final SoraEpisode episode in group.episodes)
+            for (final LegacyJsEpisode episode in group.episodes)
               Episode(
                 id: episode.href,
                 number: episode.number.round(),
@@ -1703,7 +1710,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       _clearAutoNextFullscreen();
       return;
     }
-    final SoraSearchResult? source = session.source;
+    final LegacyJsSearchResult? source = session.source;
     if (source == null || href.trim().isEmpty) {
       _failOnlineEpisodeSelection(href, 'invalid-selection-context');
       return;
@@ -1714,19 +1721,20 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       'fullscreen=$_nextEpisodeInFullscreen',
     );
 
-    List<SoraEpisode> episodes = _sourceEpisodes ?? const <SoraEpisode>[];
+    List<LegacyJsEpisode> episodes =
+        _sourceEpisodes ?? const <LegacyJsEpisode>[];
     if (episodes.isEmpty) {
       Object? lastError;
       for (int attempt = 1; attempt <= 3 && episodes.isEmpty; attempt++) {
         try {
-          final SoraInstalledAddon? addon = ref
-              .read(soraAddonsProvider)
+          final LegacyJsInstalledAddon? addon = ref
+              .read(legacyJsAddonsProvider)
               .byId(source.addonId);
           if (addon == null) {
-            throw const SoraAddonException('Addon is no longer installed.');
+            throw const LegacyJsAddonException('Addon is no longer installed.');
           }
           episodes = await ref
-              .read(soraJsRuntimeProvider)
+              .read(legacyJsRuntimeProvider)
               .extractEpisodes(addon: addon, result: source);
         } on Object catch (error) {
           lastError = error;
@@ -1752,7 +1760,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
     final String normalizedHref = normalizeEpisodeHref(href);
     final int index = episodes.indexWhere(
-      (SoraEpisode e) =>
+      (LegacyJsEpisode e) =>
           e.href == href || normalizeEpisodeHref(e.href) == normalizedHref,
     );
     if (index < 0) {
@@ -1760,7 +1768,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       return;
     }
 
-    final SoraEpisode rawSelected = episodes[index];
+    final LegacyJsEpisode rawSelected = episodes[index];
     final AnimeEpisodeMetadata? metadata = await _metadataForAutoNext(
       item,
       rawSelected,
@@ -1772,15 +1780,15 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       return;
     }
 
-    final SoraEpisode selected = _episodeForPlayback(
+    final LegacyJsEpisode selected = _episodeForPlayback(
       rawSelected,
       metadata,
       null,
     );
     // Drop any stale cached stream so the picked episode resolves a fresh URL.
-    invalidateSoraStreamCaches(
+    invalidateLegacyJsStreamCaches(
       ref.invalidate,
-      SoraStreamRequest(addonId: source.addonId, episode: selected),
+      LegacyJsStreamRequest(addonId: source.addonId, episode: selected),
     );
     _pickEpisode(selected);
   }
@@ -1806,7 +1814,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
   Future<AnimeEpisodeMetadata?> _metadataForAutoNext(
     MediaItem item,
-    SoraEpisode episode,
+    LegacyJsEpisode episode,
   ) async {
     final int? anilistId = _animeAnilistId(item);
     if (anilistId == null) return null;
@@ -2161,10 +2169,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _ErrorBanner(
-                            message: soraMessage(context, session.error!),
+                            message: legacyJsMessage(context, session.error!),
                             onRetry: _retryPendingAdvance,
                           ),
-                          if (soraWebAvailable &&
+                          if (legacyWebAvailable &&
                               _visibleTab == 1 &&
                               _networkSource == null &&
                               session.step == WatchStep.pickEpisode &&
@@ -2409,16 +2417,16 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
   });
 
   final MediaItem item;
-  final SoraSearchResult source;
+  final LegacyJsSearchResult source;
   final int selectedSeason;
-  final Future<List<SoraEpisode>>? episodesFuture;
+  final Future<List<LegacyJsEpisode>>? episodesFuture;
   final ValueChanged<int> onSeasonPicked;
   final VoidCallback onRetry;
   final VoidCallback onFindSources;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final Future<List<SoraEpisode>>? future = episodesFuture;
+    final Future<List<LegacyJsEpisode>>? future = episodesFuture;
     return GlassCard(
       padding: const EdgeInsets.all(AppSpacing.xl),
       child: Column(
@@ -2431,12 +2439,12 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
           if (future == null)
             const SkeletonBox(height: 196, radius: AppRadius.lg)
           else
-            FutureBuilder<List<SoraEpisode>>(
+            FutureBuilder<List<LegacyJsEpisode>>(
               future: future,
               builder:
                   (
                     BuildContext context,
-                    AsyncSnapshot<List<SoraEpisode>> snapshot,
+                    AsyncSnapshot<List<LegacyJsEpisode>> snapshot,
                   ) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const SkeletonBox(
@@ -2449,7 +2457,7 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _ErrorBanner(
-                            message: soraMessage(
+                            message: legacyJsMessage(
                               context,
                               snapshot.error.toString(),
                             ),
@@ -2465,9 +2473,9 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
                       );
                     }
 
-                    final List<SoraSeasonGroup> groups =
-                        groupSoraEpisodesIntoSeasons(
-                          snapshot.data ?? const <SoraEpisode>[],
+                    final List<LegacyJsSeasonGroup> groups =
+                        groupLegacyJsEpisodesIntoSeasons(
+                          snapshot.data ?? const <LegacyJsEpisode>[],
                         );
                     if (groups.length <= 1) {
                       return const SkeletonBox(
@@ -2477,7 +2485,7 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
                     }
 
                     final Set<String> watchedSet = ref.watch(
-                      soraEpisodeProgressProvider,
+                      legacyJsEpisodeProgressProvider,
                     );
                     final LocalLibraryController libraryNotifier = ref.read(
                       localLibraryProvider.notifier,
@@ -2491,9 +2499,9 @@ class _SourceSeasonPickerSection extends ConsumerWidget {
                         separatorBuilder: (BuildContext context, int index) =>
                             const SizedBox(width: AppSpacing.md),
                         itemBuilder: (BuildContext context, int index) {
-                          final SoraSeasonGroup group = groups[index];
+                          final LegacyJsSeasonGroup group = groups[index];
                           final int seasonNumber = group.season;
-                          final List<SoraEpisode> episodes = group.episodes;
+                          final List<LegacyJsEpisode> episodes = group.episodes;
                           final bool selected = seasonNumber == selectedSeason;
                           final String label = _sourceSeasonLabel(
                             context,
@@ -2625,7 +2633,7 @@ class _SourceSearchSection extends ConsumerStatefulWidget {
   final LibraryVideoSource? networkSource;
   final ValueChanged<LibraryVideoSource> onNetworkSourcePicked;
   final String? selectedHref;
-  final ValueChanged<SoraSearchResult> onSourcePicked;
+  final ValueChanged<LegacyJsSearchResult> onSourcePicked;
 
   @override
   ConsumerState<_SourceSearchSection> createState() =>
@@ -2639,9 +2647,11 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
 
   @override
   Widget build(BuildContext context) {
-    final List<String> languageCodes = ref.watch(soraSourceLanguagesProvider);
-    final SoraSourceLanguageController langController = ref.read(
-      soraSourceLanguagesProvider.notifier,
+    final List<String> languageCodes = ref.watch(
+      legacyJsSourceLanguagesProvider,
+    );
+    final LegacyJsSourceLanguageController langController = ref.read(
+      legacyJsSourceLanguagesProvider.notifier,
     );
 
     // Load each enabled addon independently in its configured order.
@@ -2696,9 +2706,9 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
           ),
         ),
       for (final addon in enabledAddons)
-        'legacy:${addon.id}': SoraAddonSearchRow(
+        'legacy:${addon.id}': LegacyJsAddonSearchRow(
           addon: addon,
-          request: SoraSourceSearchRequest(
+          request: LegacyJsSourceSearchRequest(
             media: widget.item,
             languageCodes: languageCodes,
             addonId: addon.id,
@@ -2772,18 +2782,18 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
   void _debugSourceSearchItem(List<String> languageCodes) {
     final MediaItem item = widget.item;
     final String signature =
-        '${item.id}|${item.title}|${item.externalIds['sora_season_number']}|'
-        '${item.externalIds['sora_season_name']}|'
-        '${item.externalIds['sora_season_original_name']}|'
-        '${item.externalIds['sora_season_aliases']}|${languageCodes.join(',')}';
+        '${item.id}|${item.title}|${item.externalIds[LegacyJsNames.seasonNumber]}|'
+        '${item.externalIds[LegacyJsNames.seasonName]}|'
+        '${item.externalIds[LegacyJsNames.seasonOriginalName]}|'
+        '${item.externalIds[LegacyJsNames.seasonAliases]}|${languageCodes.join(',')}';
     if (_lastSearchDebugSignature == signature) return;
     _lastSearchDebugSignature = signature;
     debugPrint(
       '[AddonSearchItem] id=${item.id} type=${item.type.name} '
       'title="${item.title}" original="${item.originalTitle}" '
-      'season=${item.externalIds['sora_season_number'] ?? '-'} '
-      'seasonName="${item.externalIds['sora_season_name'] ?? ''}" '
-      'seasonOriginal="${item.externalIds['sora_season_original_name'] ?? ''}" '
+      'season=${item.externalIds[LegacyJsNames.seasonNumber] ?? '-'} '
+      'seasonName="${item.externalIds[LegacyJsNames.seasonName] ?? ''}" '
+      'seasonOriginal="${item.externalIds[LegacyJsNames.seasonOriginalName] ?? ''}" '
       'langs=${languageCodes.join(' -> ')}',
     );
   }
@@ -2806,20 +2816,20 @@ class _EpisodePickerSection extends ConsumerStatefulWidget {
   });
 
   final MediaItem item;
-  final SoraSearchResult source;
+  final LegacyJsSearchResult source;
   final String? selectedEpisodeHref;
-  final ValueChanged<SoraEpisode> onEpisodePicked;
+  final ValueChanged<LegacyJsEpisode> onEpisodePicked;
   final int seasonNumber;
   final void Function(
-    SoraEpisode?,
+    LegacyJsEpisode?,
     AnimeEpisodeMetadata?,
     TmdbEpisodeMetadata?,
     int,
   )?
   onContinueResolved;
   final ValueChanged<bool>? onDownloadModeChanged;
-  final Future<List<SoraEpisode>>? episodesFuture;
-  final List<SoraEpisode>? sourceEpisodes;
+  final Future<List<LegacyJsEpisode>>? episodesFuture;
+  final List<LegacyJsEpisode>? sourceEpisodes;
   final bool useSourceSeasonGroups;
 
   @override
@@ -2837,8 +2847,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
   bool _episodeMetadataLoadEnabled = false;
   bool _episodeMetadataLoadScheduled = false;
   Timer? _episodeMetadataLoadTimer;
-  late SoraSourceRequest _episodesRequest;
-  late Future<List<SoraEpisode>> _episodesFuture;
+  late LegacyJsSourceRequest _episodesRequest;
+  late Future<List<LegacyJsEpisode>> _episodesFuture;
 
   @override
   void initState() {
@@ -2884,8 +2894,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
     widget.onDownloadModeChanged?.call(enabled);
   }
 
-  SoraSourceRequest _requestForWidget() {
-    return SoraSourceRequest(
+  LegacyJsSourceRequest _requestForWidget() {
+    return LegacyJsSourceRequest(
       addonId: widget.source.addonId,
       result: widget.source,
     );
@@ -2897,18 +2907,20 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
         widget.episodesFuture ??
         (widget.sourceEpisodes == null
             ? _loadEpisodes(_episodesRequest)
-            : Future<List<SoraEpisode>>.value(widget.sourceEpisodes));
+            : Future<List<LegacyJsEpisode>>.value(widget.sourceEpisodes));
   }
 
-  Future<List<SoraEpisode>> _loadEpisodes(SoraSourceRequest request) async {
-    final SoraInstalledAddon? addon = ref
-        .read(soraAddonsProvider)
+  Future<List<LegacyJsEpisode>> _loadEpisodes(
+    LegacyJsSourceRequest request,
+  ) async {
+    final LegacyJsInstalledAddon? addon = ref
+        .read(legacyJsAddonsProvider)
         .byId(request.addonId);
     if (addon == null) {
-      throw const SoraAddonException('Addon is no longer installed.');
+      throw const LegacyJsAddonException('Addon is no longer installed.');
     }
     return ref
-        .read(soraJsRuntimeProvider)
+        .read(legacyJsRuntimeProvider)
         .extractEpisodes(addon: addon, result: request.result);
   }
 
@@ -2923,7 +2935,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
   bool _externalEpisodeVisualsEnabled({
     required SettingsState settings,
     required int? anilistId,
-    required List<SoraEpisode> episodes,
+    required List<LegacyJsEpisode> episodes,
   }) {
     if (episodes.isEmpty) return false;
     if (!_episodesNeedExternalVisuals(episodes)) return false;
@@ -2964,8 +2976,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
     return true;
   }
 
-  bool _episodesNeedExternalVisuals(List<SoraEpisode> episodes) {
-    for (final SoraEpisode episode in episodes) {
+  bool _episodesNeedExternalVisuals(List<LegacyJsEpisode> episodes) {
+    for (final LegacyJsEpisode episode in episodes) {
       final String title = episode.title.trim();
       final bool hasModuleTitle =
           title.isNotEmpty && !isGenericEpisodeTitle(title, episode.number);
@@ -3029,8 +3041,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
 
   @override
   Widget build(BuildContext context) {
-    final Future<List<SoraEpisode>> episodesFuture = _episodesFuture;
-    final Set<String> watchedSet = ref.watch(soraEpisodeProgressProvider);
+    final Future<List<LegacyJsEpisode>> episodesFuture = _episodesFuture;
+    final Set<String> watchedSet = ref.watch(legacyJsEpisodeProgressProvider);
     final Map<String, DownloadStatus> downloadKeys = offlineDownloadsAvailable
         ? ref.watch(downloadedKeysProvider)
         : const <String, DownloadStatus>{};
@@ -3045,16 +3057,20 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
     final checkpoints = currentEpisodeCheckpoints(
       ref.watch(mediaEpisodeProgressProvider(widget.item.id)),
     );
-    EpisodeProgress? progressFor(SoraEpisode episode) => _sourceEpisodeProgress(
-      checkpoints: checkpoints,
-      library: libraryNotifier,
-      item: widget.item,
-      source: widget.source,
-      season: widget.seasonNumber,
-      episode: episode,
-    );
-    final progressNotifier = ref.read(soraEpisodeProgressProvider.notifier);
-    bool isRecordedWatched(SoraEpisode episode, EpisodeProgress? progress) =>
+    EpisodeProgress? progressFor(LegacyJsEpisode episode) =>
+        _sourceEpisodeProgress(
+          checkpoints: checkpoints,
+          library: libraryNotifier,
+          item: widget.item,
+          source: widget.source,
+          season: widget.seasonNumber,
+          episode: episode,
+        );
+    final progressNotifier = ref.read(legacyJsEpisodeProgressProvider.notifier);
+    bool isRecordedWatched(
+      LegacyJsEpisode episode,
+      EpisodeProgress? progress,
+    ) =>
         progress?.isWatched ??
         watchedSet.contains(
           progressNotifier.keyFor(
@@ -3099,7 +3115,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                         : () => _setDownloadMode(!_downloadMode),
                   ),
           ),
-          FutureBuilder<List<SoraEpisode>>(
+          FutureBuilder<List<LegacyJsEpisode>>(
             future: episodesFuture,
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
@@ -3107,24 +3123,25 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               }
               if (snapshot.hasError) {
                 return Text(
-                  soraMessage(context, snapshot.error.toString()),
+                  legacyJsMessage(context, snapshot.error.toString()),
                   style: Theme.of(
                     context,
                   ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),
                 );
               }
 
-              final List<SoraEpisode> rawEpisodes =
-                  snapshot.data ?? const <SoraEpisode>[];
-              final List<SoraEpisode> sourceEpisodes = _sourceSeasonEpisodes(
-                rawEpisodes,
-                widget.seasonNumber,
-                widget.useSourceSeasonGroups,
-              );
+              final List<LegacyJsEpisode> rawEpisodes =
+                  snapshot.data ?? const <LegacyJsEpisode>[];
+              final List<LegacyJsEpisode> sourceEpisodes =
+                  _sourceSeasonEpisodes(
+                    rawEpisodes,
+                    widget.seasonNumber,
+                    widget.useSourceSeasonGroups,
+                  );
               final int? airedEpisodeLimit = _downloadMode
                   ? anilistAiredEpisodeLimit(widget.item)
                   : null;
-              final List<SoraEpisode> episodes = _downloadMode
+              final List<LegacyJsEpisode> episodes = _downloadMode
                   ? airedDownloadEpisodes(sourceEpisodes, widget.item)
                   : sourceEpisodes;
               final String episodeMetadataLanguage =
@@ -3162,7 +3179,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               }
 
               if (episodes.isEmpty) {
-                final SoraEpisode episode = SoraEpisode(
+                final LegacyJsEpisode episode = LegacyJsEpisode(
                   number: 1,
                   href: widget.source.href,
                   title: '',
@@ -3170,7 +3187,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                   description: '',
                   duration: '',
                 );
-                final SoraEpisode singleEnriched = _episodeForPlayback(
+                final LegacyJsEpisode singleEnriched = _episodeForPlayback(
                   episode,
                   episodeMetadata.forNumber(episode.number),
                   tmdbEpisodeMetadata.forNumber(episode.number),
@@ -3199,8 +3216,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                               ? null
                               : () => unawaited(
                                   _enqueueDownloads(
-                                    <SoraEpisode>[singleEnriched],
-                                    availableEpisodes: <SoraEpisode>[
+                                    <LegacyJsEpisode>[singleEnriched],
+                                    availableEpisodes: <LegacyJsEpisode>[
                                       singleEnriched,
                                     ],
                                   ),
@@ -3288,7 +3305,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                 separatorBuilder: (context, index) =>
                     const SizedBox(height: AppSpacing.sm),
                 itemBuilder: (BuildContext context, int index) {
-                  final SoraEpisode episode = episodes[index];
+                  final LegacyJsEpisode episode = episodes[index];
                   final AnimeEpisodeMetadata? metadata = episodeMetadata
                       .forNumber(episode.number);
                   final TmdbEpisodeMetadata? tmdbMetadata = tmdbEpisodeMetadata
@@ -3364,7 +3381,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
   }
 
   Widget _downloadActionBar(
-    List<SoraEpisode> episodes,
+    List<LegacyJsEpisode> episodes,
     AnimeEpisodeMetadataBundle episodeMetadata,
     TmdbSeasonEpisodeMetadataBundle tmdbEpisodeMetadata,
   ) {
@@ -3384,7 +3401,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                       _selectedForDownload.clear();
                       if (selectAll) {
                         _selectedForDownload.addAll(
-                          episodes.map((SoraEpisode e) => e.href),
+                          episodes.map((LegacyJsEpisode e) => e.href),
                         );
                       }
                     });
@@ -3400,8 +3417,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
             onPressed: count == 0 || _downloadBusy
                 ? null
                 : () {
-                    final List<SoraEpisode> chosen = <SoraEpisode>[
-                      for (final SoraEpisode e in episodes)
+                    final List<LegacyJsEpisode> chosen = <LegacyJsEpisode>[
+                      for (final LegacyJsEpisode e in episodes)
                         if (_selectedForDownload.contains(e.href))
                           _episodeForPlayback(
                             e,
@@ -3443,8 +3460,8 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
   }
 
   Future<void> _enqueueDownloads(
-    List<SoraEpisode> episodes, {
-    required List<SoraEpisode> availableEpisodes,
+    List<LegacyJsEpisode> episodes, {
+    required List<LegacyJsEpisode> availableEpisodes,
   }) async {
     if (episodes.isEmpty || _downloadBusy) return;
     setState(() => _downloadBusy = true);
@@ -3455,16 +3472,16 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
       if (choice == null || !mounted) return;
 
       final DownloadController notifier = ref.read(downloadsProvider.notifier);
-      final List<SoraEpisode> queued = <SoraEpisode>[];
-      final List<SoraEpisode> skipped = <SoraEpisode>[];
+      final List<LegacyJsEpisode> queued = <LegacyJsEpisode>[];
+      final List<LegacyJsEpisode> skipped = <LegacyJsEpisode>[];
       int availableEpisodeLimit = 0;
-      for (final SoraEpisode available in availableEpisodes) {
+      for (final LegacyJsEpisode available in availableEpisodes) {
         if (available.number <= 0) continue;
         final int number = available.number.floor();
         if (number > availableEpisodeLimit) availableEpisodeLimit = number;
       }
 
-      for (final SoraEpisode episode in episodes) {
+      for (final LegacyJsEpisode episode in episodes) {
         NormalizedStreamBundle bundle;
         try {
           bundle = episode.href == episodes.first.href
@@ -3529,7 +3546,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
   }
 
   Future<_DownloadStreamChoice?> _chooseDownloadStream(
-    SoraEpisode episode,
+    LegacyJsEpisode episode,
   ) async {
     final NormalizedStreamBundle bundle;
     try {
@@ -3648,23 +3665,23 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
   }
 
   Future<NormalizedStreamBundle> _resolveDownloadBundle(
-    SoraEpisode episode, {
+    LegacyJsEpisode episode, {
     String? voiceover,
   }) async {
-    final SoraInstalledAddon? addon = ref
-        .read(soraAddonsProvider)
+    final LegacyJsInstalledAddon? addon = ref
+        .read(legacyJsAddonsProvider)
         .byId(widget.source.addonId);
     if (addon == null) {
-      throw const SoraAddonException('Addon is no longer installed.');
+      throw const LegacyJsAddonException('Addon is no longer installed.');
     }
-    final SoraResolvedStreams streams = await ref
-        .read(soraJsRuntimeProvider)
+    final LegacyJsResolvedStreams streams = await ref
+        .read(legacyJsRuntimeProvider)
         .extractStreams(
           addon: addon,
           episode: episode,
           voiceover: voiceover?.trim().isEmpty == true ? null : voiceover,
         );
-    return parseSoraStreamBundle(
+    return parseLegacyJsStreamBundle(
       streams,
       streamType: addon.manifest.streamType,
     );
@@ -3735,9 +3752,9 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
     return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
   }
 
-  void _showSkippedDownloadsWarning(List<SoraEpisode> skipped) {
+  void _showSkippedDownloadsWarning(List<LegacyJsEpisode> skipped) {
     final String labels = skipped
-        .map((SoraEpisode e) {
+        .map((LegacyJsEpisode e) {
           return e.displayNumber.isNotEmpty
               ? '${context.t('Episode')} ${e.displayNumber}'
               : e.title;
@@ -3780,14 +3797,17 @@ int? _animeAnilistId(MediaItem item) {
   return null;
 }
 
-String? _streamRequestKey(SoraSearchResult? source, SoraEpisode? episode) {
+String? _streamRequestKey(
+  LegacyJsSearchResult? source,
+  LegacyJsEpisode? episode,
+) {
   if (source == null || episode == null) return null;
   return '${source.addonId}:${episode.season}:${episode.number}:'
       '${episode.href}';
 }
 
-SoraEpisode _episodeForPlayback(
-  SoraEpisode episode,
+LegacyJsEpisode _episodeForPlayback(
+  LegacyJsEpisode episode,
   AnimeEpisodeMetadata? metadata,
   TmdbEpisodeMetadata? tmdbMetadata,
 ) {
@@ -3809,22 +3829,22 @@ class _StreamResolvingSection extends ConsumerWidget {
     required this.onError,
   });
 
-  final SoraSearchResult? source;
-  final SoraEpisode? episode;
+  final LegacyJsSearchResult? source;
+  final LegacyJsEpisode? episode;
   final void Function(String requestKey, NormalizedStreamBundle bundle)
   onResolved;
   final void Function(String requestKey, Object error) onError;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final SoraSearchResult? src = source;
+    final LegacyJsSearchResult? src = source;
     if (src == null) {
       return const SizedBox.shrink();
     }
 
-    final SoraEpisode ep =
+    final LegacyJsEpisode ep =
         episode ??
-        SoraEpisode(
+        LegacyJsEpisode(
           number: 1,
           href: src.href,
           title: '',
@@ -3833,14 +3853,14 @@ class _StreamResolvingSection extends ConsumerWidget {
           duration: '',
         );
 
-    final SoraStreamRequest request = SoraStreamRequest(
+    final LegacyJsStreamRequest request = LegacyJsStreamRequest(
       addonId: src.addonId,
       episode: ep,
     );
     final String requestKey = _streamRequestKey(src, ep)!;
 
     final AsyncValue<NormalizedStreamBundle> bundleAsync = ref.watch(
-      soraStreamBundleProvider(request),
+      legacyJsStreamBundleProvider(request),
     );
 
     // A refresh carries the previous error/value until the new attempt ends.
@@ -3960,15 +3980,17 @@ List<MediaSeason> _selectableSeasons(MediaItem item) {
   return seasons;
 }
 
-List<List<SoraEpisode>> groupSoraEpisodesBySeason(List<SoraEpisode> episodes) {
-  if (episodes.isEmpty) return const <List<SoraEpisode>>[];
-  final List<List<SoraEpisode>> groups = <List<SoraEpisode>>[];
-  List<SoraEpisode> current = <SoraEpisode>[episodes.first];
-  for (final SoraEpisode episode in episodes.skip(1)) {
-    final SoraEpisode last = current.last;
+List<List<LegacyJsEpisode>> groupLegacyJsEpisodesBySeason(
+  List<LegacyJsEpisode> episodes,
+) {
+  if (episodes.isEmpty) return const <List<LegacyJsEpisode>>[];
+  final List<List<LegacyJsEpisode>> groups = <List<LegacyJsEpisode>>[];
+  List<LegacyJsEpisode> current = <LegacyJsEpisode>[episodes.first];
+  for (final LegacyJsEpisode episode in episodes.skip(1)) {
+    final LegacyJsEpisode last = current.last;
     if (episode.number > 0 && last.number > 0 && episode.number < last.number) {
       groups.add(current);
-      current = <SoraEpisode>[episode];
+      current = <LegacyJsEpisode>[episode];
     } else {
       current.add(episode);
     }
@@ -3978,49 +4000,56 @@ List<List<SoraEpisode>> groupSoraEpisodesBySeason(List<SoraEpisode> episodes) {
 }
 
 /// A set of episodes that belong to one season, tagged with the season number.
-class SoraSeasonGroup {
-  const SoraSeasonGroup({required this.season, required this.episodes});
+class LegacyJsSeasonGroup {
+  const LegacyJsSeasonGroup({required this.season, required this.episodes});
 
   final int season;
-  final List<SoraEpisode> episodes;
+  final List<LegacyJsEpisode> episodes;
 }
 
 /// Splits [episodes] into seasons. Prefers the addon's explicit per-episode
 /// season numbers when it provides them (so the picker shows exactly the
 /// addon's seasons and progress keys use the addon's season number); otherwise
 /// falls back to the number-reset heuristic and numbers seasons sequentially.
-List<SoraSeasonGroup> groupSoraEpisodesIntoSeasons(List<SoraEpisode> episodes) {
-  if (episodes.isEmpty) return const <SoraSeasonGroup>[];
+List<LegacyJsSeasonGroup> groupLegacyJsEpisodesIntoSeasons(
+  List<LegacyJsEpisode> episodes,
+) {
+  if (episodes.isEmpty) return const <LegacyJsSeasonGroup>[];
 
-  if (episodes.any((SoraEpisode e) => e.season > 0)) {
-    final Map<int, List<SoraEpisode>> bySeason = <int, List<SoraEpisode>>{};
-    for (final SoraEpisode episode in episodes) {
+  if (episodes.any((LegacyJsEpisode e) => e.season > 0)) {
+    final Map<int, List<LegacyJsEpisode>> bySeason =
+        <int, List<LegacyJsEpisode>>{};
+    for (final LegacyJsEpisode episode in episodes) {
       final int season = episode.season > 0 ? episode.season : 1;
-      bySeason.putIfAbsent(season, () => <SoraEpisode>[]).add(episode);
+      bySeason.putIfAbsent(season, () => <LegacyJsEpisode>[]).add(episode);
     }
     final List<int> seasons = bySeason.keys.toList()..sort();
-    return <SoraSeasonGroup>[
+    return <LegacyJsSeasonGroup>[
       for (final int season in seasons)
-        SoraSeasonGroup(season: season, episodes: bySeason[season]!),
+        LegacyJsSeasonGroup(season: season, episodes: bySeason[season]!),
     ];
   }
 
-  final List<List<SoraEpisode>> raw = groupSoraEpisodesBySeason(episodes);
-  return <SoraSeasonGroup>[
+  final List<List<LegacyJsEpisode>> raw = groupLegacyJsEpisodesBySeason(
+    episodes,
+  );
+  return <LegacyJsSeasonGroup>[
     for (int i = 0; i < raw.length; i += 1)
-      SoraSeasonGroup(season: i + 1, episodes: raw[i]),
+      LegacyJsSeasonGroup(season: i + 1, episodes: raw[i]),
   ];
 }
 
-List<SoraEpisode> _sourceSeasonEpisodes(
-  List<SoraEpisode> episodes,
+List<LegacyJsEpisode> _sourceSeasonEpisodes(
+  List<LegacyJsEpisode> episodes,
   int seasonNumber,
   bool useSourceSeasonGroups,
 ) {
   if (!useSourceSeasonGroups) return episodes;
-  final List<SoraSeasonGroup> groups = groupSoraEpisodesIntoSeasons(episodes);
+  final List<LegacyJsSeasonGroup> groups = groupLegacyJsEpisodesIntoSeasons(
+    episodes,
+  );
   if (groups.length <= 1) return episodes;
-  for (final SoraSeasonGroup group in groups) {
+  for (final LegacyJsSeasonGroup group in groups) {
     if (group.season == seasonNumber) return group.episodes;
   }
   return groups.first.episodes;
@@ -4062,17 +4091,17 @@ bool _sourceSeasonWatched({
   required Set<String> watchedSet,
   required LocalLibraryController libraryNotifier,
   required MediaItem item,
-  required SoraSearchResult source,
+  required LegacyJsSearchResult source,
   required int seasonNumber,
-  required List<SoraEpisode> episodes,
+  required List<LegacyJsEpisode> episodes,
   required WidgetRef ref,
 }) {
-  final List<SoraEpisode> numbered = episodes
-      .where((SoraEpisode episode) => episode.number >= 1)
+  final List<LegacyJsEpisode> numbered = episodes
+      .where((LegacyJsEpisode episode) => episode.number >= 1)
       .toList(growable: false);
-  final List<SoraEpisode> check = numbered.isEmpty ? episodes : numbered;
+  final List<LegacyJsEpisode> check = numbered.isEmpty ? episodes : numbered;
   if (check.isEmpty) return false;
-  for (final SoraEpisode episode in check) {
+  for (final LegacyJsEpisode episode in check) {
     if (!_sourceEpisodeWatched(
       watchedSet: watchedSet,
       libraryNotifier: libraryNotifier,
@@ -4092,9 +4121,9 @@ bool _sourceEpisodeWatched({
   required Set<String> watchedSet,
   required LocalLibraryController libraryNotifier,
   required MediaItem item,
-  required SoraSearchResult source,
+  required LegacyJsSearchResult source,
   required int seasonNumber,
-  required SoraEpisode episode,
+  required LegacyJsEpisode episode,
   required WidgetRef ref,
 }) {
   final checkpoints = currentEpisodeCheckpoints(
@@ -4110,7 +4139,7 @@ bool _sourceEpisodeWatched({
   );
   if (progress != null) return progress.isWatched;
   final String watchedKey = ref
-      .read(soraEpisodeProgressProvider.notifier)
+      .read(legacyJsEpisodeProgressProvider.notifier)
       .keyFor(mediaId: item.id, result: source, episode: episode);
   return watchedSet.contains(watchedKey);
 }
@@ -4119,11 +4148,11 @@ EpisodeProgress? _sourceEpisodeProgress({
   required Map<(int, double), EpisodeProgress> checkpoints,
   required LocalLibraryController library,
   required MediaItem item,
-  required SoraSearchResult source,
+  required LegacyJsSearchResult source,
   required int season,
-  required SoraEpisode episode,
+  required LegacyJsEpisode episode,
 }) {
-  final legacyId = soraEpisodeProgressMediaId(
+  final legacyId = legacyJsEpisodeProgressMediaId(
     addonId: source.addonId,
     episodeHref: episode.href,
   );
@@ -4227,18 +4256,18 @@ MediaItem _seasonSearchItem(MediaItem item, WatchSession session) {
     externalIds: <String, String>{
       ...item.externalIds,
       if (season != null) ...season.externalIds,
-      'sora_season_number': seasonNumber.toString(),
+      LegacyJsNames.seasonNumber: seasonNumber.toString(),
       if (seasonName.isNotEmpty) ...{
-        'sora_season_name': seasonName,
+        LegacyJsNames.seasonName: seasonName,
         // Full season title used as the primary source-search query.
         // Sources index seasons by their real name ("JJK: Shibuya Incident",
         // "AoT: The Final Season"), not by synthetic "Series Season 2" strings.
-        'sora_season_full_title': _fullSeasonTitle(item.title, seasonName),
+        LegacyJsNames.seasonFullTitle: _fullSeasonTitle(item.title, seasonName),
       },
       if (originalSeasonName.isNotEmpty)
-        'sora_season_original_name': originalSeasonName,
+        LegacyJsNames.seasonOriginalName: originalSeasonName,
       if (seasonAliases.isNotEmpty)
-        'sora_season_aliases': seasonAliases.join('\n'),
+        LegacyJsNames.seasonAliases: seasonAliases.join('\n'),
     },
     runtimeMinutes: item.runtimeMinutes,
     episodeCount: season?.episodeCount ?? item.episodeCount,

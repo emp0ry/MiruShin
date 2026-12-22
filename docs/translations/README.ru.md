@@ -130,7 +130,7 @@ https://mirushin.emp0ry.com/source.json
 - [Синхронизация библиотеки и Google Диск](../guide.ru.md#синхронизация-библиотеки-и-google-диск)
 - [Уведомления](../guide.ru.md#уведомления)
 - [MiruShin ID](../guide.ru.md#mirushin-id)
-- [Модули Sora в браузере](../../sora-web-worker/README.ru.md)
+- [Модули Legacy JS в браузере](../../legacy-web-worker/README.ru.md)
 - [Полное руководство](../guide.ru.md) · [Вся документация](../README.ru.md)
 
 ## Поддержать проект

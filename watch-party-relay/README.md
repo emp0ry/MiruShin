@@ -61,7 +61,7 @@ npm test
 npm run deploy
 ```
 
-Generate a new key with `openssl rand -hex 32`. Save it in your password manager. Set **PAIRING_KEY** as a secret on this Worker in Cloudflare or run `npx wrangler secret put PAIRING_KEY` inside this directory and paste it at the prompt. Use a separate key for Sora Web. Without this secret the relay refuses to create rooms. The Worker creates its room storage automatically.
+Generate a new key with `openssl rand -hex 32`. Save it in your password manager. Set **PAIRING_KEY** as a secret on this Worker in Cloudflare or run `npx wrangler secret put PAIRING_KEY` inside this directory and paste it at the prompt. Use a separate key for Legacy Web. Without this secret the relay refuses to create rooms. The Worker creates its room storage automatically.
 
 ## Configure MiruShin
 

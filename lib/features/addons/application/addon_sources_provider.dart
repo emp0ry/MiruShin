@@ -4,9 +4,10 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/platform/legacy_js_names.dart';
 import '../domain/addon_source_models.dart';
-import '../domain/sora_models.dart';
-import 'sora_addons_provider.dart';
+import '../domain/legacy_js_models.dart';
+import 'legacy_js_addons_provider.dart';
 
 /// Fetches and parses the module catalog for a single source URL. Family key is
 /// the catalog URL so each source caches independently and exposes its own
@@ -16,7 +17,7 @@ final addonCatalogProvider =
       Ref ref,
       String url,
     ) async {
-      return ref.read(soraAddonStoreProvider).fetchCatalog(url);
+      return ref.read(legacyJsAddonStoreProvider).fetchCatalog(url);
     });
 
 final addonSourcesProvider =
@@ -59,7 +60,7 @@ class AddonSourcesState {
 }
 
 class AddonSourcesController extends Notifier<AddonSourcesState> {
-  static const String storageKey = 'sora.moduleSources';
+  static const String storageKey = LegacyJsNames.moduleSourcesKey;
 
   @override
   AddonSourcesState build() {
@@ -83,15 +84,15 @@ class AddonSourcesController extends Notifier<AddonSourcesState> {
   }
 
   /// Validates a catalog URL by fetching it, then persists the source. Returns
-  /// the created source, or throws [SoraAddonException] on a bad URL/catalog.
+  /// the created source, or throws [LegacyJsAddonException] on a bad URL/catalog.
   Future<AddonSource> addSource(String url, {String name = ''}) async {
     final String trimmed = url.trim();
     if (trimmed.isEmpty) {
-      throw const SoraAddonException('Enter a catalog URL.');
+      throw const LegacyJsAddonException('Enter a catalog URL.');
     }
     final Uri? uri = Uri.tryParse(trimmed);
     if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      throw const SoraAddonException(
+      throw const LegacyJsAddonException(
         'Enter a valid catalog URL (e.g. https://example.com/modules.json).',
       );
     }
@@ -99,16 +100,16 @@ class AddonSourcesController extends Notifier<AddonSourcesState> {
     // replaceable on the way. Local development servers have no certificate.
     if (uri.scheme != 'https' &&
         !const {'localhost', '127.0.0.1', '::1'}.contains(uri.host)) {
-      throw const SoraAddonException(
+      throw const LegacyJsAddonException(
         'Use a secure https:// address for the catalog.',
       );
     }
     if (state.containsUrl(trimmed)) {
-      throw const SoraAddonException('This source is already added.');
+      throw const LegacyJsAddonException('This source is already added.');
     }
     // Fetch once up front so an unreachable or malformed catalog is rejected
     // before it is saved.
-    await ref.read(soraAddonStoreProvider).fetchCatalog(trimmed);
+    await ref.read(legacyJsAddonStoreProvider).fetchCatalog(trimmed);
     final AddonSource source = AddonSource.create(url: trimmed, name: name);
     final List<AddonSource> next = <AddonSource>[...state.sources, source];
     await _save(next);

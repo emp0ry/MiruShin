@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/platform/io_compat.dart' if (dart.library.io) 'dart:io';
+import '../../../core/platform/legacy_js_names.dart';
 
 /// Persists the `cf_clearance` cookie (plus the User-Agent it was minted for)
 /// per host, so a Cloudflare challenge only has to be solved once per ~30 min
@@ -124,7 +125,9 @@ class CloudflareCookieStore {
     final dynamic base = provider == null
         ? await getApplicationSupportDirectory()
         : await provider();
-    return File('${base.path}/sora_addons/cloudflare_cookies.json');
+    return File(
+      '${base.path}/${LegacyJsNames.addonFolder}/cloudflare_cookies.json',
+    );
   }
 }
 

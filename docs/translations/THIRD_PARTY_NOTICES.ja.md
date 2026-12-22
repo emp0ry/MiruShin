@@ -16,6 +16,6 @@ MiruShin ID クライアントは MIT ライセンスの [Supabase Dart SDK](htt
 
 アプリケーションは[Rubik](../../assets/fonts/licenses/Rubik-OFL.txt)をSILオープンフォントライセンスの下にバンドルします。地域、日本語、絵文字の顔は[assets/fonts/licenses](../../assets/fonts/licenses)に独自の通知を保持しています。
 
-## Sora Web
+## Legacy Web
 
-ブラウザサンドボックスは、[QuickJS](https://bellard.org/quickjs/)と[quickjs-emscripten](https://github.com/justjake/quickjs-emscripten)をMITライセンスの下にバンドルします。ビルドは、完全なエンジンとバインディング通知を[Web 配布版](https://mirushin.emp0ry.com/app/sora/LICENSE.txt)にコピーします。
+ブラウザサンドボックスは、[QuickJS](https://bellard.org/quickjs/)と[quickjs-emscripten](https://github.com/justjake/quickjs-emscripten)をMITライセンスの下にバンドルします。ビルドは、完全なエンジンとバインディング通知を[Web 配布版](https://mirushin.emp0ry.com/app/legacy-web/LICENSE.txt)にコピーします。

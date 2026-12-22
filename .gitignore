@@ -246,8 +246,8 @@ GoogleService-Info.plist
 /docs/all
 .claude
 
-# Generated from the pinned tool/sora-web dependencies.
-/web/sora/
+# Generated from the pinned tool/legacy-web dependencies.
+/web/legacy-web/
 
 # Local deployment settings and desktop captures
 wrangler.local.*

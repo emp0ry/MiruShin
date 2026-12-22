@@ -52,7 +52,7 @@ List<_Catalog> _searchable(NetworkAddon addon, MediaItem item) {
   }).toList();
 }
 
-// Discovery runs alongside Sora. Leave capacity for explicit user actions.
+// Discovery runs alongside Legacy JS. Leave capacity for explicit user actions.
 class _DiscoverySlots {
   final _lanes = List.generate(
     kIsWeb && defaultTargetPlatform == TargetPlatform.iOS ? 2 : 4,

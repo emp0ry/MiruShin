@@ -4,7 +4,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/addons/application/sora_source_providers.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
+import 'package:mirushin/features/addons/application/legacy_js_source_providers.dart';
 import 'package:mirushin/features/addons/data/anime_titles_service.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -165,7 +166,9 @@ void main() {
       );
       final dio = client(adapter);
       final session = createSourceTitleSession(
-        media: media(extraIds: {'sora_season_name': 'Distinct season two'}),
+        media: media(
+          extraIds: {LegacyJsNames.seasonName: 'Distinct season two'},
+        ),
         languageCodes: ['ru', 'en'],
         settings: const SettingsState(),
         titleClient: dio,

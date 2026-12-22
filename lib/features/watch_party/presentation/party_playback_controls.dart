@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
-import '../../addons/presentation/sora_message.dart';
+import '../../addons/presentation/legacy_js_message.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
 
@@ -93,7 +93,7 @@ class PartyWaitingBanner extends ConsumerWidget {
           spacing: 12,
           children: [
             if (failed) ...[
-              Text(soraMessage(context, room.lastError!)),
+              Text(legacyJsMessage(context, room.lastError!)),
               TextButton(
                 onPressed: ref
                     .read(watchPartyProvider.notifier)

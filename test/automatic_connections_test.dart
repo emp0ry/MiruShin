@@ -228,14 +228,17 @@ void main() {
       (tester) async {
         await open(tester);
         expect(find.text('Watch with Friends'), findsOneWidget);
-        expect(find.text('Sora Web'), kIsWeb ? findsOneWidget : findsNothing);
+        expect(find.text('Legacy Web'), kIsWeb ? findsOneWidget : findsNothing);
         expect(find.text('Web Push'), kIsWeb ? findsOneWidget : findsNothing);
         expect(one.accepts(webPush), isFalse);
         expect(party.accepts(webPush), isFalse);
         expect(push.accepts(webPush), kIsWeb);
         local.values[webPush] = pushPair;
-        const sora = {'origin': 'https://sora.example', 'key': 'dummy-sora'};
-        local.values[ConnectionGroup.sora] = sora;
+        const legacyJs = {
+          'origin': 'https://legacy.example',
+          'key': 'dummy-legacy',
+        };
+        local.values[ConnectionGroup.legacyWeb] = legacyJs;
         final generated = tester
             .widget<TextField>(find.byType(TextField))
             .controller!
@@ -266,7 +269,7 @@ void main() {
         expect(await cloud.open(generated), {
           fan: first,
           tmdb: local.values[tmdb],
-          if (kIsWeb) ConnectionGroup.sora: sora,
+          if (kIsWeb) ConnectionGroup.legacyWeb: legacyJs,
         });
         expect(
           await SealedConnections.open(
@@ -299,7 +302,10 @@ void main() {
         );
         await tap(tester, 'Restore selected');
         expect(local.values[pair], pairing);
-        expect(local.values[ConnectionGroup.sora], kIsWeb ? sora : null);
+        expect(
+          local.values[ConnectionGroup.legacyWeb],
+          kIsWeb ? legacyJs : null,
+        );
         expect(local.values[webPush], kIsWeb ? pushPair : null);
         expect(local.values[fan], first);
       },

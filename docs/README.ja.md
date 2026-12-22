@@ -7,7 +7,7 @@
 - [アプリの概要とインストール](translations/README.ja.md)
 - [利用ガイド](guide.ja.md)
 - [ソースからのビルド](development.ja.md)
-- [Sora Web と個人用 Cloudflare Worker](../sora-web-worker/README.ja.md)
+- [Legacy Web と個人用 Cloudflare Worker](../legacy-web-worker/README.ja.md)
 - [Web Push と個人用 Cloudflare Worker](../airing-push/README.ja.md)
 - [MiruShin の Watch with Friends リレー](../watch-party-relay/README.ja.md)
 - [macOS プレーヤーのフルスクリーン表示](macos-fullscreen.ja.md)
@@ -28,8 +28,8 @@
 - [Universal Addon Engine](addon-engine/README.ja.md)
 - [ローカルで試せるサンプル](addon-engine/examples/README.ja.md)
 - [MiruShin Extended プロトコル v1](addon-engine/protocol-v1.ja.md)
-- [Sora から Stremio と MiruShin Extended への移行ガイド](addon-engine/sora-migration.ja.md)
-- [許可を得た Sora アドオンの移行用 AI プロンプト](addon-engine/sora-migration-prompt.ja.md)
+- [Legacy JS から Stremio と MiruShin Extended への移行ガイド](addon-engine/legacy-js-migration.ja.md)
+- [許可を得た Legacy JS アドオンの移行用 AI プロンプト](addon-engine/legacy-js-migration-prompt.ja.md)
 
 ## サービスと連携
 

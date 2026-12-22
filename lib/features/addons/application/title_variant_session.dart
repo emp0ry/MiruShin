@@ -1,9 +1,12 @@
 import 'dart:async';
-import '../domain/sora_models.dart';
+import '../domain/legacy_js_models.dart';
 
 /// Replays the newest batch to all addons without restarting their searches.
 class TitleVariantSession {
-  TitleVariantSession(Stream<List<SoraTitleVariant>> batches, {this.onCancel}) {
+  TitleVariantSession(
+    Stream<List<LegacyJsTitleVariant>> batches, {
+    this.onCancel,
+  }) {
     _subscription = batches.listen(
       (batch) {
         final unique = {
@@ -21,18 +24,18 @@ class TitleVariantSession {
       onDone: _finish,
     );
   }
-  final _initial = Completer<List<SoraTitleVariant>>();
+  final _initial = Completer<List<LegacyJsTitleVariant>>();
   final void Function()? onCancel;
   bool _cancelled = false;
   int _version = 0;
   final Set<String> _settledLanguages = {};
   final _done = Completer<void>();
   final Set<Completer<void>> _waiters = {};
-  late final StreamSubscription<List<SoraTitleVariant>> _subscription;
-  List<SoraTitleVariant> _variants = const [];
-  Future<List<SoraTitleVariant>> get initial => _initial.future;
+  late final StreamSubscription<List<LegacyJsTitleVariant>> _subscription;
+  List<LegacyJsTitleVariant> _variants = const [];
+  Future<List<LegacyJsTitleVariant>> get initial => _initial.future;
   Future<void> get done => _done.future;
-  List<SoraTitleVariant> get variants => _variants;
+  List<LegacyJsTitleVariant> get variants => _variants;
 
   void markLanguageSettled(String code) {
     if (_settledLanguages.add(code)) _notify();
@@ -40,7 +43,7 @@ class TitleVariantSession {
 
   /// Replay latest and then new batches. Searches process only untried queries,
   /// rather than awaiting the slowest provider before using a ready language.
-  Stream<List<SoraTitleVariant>> watch() async* {
+  Stream<List<LegacyJsTitleVariant>> watch() async* {
     await initial;
     int observed = -1;
     while (!_cancelled) {
@@ -56,7 +59,7 @@ class TitleVariantSession {
     }
   }
 
-  Future<List<SoraTitleVariant>> forLanguage(String code) async {
+  Future<List<LegacyJsTitleVariant>> forLanguage(String code) async {
     await initial;
     while (!_done.isCompleted &&
         !_settledLanguages.contains(code) &&

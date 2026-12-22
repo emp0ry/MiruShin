@@ -37,7 +37,7 @@ void main() {
       }
       await expectLater(
         SealedConnections.seal(key, 'alpha', 2, {
-          ConnectionGroup.sora: {'key': 'x' * 50000},
+          ConnectionGroup.legacyWeb: {'key': 'x' * 50000},
         }),
         throwsFormatException,
       );

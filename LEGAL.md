@@ -40,7 +40,7 @@ To the maximum extent permitted by law, users bear full responsibility for their
 
 ## Modules
 
-The Universal Addon Engine connects to independent Stremio-compatible manifests and MiruShin Extended services that users install. Native Full builds also support opt-in Legacy Sora modules. Independent addon operators set their own service terms.
+The Universal Addon Engine connects to independent Stremio-compatible manifests and MiruShin Extended services that users install. Native Full builds also support opt-in Legacy JS modules. Independent addon operators set their own service terms.
 
 Third-party modules are created, distributed, and maintained by their own authors. Those modules are the responsibility of their creators, not of MiruShin or `emp0ry`.
 

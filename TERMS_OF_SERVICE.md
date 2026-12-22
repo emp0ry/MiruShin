@@ -6,7 +6,7 @@ These terms describe the optional MiruShin ID preview operated by the MiruShin p
 
 You may use MiruShin locally without a cloud account. If you use the optional account service, protect your sign-in details and use the service for its intended account and preference functions. Automated account creation, deliberate resource exhaustion, and attempts to access another person's data may result in suspension. Capacity limits may temporarily restrict new registrations or cloud writes.
 
-MiruShin is a media player and discovery interface. Obtain lawful access to third-party content and follow the terms of the providers you use. The Universal Addon Engine can connect to independent Stremio-compatible and MiruShin Extended services or run authorized Legacy Sora modules on supported native Full builds. Independent addons have their own operators, terms and privacy practices.
+MiruShin is a media player and discovery interface. Obtain lawful access to third-party content and follow the terms of the providers you use. The Universal Addon Engine can connect to independent Stremio-compatible and MiruShin Extended services or run authorized Legacy JS modules on supported native Full builds. Independent addons have their own operators, terms and privacy practices.
 
 A catalog entry may be available even when its artwork, description or sources are restricted for the current device, account or build. See the [Content Policy](CONTENT_POLICY.md) for the eligibility and display rules.
 

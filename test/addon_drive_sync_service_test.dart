@@ -6,11 +6,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/addons/application/addon_sources_provider.dart';
 import 'package:mirushin/features/addons/data/addon_drive_sync_service.dart';
-import 'package:mirushin/features/addons/data/sora_addon_clipboard.dart';
-import 'package:mirushin/features/addons/data/sora_addon_store.dart';
+import 'package:mirushin/features/addons/data/legacy_js_addon_clipboard.dart';
+import 'package:mirushin/features/addons/data/legacy_js_addon_store.dart';
 import 'package:mirushin/features/addons/domain/addon_source_models.dart';
 import 'package:mirushin/features/addons/domain/addon_sync_models.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -51,7 +51,7 @@ void main() {
 
       final _MemoryAddonCloud cloud = _MemoryAddonCloud();
       final _FakeAdapter adapterA = _FakeAdapter(_networkResponses);
-      final SoraAddonStore storeA = SoraAddonStore(
+      final LegacyJsAddonStore storeA = LegacyJsAddonStore(
         dio: Dio()..httpClientAdapter = adapterA,
         supportDirectoryProvider: () async => directoryA,
       );
@@ -59,11 +59,11 @@ void main() {
       final SharedPreferences preferencesA =
           await SharedPreferences.getInstance();
 
-      final SoraInstalledAddon onlineA = await storeA.installFromPreview(
+      final LegacyJsInstalledAddon onlineA = await storeA.installFromPreview(
         await storeA.previewFromUrl(_onlineManifestUrl),
       );
       await storeA.setEnabled(onlineA.id, false);
-      final SoraInstalledAddon offlineA = await storeA.installFromPreview(
+      final LegacyJsInstalledAddon offlineA = await storeA.installFromPreview(
         await storeA.previewFromLocalFiles(_offlineFiles()),
       );
       expect(offlineA.isLocal, isTrue);
@@ -100,7 +100,7 @@ void main() {
       final SharedPreferences preferencesB =
           await SharedPreferences.getInstance();
       final _FakeAdapter adapterB = _FakeAdapter(_networkResponses);
-      final SoraAddonStore storeB = SoraAddonStore(
+      final LegacyJsAddonStore storeB = LegacyJsAddonStore(
         dio: Dio()..httpClientAdapter = adapterB,
         supportDirectoryProvider: () async => directoryB,
       );
@@ -111,16 +111,17 @@ void main() {
       ).sync(cloud: cloud, deviceId: 'device-b');
 
       expect(restored.localStateChanged, isTrue);
-      final List<SoraInstalledAddon> installedB = await storeB.loadInstalled();
+      final List<LegacyJsInstalledAddon> installedB = await storeB
+          .loadInstalled();
       expect(installedB, hasLength(2));
       expect(
         installedB
-            .singleWhere((SoraInstalledAddon addon) => !addon.isLocal)
+            .singleWhere((LegacyJsInstalledAddon addon) => !addon.isLocal)
             .enabled,
         isFalse,
       );
-      final SoraInstalledAddon offlineB = installedB.singleWhere(
-        (SoraInstalledAddon addon) => addon.isLocal,
+      final LegacyJsInstalledAddon offlineB = installedB.singleWhere(
+        (LegacyJsInstalledAddon addon) => addon.isLocal,
       );
       expect(await storeB.readScript(offlineB), _offlineScript);
       expect(offlineB.manifestPath, startsWith(directoryB.path));
@@ -150,7 +151,7 @@ void main() {
       ).sync(cloud: cloud, deviceId: 'device-a');
 
       expect(mergedBack.localStateChanged, isTrue);
-      final List<SoraInstalledAddon> finalA = await storeA.loadInstalled();
+      final List<LegacyJsInstalledAddon> finalA = await storeA.loadInstalled();
       expect(finalA, hasLength(1));
       expect(finalA.single.isLocal, isFalse);
       expect(
@@ -190,9 +191,9 @@ const Map<String, String> _networkResponses = <String, String>{
   _onlineScriptUrl: _offlineScript,
 };
 
-SoraLocalAddonFiles _offlineFiles() =>
-    SoraLocalAddonFiles.fromFiles(<SoraAddonClipboardFile>[
-      SoraAddonClipboardFile(
+LegacyJsLocalAddonFiles _offlineFiles() =>
+    LegacyJsLocalAddonFiles.fromFiles(<LegacyJsAddonClipboardFile>[
+      LegacyJsAddonClipboardFile(
         name: 'offline.json',
         bytes: Uint8List.fromList(
           utf8.encode('''
@@ -211,7 +212,7 @@ SoraLocalAddonFiles _offlineFiles() =>
 '''),
         ),
       ),
-      SoraAddonClipboardFile(
+      LegacyJsAddonClipboardFile(
         name: 'offline.js',
         bytes: Uint8List.fromList(utf8.encode(_offlineScript)),
       ),

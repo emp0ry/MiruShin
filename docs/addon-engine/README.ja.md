@@ -2,13 +2,13 @@
 
 [English](README.md) · [Русский](README.ru.md) · **日本語** · [ドキュメント](../README.ja.md)
 
-[Legacy Sora で読む](legacy-sora.ja.md)
+[Legacy JS で読む](legacy-js.ja.md)
 
 > 機械翻訳を併用しています。[英語の原文](README.md)
 
 MiruShin は Stremio マニフェストを HTTPS でインストールし、アドオンのサーバーから JSON を取得します。同じアドオンが別のパスで MiruShin Extended リソースを提供することもできます。サーバーは開発者の環境でも利用者の環境でも運用でき、利用者が許可した LAN 内のホストにも対応します。Stremio アカウントや公式 Stremio サービスは不要です。
 
-[ベータ版チェックリスト](final-beta.ja.md) · [第 4 段階のチェックリスト](phase-4.ja.md) · [統合ガイド](phase-3.ja.md) · [第 2 段階の実装ガイド](phase-2.ja.md) · [第 1 段階の実装報告](implementation.ja.md) · [MiruShin Extended v1 仕様](protocol-v1.ja.md) · [JSON スキーマ](schemas/mirushin-v1.schema.json) · [サーバーのサンプル](examples/README.ja.md) · [Sora 移行ガイド](sora-migration.ja.md) · [移行用 AI プロンプト](sora-migration-prompt.ja.md)
+[ベータ版チェックリスト](final-beta.ja.md) · [第 4 段階のチェックリスト](phase-4.ja.md) · [統合ガイド](phase-3.ja.md) · [第 2 段階の実装ガイド](phase-2.ja.md) · [第 1 段階の実装報告](implementation.ja.md) · [MiruShin Extended v1 仕様](protocol-v1.ja.md) · [JSON スキーマ](schemas/mirushin-v1.schema.json) · [サーバーのサンプル](examples/README.ja.md) · [Legacy JS 移行ガイド](legacy-js-migration.ja.md) · [移行用 AI プロンプト](legacy-js-migration-prompt.ja.md)
 
 ## インストールと設定
 
@@ -39,7 +39,7 @@ Android、Android TV、iOS、Webにはバンドルされた自動トローネッ
 
 スタンドアロンのデスクトップアーティファクトワークフローステージングとスモークテストで、ピンされたランタイムをテストします。開発ビルドは、`python3 tool/addon-torrent-companion/stage.py <desktop-bundle>`を使用したFlutterビルドの後でステージングできます。
 
-アドオンエクスポートには、既存のSora形式と、公開され構成されていないHTTPSマニフェストURL用の`networkAddons`配列が含まれます。構成されたローカルアドレスは除外され、エクスポート前に通知が表示されます。ネットワークアドオンをインポートすると、現在のマニフェストが再度確認されます。ローカルネットワークの権限はエクスポートには転送されません。
+アドオンエクスポートには、既存のLegacy JS形式と、公開され構成されていないHTTPSマニフェストURL用の`networkAddons`配列が含まれます。構成されたローカルアドレスは除外され、エクスポート前に通知が表示されます。ネットワークアドオンをインポートすると、現在のマニフェストが再度確認されます。ローカルネットワークの権限はエクスポートには転送されません。
 
 `python3 tool/stage_store_addon_build.py /path/to/new/staging-directory --profile apple-app-store`を使用して提出プロファイルをステージングします。ステージングツールはレガシーランタイムとFlutter JSの依存関係を削除します。構造化されたアドオンは、選択したプロファイルの機能範囲内で引き続き利用可能です。標準的なマニフェストとメディアはデータとして解析されます。カタログ分類とオプションのアートワーク分類は、対応するペイロードを記述します。メディアストレージ、トーナー、実行可能スクリプトのサポートはプロファイルによって異なります。ネットワークアドオンは、独自の起源に対する同意を得た後にのみローカルアクセスが可能です。HTTPSは公開アドオンリクエストに必要です。アプリはネイティブDNSの結果を確認してリダイレクトし、WebはブラウザCORSを使用し、認証情報が省略されます。[配布ポリシーとレビュアーの注釈](../distribution-readiness.ja.md)
 

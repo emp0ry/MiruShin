@@ -8,7 +8,7 @@
 - [Руководство пользователя](guide.ru.md)
 - [Сборка из исходного кода](development.ru.md)
 - [Чтение манги и романов](reader.ru.md)
-- [Sora Web и личный Cloudflare Worker](../sora-web-worker/README.ru.md)
+- [Legacy Web и личный Cloudflare Worker](../legacy-web-worker/README.ru.md)
 - [Web Push и личный Cloudflare Worker](../airing-push/README.ru.md)
 - [Ретранслятор MiruShin для совместного просмотра](../watch-party-relay/README.ru.md)
 - [Полноэкранный режим плеера в macOS](macos-fullscreen.ru.md)
@@ -29,8 +29,8 @@
 - [Universal Addon Engine](addon-engine/README.ru.md)
 - [Примеры для локального запуска](addon-engine/examples/README.ru.md)
 - [Протокол MiruShin Extended v1](addon-engine/protocol-v1.ru.md)
-- [Перенос аддона Sora на Stremio и MiruShin Extended](addon-engine/sora-migration.ru.md)
-- [Шаблон запроса к ИИ для переноса аддона Sora с разрешения автора](addon-engine/sora-migration-prompt.ru.md)
+- [Перенос аддона Legacy JS на Stremio и MiruShin Extended](addon-engine/legacy-js-migration.ru.md)
+- [Шаблон запроса к ИИ для переноса аддона Legacy JS с разрешения автора](addon-engine/legacy-js-migration-prompt.ru.md)
 
 ## Сервисы и интеграция
 

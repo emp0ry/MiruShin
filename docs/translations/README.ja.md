@@ -130,7 +130,7 @@ AniList と TMDB を切り替えるには、左上のロゴを押します。ス
 - [ライブラリ同期と Google ドライブ](../guide.ja.md#ライブラリ同期と-google-ドライブ)
 - [通知](../guide.ja.md#通知)
 - [MiruShin ID](../guide.ja.md#mirushin-id)
-- [ブラウザで Sora モジュールを使う](../../sora-web-worker/README.ja.md)
+- [ブラウザで Legacy JS モジュールを使う](../../legacy-web-worker/README.ja.md)
 - [利用ガイド](../guide.ja.md) · [すべてのドキュメント](../README.ja.md)
 
 ## プロジェクトを支援する

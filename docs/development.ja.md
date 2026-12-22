@@ -55,13 +55,13 @@ Flutter · Riverpod · GoRouter · Dio · media_kit (mpv) & FVP · WebView Flutt
 
 ## アドオン
 
-Universal Addon Engine は利用者がインストールした Stremio 互換マニフェストと MiruShin Extended リソースに対応しています。独立配布のネイティブ版では Legacy Sora モジュールも有効にできます。[Sora Web](../sora-web-worker/README.ja.md) では、対応モジュールをブラウザ内の隔離環境で実行し、ご自身の Cloudflare Worker を使用します。利用できるリソースと再生機能はアドオン、プラットフォーム、エディションによって異なります。[Universal Addon Engine 開発者ガイド](addon-engine/README.ja.md)
+Universal Addon Engine は利用者がインストールした Stremio 互換マニフェストと MiruShin Extended リソースに対応しています。独立配布のネイティブ版では Legacy JS モジュールも有効にできます。[Legacy Web](../legacy-web-worker/README.ja.md) では、対応モジュールをブラウザ内の隔離環境で実行し、ご自身の Cloudflare Worker を使用します。利用できるリソースと再生機能はアドオン、プラットフォーム、エディションによって異なります。[Universal Addon Engine 開発者ガイド](addon-engine/README.ja.md)
 
 作品詳細のギャラリー背景は [Fanart.tv](https://fanart.tv/) が提供しています。保守担当者は `FANART_TV_PUBLIC_API_KEY` で登録済みプロジェクトキーを設定できます。新着画像を早く利用したい場合は、API 連携で個人の Fanart.tv キーを追加できます。
 
 ## 配布プロファイル
 
-MiruShin はトラッカーのアカウント連携と利用者が導入する配信元に対応しています。Stremio 互換アドオンと MiruShin Extended はアプリで定義した機能を使います。対応する独立配布版の Legacy Sora は、利用者の同意を得てダウンロードしたスクリプトを実行します。公式 Web 版は独立した QuickJS サンドボックスと個人の Worker を使用します。試験的なストア配布版でも通常の再生、メタデータ、ローカルライブラリを利用できます。配布経路別の機能と審査項目は [配布の準備状況](distribution-readiness.ja.md) を参照してください。
+MiruShin はトラッカーのアカウント連携と利用者が導入する配信元に対応しています。Stremio 互換アドオンと MiruShin Extended はアプリで定義した機能を使います。対応する独立配布版の Legacy JS は、利用者の同意を得てダウンロードしたスクリプトを実行します。公式 Web 版は独立した QuickJS サンドボックスと個人の Worker を使用します。試験的なストア配布版でも通常の再生、メタデータ、ローカルライブラリを利用できます。配布経路別の機能と審査項目は [配布の準備状況](distribution-readiness.ja.md) を参照してください。
 
 ## 公式サイト
 

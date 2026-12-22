@@ -10,6 +10,7 @@ import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/editorial_theme.dart';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/responsive/browser_input.dart';
 import '../../../core/utils/app_wakelock.dart';
@@ -4893,7 +4894,7 @@ Future<void> _showEpisodes(
   void Function(String href)? onSelect,
 }) async {
   final NavigatorState navigator = Navigator.of(context);
-  final String? currentHref = item?.externalIds['sora_episode_href'];
+  final String? currentHref = item?.externalIds[LegacyJsNames.episodeHref];
   await _showMenuSheet(context, 'Episodes', <Widget>[
     if (item == null || item.seasons.isEmpty)
       ListTile(title: Text(context.t('No episode data was provided.'))),

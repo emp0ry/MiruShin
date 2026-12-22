@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../core/content/content_safety_policy.dart';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/data/addon_media_session.dart';
 import '../../addons/protocol/addon_download_target.dart';
@@ -860,8 +861,8 @@ class MediaPlaybackItem {
       backdropUrl: item.backdropUrl,
       externalIds: <String, String>{
         ...item.externalIds,
-        'sora_addon_id': bundle.addonId,
-        'sora_episode_href': bundle.episode.href,
+        LegacyJsNames.addonId: bundle.addonId,
+        LegacyJsNames.episodeHref: bundle.episode.href,
         if (item.runtimeMinutes case final int minutes)
           'runtime_minutes': minutes.toString(),
       },
@@ -889,8 +890,8 @@ class MediaPlaybackItem {
 }
 
 String playbackItemRouteKey(MediaPlaybackItem item) {
-  final String addonId = item.externalIds['sora_addon_id'] ?? '';
-  final String episodeHref = item.externalIds['sora_episode_href'] ?? '';
+  final String addonId = item.externalIds[LegacyJsNames.addonId] ?? '';
+  final String episodeHref = item.externalIds[LegacyJsNames.episodeHref] ?? '';
   return <Object?>[
     item.id,
     item.seasonNumber,

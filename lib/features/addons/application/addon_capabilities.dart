@@ -1,5 +1,5 @@
 import '../../../shared/models/media_item.dart';
-import '../domain/sora_models.dart';
+import '../domain/legacy_js_models.dart';
 import 'universal_addons.dart';
 
 const addonVideoTypes = {'anime', 'movie', 'series'};
@@ -58,14 +58,14 @@ extension NetworkAddonRouting on NetworkAddon {
   };
 }
 
-Set<String> legacyVideoTypes(SoraAddonManifest manifest) => {
+Set<String> legacyVideoTypes(LegacyJsAddonManifest manifest) => {
   for (final type in [MediaType.anime, MediaType.movie, MediaType.series])
     if (manifest.supportsMediaType(type)) type.name,
 };
 
 // Generic legacy video manifests (all, multi, or an omitted type) must
 // never receive a manga search. Reading is an explicit capability.
-Set<String> legacyReadingTypes(SoraAddonManifest manifest) => {
+Set<String> legacyReadingTypes(LegacyJsAddonManifest manifest) => {
   for (final token in manifest.type.toLowerCase().split(RegExp(r'[^a-z]+')))
     if (addonComicTypes.contains(token) || token == 'novel')
       token

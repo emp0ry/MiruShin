@@ -8,8 +8,8 @@ import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/features/addons/application/legacy_addon_access.dart';
-import 'package:mirushin/features/addons/application/sora_addons_provider.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/application/legacy_js_addons_provider.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/features/watch_party/domain/watch_party_models.dart';
@@ -24,7 +24,7 @@ void main() {
     'guest sees the direct playback prompt once and can reopen after cancel',
     (tester) async {
       final controller = _GuestController();
-      final addon = SoraInstalledAddon.fromJson({
+      final addon = LegacyJsInstalledAddon.fromJson({
         'id': 'guest',
         'manifest': {'sourceName': 'Demo'},
       });
@@ -43,8 +43,9 @@ void main() {
         ProviderScope(
           overrides: [
             watchPartyProvider.overrideWith(() => controller),
-            soraAddonsProvider.overrideWithBuild(
-              (ref, _) => SoraAddonsState(installed: [addon], loading: false),
+            legacyJsAddonsProvider.overrideWithBuild(
+              (ref, _) =>
+                  LegacyJsAddonsState(installed: [addon], loading: false),
             ),
             legacyAddonAccessProvider.overrideWithBuild(
               (ref, _) async =>

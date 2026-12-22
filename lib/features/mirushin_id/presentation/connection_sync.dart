@@ -91,7 +91,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     ConnectionGroup.trackers => 'AniList · MyAnimeList · Shikimori',
     ConnectionGroup.drive => 'Google Drive',
     ConnectionGroup.watchParty => context.t('Watch with Friends'),
-    ConnectionGroup.sora => 'Sora Web',
+    ConnectionGroup.legacyWeb => 'Legacy Web',
     ConnectionGroup.webPush => 'Web Push',
     ConnectionGroup.fanart => 'Fanart.tv',
     ConnectionGroup.tmdb => 'TMDB',
@@ -208,7 +208,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
         if (restore && item.data.containsKey(g)) ...[
           if (g == ConnectionGroup.watchParty)
             item.data[g]!['relayUrl'] as String,
-          if (g == ConnectionGroup.sora || g == ConnectionGroup.webPush)
+          if (g == ConnectionGroup.legacyWeb || g == ConnectionGroup.webPush)
             item.data[g]!['origin'] as String,
           if (g == ConnectionGroup.drive)
             item.data[g]!['email'] as String? ?? '',
@@ -612,7 +612,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                         'Worker address, pairing key and connection mode',
                       ),
                     ),
-                    ConnectionGroup.sora => Text(
+                    ConnectionGroup.legacyWeb => Text(
                       context.t('Worker address and pairing key only'),
                     ),
                     ConnectionGroup.webPush => Text(

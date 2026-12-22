@@ -30,24 +30,31 @@ void main() {
     expect(party.address, address);
     expect(party.key, key);
     final file =
-        '\uFEFFMiruShin Sora Web\r\n\r\nWorker Address\r\n$address\r\n'
+        '\uFEFFMiruShin Legacy Web\r\n\r\nWorker Address\r\n$address\r\n'
         'Pairing Key\r\n$key\r\n\r\nInstructions\r\nhttps://other.example/';
-    final sora = await read(file, kind: WorkerKind.sora);
-    expect(sora.address, address);
-    expect(sora.key, key);
+    final legacyJs = await read(file, kind: WorkerKind.legacyWeb);
+    expect(legacyJs.address, address);
+    expect(legacyJs.key, key);
+    // Files saved before the feature was renamed.
+    final oldFile = file.replaceFirst('Legacy Web', 'Sora Web');
+    expect((await read(oldFile, kind: WorkerKind.legacyWeb)).key, key);
+    await expectLater(
+      read(oldFile, kind: WorkerKind.push),
+      throwsFormatException,
+    );
     final pushFile = 'MiruShin Web Push\n$relay';
     final push = await read(pushFile, kind: WorkerKind.push);
     expect(push.address, address);
     expect(push.key, key);
     await expectLater(
-      read(pushFile, kind: WorkerKind.sora),
+      read(pushFile, kind: WorkerKind.legacyWeb),
       throwsFormatException,
     );
     await expectLater(read(pushFile), throwsFormatException);
     await expectLater(read(file, kind: WorkerKind.push), throwsFormatException);
     await expectLater(read(file), throwsFormatException);
     await expectLater(
-      read('MiruShin Watch with Friends\n$relay', kind: WorkerKind.sora),
+      read('MiruShin Watch with Friends\n$relay', kind: WorkerKind.legacyWeb),
       throwsFormatException,
     );
   });
@@ -67,7 +74,10 @@ void main() {
       await expectLater(read(text), throwsFormatException);
     }
     await expectLater(
-      read(relay.replaceFirst(address, '$address/path'), kind: WorkerKind.sora),
+      read(
+        relay.replaceFirst(address, '$address/path'),
+        kind: WorkerKind.legacyWeb,
+      ),
       throwsFormatException,
     );
   });

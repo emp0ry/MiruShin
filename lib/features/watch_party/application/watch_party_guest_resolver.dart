@@ -6,11 +6,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/router.dart';
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/application/legacy_addon_access.dart';
-import '../../addons/application/sora_addons_provider.dart';
-import '../../addons/application/sora_source_providers.dart';
-import '../../addons/domain/sora_models.dart';
+import '../../addons/application/legacy_js_addons_provider.dart';
+import '../../addons/application/legacy_js_source_providers.dart';
+import '../../addons/domain/legacy_js_models.dart';
 import '../../downloads/application/downloads_provider.dart';
 import '../../downloads/application/offline_playback.dart';
 import '../../downloads/data/download_store.dart';
@@ -156,13 +157,13 @@ class WatchPartyGuestResolver {
     required bool forceReload,
   }) async {
     // An invite can arrive before IndexedDB has restored the addon registry.
-    final addons = _ref.read(soraAddonsProvider.notifier);
+    final addons = _ref.read(legacyJsAddonsProvider.notifier);
     final DownloadController downloads = _ref.read(downloadsProvider.notifier);
     await Future.wait([addons.ensureLoaded(), downloads.ensureLoaded()]);
     if (!_isCurrent(generation)) return false;
     final descriptor = watchPartyLocalSource(
       source,
-      _ref.read(soraAddonsProvider),
+      _ref.read(legacyJsAddonsProvider),
     );
     final PlaybackController playback = _ref.read(
       playbackControllerProvider.notifier,
@@ -215,7 +216,8 @@ class WatchPartyGuestResolver {
     }
 
     final bool addonInstalled =
-        _ref.read(soraAddonsProvider).byId(descriptor.soraAddonId) != null;
+        _ref.read(legacyJsAddonsProvider).byId(descriptor.legacyJsAddonId) !=
+        null;
     final WatchPartyResolutionTarget initialTarget = watchPartyResolutionTarget(
       hasPlayableDownload: localMatch != null && rootPath != null,
       addonInstalled: addonInstalled,
@@ -260,7 +262,9 @@ class WatchPartyGuestResolver {
     try {
       final access = await _ref.read(legacyAddonAccessProvider.future);
       if (!_isCurrent(generation)) return false;
-      final addon = _ref.read(soraAddonsProvider).byId(descriptor.soraAddonId);
+      final addon = _ref
+          .read(legacyJsAddonsProvider)
+          .byId(descriptor.legacyJsAddonId);
       if (addon == null) {
         throw const WatchPartySourceUnavailable(watchPartyMissingAddonError);
       }
@@ -303,12 +307,12 @@ class WatchPartyGuestResolver {
         !_sharesExternalMediaId(item.externalIds, descriptor.externalIds)) {
       return false;
     }
-    return (item.externalIds['sora_addon_id'] ?? '') ==
-            descriptor.soraAddonId &&
+    return (item.externalIds[LegacyJsNames.addonId] ?? '') ==
+            descriptor.legacyJsAddonId &&
         normalizeDownloadedEpisodeHref(
-              item.externalIds['sora_episode_href'] ?? '',
+              item.externalIds[LegacyJsNames.episodeHref] ?? '',
             ) ==
-            normalizeDownloadedEpisodeHref(descriptor.soraEpisodeHref) &&
+            normalizeDownloadedEpisodeHref(descriptor.legacyJsEpisodeHref) &&
         item.seasonNumber == descriptor.seasonNumber &&
         item.episodeNumber == descriptor.episodeNumber;
   }
@@ -359,7 +363,7 @@ class WatchPartyGuestResolver {
 
   Future<MediaPlaybackItem> _buildOnlinePlaybackItem(
     SourceDescriptor descriptor, {
-    required SoraInstalledAddon addon,
+    required LegacyJsInstalledAddon addon,
     required int generation,
     required bool refresh,
     required Duration startPosition,
@@ -376,14 +380,14 @@ class WatchPartyGuestResolver {
       backdropUrl: descriptor.backdropUrl,
       rating: 0,
       genres: const <String>[],
-      sourceProvider: descriptor.soraAddonId,
+      sourceProvider: descriptor.legacyJsAddonId,
       externalIds: descriptor.externalIds,
       episodeCount: descriptor.episodeCount,
       statusLabel: '',
     );
-    final SoraEpisode episode = SoraEpisode(
+    final LegacyJsEpisode episode = LegacyJsEpisode(
       number: descriptor.episodeNumber,
-      href: descriptor.soraEpisodeHref,
+      href: descriptor.legacyJsEpisodeHref,
       title: '',
       image: '',
       description: '',
@@ -391,24 +395,24 @@ class WatchPartyGuestResolver {
       raw: <String, dynamic>{'season': descriptor.seasonNumber},
     );
 
-    final request = SoraStreamRequest(
+    final request = LegacyJsStreamRequest(
       addonId: addon.id,
       episode: episode,
       voiceover: descriptor.voiceoverId,
     );
-    final provider = soraStreamBundleProvider(request);
+    final provider = legacyJsStreamBundleProvider(request);
     // A cached success may contain expired links. Refresh only this request.
     if (refresh || (_ref.exists(provider) && _ref.read(provider).hasError)) {
-      invalidateSoraStreamCaches(_ref.invalidate, request);
+      invalidateLegacyJsStreamCaches(_ref.invalidate, request);
     }
     NormalizedStreamBundle bundle;
     try {
       bundle = await _ref.read(provider.future);
-    } on SoraAddonException catch (error) {
+    } on LegacyJsAddonException catch (error) {
       final host = error.directHost;
       throw WatchPartySourceUnavailable(
         error.message,
-        directPlayback: soraWebAvailable && host != null && host.isNotEmpty
+        directPlayback: legacyWebAvailable && host != null && host.isNotEmpty
             ? WatchPartyDirectPlaybackOffer(addon, media, host)
             : null,
       );

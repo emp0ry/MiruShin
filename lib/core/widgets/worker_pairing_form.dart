@@ -291,10 +291,10 @@ class _WorkerPairingFormState extends State<WorkerPairingForm> {
             children: [
               Text(
                 context.t(switch (widget.kind) {
-                  WorkerKind.sora =>
+                  WorkerKind.legacyWeb =>
                     'Deploy copies a new key. Paste it into PAIRING_KEY and set ALLOWED_HOSTS to the exact domains your addons need.',
                   WorkerKind.party =>
-                    'Paste the copied key into PAIRING_KEY in Cloudflare. Use a separate key for Sora Web.',
+                    'Paste the copied key into PAIRING_KEY in Cloudflare. Use a separate key for Legacy Web.',
                   WorkerKind.push =>
                     'Paste the copied key into PAIRING_KEY in Cloudflare. Your Worker creates the push keys automatically.',
                 }),

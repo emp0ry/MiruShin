@@ -34,11 +34,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Test the isolated Sora browser runtime and personal Worker
+      - name: Test the isolated Legacy JS browser runtime and personal Worker
         run: |
-          npm ci --ignore-scripts --prefix tool/sora-web
-          npm test --prefix tool/sora-web
-          node --test sora-web-worker/test/*.test.mjs
+          npm ci --ignore-scripts --prefix tool/legacy-web
+          npm test --prefix tool/legacy-web
+          node --test legacy-web-worker/test/*.test.mjs
 
       - name: Test the personal Web Push Worker and browser client
         run: node --test airing-push/test/*.test.mjs tool/tests/airing_push.test.mjs tool/tests/web_database.test.mjs
@@ -71,8 +71,8 @@ jobs:
           python3 tool/stage_store_addon_build.py "$target" --profile official-web
           cp .env "$target/"
           cd "$target"
-          npm ci --ignore-scripts --prefix tool/sora-web
-          npm run build --prefix tool/sora-web
+          npm ci --ignore-scripts --prefix tool/legacy-web
+          npm run build --prefix tool/legacy-web
           flutter pub get
           cp "$GITHUB_WORKSPACE/.dart_tool/mirushin-id-defines.json" .dart_tool/
           cp "$GITHUB_WORKSPACE/lib/core/env/env.g.dart" lib/core/env/
@@ -81,7 +81,7 @@ jobs:
           python3 tool/security/verify_web_release.py build/web
           cd build/web
           test -f id-callback.html && test -f sqlite3.wasm
-          for asset in sora-client.js sora/sandbox.js sora/quickjs.wasm sora/LICENSE.txt; do test -s "$asset"; done
+          for asset in legacy-web-client.js legacy-web/sandbox.js legacy-web/quickjs.wasm legacy-web/LICENSE.txt; do test -s "$asset"; done
           python3 "$GITHUB_WORKSPACE/tool/security/web_publication.py" stage . "$RUNNER_TEMP/public-client"
 
       - uses: ./.github/actions/install-gitleaks

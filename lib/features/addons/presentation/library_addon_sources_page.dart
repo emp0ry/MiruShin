@@ -24,19 +24,19 @@ import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_playback.dart';
 import '../application/legacy_addon_access.dart';
+import '../application/legacy_js_addons_provider.dart';
 import '../application/library_addon_identity.dart';
-import '../application/sora_addons_provider.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
-import '../domain/sora_models.dart';
+import '../domain/legacy_js_models.dart';
 import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
+import 'legacy_js_reader_page.dart' show canBrowseLegacyJsReader;
 import 'network_source_row.dart';
-import 'sora_reader_page.dart' show canBrowseSoraReader;
 import 'stream_ready_sheet.dart';
 import 'torrent_playback_consent.dart';
 
@@ -57,15 +57,19 @@ List<NetworkAddon> compatibleLibraryVideoAddons(
 }
 
 /// Installed addons that can search for [item]. [legacyType] is the catalog
-/// type a Legacy Sora module must support.
-({List<NetworkAddon> network, List<SoraInstalledAddon> legacy, bool loading})
+/// type a Legacy JS module must support.
+({
+  List<NetworkAddon> network,
+  List<LegacyJsInstalledAddon> legacy,
+  bool loading,
+})
 watchLibraryVideoAddons(
   WidgetRef ref,
   MediaItem item, {
   required MediaType legacyType,
 }) {
   final installed = ref.watch(universalAddonsProvider);
-  final legacy = ref.watch(soraAddonsProvider);
+  final legacy = ref.watch(legacyJsAddonsProvider);
   final consent = ref.watch(legacyAddonAccessProvider);
   return (
     network: compatibleLibraryVideoAddons(
@@ -93,7 +97,7 @@ bool? watchHasReadingAddons(WidgetRef ref) {
   final content = ref.watch(metadataContentPolicyProvider);
   final policy = AddonContentPolicy.fromPolicy(content);
   final installed = ref.watch(universalAddonsProvider);
-  final legacy = ref.watch(soraAddonsProvider);
+  final legacy = ref.watch(legacyJsAddonsProvider);
   final consent = ref.watch(legacyAddonAccessProvider);
   if ((installed.value ?? const <NetworkAddon>[]).any(
         (addon) =>
@@ -103,7 +107,7 @@ bool? watchHasReadingAddons(WidgetRef ref) {
       legacy.enabledOrdered.any(
         (addon) =>
             consent.value?.allows(addon.id) == true &&
-            canBrowseSoraReader(addon, content),
+            canBrowseLegacyJsReader(addon, content),
       )) {
     return true;
   }
@@ -588,7 +592,7 @@ class _LibraryAddonEpisodePickerState
               .asData
               ?.value
         : null;
-    SoraEpisode episodeRow(int number) => SoraEpisode(
+    LegacyJsEpisode episodeRow(int number) => LegacyJsEpisode(
       number: number.toDouble(),
       href: 'library:$season:$number',
       title: '',

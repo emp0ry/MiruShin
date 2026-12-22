@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
 import 'package:mirushin/features/library/application/local_library_provider.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
@@ -53,8 +54,8 @@ void main() {
       title: 'Bob Anime',
       externalIds: const <String, String>{'anilist': '200'},
     );
-    final String legacySoraId =
-        'sora:${Uri.encodeComponent('demo-addon')}:'
+    final String oldMediaId =
+        '${LegacyJsNames.mediaPrefix}${Uri.encodeComponent('demo-addon')}:'
         '${Uri.encodeComponent('/episode?payload=${List<String>.filled(20000, 'x').join()}')}';
     SharedPreferences.setMockInitialValues(<String, Object>{
       'library.localItems': jsonEncode(<Map<String, dynamic>>[
@@ -65,7 +66,7 @@ void main() {
         bobAnime.toJson(),
       ]),
       'library.episodeProgress': jsonEncode(<String, dynamic>{
-        '$legacySoraId|S1E1.0': <String, dynamic>{
+        '$oldMediaId|S1E1.0': <String, dynamic>{
           'positionSeconds': 95,
           'durationSeconds': 1400,
           'updatedAt': DateTime.utc(2026, 9, 24).toIso8601String(),
@@ -116,7 +117,7 @@ void main() {
     expect(migratedProgress, hasLength(1));
     expect(
       migratedProgress.keys.single,
-      startsWith('${compactSoraEpisodeProgressMediaId(legacySoraId)}|S1E1.0'),
+      startsWith('${compactLegacyJsEpisodeProgressMediaId(oldMediaId)}|S1E1.0'),
     );
 
     final CanonicalLibraryDatabase bobDatabase = CanonicalLibraryDatabase(

@@ -1,5 +1,5 @@
 import '../../../shared/models/media_item.dart';
-import '../../addons/domain/sora_models.dart';
+import '../../addons/domain/legacy_js_models.dart';
 
 const String downloadAvailableEpisodeLimitKey =
     'mirushin_download_available_episode_limit';
@@ -127,8 +127,8 @@ int airedDownloadEpisodeTotal(
   return limit;
 }
 
-List<SoraEpisode> airedDownloadEpisodes(
-  List<SoraEpisode> episodes,
+List<LegacyJsEpisode> airedDownloadEpisodes(
+  List<LegacyJsEpisode> episodes,
   MediaItem item, {
   DateTime? now,
 }) {
@@ -136,7 +136,8 @@ List<SoraEpisode> airedDownloadEpisodes(
   if (limit == null) return episodes;
   return episodes
       .where(
-        (SoraEpisode episode) => episode.number <= 0 || episode.number <= limit,
+        (LegacyJsEpisode episode) =>
+            episode.number <= 0 || episode.number <= limit,
       )
       .toList(growable: false);
 }

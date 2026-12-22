@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/app_constants.dart';
+import '../platform/legacy_js_names.dart';
 
 class SettingsPreferences {
   const SettingsPreferences(this._preferences);
@@ -54,7 +55,7 @@ class SettingsPreferences {
   static const String anilistScoreFormatKey = 'settings.anilistScoreFormat';
   static const String anilistUserSettingsCacheKey =
       'settings.anilistUserSettingsCache';
-  static const String soraWebProxyUrlKey = 'settings.soraWebProxyUrl';
+  static const String legacyWebProxyUrlKey = LegacyJsNames.workerUrlKey;
   static const String startupPageKey = 'settings.startupPage';
   static const String primaryTrackerSourceKey = 'settings.primaryTrackerSource';
   // MyAnimeList
@@ -171,8 +172,8 @@ class SettingsPreferences {
     return value == 'SMILEY' ? 'POINT_3' : value;
   }
 
-  String readSoraWebProxyUrl() =>
-      _preferences.getString(soraWebProxyUrlKey) ??
+  String readLegacyWebProxyUrl() =>
+      _preferences.getString(legacyWebProxyUrlKey) ??
       const String.fromEnvironment('MIRUSHIN_WEB_PROXY');
 
   String? readStartupPage() => _preferences.getString(startupPageKey);
@@ -282,12 +283,12 @@ class SettingsPreferences {
   Future<void> saveStartupPage(String value) =>
       _preferences.setString(startupPageKey, value);
 
-  Future<void> saveSoraWebProxyUrl(String value) {
+  Future<void> saveLegacyWebProxyUrl(String value) {
     final String trimmed = value.trim();
     if (trimmed.isEmpty) {
-      return _preferences.remove(soraWebProxyUrlKey);
+      return _preferences.remove(legacyWebProxyUrlKey);
     }
-    return _preferences.setString(soraWebProxyUrlKey, trimmed);
+    return _preferences.setString(legacyWebProxyUrlKey, trimmed);
   }
 
   Future<void> saveAniListUserSettingsCache(String? value) {

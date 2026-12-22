@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
-import 'package:mirushin/features/addons/domain/sora_parsers.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_parsers.dart';
 import 'package:mirushin/features/player/engine/player_engine.dart';
 import 'package:mirushin/features/watch/domain/stream_identity.dart';
 import 'package:mirushin/features/watch_party/domain/party_sync.dart';
@@ -117,9 +117,9 @@ void main() {
     expect(order.accept('host', 'another-party-epoch', 5), isFalse);
   });
   test(
-    'Sora server identity survives reordering, quality and link changes',
+    'Legacy JS server identity survives reordering, quality and link changes',
     () {
-      const episode = SoraEpisode(
+      const episode = LegacyJsEpisode(
         number: 1,
         href: '/ep',
         title: '',
@@ -127,14 +127,14 @@ void main() {
         description: '',
         duration: '',
       );
-      SoraStreamCandidate candidate(String title, {String? voice}) =>
-          SoraStreamCandidate(
+      LegacyJsStreamCandidate candidate(String title, {String? voice}) =>
+          LegacyJsStreamCandidate(
             title: title,
             voiceover: voice,
             url: 'https://local.invalid/stream.mp4',
           );
-      final bundle = parseSoraStreamBundle(
-        SoraResolvedStreams(
+      final bundle = parseLegacyJsStreamBundle(
+        LegacyJsResolvedStreams(
           addonId: 'local',
           episode: episode,
           raw: null,

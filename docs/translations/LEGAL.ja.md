@@ -39,7 +39,7 @@ MiruShin は **現状のまま**、**提供可能な範囲で** 提供されま�
 
 ## モジュール
 
-Universal Addon Engine は利用者が導入した独立の Stremio 互換マニフェストおよび MiruShin Extended サービスに接続します。ネイティブの Full 版では Legacy Sora モジュールも任意で有効にできます。独立したアドオンの運営者は独自の利用条件を定めます。
+Universal Addon Engine は利用者が導入した独立の Stremio 互換マニフェストおよび MiruShin Extended サービスに接続します。ネイティブの Full 版では Legacy JS モジュールも任意で有効にできます。独立したアドオンの運営者は独自の利用条件を定めます。
 
 第三者モジュールの作成、配布、保守およびその責任は各作者に帰属します。MiruShin および `emp0ry` はその責任を負いません。
 

@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../shared/models/media_item.dart';
 import '../../player/domain/player_models.dart';
 import '../domain/download_identity.dart';
@@ -74,8 +75,8 @@ MediaPlaybackItem buildOfflinePlaybackItem({
     backdropUrl: media.backdropUrl,
     externalIds: <String, String>{
       ...media.externalIds,
-      'sora_addon_id': episode.addonId,
-      'sora_episode_href': episode.episodeHref,
+      LegacyJsNames.addonId: episode.addonId,
+      LegacyJsNames.episodeHref: episode.episodeHref,
       'mirushin_offline_download_id': episode.id,
       'mirushin_offline_media_path': p.join(
         episode.relDir,

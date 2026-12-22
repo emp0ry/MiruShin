@@ -7,7 +7,7 @@ import 'normalized_models.dart';
 String _canonical(String? label) =>
     (label ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
-/// Sora server numbers are positions in a device-specific result list.
+/// Legacy JS server numbers are positions in a device-specific result list.
 /// Titles have already had their quality suffix removed by the parser.
 String streamIdentity(String title, String? voiceover) {
   final name = _canonical(title);

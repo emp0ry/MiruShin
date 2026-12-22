@@ -47,13 +47,13 @@ void main() {
         repository.saveLocalEpisodeCheckpoint('canonical|S1E1', {
           'positionSeconds': 120,
         }),
-        repository.saveLocalEpisodeCheckpoint('sora|S1E1', {
+        repository.saveLocalEpisodeCheckpoint('legacyJs|S1E1', {
           'positionSeconds': 120,
         }),
       ]);
       expect(await repository.loadLocalEpisodeProgress(), {
         'canonical|S1E1': {'positionSeconds': 120},
-        'sora|S1E1': {'positionSeconds': 120},
+        'legacyJs|S1E1': {'positionSeconds': 120},
       });
     },
   );

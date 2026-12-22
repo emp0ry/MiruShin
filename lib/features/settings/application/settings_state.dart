@@ -158,7 +158,7 @@ class SettingsState {
     this.canonicalLibraryOwnerAniListId,
     this.selectedLibraryAniListId,
     this.anilistScoreFormat = 'POINT_10_DECIMAL',
-    this.soraWebProxyUrl = const String.fromEnvironment('MIRUSHIN_WEB_PROXY'),
+    this.legacyWebProxyUrl = const String.fromEnvironment('MIRUSHIN_WEB_PROXY'),
     this.startupPage = AppStartupPage.board,
     this.primaryTrackerSource = TrackerSource.anilist,
     this.malAccessToken = '',
@@ -218,7 +218,7 @@ class SettingsState {
   final int? canonicalLibraryOwnerAniListId;
   final int? selectedLibraryAniListId;
   final String anilistScoreFormat;
-  final String soraWebProxyUrl;
+  final String legacyWebProxyUrl;
   final AppStartupPage startupPage;
 
   /// The tracker whose library feeds the in-app Library view.
@@ -380,7 +380,7 @@ class SettingsState {
     int? canonicalLibraryOwnerAniListId,
     int? selectedLibraryAniListId,
     String? anilistScoreFormat,
-    String? soraWebProxyUrl,
+    String? legacyWebProxyUrl,
     AppStartupPage? startupPage,
     TrackerSource? primaryTrackerSource,
     String? malAccessToken,
@@ -459,7 +459,7 @@ class SettingsState {
       selectedLibraryAniListId:
           selectedLibraryAniListId ?? this.selectedLibraryAniListId,
       anilistScoreFormat: anilistScoreFormat ?? this.anilistScoreFormat,
-      soraWebProxyUrl: soraWebProxyUrl ?? this.soraWebProxyUrl,
+      legacyWebProxyUrl: legacyWebProxyUrl ?? this.legacyWebProxyUrl,
       startupPage: startupPage ?? this.startupPage,
       googleDriveLibrarySyncEnabled:
           googleDriveLibrarySyncEnabled ?? this.googleDriveLibrarySyncEnabled,
@@ -800,7 +800,7 @@ class SettingsController extends Notifier<SettingsState> {
         canonicalLibraryOwnerAniListId: canonicalLibraryOwnerAniListId,
         selectedLibraryAniListId: selectedLibraryAniListId,
         anilistScoreFormat: preferences.readAniListScoreFormat(),
-        soraWebProxyUrl: preferences.readSoraWebProxyUrl(),
+        legacyWebProxyUrl: preferences.readLegacyWebProxyUrl(),
         startupPage: AppStartupPage.fromName(preferences.readStartupPage()),
         primaryTrackerSource: TrackerSource.fromName(
           preferences.readPrimaryTrackerSource(),
@@ -1077,10 +1077,10 @@ class SettingsController extends Notifier<SettingsState> {
     );
   }
 
-  void setSoraWebProxyUrl(String value) {
-    state = state.copyWith(soraWebProxyUrl: value.trim());
+  void setLegacyWebProxyUrl(String value) {
+    state = state.copyWith(legacyWebProxyUrl: value.trim());
     unawaited(
-      _save((SettingsPreferences prefs) => prefs.saveSoraWebProxyUrl(value)),
+      _save((SettingsPreferences prefs) => prefs.saveLegacyWebProxyUrl(value)),
     );
   }
 
@@ -1812,7 +1812,7 @@ class SettingsController extends Notifier<SettingsState> {
       tvdbEnabled: preferences.readTvdbEnabled(),
       tvdbApiKey: (await _secureStorage.readTvdbApiKey()) ?? '',
       tvdbSubscriberPin: (await _secureStorage.readTvdbSubscriberPin()) ?? '',
-      soraWebProxyUrl: preferences.readSoraWebProxyUrl(),
+      legacyWebProxyUrl: preferences.readLegacyWebProxyUrl(),
       anilistMobileClientId: preferences.readAniListMobileClientId(),
       anilistDesktopClientId: preferences.readAniListDesktopClientId(),
       anilistDesktopPort: preferences.readAniListDesktopPort(),

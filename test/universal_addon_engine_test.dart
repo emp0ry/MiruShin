@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/deep_links/mirushin_deep_link.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/addons/application/addon_capabilities.dart';
 import 'package:mirushin/features/addons/application/addon_chapter.dart';
 import 'package:mirushin/features/addons/application/addon_playback.dart';
@@ -826,10 +827,12 @@ void main() {
   });
 
   test(
-    'upgrade leaves Sora storage intact and gates execution for unacknowledged addon IDs',
+    'upgrade leaves Legacy JS storage intact and gates execution for unacknowledged addon IDs',
     () async {
       const String oldConfig = '{"original":"kept"}';
-      SharedPreferences.setMockInitialValues({'sora.moduleSources': oldConfig});
+      SharedPreferences.setMockInitialValues({
+        LegacyJsNames.moduleSourcesKey: oldConfig,
+      });
       final ProviderContainer container = ProviderContainer();
       addTearDown(container.dispose);
       expect(
@@ -856,7 +859,9 @@ void main() {
         isFalse,
       );
       expect(
-        (await SharedPreferences.getInstance()).getString('sora.moduleSources'),
+        (await SharedPreferences.getInstance()).getString(
+          LegacyJsNames.moduleSourcesKey,
+        ),
         oldConfig,
       );
     },

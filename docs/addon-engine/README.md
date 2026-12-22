@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../README.md)
 
-[Legacy Sora readers](legacy-sora.md)
+[Legacy JS readers](legacy-js.md)
 
 MiruShin installs an HTTPS Stremio manifest and requests JSON from the addon’s
 server. The same addon may expose MiruShin Extended resources under a separate
@@ -18,8 +18,8 @@ account or an official Stremio service.
 [MiruShin Extended v1 specification](protocol-v1.md) ·
 [JSON Schema](schemas/mirushin-v1.schema.json) ·
 [Example server](examples/) ·
-[Sora migration guide](sora-migration.md) ·
-[Reusable AI migration prompt](sora-migration-prompt.md)
+[Legacy JS migration guide](legacy-js-migration.md) ·
+[Reusable AI migration prompt](legacy-js-migration-prompt.md)
 
 ## Install and configure
 
@@ -101,7 +101,7 @@ The standalone desktop artifact workflows stage and smoke-test the pinned
 runtime. Development builds can stage it after the Flutter build with
 `python3 tool/addon-torrent-companion/stage.py <desktop-bundle>`.
 
-Addon exports include the existing Sora format and a `networkAddons`
+Addon exports include the existing Legacy JS format and a `networkAddons`
 array for public, unconfigured HTTPS manifest URLs. Configured and local
 addresses are left out, with a notice before export. Importing a network
 addon reviews its current manifest again. Local-network permissions do

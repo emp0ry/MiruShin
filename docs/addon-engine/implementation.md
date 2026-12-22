@@ -9,7 +9,7 @@ for current behavior and verification.
 
 This work starts from MiruShin 3.0.10 at commit `9695e23` on the local
 `experiment/universal-addon-engine` branch. The existing Addons section
-managed Sora modules and their configuration through the Sora store. The
+managed Legacy JS modules and their configuration through the Legacy JS store. The
 player already handled seek restoration, opening and ending buttons,
 timeline ticks, and independent auto-skip preferences. Tracker, library,
 download, and settings persistence use existing stores.
@@ -21,7 +21,7 @@ An unreadable record is left available for recovery. The migration retains
 Legacy addon files, preferences, and source selections in their current
 stores. Upgraders can re-enable Legacy execution after reviewing the warning.
 New network addons have independent identity. Transfers of source selections
-and viewing progress between a Sora addon and a replacement server need an
+and viewing progress between a Legacy JS addon and a replacement server need an
 explicit identity crosswalk.
 
 ## Architecture
@@ -65,7 +65,7 @@ uses Anira where existing metadata supplies a compatible runtime hint.
   addon code. It can still make network requests and a long-running script
   can block the runtime. Process isolation, enforceable network grants, and
   abuse-resistant native runtime quotas are outstanding. The browser
-  runtime no longer evaluates Sora code in the app’s JavaScript context.
+  runtime no longer evaluates Legacy JS code in the app’s JavaScript context.
 - The current stream integration recognizes HTTP/HLS/DASH sources and hands
   YouTube and external links to the browser when those are the available
   sources. Torrent, Usenet, archives, and several other Stremio stream types
@@ -97,7 +97,7 @@ uses Anira where existing metadata supplies a compatible runtime hint.
    HLS, playlist redirects, reconnects, and stream switching with local video
    fixtures on native targets.
 2. Validate the runtime trust boundaries and package contents on each native
-   target. Establish bounded out-of-process execution for remaining Sora
+   target. Establish bounded out-of-process execution for remaining Legacy JS
    migration users where supported.
 3. Build verified provider crosswalks and connect network addons to Discovery,
    Watch, and Reading progress. Expand compatibility using a corpus of

@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/watch/application/watch_session.dart';
 
 void main() {
@@ -79,31 +79,28 @@ void main() {
     expect(state.phase, OnlineNextResolutionUiPhase.resolving);
   });
 
-  test('prepared next stream is scoped to episode and playback generation', () async {
-    final OnlineNextPreparationCache<String> cache =
-        OnlineNextPreparationCache<String>();
+  test(
+    'prepared next stream is scoped to episode and playback generation',
+    () async {
+      final OnlineNextPreparationCache<String> cache =
+          OnlineNextPreparationCache<String>();
 
-    await cache.begin(
-      currentKey: 'episode-1',
-      playbackGeneration: 7,
-      resolve: () async => 'episode-2-stream',
-    );
-
-    expect(
-      await cache.resultFor(
+      await cache.begin(
         currentKey: 'episode-1',
         playbackGeneration: 7,
-      ),
-      'episode-2-stream',
-    );
-    expect(
-      await cache.resultFor(
-        currentKey: 'episode-1',
-        playbackGeneration: 8,
-      ),
-      isNull,
-    );
-  });
+        resolve: () async => 'episode-2-stream',
+      );
+
+      expect(
+        await cache.resultFor(currentKey: 'episode-1', playbackGeneration: 7),
+        'episode-2-stream',
+      );
+      expect(
+        await cache.resultFor(currentKey: 'episode-1', playbackGeneration: 8),
+        isNull,
+      );
+    },
+  );
 
   test('late preparation cannot replace a newer episode stream', () async {
     final OnlineNextPreparationCache<String> cache =
@@ -127,23 +124,17 @@ void main() {
     await oldFuture;
 
     expect(
-      await cache.resultFor(
-        currentKey: 'episode-2',
-        playbackGeneration: 11,
-      ),
+      await cache.resultFor(currentKey: 'episode-2', playbackGeneration: 11),
       'episode-3-stream',
     );
     expect(
-      await cache.resultFor(
-        currentKey: 'episode-1',
-        playbackGeneration: 10,
-      ),
+      await cache.resultFor(currentKey: 'episode-1', playbackGeneration: 10),
       isNull,
     );
   });
 
   test('resolving keeps episode context and target selection visible', () {
-    const SoraSearchResult source = SoraSearchResult(
+    const LegacyJsSearchResult source = LegacyJsSearchResult(
       addonId: 'addon',
       addonName: 'Provider',
       title: 'Show',
@@ -153,7 +144,7 @@ void main() {
       query: 'Show',
       score: 1,
     );
-    final SoraEpisode target = _episode(2, '/show/2', season: 1);
+    final LegacyJsEpisode target = _episode(2, '/show/2', season: 1);
     final WatchSession resolving = WatchSession(
       step: WatchStep.resolveStream,
       source: source,
@@ -307,8 +298,8 @@ void main() {
   });
 
   test('next lookup normalizes href and ignores same-number aliases', () {
-    final SoraNextEpisodeLookup lookup = findNextSoraEpisode(
-      episodes: <SoraEpisode>[
+    final LegacyJsNextEpisodeLookup lookup = findNextLegacyJsEpisode(
+      episodes: <LegacyJsEpisode>[
         _episode(3, '/show/3'),
         _episode(1, 'HTTPS://Provider.Test/show/1/?token=new'),
         _episode(2, '/show/2?server=alias-a'),
@@ -324,8 +315,8 @@ void main() {
   });
 
   test('next lookup crosses seasons in a reordered provider list', () {
-    final SoraNextEpisodeLookup lookup = findNextSoraEpisode(
-      episodes: <SoraEpisode>[
+    final LegacyJsNextEpisodeLookup lookup = findNextLegacyJsEpisode(
+      episodes: <LegacyJsEpisode>[
         _episode(2, '/s2/e2', season: 2),
         _episode(1, '/s2/e1', season: 2),
         _episode(12, '/s1/e12', season: 1),
@@ -341,8 +332,8 @@ void main() {
   });
 
   test('no-next result is explicit', () {
-    final SoraNextEpisodeLookup lookup = findNextSoraEpisode(
-      episodes: <SoraEpisode>[_episode(12, '/s1/e12', season: 1)],
+    final LegacyJsNextEpisodeLookup lookup = findNextLegacyJsEpisode(
+      episodes: <LegacyJsEpisode>[_episode(12, '/s1/e12', season: 1)],
       currentHref: '/s1/e12',
       currentSeason: 1,
       currentNumber: 12,
@@ -353,25 +344,25 @@ void main() {
   });
 
   test('resolved stream episode must exactly match the requested episode', () {
-    final SoraEpisode requested = _episode(2, '/show/2', season: 1);
+    final LegacyJsEpisode requested = _episode(2, '/show/2', season: 1);
 
     expect(
-      sameSoraPlaybackEpisode(requested, _episode(2, '/show/2', season: 1)),
+      sameLegacyJsPlaybackEpisode(requested, _episode(2, '/show/2', season: 1)),
       isTrue,
     );
     expect(
-      sameSoraPlaybackEpisode(requested, _episode(1, '/show/1', season: 1)),
+      sameLegacyJsPlaybackEpisode(requested, _episode(1, '/show/1', season: 1)),
       isFalse,
     );
     expect(
-      sameSoraPlaybackEpisode(requested, _episode(2, '/show/2', season: 2)),
+      sameLegacyJsPlaybackEpisode(requested, _episode(2, '/show/2', season: 2)),
       isFalse,
     );
   });
 }
 
-SoraEpisode _episode(double number, String href, {int season = 0}) {
-  return SoraEpisode(
+LegacyJsEpisode _episode(double number, String href, {int season = 0}) {
+  return LegacyJsEpisode(
     number: number,
     href: href,
     title: 'Episode $number',

@@ -30,7 +30,7 @@ The [Phase 3 guide](phase-3.md) describes the current download and Web playback 
   corrections apply only to the selected source. Legacy playback retains
   the existing AniSkip/Anira fallback. A duration match alone is insufficient
   evidence for applying AniSkip timestamps to an unidentified addon release.
-  See the [v1 contract](protocol-v1.md) and [Sora guide](sora-migration.md).
+  See the [v1 contract](protocol-v1.md) and [Legacy JS guide](legacy-js-migration.md).
 
 ## Media and network contract
 

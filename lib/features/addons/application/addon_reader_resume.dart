@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../shared/models/media_item.dart';
 import '../../reader/reader_repository.dart';
 import '../protocol/addon_download_target.dart';
@@ -29,7 +30,7 @@ Future<AddonReaderResume?> _read(String key, String owner) async {
   );
   if (saved == null ||
       (saved.length < 4 || saved.length > 6) ||
-      (saved[1] == 'sora-reader'
+      (saved[1] == LegacyJsNames.readerType
           ? !RegExp(r'^[a-f0-9]{64}$').hasMatch(saved[2])
           : !downloadableAddonId(saved[2]) ||
                 !const {'manga', 'manhwa', 'manhua'}.contains(saved[1]))) {

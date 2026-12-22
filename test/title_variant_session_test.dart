@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/addons/application/title_variant_session.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 
-const ru = SoraTitleVariant(languageCode: 'ru', title: 'Госпожа Кагуя');
-const en = SoraTitleVariant(languageCode: 'en', title: 'Kaguya-sama');
+const ru = LegacyJsTitleVariant(languageCode: 'ru', title: 'Госпожа Кагуя');
+const en = LegacyJsTitleVariant(languageCode: 'en', title: 'Kaguya-sama');
 
 void main() {
   test(
     'missing RU settles independently rather than waiting for another language',
     () async {
-      final batches = StreamController<List<SoraTitleVariant>>();
+      final batches = StreamController<List<LegacyJsTitleVariant>>();
       final session = TitleVariantSession(batches.stream);
       addTearDown(session.cancel);
       addTearDown(batches.close);
@@ -44,7 +44,7 @@ void main() {
   test(
     'local Russian is immediately ready while English is still pending',
     () async {
-      final batches = StreamController<List<SoraTitleVariant>>();
+      final batches = StreamController<List<LegacyJsTitleVariant>>();
       final session = TitleVariantSession(batches.stream);
       addTearDown(session.cancel);
       addTearDown(batches.close);
@@ -65,9 +65,9 @@ void main() {
   test(
     'late titles are published without duplicates and without awaiting completion',
     () async {
-      final batches = StreamController<List<SoraTitleVariant>>();
+      final batches = StreamController<List<LegacyJsTitleVariant>>();
       final session = TitleVariantSession(batches.stream);
-      final received = <List<SoraTitleVariant>>[];
+      final received = <List<LegacyJsTitleVariant>>[];
       final first = Completer<void>();
       final second = Completer<void>();
       final listener = session.watch().listen((batch) {
@@ -92,7 +92,7 @@ void main() {
   test(
     'cancellation releases language waiters and cancels enrichment exactly once',
     () async {
-      final batches = StreamController<List<SoraTitleVariant>>();
+      final batches = StreamController<List<LegacyJsTitleVariant>>();
       int cancellations = 0;
       final session = TitleVariantSession(
         batches.stream,

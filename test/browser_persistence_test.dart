@@ -8,9 +8,10 @@ import 'dart:js_interop_unsafe';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/core/persistence/indexed_preferences_web.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/core/security/id_session_store_web.dart';
 import 'package:mirushin/core/security/platform_credentials_web.dart';
-import 'package:mirushin/features/mirushin_id/data/sora_pairing_web.dart';
+import 'package:mirushin/features/mirushin_id/data/legacy_js_pairing_web.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_connection_settings.dart';
 import 'package:web/web.dart' as web;
 
@@ -105,9 +106,9 @@ void main() {
   );
 
   test(
-    'Sora migrates host grants separately from ID export and Watch with Friends',
+    'Legacy JS migrates host grants separately from ID export and Watch with Friends',
     () async {
-      const slot = 'mirushin.sora.connection.v1';
+      const slot = LegacyJsNames.connectionSlot;
       const party = PartyPairingStore();
       const store = IdSessionStore();
       final data = {
@@ -124,18 +125,18 @@ void main() {
         await party.write(null);
         await store.write(slot, null);
         local.removeItem(slot);
-        globalContext.delete('miruSora'.toJS);
+        globalContext.delete('miruLegacyJs'.toJS);
       });
       fillStorage();
       await party.write('separate-pairing');
       JSFunction? read, write;
-      globalContext['miruSora'] = JSObject()
+      globalContext['miruLegacyJs'] = JSObject()
         ..['initialize'] = ((JSFunction r, JSFunction w) {
           read = r;
           write = w;
           return Future<JSAny?>.value().toJS;
         }).toJS;
-      await initializeSoraPairing();
+      await initializeLegacyJsPairing();
       Future<String?> readRecord() async {
         final raw =
             await (read!.callAsFunction(null) as JSPromise<JSString?>).toDart;
@@ -144,7 +145,7 @@ void main() {
 
       expect(jsonDecode((await readRecord())!), data);
       expect(local.getItem(slot), isNull);
-      expect(await readSoraPairing(), {
+      expect(await readLegacyJsPairing(), {
         'origin': data['origin'],
         'key': data['key'],
       });
@@ -157,7 +158,7 @@ void main() {
           .toDart;
       expect(jsonDecode((await readRecord())!)['direct'], isEmpty);
       await (write!.callAsFunction(null, null) as JSPromise<JSAny?>).toDart;
-      expect(await readSoraPairing(), isNull);
+      expect(await readLegacyJsPairing(), isNull);
       expect(await party.read(), 'separate-pairing');
     },
   );

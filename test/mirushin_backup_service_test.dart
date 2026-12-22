@@ -3,8 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/core/security/app_secure_storage.dart';
-import 'package:mirushin/features/addons/data/sora_addon_store.dart';
+import 'package:mirushin/features/addons/data/legacy_js_addon_store.dart';
 import 'package:mirushin/features/settings/application/mirushin_backup_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -141,7 +142,7 @@ void main() {
         if (await support.exists()) await support.delete(recursive: true);
       });
       final Directory addon = Directory(
-        '${support.path}${Platform.pathSeparator}sora_addons'
+        '${support.path}${Platform.pathSeparator}${LegacyJsNames.addonFolder}'
         '${Platform.pathSeparator}demo',
       );
       await addon.create(recursive: true);
@@ -152,7 +153,7 @@ void main() {
         '${addon.path}${Platform.pathSeparator}module.js',
       ).writeAsString('export const demo = true;');
       await File(
-        '${support.path}${Platform.pathSeparator}sora_addons'
+        '${support.path}${Platform.pathSeparator}${LegacyJsNames.addonFolder}'
         '${Platform.pathSeparator}cloudflare_cookies.json',
       ).writeAsString('{"demo":{"cookies":"cf_clearance=test"}}');
 
@@ -222,7 +223,7 @@ void main() {
       expect(exportedPreferences['metadata.cache.demo'], isNull);
       expect(exportedPreferences['metadata.cacheTouched.demo'], isNull);
       final Map<String, dynamic> exportedFiles = Map<String, dynamic>.from(
-        (document['files'] as Map)['soraAddons'] as Map,
+        (document['files'] as Map)[LegacyJsNames.backupFiles] as Map,
       );
       expect(exportedFiles['demo/module.js'], 'export const demo = true;');
       expect(exportedFiles['cloudflare_cookies.json'], isNull);
@@ -233,10 +234,10 @@ void main() {
         AppSecureStorage.anilistAccessTokenKey: 'different-token',
       };
       await Directory(
-        '${support.path}${Platform.pathSeparator}sora_addons',
+        '${support.path}${Platform.pathSeparator}${LegacyJsNames.addonFolder}',
       ).delete(recursive: true);
       final Directory staleAddon = Directory(
-        '${support.path}${Platform.pathSeparator}sora_addons'
+        '${support.path}${Platform.pathSeparator}${LegacyJsNames.addonFolder}'
         '${Platform.pathSeparator}stale',
       );
       await staleAddon.create(recursive: true);
@@ -315,7 +316,7 @@ void main() {
       });
       expect(
         await File(
-          '${support.path}${Platform.pathSeparator}sora_addons'
+          '${support.path}${Platform.pathSeparator}${LegacyJsNames.addonFolder}'
           '${Platform.pathSeparator}demo${Platform.pathSeparator}module.js',
         ).readAsString(),
         'export const demo = true;',
@@ -370,7 +371,7 @@ void main() {
 
     const String addonId = 'yummyanime-12345678';
     final Directory sourceAddon = Directory(
-      '${sourceSupport.path}${Platform.pathSeparator}sora_addons'
+      '${sourceSupport.path}${Platform.pathSeparator}${LegacyJsNames.addonFolder}'
       '${Platform.pathSeparator}$addonId',
     );
     await sourceAddon.create(recursive: true);
@@ -383,7 +384,7 @@ void main() {
       '${sourceAddon.path}${Platform.pathSeparator}module.js',
     ).writeAsString(script);
     await File(
-      '${sourceSupport.path}${Platform.pathSeparator}sora_addons'
+      '${sourceSupport.path}${Platform.pathSeparator}${LegacyJsNames.addonFolder}'
       '${Platform.pathSeparator}registry.json',
     ).writeAsString(
       jsonEncode(<String, Object?>{
@@ -419,7 +420,7 @@ void main() {
       jsonDecode(raw) as Map,
     );
     final Map<String, dynamic> exportedFiles = Map<String, dynamic>.from(
-      (document['files'] as Map)['soraAddons'] as Map,
+      (document['files'] as Map)[LegacyJsNames.backupFiles] as Map,
     );
     final Map<String, dynamic> portableRegistry = Map<String, dynamic>.from(
       jsonDecode(exportedFiles['registry.json'] as String) as Map,
@@ -438,7 +439,10 @@ void main() {
     );
     await targetService.importBackupJson(raw);
 
-    final String targetRoot = p.join(targetSupport.path, 'sora_addons');
+    final String targetRoot = p.join(
+      targetSupport.path,
+      LegacyJsNames.addonFolder,
+    );
     final File restoredRegistryFile = File(p.join(targetRoot, 'registry.json'));
     final Map<String, dynamic> restoredRegistry = Map<String, dynamic>.from(
       jsonDecode(await restoredRegistryFile.readAsString()) as Map,
@@ -462,7 +466,7 @@ void main() {
       await File(p.join(targetRoot, addonId, 'module.js')).readAsString(),
       script,
     );
-    final SoraAddonStore restoredStore = SoraAddonStore(
+    final LegacyJsAddonStore restoredStore = LegacyJsAddonStore(
       supportDirectoryProvider: () async => targetSupport,
     );
     final restoredInstalled = (await restoredStore.loadInstalled()).single;
@@ -485,7 +489,7 @@ void main() {
       jsonDecode(await service.createBackupJson()) as Map,
     );
     document['files'] = <String, dynamic>{
-      'soraAddons': <String, String>{'../outside.txt': 'blocked'},
+      LegacyJsNames.backupFiles: <String, String>{'../outside.txt': 'blocked'},
     };
 
     await expectLater(

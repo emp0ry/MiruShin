@@ -110,7 +110,7 @@ def build(source, expected, output):
                          'libmpv-2.dll', 'data/torrent-engine/node.exe'):
             require((bundle / filename).is_file(), 'Missing ' + filename)
         os.environ['PATH'] = str(bundle) + os.pathsep + os.environ['PATH']
-        run(flutter, 'test', '--no-pub', 'test/sora_js_runtime_test.dart',
+        run(flutter, 'test', '--no-pub', 'test/legacy_js_runtime_test.dart',
             '--plain-name', 'Windows replays Cloudflare clearance on the effective redirected host')
     else:
         lib = bundle / 'lib'
@@ -126,7 +126,7 @@ def build(source, expected, output):
     details = {'revision': sha, 'version': version_line, 'source_sha256': expected, 'platform': system,
                'profile': 'desktop', 'access': 'guest', 'mdk': '0.36.0', 'cmake': cmake,
                'flutter': version['frameworkVersion'], 'dart': version['dartSdkVersion'],
-               'native_geometry': 'passed', 'windows_sora': 'passed' if windows else 'not applicable',
+               'native_geometry': 'passed', 'windows_legacy_js': 'passed' if windows else 'not applicable',
                'launch': 'pending', 'files': {p.relative_to(bundle).as_posix(): digest(p)
                for p in sorted(bundle.rglob('*')) if p.is_file()}}
     manifest = output / 'BUILD.json'

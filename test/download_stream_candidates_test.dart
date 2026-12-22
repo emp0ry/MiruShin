@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/downloads/application/download_stream_candidates.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
 
 void main() {
-  const SoraEpisode episode = SoraEpisode(
+  const LegacyJsEpisode episode = LegacyJsEpisode(
     number: 1,
     href: 'episode',
     title: 'Episode',

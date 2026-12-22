@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/downloads/application/offline_playback.dart';
 import 'package:mirushin/features/downloads/data/download_store.dart';
 import 'package:mirushin/features/downloads/domain/download_identity.dart';
@@ -46,7 +47,7 @@ void main() {
         String recordId(DownloadStreamPreference preference) =>
             downloadEpisodeRecordId(
               mediaId: 'anilist:1',
-              addonId: 'sora-addon',
+              addonId: LegacyJsNames.addonSlug,
               episodeHref: 'https://EXAMPLE.test/episode/1/',
               seasonNumber: 1,
               episodeNumber: 1,
@@ -58,7 +59,7 @@ void main() {
         final DownloadStore store = DownloadStore();
         String relDir(DownloadStreamPreference preference) => store.relDirFor(
           mediaId: 'anilist:1',
-          addonId: 'sora-addon',
+          addonId: LegacyJsNames.addonSlug,
           seasonNumber: 1,
           episodeNumber: 1,
           streamPreference: preference,
@@ -513,8 +514,8 @@ SourceDescriptor _descriptor({
     backdropUrl: '',
     mediaType: MediaType.anime,
     externalIds: externalIds,
-    soraAddonId: 'sora-addon',
-    soraEpisodeHref: episodeHref,
+    legacyJsAddonId: LegacyJsNames.addonSlug,
+    legacyJsEpisodeHref: episodeHref,
     seasonNumber: 1,
     episodeNumber: 1,
     serverId: serverId,
@@ -539,8 +540,8 @@ DownloadedEpisode _download({
     id: id,
     mediaId: mediaId ?? media.id,
     media: media,
-    addonId: 'sora-addon',
-    addonName: 'Sora Addon',
+    addonId: LegacyJsNames.addonSlug,
+    addonName: 'Legacy JS Addon',
     episodeHref: number == 1 ? href : 'https://example.test/episode/$number',
     episodeNumber: number.toDouble(),
     seasonNumber: 1,

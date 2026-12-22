@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/addons/application/addon_reader_resume.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
@@ -86,7 +87,7 @@ void main() {
       });
       Future<void> save(MediaItem? item) => rememberAddonReading((
         addon: 'reader',
-        type: 'sora-reader',
+        type: LegacyJsNames.readerType,
         id: readerId('edition'),
         title: 'Book',
         rating: 'general',

@@ -265,7 +265,9 @@ class LocalLibraryController extends Notifier<List<LibraryItem>> {
   String _compactEpisodeProgressKey(String key) {
     final RegExpMatch? match = RegExp(r'^(.*)\|S(-?\d+)E(.+)$').firstMatch(key);
     if (match == null) return key;
-    final String mediaId = compactSoraEpisodeProgressMediaId(match.group(1)!);
+    final String mediaId = compactLegacyJsEpisodeProgressMediaId(
+      match.group(1)!,
+    );
     return '$mediaId|S${match.group(2)}E${match.group(3)}';
   }
 

@@ -1,11 +1,12 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/security/app_secure_storage.dart';
 import '../../../shared/models/anilist_models.dart';
-import '../../addons/data/sora_bridge.dart';
+import '../../addons/data/legacy_js_bridge.dart';
 import '../../library/application/google_drive_sync_controller.dart';
 import '../../library/data/google_drive_native_auth.dart';
 import '../../library/data/google_drive_oauth_service.dart';
@@ -13,9 +14,9 @@ import '../../notifications/web_airing.dart';
 import '../../settings/application/settings_state.dart';
 import '../../watch_party/application/watch_party_connection_settings.dart';
 import '../../watch_party/domain/watch_party_models.dart';
+import '../data/legacy_js_pairing_stub.dart'
+    if (dart.library.js_interop) '../data/legacy_js_pairing_web.dart';
 import '../data/sealed_connections.dart';
-import '../data/sora_pairing_stub.dart'
-    if (dart.library.js_interop) '../data/sora_pairing_web.dart';
 
 final connectionTransferProvider = Provider(ConnectionTransfer.new);
 
@@ -76,8 +77,8 @@ class ConnectionTransfer {
         return ref
             .read(watchPartyConnectionSettingsProvider.notifier)
             .capture();
-      case ConnectionGroup.sora:
-        return readSoraPairing();
+      case ConnectionGroup.legacyWeb:
+        return readLegacyJsPairing();
       case ConnectionGroup.webPush:
         return readWebPushPairing();
       case ConnectionGroup.drive:
@@ -166,14 +167,14 @@ class ConnectionTransfer {
               ),
               current: current,
             );
-      case ConnectionGroup.sora:
+      case ConnectionGroup.legacyWeb:
         if (!kIsWeb ||
             !RegExp(r'^[a-f0-9]{64}$').hasMatch(data['key'] as String)) {
           throw const FormatException();
         }
         // Existing connect checks the exact Worker origin and signed proof.
         // Import never enables the legacy engine or installs code.
-        await soraRequest('connect', {
+        await legacyJsRequest('connect', {
           'origin': data['origin'] as String,
           'key': data['key'],
         });

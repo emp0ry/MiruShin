@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/security/app_secure_storage.dart';
 import '../../../core/utils/settings_preferences.dart';
 import '../../downloads/domain/download_inventory.dart';
@@ -52,7 +53,7 @@ class PreferenceDriveSyncService {
     SettingsPreferences.tmdbLanguageKey,
     SettingsPreferences.tmdbRegionKey,
     'addons.reader.direction.v1',
-    'sora.sourceLanguages',
+    LegacyJsNames.sourceLanguagesKey,
   };
   static const playerKey = 'mirushin.player.settings';
   static const playerFields = {
@@ -97,7 +98,7 @@ class PreferenceDriveSyncService {
     SettingsPreferences.tmdbUseCustomKeyKey,
     SettingsPreferences.tmdbShowAdultContentKey,
     SettingsPreferences.tvdbEnabledKey,
-    SettingsPreferences.soraWebProxyUrlKey,
+    SettingsPreferences.legacyWebProxyUrlKey,
     SettingsPreferences.anilistMobileClientIdKey,
     SettingsPreferences.anilistDesktopClientIdKey,
     SettingsPreferences.anilistDesktopPortKey,

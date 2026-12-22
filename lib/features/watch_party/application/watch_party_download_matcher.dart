@@ -25,7 +25,7 @@ WatchPartyDownloadMatch? selectWatchPartyDownload({
   for (final DownloadedEpisode episode in downloads) {
     if (!episode.isComplete || !isPlayable(episode)) continue;
     if (!_sameMedia(episode, descriptor) ||
-        episode.addonId != descriptor.soraAddonId ||
+        episode.addonId != descriptor.legacyJsAddonId ||
         episode.seasonNumber != descriptor.seasonNumber ||
         episode.episodeNumber != descriptor.episodeNumber) {
       continue;

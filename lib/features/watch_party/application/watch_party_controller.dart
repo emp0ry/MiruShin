@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/diagnostics/player_diagnostics.dart';
-import '../../addons/application/sora_addons_provider.dart';
+import '../../addons/application/legacy_js_addons_provider.dart';
 import '../../player/application/playback_controller.dart';
 import '../../player/engine/player_engine.dart';
 import '../data/default_watch_party_transport.dart';
@@ -498,9 +498,9 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       final host = _lastAppliedSource;
       if (host != null &&
           descriptor.sameEpisodeAs(
-            watchPartyLocalSource(host, ref.read(soraAddonsProvider)),
+            watchPartyLocalSource(host, ref.read(legacyJsAddonsProvider)),
           )) {
-        descriptor = descriptor.withAddonId(host.soraAddonId);
+        descriptor = descriptor.withAddonId(host.legacyJsAddonId);
       }
       _pendingGuestStreamRequest = descriptor;
     }
@@ -1471,7 +1471,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   SourceDescriptor? _currentDescriptor() {
     return watchPartySourceDescriptorFor(
       ref.read(playbackControllerProvider),
-      addons: ref.read(soraAddonsProvider),
+      addons: ref.read(legacyJsAddonsProvider),
     );
   }
 

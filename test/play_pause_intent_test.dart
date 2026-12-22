@@ -7,7 +7,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/core/diagnostics/player_diagnostics.dart';
-import 'package:mirushin/features/addons/domain/sora_models.dart';
+import 'package:mirushin/core/platform/legacy_js_names.dart';
+import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
 import 'package:mirushin/features/library/application/local_library_provider.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
@@ -650,7 +651,7 @@ void main() {
               positionSeconds: scenario.contains('reset') ? 0 : 95,
             );
           }
-          final sourceId = soraEpisodeProgressMediaId(
+          final sourceId = legacyJsEpisodeProgressMediaId(
             addonId: 'other',
             episodeHref: '/episode/1',
           )!;
@@ -670,8 +671,8 @@ void main() {
                       : 'anilist:10',
                   externalIds: const {
                     'anilist': '10',
-                    'sora_addon_id': 'other',
-                    'sora_episode_href': '/episode/1',
+                    LegacyJsNames.addonId: 'other',
+                    LegacyJsNames.episodeHref: '/episode/1',
                   },
                 ),
               );
@@ -708,8 +709,8 @@ void main() {
               'anilist:10',
               externalIds: const {
                 'anilist': '10',
-                'sora_addon_id': 'source-A',
-                'sora_episode_href': '/episode/1',
+                LegacyJsNames.addonId: 'source-A',
+                LegacyJsNames.episodeHref: '/episode/1',
               },
             ),
           ),
@@ -2996,7 +2997,7 @@ NormalizedStreamBundle _refreshFixtureBundle(
   );
   return NormalizedStreamBundle(
     addonId: 'test',
-    episode: const SoraEpisode(
+    episode: const LegacyJsEpisode(
       number: 1,
       href: '/1',
       title: '',
