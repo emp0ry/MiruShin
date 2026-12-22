@@ -1,16 +1,25 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/features/library/presentation/library_page.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/anime_airing.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('library next-airing label', () {
+    late AppLocalizations l10n;
+    setUpAll(
+      () async => l10n = await AppLocalizations.load(const Locale('en')),
+    );
     final DateTime now = DateTime(2026, 9, 13, 19, 45);
 
     test('hides an expired AniList schedule retained by MAL fallback', () {
       expect(
         libraryNextAiringLabel(
+          l10n,
           nextEpisode: 1178,
           airingAt: DateTime(2026, 9, 13, 18, 16),
           now: now,
@@ -22,6 +31,7 @@ void main() {
     test('formats a genuinely imminent episode without "in soon"', () {
       expect(
         libraryNextAiringLabel(
+          l10n,
           nextEpisode: 12,
           airingAt: now.add(const Duration(seconds: 30)),
           now: now,
@@ -33,11 +43,34 @@ void main() {
     test('keeps the normal future countdown', () {
       expect(
         libraryNextAiringLabel(
+          l10n,
           nextEpisode: 12,
           airingAt: now.add(const Duration(hours: 3)),
           now: now,
         ),
         'Ep 12 in 3h',
+      );
+    });
+
+    test('is translated together with its time', () async {
+      Future<String?> label(String language, Duration left) async =>
+          libraryNextAiringLabel(
+            await AppLocalizations.load(Locale(language)),
+            nextEpisode: 1181,
+            airingAt: now.add(left),
+            now: now,
+          );
+      const days = Duration(days: 12);
+      expect(await label('en', days), 'Ep 1181 in 12d');
+      expect(await label('ru', days), 'Эп. 1181 через 12 дн.');
+      expect(await label('ja', days), '第1181話 12日後');
+      expect(
+        await label('ru', const Duration(minutes: 5)),
+        'Эп. 1181 через 5 мин',
+      );
+      expect(
+        await label('ru', const Duration(seconds: 5)),
+        'Эп. 1181 скоро выйдет',
       );
     });
   });

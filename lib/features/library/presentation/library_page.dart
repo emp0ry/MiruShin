@@ -2362,6 +2362,7 @@ class _AiringSoonStrip extends ConsumerWidget {
           final AniListAnimeListEntry entry = entries[index];
           final media = policy.forDisplay(entry.mediaItem);
           final String? label = libraryNextAiringLabel(
+            context.l10n,
             nextEpisode: entry.nextEpisode,
             airingAt: entry.airingAt,
           );
@@ -2412,7 +2413,7 @@ class _AiringSoonStrip extends ConsumerWidget {
                             _AiringBadge(label: label)
                           else
                             Text(
-                              'Airing soon',
+                              context.t('Airing soon'),
                               style: Theme.of(context).textTheme.labelSmall
                                   ?.copyWith(color: palette.textMutedColor),
                             ),
@@ -2665,6 +2666,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
     final int? nextEp = schedule.nextEpisode;
     final DateTime? airingAt = schedule.airingAt;
     final String? airingLabel = libraryNextAiringLabel(
+      context.l10n,
       nextEpisode: nextEp,
       airingAt: airingAt,
     );
@@ -2893,7 +2895,8 @@ int? _malIdForMediaItem(MediaItem item) {
 }
 
 @visibleForTesting
-String? libraryNextAiringLabel({
+String? libraryNextAiringLabel(
+  AppLocalizations l10n, {
   required int? nextEpisode,
   required DateTime? airingAt,
   DateTime? now,
@@ -2906,15 +2909,18 @@ String? libraryNextAiringLabel({
   // nonsensical, permanently-stuck `Ep N in soon` badge.
   if (diff <= Duration.zero) return null;
   final String when = diff.inDays > 0
-      ? '${diff.inDays}d'
+      ? l10n.tf('{count}d', {'count': diff.inDays})
       : diff.inHours > 0
-      ? '${diff.inHours}h'
+      ? l10n.tf('{count}h', {'count': diff.inHours})
       : diff.inMinutes > 0
-      ? '${diff.inMinutes}m'
+      ? l10n.tf('{count}m', {'count': diff.inMinutes})
       : '';
   return when.isEmpty
-      ? 'Ep $nextEpisode airing soon'
-      : 'Ep $nextEpisode in $when';
+      ? l10n.tf('Ep {episode} airing soon', {'episode': nextEpisode})
+      : l10n.tf('Ep {episode} in {time}', {
+          'episode': nextEpisode,
+          'time': when,
+        });
 }
 
 class _AiringBadge extends StatelessWidget {
@@ -2926,6 +2932,15 @@ class _AiringBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: overlay ? Colors.white : cs.onPrimaryContainer,
+        fontWeight: FontWeight.w800,
+      ),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: overlay
@@ -2949,13 +2964,8 @@ class _AiringBadge extends StatelessWidget {
               color: overlay ? Colors.white : cs.onPrimaryContainer,
             ),
             const SizedBox(width: 4),
-            AppText(
-              label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: overlay ? Colors.white : cs.onPrimaryContainer,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+            // Covers can be narrower than the label in some languages.
+            if (overlay) Flexible(child: text) else text,
           ],
         ),
       ),
@@ -2986,6 +2996,7 @@ class _GridCell extends ConsumerWidget {
     final String fmt = ref.watch(aniListEffectiveScoreFormatProvider);
     final schedule = _libraryAiringSchedule(entry);
     final String? airingLabel = libraryNextAiringLabel(
+      context.l10n,
       nextEpisode: schedule.nextEpisode,
       airingAt: schedule.airingAt,
     );
@@ -3034,8 +3045,12 @@ class _GridCell extends ConsumerWidget {
             if (airingLabel != null)
               Positioned(
                 left: AppSpacing.xs,
+                right: AppSpacing.xs,
                 top: AppSpacing.xs,
-                child: _AiringBadge(label: airingLabel, overlay: true),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: _AiringBadge(label: airingLabel, overlay: true),
+                ),
               ),
             Positioned(
               left: 0,

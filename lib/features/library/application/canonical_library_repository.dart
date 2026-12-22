@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show ListExtensions;
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
@@ -1412,8 +1413,97 @@ class CanonicalLibraryRepository {
           visibleInLog: false,
         ),
       );
+      await _dropSupersededMetadataLocked(localId);
     }
     return merged;
+  }
+
+  /// Every queued metadata edit holds two full copies of a title, and only the
+  /// newest matters to Drive. Drops the older ones that were never sent, so
+  /// the queue cannot outgrow the library while Drive is not connected.
+  Future<int> _dropSupersededMetadataLocked(String localId) async {
+    final queued = await database
+        .customSelect(
+          'SELECT o.operation_id AS id FROM library_operation_records AS o '
+          'JOIN outbox_delivery_records AS d ON d.operation_id = o.operation_id '
+          "WHERE o.local_id = ? AND o.origin_kind = 'system' "
+          "AND o.fields_json = '[\"metadata\"]' "
+          "GROUP BY o.operation_id HAVING count(*) = 1 "
+          "AND min(d.target) = 'drive' AND min(d.state) = 'pending' "
+          'ORDER BY o.occurred_at_ms, o.operation_id',
+          variables: [Variable<String>(localId)],
+        )
+        .map((row) => row.read<String>('id'))
+        .get();
+    if (queued.length < 2) return 0;
+    final table = database.libraryOperationRecords;
+    Future<Map<String, dynamic>> bases(String id) async => _jsonMap(
+      (await (database.selectOnly(table)
+                ..addColumns([table.baseRevisionsJson])
+                ..where(table.operationId.equals(id)))
+              .getSingle())
+          .read(table.baseRevisionsJson),
+    );
+    // Other devices are still at the revision before the oldest dropped edit.
+    // The previous base covers an upload that is finishing right now.
+    final newest = queued.removeLast();
+    final revisions = await bases(newest);
+    revisions['metadata'] = <Object?>[
+      _revisionLeaves((await bases(queued.first))['metadata']).firstOrNull,
+      _revisionLeaves(revisions['metadata']).lastOrNull,
+    ];
+    await (database.update(
+      table,
+    )..where((row) => row.operationId.equals(newest))).write(
+      LibraryOperationRecordsCompanion(
+        baseRevisionsJson: Value(jsonEncode(revisions)),
+      ),
+    );
+    // SQLite limits the number of variables in one statement.
+    for (final ids in queued.slices(500)) {
+      await (database.delete(
+        database.outboxDeliveryRecords,
+      )..where((row) => row.operationId.isIn(ids))).go();
+      await (database.delete(
+        table,
+      )..where((row) => row.operationId.isIn(ids))).go();
+    }
+    return queued.length;
+  }
+
+  /// Shrinks a library that collected metadata copies before they replaced
+  /// each other. Runs once, in short steps that let other writes in between.
+  Future<void> compactMetadataQueue() async {
+    const migration = 'drive.metadata-queue.v1';
+    await initialize();
+    if (await hasMigration(migration)) return;
+    final titles = await database
+        .customSelect(
+          'SELECT local_id FROM library_operation_records '
+          "WHERE origin_kind = 'system' AND fields_json = '[\"metadata\"]' "
+          'GROUP BY local_id HAVING count(*) > 1',
+        )
+        .map((row) => row.read<String>('local_id'))
+        .get();
+    for (final batch in titles.slices(20)) {
+      await database.transaction(() async {
+        for (final localId in batch) {
+          await _dropSupersededMetadataLocked(localId);
+        }
+      });
+    }
+    // A browser may stop halfway through rewriting the file. It keeps the
+    // free space and fills it again instead.
+    if (!kIsWeb) {
+      Future<int> pages(String name) async =>
+          (await database.customSelect('PRAGMA $name').getSingle()).read<int>(
+            name,
+          );
+      if (await pages('freelist_count') * 2 > await pages('page_count')) {
+        await database.customStatement('VACUUM');
+      }
+    }
+    await markMigrationComplete(migration);
   }
 
   /// Persists an exact provider id learned after a local entry was created.

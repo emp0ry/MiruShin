@@ -41,6 +41,9 @@ class CanonicalTrackingSyncStore
     await _migrate();
     if (!_migrationSafeMode && authoritativeSource != null) {
       await _repository.configureLibrarySource(authoritativeSource!);
+      // Only saves space. The library does not wait for it, and a failed or
+      // interrupted run starts again next time.
+      _repository.compactMetadataQueue().ignore();
     }
   }();
 

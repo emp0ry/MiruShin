@@ -481,7 +481,25 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
   final trackingStore = ref.watch(trackingSyncStoreProvider);
   final canonicalRepository = ref.watch(canonicalLibraryRepositoryProvider);
   final MalApiClient? mal = ref.watch(malCatalogClientProvider);
-  final List<UserMediaState> states = await trackingStore.loadStates();
+  // A damaged library must not hide details that the network still provides.
+  Future<MediaItem> saved(MediaIdentity identity, MediaItem fetched) async {
+    try {
+      return await canonicalRepository.enrichPresentationMetadata(
+        identity: identity,
+        mediaItem: fetched,
+      );
+    } on Object catch (error) {
+      debugPrint('Could not save title details: ${error.runtimeType}');
+      return fetched;
+    }
+  }
+
+  List<UserMediaState> states = const <UserMediaState>[];
+  try {
+    states = await trackingStore.loadStates();
+  } on Object catch (error) {
+    debugPrint('Could not read the library: ${error.runtimeType}');
+  }
   final MediaIdentity requested = MediaIdentity.fromExternalIds(
     const <String, String>{},
     mediaId: id,
@@ -511,14 +529,13 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
         () => repository.details(requestId),
       );
       if (fetched != null) {
-        result = await canonicalRepository.enrichPresentationMetadata(
-          identity:
-              localIdentity ??
+        result = await saved(
+          localIdentity ??
               MediaIdentity.fromExternalIds(
                 fetched.externalIds,
                 mediaId: fetched.id,
               ),
-          mediaItem: fetched,
+          fetched,
         );
       }
     } catch (_) {
@@ -541,10 +558,7 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
             : 'mal:$malId',
       );
       if (fallback != null) {
-        result = await canonicalRepository.enrichPresentationMetadata(
-          identity: fallbackIdentity,
-          mediaItem: fallback,
-        );
+        result = await saved(fallbackIdentity, fallback);
       }
     } catch (_) {
       // Keep the canonical snapshot visible if neither provider is available.
