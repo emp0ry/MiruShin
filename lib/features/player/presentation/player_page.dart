@@ -45,6 +45,7 @@ import '../engine/seek_thumbnail.dart';
 import 'widgets/auto_next_overlay.dart';
 import 'widgets/gesture_overlay.dart';
 import 'widgets/player_diagnostics_controls.dart';
+import 'widgets/player_episode_list.dart';
 import 'widgets/player_shortcuts_view.dart';
 import 'widgets/player_video_surface.dart';
 import 'widgets/trailer_controls.dart';
@@ -4894,41 +4895,17 @@ Future<void> _showEpisodes(
   void Function(String href)? onSelect,
 }) async {
   final NavigatorState navigator = Navigator.of(context);
-  final String? currentHref = item?.externalIds[LegacyJsNames.episodeHref];
   await _showMenuSheet(context, 'Episodes', <Widget>[
-    if (item == null || item.seasons.isEmpty)
-      ListTile(title: Text(context.t('No episode data was provided.'))),
-    for (final Season season in item?.seasons ?? const <Season>[])
-      ExpansionTile(
-        initiallyExpanded:
-            item!.seasons.length == 1 ||
-            season.episodes.any((Episode e) => e.id == currentHref),
-        title: Text(context.t(context.l10n.numbered(season.title))),
-        children: <Widget>[
-          for (final Episode episode in season.episodes)
-            ListTile(
-              selected: episode.id == currentHref,
-              leading: CircleAvatar(child: Text(episode.number.toString())),
-              title: Text(context.l10n.numbered(episode.title)),
-              subtitle: episode.progress > Duration.zero
-                  ? Text(
-                      context.tf('Progress {minutes} min', <String, Object?>{
-                        'minutes': episode.progress.inMinutes,
-                      }),
-                    )
-                  : null,
-              trailing: episode.id == currentHref
-                  ? const Icon(Icons.play_arrow_rounded)
-                  : null,
-              onTap: onSelect == null || episode.id == currentHref
-                  ? null
-                  : () {
-                      navigator.pop();
-                      onSelect(episode.id);
-                    },
-            ),
-        ],
-      ),
+    PlayerEpisodeList(
+      seasons: item?.seasons ?? const <Season>[],
+      currentId: item?.externalIds[LegacyJsNames.episodeHref],
+      onSelect: onSelect == null
+          ? null
+          : (String href) {
+              navigator.pop();
+              onSelect(href);
+            },
+    ),
   ]);
 }
 
