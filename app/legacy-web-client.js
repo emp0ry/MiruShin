@@ -570,7 +570,7 @@
   }
   async function execute(cmd,remaining) {
     const conf=current();
-    const worker=new Worker(new URL('sora/sandbox.js',document.baseURI),{type:'module'});
+    const worker=new Worker(new URL('legacy-web/sandbox.js',document.baseURI),{type:'module'});
     const abort=new AbortController();
     try {
       return await new Promise((resolve,reject)=>{
@@ -658,7 +658,7 @@
   }
   const errors = new Set(['endpoint','storage','host','pairing','clock','setup','offline','cancel','limit',
     'network','direct','browserLimit','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
-  window.miruSora = Object.freeze({
+  window.miruLegacyJs = Object.freeze({
     async initialize(read,write) {
       if (readRecord) return;
       readRecord=read;

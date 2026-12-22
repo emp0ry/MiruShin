@@ -1,6 +1,6 @@
 {
-  "commit": "d207ded2c99c157db1ff0c55ba0af0fe2f519771",
-  "version": "3.3.14+213",
+  "commit": "20c8d4271f35ffd174e50a61a38388957640a852",
+  "version": "3.3.15+214",
   "files": {
     "airing-client.js": "566fc30459926ccafc75b1c61c61bfc40e34a49d798db8d92fa6da7b6229eda5",
     "airing-store.js": "381e05f52f65941d588e8e5b7d99cf32060b620a6f31357645c0684fc49642f8",
@@ -42,9 +42,9 @@
     "assets/assets/fonts/licenses/Twemoji-CC-BY.txt": "b8eabf5cf276cea42d270cb9bb613505e024c20fc141590ca1781b38e21c55b8",
     "assets/assets/icons/tmdb.png": "6ba5d954e7ec35ef9e348ed755d0c1a1ded670c63b616ae07994202d82322d11",
     "assets/fonts/MaterialIcons-Regular.otf": "6caf886720137cd478571e0974ceae3ee6e7d3592160cf29beb272f3ffc6bc59",
-    "assets/lib/l10n/app_en.arb": "5f587f2c9bcaa69f93f330c6970a8a9e91acf6c7bf144b655fe2652f3931bb01",
-    "assets/lib/l10n/app_ja.arb": "cbab57a65794fe66a92194b963737ddb6e6791b61a4cc2cb7fd5f2151c90a9a2",
-    "assets/lib/l10n/app_ru.arb": "a68b9a4014555aa2055ed46560055641be6482c8875a90db0df25b7343ace6a6",
+    "assets/lib/l10n/app_en.arb": "62712bec84640be7d91331b1f0bb87d77db724a970c007243d2c0499e1306a9f",
+    "assets/lib/l10n/app_ja.arb": "8b259724ce7e0e15d676ee18c5fdbe51fb352caed30527360209160d18b0fb24",
+    "assets/lib/l10n/app_ru.arb": "2d23be9b545b4853989fc4a58596621de291ba9fe14e719e561cb12b7b3e09a1",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.css": "2e563220bd855e11f230dc27a0d6f2fd5b839a2996f86edc8025aab45e6fa5c3",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.html": "dc72cfc1f1d2a5013bb9de34f8cacf5e26e542d7d713fcbe09b865b4aaca6ddf",
     "assets/packages/flutter_inappwebview_web/assets/web/web_support.js": "2f9ccef9db4da6b73d3c678ffe570aad402791b00dfa520730fdb66d0dc209fc",
@@ -73,15 +73,15 @@
     "id-callback.css": "a0d3359fa23ef40aaa83db9dc1af45f88737f71b31d8265eeea7fb613d38130d",
     "id-callback.html": "4e031e67a1683483f4326c847347417b93b2b0c8117a567adc065dedfe0724ed",
     "id-callback.js": "ce002b50dcd1eedac4ad46da5f2b6859539c143c6615ecb0d409b5487f564ccd",
-    "index.html": "e51a4de118d2e3bf2466bda8887d871403cbf6fab17bf423f7fa4fcd4540d34f",
-    "main.dart.js": "5ee210009f8a07d09f3cebcffcd31b69be6a8e4b5dd9a55510a9f4f5a79b3271",
+    "index.html": "10d554e98cf8e4b6a626700152ad7b8d5cbceb75a4dc97b3767126035068aa7b",
+    "legacy-web/LICENSE.txt": "446a69ae534aa8612d8b16d3bfc670c5a5050597dca3ce9820441a60d5d04fbb",
+    "legacy-web/quickjs.wasm": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
+    "legacy-web/sandbox.js": "3f00cdd6625bd905874acd71964aff71c5adb0701a138c5105be8ff0639036b7",
+    "legacy-web-client.js": "35cc33843936d00b983c5eacb935c25e2c57f00bad45cc017b6348f5af777b64",
+    "main.dart.js": "9e1a43dc869efab59e4fbc714da20fe3c41fa75933bb57a7bcd26083ac02e87b",
     "manifest.json": "0458fa4dcfcc656d2c6417b861f2eceb1049700ad356e79bb63168d574377e94",
     "player.js": "6c91b91c325118109913453a04a98e4f4655234d1e3ae575792cd5930bd0f165",
     "reader-tile.js": "1cc84cfa3edd9decab50f7026a9dcbadb759d77a70bcfa97b5c3d26aa34816dc",
-    "sora/LICENSE.txt": "446a69ae534aa8612d8b16d3bfc670c5a5050597dca3ce9820441a60d5d04fbb",
-    "sora/quickjs.wasm": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
-    "sora/sandbox.js": "ccd9959b1a8b480841e8b58bbcf1c2d52b83b9ef7cc95fb5fee811ed50161bac",
-    "sora-client.js": "3eed07417e982f20d36a68896b370c271d4477ca1a8e2c03adeb38c059feff89",
     "splash/img/dark-1x.png": "d293a298f9d8b787a90d00c8251713ab668b8632fbf738a3ac3e5d0dcd2ac813",
     "splash/img/dark-2x.png": "e9d7e6faad327dded6b7acb933776b02509a2bc1bde27f7c7feab2466bb8e859",
     "splash/img/dark-3x.png": "d3010f0717fa4933e1089173881eb6f3dceac8e10c4f269220699ea9846eec22",
@@ -96,6 +96,6 @@
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "ee449868c9d11c7cde2529b821d133985efe028f387b82a80e4143f4a6f3e20d",
     "sqlite3.wasm": "13d3f11d05b39ba0618a7115fb41640a5d48b6300f5d3f325f554b42bd6688a4",
-    "version.json": "3cd4e4bae815949d9eedfe75b149ceba54c594bb9e64d2197534f6f0581526c1"
+    "version.json": "9a13363b22ab0679073e2bc61d36666161c47e1533d78816e020c26bdac26e94"
   }
 }
