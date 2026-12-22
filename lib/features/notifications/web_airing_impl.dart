@@ -488,6 +488,7 @@ class _ListenerState extends ConsumerState<_Listener> {
     final data = jsonEncode({
       'lang': Localizations.localeOf(context).languageCode,
       'items': items.values.toList(),
+      if (!prefs.airingNotifications) 'off': true,
     });
     if (_last == data) return empty;
     _last = data;

@@ -117,6 +117,7 @@
       if (!result.ok) {
         if (result.status===401) throw new Error('key');
         if (result.status===429) throw new Error('limited');
+        if (result.status===422) throw new Error('inbox');
         throw new Error('worker');
       }
       if (action!=='pair') return;
@@ -244,10 +245,22 @@
     const next = await airingStore(old => {
       const due = (old?.items || []).filter(item=>item.at<=now && item.at>now-6*3600000);
       const items = data.items.filter(item=>item.at>now && item.at<=now+31*86400000);
-      return {items:[...due,...items],lang:data.lang,...(events ? {inbox:events.label} : {})};
+      // Reminders are rounded up to a minute, so the library can move on to the
+      // next episode first. Do not drop one which is about to be delivered.
+      const soon = data.off ? [] : (old?.items || []).filter(item=>item.at>now && item.at<=now+60000 &&
+        !items.some(next=>next.media===item.media && next.episode===item.episode));
+      return {items:[...due,...soon,...items],lang:data.lang,...(events ? {inbox:events.label} : {})};
     });
-    const times = [...new Set(next.items.map(item=>item.at).filter(at=>at>now))];
-    await send(conf,'schedule',{endpoint:sub.endpoint,times,...(inbox ? {inbox} : {})});
+    const times = [...new Set(next.items.map(item=>item.at).filter(at=>at>now))].sort((a,b)=>a-b).slice(0,64);
+    try {
+      await send(conf,'schedule',{endpoint:sub.endpoint,times,...(inbox ? {inbox} : {})});
+    } catch (error) {
+      // The Worker rejects the whole schedule when it cannot start the AniList
+      // check. Save the episodes without it, then report the failure so the
+      // app retries the check.
+      if (inbox && error.message==='inbox') await send(current(),'schedule',{endpoint:sub.endpoint,times});
+      throw error;
+    }
     return 'on';
   }
 

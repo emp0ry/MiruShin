@@ -50,13 +50,12 @@ List<AniListAnimeListEntry> upcomingAirings(
   DateTime now,
   AiringNotificationScope scope,
 ) {
-  final cutoff = now.add(const Duration(minutes: 1));
   return folders
       .expand((folder) => folder.entries)
       .where(
         (entry) =>
             entry.nextEpisode != null &&
-            (entry.airingAt?.isAfter(cutoff) ?? false) &&
+            (entry.airingAt?.isAfter(now) ?? false) &&
             scope.includesStatus(entry.status) &&
             _airingPolicy.allowsRecommendation(entry.mediaItem),
       )

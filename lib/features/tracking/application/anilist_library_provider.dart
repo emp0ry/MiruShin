@@ -1007,6 +1007,23 @@ Future<List<AniListAnimeListFolder>> _maybeEnrichAnimeFoldersWithRussian(
   }
 }
 
+/// The session is still empty while saved settings load at startup. Only an
+/// actual sign-out may remove the reminders scheduled by an earlier launch.
+Future<void> _clearRemindersWhenSignedOut(Ref ref) async {
+  final ProviderContainer container = ref.container;
+  await ref.read(settingsProvider.notifier).ready;
+  final SettingsState settings;
+  try {
+    settings = container.read(settingsProvider);
+  } on StateError {
+    return; // The app closed while settings were loading.
+  }
+  if (settings.anilistAccessToken.trim().isEmpty ||
+      settings.anilistViewerId == null) {
+    await AiringNotificationScheduler.cancelAll(includeDelivered: true);
+  }
+}
+
 Future<List<AniListAnimeListFolder>> _fetchCollection(
   Ref ref, {
   required String mediaType,
@@ -1044,7 +1061,7 @@ Future<List<AniListAnimeListFolder>> _fetchCollection(
       'anilist.library.$mediaType.$scope.$titleLanguage.${viewerId ?? 'viewer'}';
   if (token.isEmpty || viewerId == null) {
     if (mediaType == 'ANIME' && statuses == null) {
-      unawaited(AiringNotificationScheduler.cancelAll(includeDelivered: true));
+      unawaited(_clearRemindersWhenSignedOut(ref));
     }
     final Map<String, dynamic>? cached = await cache.read(cacheKey);
     _setAniListLibraryLoadStatus(

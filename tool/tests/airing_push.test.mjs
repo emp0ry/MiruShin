@@ -596,6 +596,69 @@ test('inbox opt-in verifies the account, skips history, polls once and preserves
   assert.equal(device.data.has('queue'),false);
 });
 
+test('a refresh in the last minute keeps the reminder which is about to be sent',async t=>{
+  const browser=await browserClient();
+  const client=browser.load();
+  await connect(client);
+  await client.call('enable','42');
+  let now=Math.ceil(Date.now()/minute)*minute;
+  t.mock.method(Date,'now',()=>now);
+  const at=now+10*minute, later=at+7*86400000;
+  const sync=(items,extra)=>client.call('sync','42',JSON.stringify({items,lang:'en',...extra}));
+  const soon={...episode,at}, following={...episode,episode:46,at:later};
+  const saved=()=>JSON.parse(JSON.stringify(browser.local.items.map(item=>[item.episode,item.at])));
+  const alarm=()=>browser.backend.devices.get(browser.connection.device).data.get('alarm');
+  await sync([soon]);
+  now=at-2*minute;
+  await sync([following]);
+  assert.deepEqual(saved(),[[46,later]]);
+  await sync([soon]);
+  now=at-30000;
+  await sync([following]);
+  assert.deepEqual(saved(),[[45,at],[46,later]]);
+  assert.equal(alarm(),at);
+  // The same or a rescheduled episode must not be listed twice.
+  await sync([soon]);
+  assert.deepEqual(saved(),[[45,at]]);
+  await sync([{...soon,at:later}]);
+  assert.deepEqual(saved(),[[45,later]]);
+  await sync([soon]);
+  await sync(Array.from({length:64},(_,i)=>({...episode,media:100+i,at:later+i*minute})));
+  assert.equal(alarm(),at);
+  assert.equal(browser.sent.at(-1).body.times.length,64);
+  await sync([soon]);
+  await sync([],{off:true});
+  assert.deepEqual(saved(),[]);
+  assert.equal(alarm(),undefined);
+});
+
+test('episodes are saved when AniList refuses to restart the inbox check',async t=>{
+  const browser=await browserClient();
+  const client=browser.load();
+  await connect(client);
+  await client.call('enable','42');
+  const {env,devices}=browser.backend;
+  const {data}=devices.get(browser.connection.device);
+  env.ANILIST_TOKEN=randomBytes(32).toString('hex');
+  let blocked=false;
+  t.mock.method(globalThis,'fetch',async()=>blocked ? new Response(null,{status:403}) :
+    Response.json({data:{Viewer:{id:42},Page:{notifications:[]}}}));
+  const types=['FOLLOWING'];
+  assert.equal(await client.call('events','42',JSON.stringify({types,label:'Follower',lang:'en'})),'on');
+  data.delete('queue');
+  blocked=true;
+  const at=Math.ceil(Date.now()/minute)*minute+10*minute;
+  const payload=JSON.stringify({items:[{...episode,at}],lang:'en'});
+  assert.equal(await client.call('sync','42',payload),'failed');
+  assert.deepEqual(data.get('queue').times,[at]);
+  assert.equal(data.get('alarm'),at);
+  assert.deepEqual(JSON.parse(client.events()),types);
+  blocked=false;
+  assert.equal(await client.call('sync','42',payload),'on');
+  assert.deepEqual(data.get('queue').watch.types,types);
+  assert.deepEqual(data.get('queue').times,[at]);
+});
+
 test('a failed inbox check still delivers episodes and expires without polling forever',async t=>{
   const browser=await browserClient();
   const client=browser.load();

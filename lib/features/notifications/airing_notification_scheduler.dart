@@ -89,6 +89,10 @@ class AiringNotificationScheduler {
           final media = MediaItemSnapshot.fromEntry(entry);
           final id = _notificationId(media.anilistId, entry.nextEpisode!);
           if (!desired.add(id)) continue;
+          // Too late to schedule safely, but keep a reminder already pending.
+          if (!entry.airingAt!.isAfter(now.add(const Duration(minutes: 1)))) {
+            continue;
+          }
           final signature = (entry.airingAt!, media.title, titleLanguage);
           if (_scheduled[id] == signature && pending.containsKey(id)) continue;
           try {
