@@ -504,6 +504,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sign in'), findsNothing);
+    expect(find.text('Auto Progress', skipOffstage: false), findsOneWidget);
     expect(find.text('Default Library page'), findsNothing);
     expect(find.text('Score format'), findsNothing);
     expect(find.text('Show adult content'), findsNothing);

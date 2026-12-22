@@ -136,6 +136,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               controller: controller,
               showMetadataLanguage: !aniList,
             ),
+            _LibraryPreferencesSection(showDefaultPage: aniList),
             const ContentSafetySection(),
             if (aniList && settings.hasAniListSession)
               const _AniListSettingsShortcutSection(),
@@ -577,6 +578,71 @@ class _WatchPartySectionState extends ConsumerState<_WatchPartySection> {
   }
 }
 
+/// Stored by MiruShin for every library, with or without a tracker account.
+class _LibraryPreferencesSection extends ConsumerWidget {
+  const _LibraryPreferencesSection({required this.showDefaultPage});
+
+  final bool showDefaultPage;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final PlayerSettings player =
+        ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
+    return SettingsSection(
+      title: context.t('Library'),
+      icon: Icons.video_library_rounded,
+      children: <Widget>[
+        SettingsRow(
+          title: context.t('Auto Progress'),
+          subtitle: context.t(
+            'At 85%, mark an episode watched or a chapter read and sync with connected trackers.',
+          ),
+          trailing: CompactSwitch(
+            value: player.autoAnilistSync,
+            onChanged: (bool value) => unawaited(
+              ref
+                  .read(playerSettingsProvider.notifier)
+                  .setAutoAnilistSync(value),
+            ),
+          ),
+        ),
+        if (showDefaultPage)
+          SettingsRow(
+            title: context.t('Default Library page'),
+            compact: true,
+            stackBreakpoint: 330,
+            subtitle: context.t('Opened first when that list has titles.'),
+            trailing: DropdownButton<AniListLibraryDefaultPage>(
+              isExpanded: true,
+              underline: const SizedBox.shrink(),
+              value: ref.watch(
+                settingsProvider.select(
+                  (SettingsState value) => value.anilistLibraryDefaultPage,
+                ),
+              ),
+              items: <DropdownMenuItem<AniListLibraryDefaultPage>>[
+                for (final page in AniListLibraryDefaultPage.values)
+                  DropdownMenuItem<AniListLibraryDefaultPage>(
+                    value: page,
+                    child: Text(
+                      context.t(page.labelKey),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (AniListLibraryDefaultPage? value) {
+                if (value == null) return;
+                ref
+                    .read(settingsProvider.notifier)
+                    .setAniListLibraryDefaultPage(value);
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _AniListSettingsShortcutSection extends StatelessWidget {
   const _AniListSettingsShortcutSection();
 
@@ -589,7 +655,7 @@ class _AniListSettingsShortcutSection extends StatelessWidget {
         SettingsRow(
           title: context.t('AniList Settings'),
           subtitle: context.t(
-            'Open AniList profile content settings, list preferences, and MiruShin sync options.',
+            'Content, lists and activity settings saved to your AniList account.',
           ),
           trailing: FilledButton.icon(
             onPressed: () => context.go(AppRoutes.profileSettings),

@@ -45,8 +45,6 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../notifications/airing_notification_scope.dart';
 import '../../notifications/web_airing.dart';
-import '../../player/application/player_settings.dart';
-import '../../player/domain/player_models.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/presentation/widgets/settings_widgets.dart';
 import '../../tracking/application/anilist_favorite_provider.dart';
@@ -970,8 +968,6 @@ class _ProfileAniListSettingsPageState
     final AsyncValue<AniListUserSettings> asyncSettings = ref.watch(
       aniListUserSettingsProvider,
     );
-    final PlayerSettings playerSettings =
-        ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
 
     if (_viewer != settings.anilistViewerId) {
       _saveDebounce?.cancel();
@@ -991,7 +987,7 @@ class _ProfileAniListSettingsPageState
     return _ProfileSubpage(
       title: 'AniList Settings',
       subtitle:
-          'AnimeShin content preferences, plus MiruShin auto-sync and library defaults.',
+          'Content, lists and activity settings saved to your AniList account.',
       child: asyncSettings.when(
         data: (AniListUserSettings value) {
           final AniListUserSettings draft = _draft ?? value;
@@ -1306,53 +1302,6 @@ class _ProfileAniListSettingsPageState
                         _updateDraft(
                           draft.copyWith(restrictMessagesToFollowing: value),
                         );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.xl),
-              SettingsSection(
-                title: 'MiruShin',
-                icon: Icons.tune_rounded,
-                children: <Widget>[
-                  SettingsRow(
-                    title: context.t('Auto Progress'),
-                    subtitle: context.t(
-                      'At 85%, mark an episode watched or a chapter read and sync with connected trackers.',
-                    ),
-                    trailing: CompactSwitch(
-                      value: playerSettings.autoAnilistSync,
-                      onChanged: (bool value) {
-                        unawaited(
-                          ref
-                              .read(playerSettingsProvider.notifier)
-                              .setAutoAnilistSync(value),
-                        );
-                      },
-                    ),
-                  ),
-                  SettingsRow(
-                    title: context.t('Default Library page'),
-                    subtitle: context.t(
-                      'Opened first when that AniList folder has entries.',
-                    ),
-                    trailing: DropdownButton<AniListLibraryDefaultPage>(
-                      value: settings.anilistLibraryDefaultPage,
-                      items: AniListLibraryDefaultPage.values
-                          .map(
-                            (AniListLibraryDefaultPage page) =>
-                                DropdownMenuItem<AniListLibraryDefaultPage>(
-                                  value: page,
-                                  child: Text(context.t(page.labelKey)),
-                                ),
-                          )
-                          .toList(growable: false),
-                      onChanged: (AniListLibraryDefaultPage? value) {
-                        if (value == null) return;
-                        ref
-                            .read(settingsProvider.notifier)
-                            .setAniListLibraryDefaultPage(value);
                       },
                     ),
                   ),

@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/widgets/compact_switch.dart';
 import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
@@ -20,9 +21,12 @@ import 'package:mirushin/features/media_details/application/watch_order_provider
 import 'package:mirushin/features/media_details/domain/watch_order.dart';
 import 'package:mirushin/features/media_details/presentation/media_details_page.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
+import 'package:mirushin/features/player/application/player_settings.dart';
 import 'package:mirushin/features/profile/domain/local_statistics.dart';
 import 'package:mirushin/features/profile/presentation/profile_page.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
+import 'package:mirushin/features/settings/presentation/settings_page.dart';
+import 'package:mirushin/features/settings/presentation/widgets/settings_widgets.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/features/welcome/application/welcome_prompt.dart';
 import 'package:mirushin/features/welcome/presentation/welcome_page.dart';
@@ -364,6 +368,47 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('a guest can change the library preferences in Settings', (
+    tester,
+  ) async {
+    useSize(tester, const Size(360, 740));
+    await tester.pumpWidget(ProviderScope(child: _app(const SettingsPage())));
+    await tester.pumpAndSettle();
+    final list = find.byType(Scrollable).first;
+    final toggle = find.descendant(
+      of: find.widgetWithText(SettingsRow, 'Auto Progress'),
+      matching: find.byType(CompactSwitch),
+    );
+    await tester.scrollUntilVisible(toggle, 200, scrollable: list);
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(toggle));
+    expect(
+      container.read(playerSettingsProvider).requireValue.autoAnilistSync,
+      isTrue,
+    );
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(playerSettingsProvider).requireValue.autoAnilistSync,
+      isFalse,
+    );
+
+    final page = find.byType(DropdownButton<AniListLibraryDefaultPage>);
+    await tester.scrollUntilVisible(page, 200, scrollable: list);
+    await tester.ensureVisible(page);
+    await tester.pumpAndSettle();
+    await tester.tap(page);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Planning').last);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(settingsProvider).anilistLibraryDefaultPage,
+      AniListLibraryDefaultPage.planning,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   test('welcome appears only on a fresh installation', () async {
     Future<bool> show(Map<String, Object> values) async {
