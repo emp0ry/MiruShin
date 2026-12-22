@@ -92,6 +92,7 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
 
   @override
   Widget build(BuildContext context) {
+    if (!supportsNativeUpdates) return const SizedBox.shrink();
     final AsyncValue<UpdateInfo?> update = ref.watch(updateCheckerProvider);
     final DesktopUpdateState installState = ref.watch(
       desktopUpdateControllerProvider,

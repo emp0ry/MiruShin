@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/app_constants.dart';
@@ -7,8 +8,11 @@ import '../domain/update_models.dart';
 
 export '../domain/update_models.dart' show UpdateInfo;
 
+// The website and installed PWA update independently of GitHub releases.
+const bool supportsNativeUpdates = !kIsWeb && !PrivateQa.isolated;
+
 final updateCheckerProvider = FutureProvider<UpdateInfo?>((ref) async {
-  if (PrivateQa.isolated) return null;
+  if (!supportsNativeUpdates) return null;
   try {
     final Response<dynamic> response = await Dio().get<dynamic>(
       'https://api.github.com/repos/emp0ry/MiruShin/releases/latest',
