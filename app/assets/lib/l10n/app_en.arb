@@ -47,6 +47,8 @@
   "Could not update alerts. AniList may be blocking your Worker. If not, check its version, secret and AniList account.": "Could not update alerts. AniList may be blocking your Worker. If not, check its version, secret and AniList account.",
   "Changes are not being saved": "Changes are not being saved",
   "Library storage is damaged": "Library storage is damaged",
+  "Repairing your library": "Repairing your library",
+  "Keep MiruShin open. A large library can take a few minutes.": "Keep MiruShin open. A large library can take a few minutes.",
   "Library repaired": "Library repaired",
   "The browser interrupted saving. Reload MiruShin to continue from the last saved state.": "The browser interrupted saving. Reload MiruShin to continue from the last saved state.",
   "Reload MiruShin to repair it. Everything that can still be read will be kept.": "Reload MiruShin to repair it. Everything that can still be read will be kept.",

@@ -47,6 +47,8 @@
   "Could not update alerts. AniList may be blocking your Worker. If not, check its version, secret and AniList account.": "Не удалось обновить уведомления. Возможно, AniList блокирует ваш Worker. Если нет, проверьте его версию, секрет и аккаунт AniList.",
   "Changes are not being saved": "Изменения не сохраняются",
   "Library storage is damaged": "Хранилище библиотеки повреждено",
+  "Repairing your library": "Восстанавливаем библиотеку",
+  "Keep MiruShin open. A large library can take a few minutes.": "Не закрывайте MiruShin. Большая библиотека может восстанавливаться несколько минут.",
   "Library repaired": "Библиотека восстановлена",
   "The browser interrupted saving. Reload MiruShin to continue from the last saved state.": "Браузер прервал сохранение. Перезагрузите MiruShin, чтобы продолжить с последнего сохранённого состояния.",
   "Reload MiruShin to repair it. Everything that can still be read will be kept.": "Перезагрузите MiruShin, чтобы восстановить его. Всё, что ещё читается, сохранится.",
