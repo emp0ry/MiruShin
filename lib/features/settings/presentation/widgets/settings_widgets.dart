@@ -95,7 +95,7 @@ class SettingsRow extends StatelessWidget {
       padding: EdgeInsets.symmetric(
         vertical: compact
             ? 0
-            : hasSwitch
+            : hasSwitch && subtitle == null
             ? 2
             : AppSpacing.sm,
       ),

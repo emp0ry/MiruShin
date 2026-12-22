@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -45,6 +46,10 @@ const _anime = MediaItem(
     'mal': '1',
     'anilist_type': 'ANIME',
     'anilist_is_adult': 'false',
+    'anilist_country': 'JP',
+    'anilist_title_native': '静かな港',
+    'anilist_title_romaji': 'Shizuka na Minato',
+    'anilist_title_english': 'Quiet Harbor',
   },
   episodeCount: 12,
   runtimeMinutes: 24,
@@ -107,6 +112,9 @@ void main() {
         mediaDetailsProvider.overrideWith((ref, id) async => _anime),
         titleConnectionsProvider.overrideWith((ref, key) async => null),
         watchOrderProvider(1).overrideWith((ref) async => const WatchOrder()),
+        russianCatalogTitleProvider.overrideWith(
+          (ref, key) async => 'Тихая гавань',
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -134,19 +142,17 @@ void main() {
     expect(filled(watch), isFalse);
     expect(comesBefore(tester, library, watch), isTrue);
 
+    // One tap is enough. Every field stays behind Edit.
     await tester.tap(library);
     await tester.pumpAndSettle();
-    expect(find.text('Not chosen'), findsOneWidget);
-    expect(find.text('AniList options'), findsNothing);
-    expect(find.text('MyAnimeList options'), findsNothing);
-    final save = find.text('Save');
-    await tester.ensureVisible(save);
-    await tester.tap(save);
-    await tester.pumpAndSettle();
+    expect(find.text('Not chosen'), findsNothing);
 
     final saved = await container.read(trackerLocalAnimeLibraryProvider.future);
     expect(saved.folders.single.status, AniListListStatus.planning);
-    expect(saved.folders.single.entries.single.mediaItem.title, _anime.title);
+    expect(
+      saved.folders.single.entries.single.mediaItem.title,
+      'Shizuka na Minato',
+    );
     expect(find.text('Saved to Library'), findsOneWidget);
     expect(
       find.descendant(of: library, matching: find.text('Edit')),
@@ -161,8 +167,11 @@ void main() {
     useSize(tester, const Size(390, 844));
     final container = await pumpDetails(tester, addons: const []);
 
-    await tester.tap(library);
+    await tester.longPress(library);
     await tester.pumpAndSettle();
+    expect(find.text('Not chosen'), findsOneWidget);
+    expect(find.text('AniList options'), findsNothing);
+    expect(find.text('MyAnimeList options'), findsNothing);
     await tester.tap(find.byTooltip('Increase').first);
     await tester.pumpAndSettle();
     final save = find.text('Save');
@@ -173,6 +182,47 @@ void main() {
     final saved = await container.read(trackerLocalAnimeLibraryProvider.future);
     expect(saved.folders.single.status, AniListListStatus.current);
     expect(saved.folders.single.entries.single.progress, 1);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('every name of a title can be copied', (tester) async {
+    useSize(tester, const Size(390, 844));
+    final copied = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text']);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpDetails(tester, addons: const []);
+    for (final label in ['Japanese', 'Romaji', 'English', 'Russian']) {
+      final name = find.byKey(ValueKey('details-name-$label'));
+      await tester.ensureVisible(name);
+      await tester.pumpAndSettle();
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      expect(find.text('Title copied'), findsOneWidget);
+      // The message covers the bottom of the page for a moment.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+    expect(copied, [
+      '静かな港',
+      'Shizuka na Minato',
+      'Quiet Harbor',
+      'Тихая гавань',
+    ]);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
   });
@@ -368,11 +418,11 @@ void main() {
     expect(find.text('Что вы смотрите?'), findsOneWidget);
     expect(find.byKey(const ValueKey('welcome-sign-in')), findsOneWidget);
 
+    // Russian titles are suggested with the Russian interface.
     final titles = find.byKey(const ValueKey('welcome-titles-RUSSIAN'));
     await tester.ensureVisible(titles);
-    await tester.tap(titles);
-    await tester.pumpAndSettle();
-    expect(preferences.getString('settings.anilistTitleLanguage'), 'RUSSIAN');
+    expect(tester.getSemantics(titles), isSemantics(isSelected: true));
+    expect(preferences.getString('settings.anilistTitleLanguage'), isNull);
     expect(tester.takeException(), isNull);
 
     final movies = find.byKey(const ValueKey('welcome-mode-tmdb'));
@@ -390,6 +440,7 @@ void main() {
     expect(find.text('board'), findsOneWidget);
     expect(preferences.getBool('welcome.pending'), isFalse);
     expect(preferences.getString('settings.appLanguage'), 'ru');
+    expect(preferences.getString('settings.anilistTitleLanguage'), 'RUSSIAN');
     expect(preferences.getString('catalog.mode'), CatalogMode.tmdb.name);
   });
 }

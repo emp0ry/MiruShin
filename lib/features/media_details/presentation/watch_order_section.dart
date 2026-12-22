@@ -15,6 +15,8 @@ import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
+import '../../../shared/utils/media_status_formatter.dart';
+import '../../../shared/utils/score_label.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../tracking/application/anilist_favorite_provider.dart';
 import '../../tracking/application/anilist_library_provider.dart';
@@ -254,9 +256,9 @@ class _WatchOrderTile extends ConsumerWidget {
         : false;
     final metadata = <String>[
       context.t(entry.isMainline ? 'Main story' : 'Extra'),
-      if (media.format.isNotEmpty) media.format.replaceAll('_', ' '),
+      if (media.format.isNotEmpty) context.t(mediaFormatLabel(media.format)),
       if (media.startDate.year != null) '${media.startDate.year}',
-      if (item.rating > 0) '★ ${item.rating.toStringAsFixed(1)}',
+      if (item.rating > 0) '★ ${scoreLabel(context, item.rating)}',
     ];
     Widget placeholder() => ColoredBox(
       color: palette.surfaceSoftColor,
@@ -428,7 +430,7 @@ class _WatchOrderScore extends StatelessWidget {
         if (!smiley) ...[
           const SizedBox(width: 2),
           Text(
-            formatAniListScore(score, format),
+            formatAniListScore(score, format, context: context),
             key: const ValueKey('watch-order-score'),
             style: Theme.of(
               context,

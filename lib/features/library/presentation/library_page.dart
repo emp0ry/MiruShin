@@ -33,6 +33,7 @@ import '../../../shared/models/anime_airing.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_status_formatter.dart';
+import '../../../shared/utils/score_label.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_status.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
@@ -2703,7 +2704,9 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
                         children: [
                           const Icon(Icons.star_half_rounded, size: 15),
                           const SizedBox(width: 3),
-                          Text(formatAniListScore(score, fmt)),
+                          Text(
+                            formatAniListScore(score, fmt, context: context),
+                          ),
                         ],
                       ),
               ),
@@ -3155,7 +3158,7 @@ class _GridCell extends ConsumerWidget {
                           Text(
                             score % 1 == 0
                                 ? score.toInt().toString()
-                                : score.toStringAsFixed(1),
+                                : scoreLabel(context, score),
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 10,
@@ -3418,7 +3421,7 @@ class _TextRail extends StatelessWidget {
                       : theme.colorScheme.onSurface,
                 ),
                 const SizedBox(width: 3),
-                Text(rating.toStringAsFixed(1), style: base),
+                Text(scoreLabel(context, rating), style: base),
               ],
             ),
           ),
@@ -4097,7 +4100,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                               Text(
                                 tmpMinRating <= 0
                                     ? context.t('Any')
-                                    : tmpMinRating.toStringAsFixed(1),
+                                    : scoreLabel(context, tmpMinRating),
                                 style: Theme.of(context).textTheme.labelLarge,
                               ),
                             ],
@@ -4109,7 +4112,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
                             divisions: 20,
                             label: tmpMinRating <= 0
                                 ? context.t('Any')
-                                : tmpMinRating.toStringAsFixed(1),
+                                : scoreLabel(context, tmpMinRating),
                             onChanged: (double value) =>
                                 setLocal(() => tmpMinRating = value),
                           ),

@@ -29,6 +29,7 @@ import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_duration_label.dart';
+import '../../../shared/utils/score_label.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../catalog/application/catalog_library.dart';
 import '../../catalog/application/catalog_mode.dart';
@@ -705,7 +706,7 @@ class _HeroSection extends ConsumerWidget {
                   _HeroFact(mediaDurationLabel(context, item)),
                 if (item.rating > 0)
                   _HeroFact(
-                    item.rating.toStringAsFixed(1),
+                    scoreLabel(context, item.rating),
                     icon: Icons.star_rounded,
                   ),
                 if (status case final label?)

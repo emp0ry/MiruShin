@@ -21,6 +21,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/content/distribution_profile.dart';
 import '../../../core/platform/tv_platform.dart';
 import '../../../core/platform/url_opener.dart';
+import '../../../core/responsive/app_breakpoints.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
@@ -1681,6 +1682,10 @@ class _AppearanceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A phone always uses both compact layouts.
+    final bool wide =
+        AppBreakpoints.classify(MediaQuery.sizeOf(context).width) !=
+        WindowSizeClass.compact;
     return SettingsSection(
       title: context.t('Appearance'),
       icon: Icons.palette_rounded,
@@ -1724,20 +1729,26 @@ class _AppearanceSection extends StatelessWidget {
             ],
           ),
         ),
-        SettingsRow(
-          title: context.t('Compact mode'),
-          trailing: CompactSwitch(
-            value: settings.compactMode,
-            onChanged: controller.setCompactMode,
+        if (wide)
+          SettingsRow(
+            title: context.t('Compact mode'),
+            subtitle: context.t('Smaller margins, so more fits on the screen.'),
+            trailing: CompactSwitch(
+              value: settings.compactMode,
+              onChanged: controller.setCompactMode,
+            ),
           ),
-        ),
-        SettingsRow(
-          title: context.t('Compact cards'),
-          trailing: CompactSwitch(
-            value: settings.compactCards,
-            onChanged: controller.setCompactCards,
+        if (wide)
+          SettingsRow(
+            title: context.t('Compact cards'),
+            subtitle: context.t(
+              'Board sections scroll sideways in one row instead of a grid.',
+            ),
+            trailing: CompactSwitch(
+              value: settings.compactCards,
+              onChanged: controller.setCompactCards,
+            ),
           ),
-        ),
         SettingsRow(
           title: context.t('Startup page'),
           compact: true,
@@ -2795,11 +2806,11 @@ class _LanguageDropdown extends StatelessWidget {
       underline: const SizedBox.shrink(),
       isExpanded: true,
       value: value,
-      hint: Text(context.t('System')),
+      hint: Text(context.t('Same as device')),
       items: <DropdownMenuItem<Locale?>>[
         DropdownMenuItem<Locale?>(
           value: null,
-          child: Text(context.t('System')),
+          child: Text(context.t('Same as device')),
         ),
         ...SupportedLanguages.all.map(
           (SupportedLanguage language) => DropdownMenuItem<Locale?>(

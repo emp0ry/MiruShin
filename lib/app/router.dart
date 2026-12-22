@@ -32,6 +32,7 @@ import '../features/welcome/presentation/welcome_page.dart';
 import '../shared/models/media_item.dart';
 import 'app_routes.dart';
 import 'navigation/app_page_transition.dart';
+import 'navigation/overlay_observer.dart';
 import 'theme/app_theme.dart';
 
 /// Root navigator key, so context-less services (e.g. the Cloudflare challenge
@@ -42,6 +43,7 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
 
 GoRouter buildAppRouter(String initialLocation) => GoRouter(
   navigatorKey: rootNavigatorKey,
+  observers: <NavigatorObserver>[OverlayObserver()],
   initialLocation: initialLocation,
   routes: <RouteBase>[
     GoRoute(
@@ -80,6 +82,7 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
       ),
     ),
     ShellRoute(
+      observers: <NavigatorObserver>[OverlayObserver()],
       pageBuilder: (BuildContext context, GoRouterState state, Widget child) {
         final String currentLocation = state.uri.path;
         return AppPage<void>(

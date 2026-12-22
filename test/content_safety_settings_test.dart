@@ -96,7 +96,7 @@ void main() {
     'guest content switch applies to the display and survives restart',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
-      tester.view.physicalSize = const Size(800, 650);
+      tester.view.physicalSize = const Size(800, 700);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);

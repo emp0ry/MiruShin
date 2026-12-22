@@ -51,11 +51,13 @@ class AppLocalizations {
   /// "Episode 4". Real titles are returned unchanged.
   String numbered(String title) {
     final Match? match = RegExp(
-      r'^(Episode|Season|Server) (\d+(?:\.\d+)?)$',
+      r'^(Episode|Season|Server) (\d+(?:\.\d+)?)(?= · |$)',
     ).firstMatch(title);
-    return match == null
-        ? title
-        : tf('${match[1]} {number}', <String, Object?>{'number': match[2]});
+    if (match == null) return title;
+    final String label = tf('${match[1]} {number}', <String, Object?>{
+      'number': match[2],
+    });
+    return '$label${title.substring(match.end)}';
   }
 
   /// Localizes a status or error text that may carry a variable part.

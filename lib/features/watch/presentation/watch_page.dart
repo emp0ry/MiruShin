@@ -36,6 +36,7 @@ import '../../addons/data/sora_bridge.dart' show soraRequest;
 import '../../addons/domain/sora_models.dart';
 import '../../addons/domain/sora_parsers.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
+import '../../addons/presentation/addon_help.dart';
 import '../../addons/presentation/library_addon_sources_page.dart';
 import '../../addons/presentation/network_source_row.dart';
 import '../../addons/presentation/sora_message.dart';
@@ -2663,10 +2664,17 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
         title: context.t('No compatible video addons installed.'),
         message: context.t('Install an addon to search for sources.'),
         icon: Icons.extension_off_rounded,
-        action: FilledButton.tonalIcon(
-          onPressed: () => context.go(AppRoutes.addons),
-          icon: const Icon(Icons.extension_rounded),
-          label: Text(context.t('Addons')),
+        action: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: AppSpacing.sm,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () => context.go(AppRoutes.addons),
+              icon: const Icon(Icons.extension_rounded),
+              label: Text(context.t('Addons')),
+            ),
+            const AddonHelpButton(),
+          ],
         ),
       );
     }

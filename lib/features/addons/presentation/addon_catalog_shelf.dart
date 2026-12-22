@@ -29,6 +29,7 @@ import '../protocol/addon_media.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import 'addon_catalog_page.dart';
+import 'addon_help.dart';
 import 'network_source_row.dart';
 import 'sora_reader_page.dart';
 import 'sora_source_widgets.dart';
@@ -541,10 +542,18 @@ class _LibraryAddonReadingSourcesPageState
                                   'Install an addon to search for sources.',
                                 ),
                                 icon: Icons.extension_off_rounded,
-                                action: FilledButton.tonalIcon(
-                                  onPressed: () => context.go(AppRoutes.addons),
-                                  icon: const Icon(Icons.extension_rounded),
-                                  label: Text(context.t('Manage addons')),
+                                action: Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: AppSpacing.sm,
+                                  children: [
+                                    FilledButton.tonalIcon(
+                                      onPressed: () =>
+                                          context.go(AppRoutes.addons),
+                                      icon: const Icon(Icons.extension_rounded),
+                                      label: Text(context.t('Manage addons')),
+                                    ),
+                                    const AddonHelpButton(),
+                                  ],
                                 ),
                               )
                             else ...[

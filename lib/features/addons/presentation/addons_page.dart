@@ -45,6 +45,7 @@ import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_artwork.dart';
 import 'addon_catalog_page.dart';
+import 'addon_help.dart';
 import 'legacy_warning.dart';
 import 'sora_message.dart';
 import 'sora_reader_page.dart';
@@ -540,10 +541,11 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
               ),
               message: context.t(
                 all.isEmpty
-                    ? 'Install an addon to get started.'
+                    ? 'Addons connect sources of video and manga. MiruShin does not include any.'
                     : 'Try another search or filter.',
               ),
               icon: Icons.extension_off_outlined,
+              action: all.isEmpty ? const AddonHelpButton() : null,
             ),
           for (final entry in visible)
             Padding(

@@ -43,10 +43,15 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   CatalogMode? _loadedCatalog;
   List<CalendarItem> _lastItems = const [];
 
-  List<CalendarItem> _visibleItems(List<CalendarItem> source) {
+  List<CalendarItem> _visibleItems(
+    List<CalendarItem> source, {
+    required bool filterTypes,
+  }) {
     return source.where((CalendarItem item) {
         final bool typeMatches =
-            _filters.isEmpty || _filters.contains(item.mediaItem.type);
+            !filterTypes ||
+            _filters.isEmpty ||
+            _filters.contains(item.mediaItem.type);
         final bool libraryMatches = !_libraryOnly || item.isFromLibrary;
         return typeMatches && libraryMatches;
       }).toList()
@@ -112,7 +117,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
               .withLibraryMembership(
                 item.isFromLibrary || keys(item.mediaItem).any(saved.contains),
               ),
-    ]);
+    ], filterTypes: mode != CatalogMode.anilist);
     final agenda = _view == 'List'
         ? items
         : items
@@ -153,6 +158,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
             ),
             const SizedBox(height: AppSpacing.lg),
             _CalendarFilters(
+              // The anime calendar has a single kind of entry.
+              showTypes: mode != CatalogMode.anilist,
               filters: _filters,
               libraryOnly: _libraryOnly,
               onToggleType: (MediaType type) {
@@ -322,12 +329,14 @@ class _CalendarControls extends StatelessWidget {
 
 class _CalendarFilters extends StatelessWidget {
   const _CalendarFilters({
+    required this.showTypes,
     required this.filters,
     required this.libraryOnly,
     required this.onToggleType,
     required this.onLibraryOnlyChanged,
   });
 
+  final bool showTypes;
   final Set<MediaType> filters;
   final bool libraryOnly;
   final ValueChanged<MediaType> onToggleType;
@@ -346,12 +355,13 @@ class _CalendarFilters extends StatelessWidget {
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.sm,
       children: <Widget>[
-        for (final type in types)
-          FilterChip(
-            label: Text(context.t(type.label)),
-            selected: filters.contains(type.type),
-            onSelected: (_) => onToggleType(type.type),
-          ),
+        if (showTypes)
+          for (final type in types)
+            FilterChip(
+              label: Text(context.t(type.label)),
+              selected: filters.contains(type.type),
+              onSelected: (_) => onToggleType(type.type),
+            ),
         FilterChip(
           label: Text(context.t('Library Only')),
           selected: libraryOnly,
@@ -590,6 +600,9 @@ class _CalendarDayGroup extends ConsumerWidget {
     final DateFormat dayFormat = DateFormat.yMMMMEEEEd(
       Localizations.localeOf(context).toString(),
     );
+    final DateTime now = DateTime.now();
+    bool aired(CalendarItem item) =>
+        item.type == CalendarItemType.animeAiring && item.date.isBefore(now);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -628,9 +641,14 @@ class _CalendarDayGroup extends ConsumerWidget {
                           localizedCatalogTitle(
                             ref,
                             item.mediaItem,
-                            fallback: item.title,
+                            fallback: context.l10n.numbered(item.title),
                           ),
-                          style: Theme.of(context).textTheme.titleMedium,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                color: aired(item)
+                                    ? palette.textMutedColor
+                                    : null,
+                              ),
                         ),
                         const SizedBox(height: 3),
                         Text(
@@ -645,6 +663,7 @@ class _CalendarDayGroup extends ConsumerWidget {
                               context.t(item.type.label),
                             if (mode != CatalogMode.anilist)
                               context.t(item.mediaItem.type.labelKey),
+                            if (aired(item)) context.t('Aired'),
                             if (item.isFromLibrary) context.t('Library'),
                           ].join(' · '),
                           style: Theme.of(context).textTheme.labelMedium,

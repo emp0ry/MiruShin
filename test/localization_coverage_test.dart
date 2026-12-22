@@ -48,6 +48,22 @@ const _untranslated = {
   'Web Push',
 };
 
+/// Names and technical terms that stay in English inside a translated text.
+const _terms = {
+  'MiruShin', 'AniList', 'MyAnimeList', 'Shikimori', 'AnimeShin', 'AniSkip', //
+  'Anira', 'Sora', 'Legacy', 'Stremio', 'Extended', 'TMDB', 'MAL', 'Discord',
+  'Rich', 'Presence', 'Google', 'Drive', 'Cloudflare', 'Worker', 'Web', 'Push',
+  'Android', 'iOS', 'macOS', 'Windows', 'Linux', 'iPhone', 'iPad', 'WebView',
+  'AppImage', 'GitHub', 'YouTube', 'IMDb', 'Fanart', 'TheTVDB', 'Safari',
+  'Chrome', 'Supabase', 'BitTorrent', 'WebTorrent', 'LGBTQ', 'CGI', 'OVA',
+  'ONA', 'Flash', 'FVP', 'MDK', 'MPV', 'MediaKit', 'JSON', 'XML', 'HTTP',
+  'HTTPS', 'CORS', 'TLS', 'SHA', 'UTF', 'URL', 'API', 'PIN', 'POST', 'WSS',
+  'WebSocket', 'JavaScript', 'DASH', 'HLS', 'OAuth', 'OLED', 'CSS', 'HTML',
+  'Client', 'Read', 'Access', 'Token', 'localhost', 'client', 'app', 'auth',
+  'manifest', 'workers', 'dev', 'cookie', 'Analytics',
+  'mirushin', 'TVDB',
+};
+
 final _values = {
   for (final language in _languages)
     language:
@@ -145,6 +161,25 @@ void main() {
             key,
       ];
       expect(same, isEmpty, reason: language);
+    }
+  });
+
+  test('a translated text does not keep an English word', () {
+    final word = RegExp(r'[A-Za-z_]{3,}');
+    // Placeholders, addresses, file extensions and setting names.
+    final fixed = RegExp(
+      r'\$?\{[^}]*\}|\$\w+|https?:\S*|\.[a-z]+|[A-Z]+(?:_[A-Z]+)+|[a-z]+_[a-z]+',
+    );
+    for (final language in ['ru', 'ja']) {
+      final mixed = [
+        for (final MapEntry(:key, :value) in _values[language]!.entries)
+          if (RegExp('[а-яёА-ЯЁぁ-ヿ一-鿿]').hasMatch(value))
+            for (final match in word.allMatches(value.replaceAll(fixed, '')))
+              if (!_terms.contains(match[0]) &&
+                  RegExp('\\b${match[0]}\\b').hasMatch(_values['en']![key]!))
+                '$key: ${match[0]}',
+      ];
+      expect(mixed, isEmpty, reason: language);
     }
   });
 

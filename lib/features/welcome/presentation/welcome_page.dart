@@ -70,6 +70,27 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
     await _leave();
   }
 
+  // Suggested by the app language until the user picks one.
+  String _shownTitleLanguage(String saved) =>
+      _titleLanguage ??
+      (saved != 'ROMAJI'
+          ? saved
+          : switch (Localizations.localeOf(context).languageCode) {
+              'ru' => 'RUSSIAN',
+              'ja' => 'NATIVE',
+              _ => saved,
+            });
+
+  Future<void> _continueAsGuest() async {
+    final settings = ref.read(settingsProvider.notifier);
+    await settings.ready;
+    if (!mounted) return;
+    settings.setAniListTitleLanguage(
+      _shownTitleLanguage(ref.read(settingsProvider).anilistTitleLanguage),
+    );
+    await _leave();
+  }
+
   Future<void> _leave() async {
     if (_leaving) return;
     _leaving = true;
@@ -82,8 +103,10 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
     final theme = Theme.of(context);
     final anime = ref.watch(catalogModeProvider) == CatalogMode.anilist;
     final language = Localizations.localeOf(context).languageCode;
-    final titleLanguage = ref.watch(
-      settingsProvider.select((settings) => settings.anilistTitleLanguage),
+    final titleLanguage = _shownTitleLanguage(
+      ref.watch(
+        settingsProvider.select((settings) => settings.anilistTitleLanguage),
+      ),
     );
     return Scaffold(
       body: DecoratedBox(
@@ -212,14 +235,14 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
                       TextButton(
                         key: const ValueKey('welcome-guest'),
                         style: _buttonStyle,
-                        onPressed: _leave,
+                        onPressed: _continueAsGuest,
                         child: Text(context.t('Continue as guest')),
                       ),
                     ] else
                       FilledButton(
                         key: const ValueKey('welcome-guest'),
                         style: _buttonStyle,
-                        onPressed: _leave,
+                        onPressed: _continueAsGuest,
                         child: Text(context.t('Get started')),
                       ),
                     const SizedBox(height: AppSpacing.md),

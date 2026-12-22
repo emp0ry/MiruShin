@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -32,6 +33,7 @@ import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_duration_label.dart';
 import '../../../shared/utils/media_status_formatter.dart';
+import '../../../shared/utils/score_label.dart';
 import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_reader_resume.dart';
 import '../../addons/application/universal_addons.dart';
@@ -655,7 +657,7 @@ class _OverviewPanel extends StatelessWidget {
 
 // Shared catalog details
 
-class _DetailsInfoPanel extends StatefulWidget {
+class _DetailsInfoPanel extends ConsumerStatefulWidget {
   const _DetailsInfoPanel({
     required this.item,
     required this.limited,
@@ -669,10 +671,10 @@ class _DetailsInfoPanel extends StatefulWidget {
   final TitleConnections? extras;
 
   @override
-  State<_DetailsInfoPanel> createState() => _DetailsInfoPanelState();
+  ConsumerState<_DetailsInfoPanel> createState() => _DetailsInfoPanelState();
 }
 
-class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
+class _DetailsInfoPanelState extends ConsumerState<_DetailsInfoPanel> {
   bool _spoilersRevealed = false;
 
   Map<String, String> get _ext =>
@@ -704,12 +706,13 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
     _ => s,
   };
 
-  static String _fmtNum(String raw) {
-    final int? n = int.tryParse(raw);
-    if (n == null) return raw;
-    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
-    if (n >= 1000) return '${(n / 1000).toStringAsFixed(n >= 10000 ? 0 : 1)}K';
-    return '$n';
+  static String _count(BuildContext context, String raw) {
+    final count = int.tryParse(raw);
+    return count == null
+        ? raw
+        : NumberFormat.compact(
+            locale: Localizations.localeOf(context).toString(),
+          ).format(count);
   }
 
   static bool _isAniListTagBit(String value) => value == '0' || value == '1';
@@ -740,6 +743,11 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
       if (widget.includeTitles && widget.item.aliases.isNotEmpty)
         ('Alternative titles', widget.item.aliases.join(' · ')),
     ];
+
+    // The alternative titles below already cover the limited presentation.
+    final names = widget.includeTitles || widget.limited
+        ? const <(String, String)>[]
+        : _catalogNames(ref, widget.item);
 
     final extras = widget.extras;
     final credits = <({String name, EntityKey? key, bool main})>[
@@ -879,6 +887,7 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
         tags.isEmpty &&
         producers.isEmpty &&
         (extras == null || extras.links.isEmpty) &&
+        names.isEmpty &&
         titles.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -900,14 +909,14 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
                   _AniListStat(
                     Icons.people_outline_rounded,
                     iconColor: cs.primary,
-                    value: _fmtNum(popularity),
+                    value: _count(context, popularity),
                     label: context.t('watching'),
                   ),
                 if (_ext['anilist_favourites'] != null)
                   _AniListStat(
                     Icons.favorite_outline_rounded,
                     iconColor: cs.error,
-                    value: _fmtNum(_ext['anilist_favourites']!),
+                    value: _count(context, _ext['anilist_favourites']!),
                     label: context.t('favorites'),
                   ),
               ],
@@ -983,6 +992,14 @@ class _DetailsInfoPanelState extends State<_DetailsInfoPanel> {
                         ],
               ],
             ),
+            const SizedBox(height: AppSpacing.lg),
+          ],
+
+          if (names.isNotEmpty) ...[
+            Text(context.t('Names'), style: tt.titleSmall),
+            const SizedBox(height: AppSpacing.xs),
+            for (final (label, name) in names)
+              _CopyableName(label: label, name: name),
             const SizedBox(height: AppSpacing.lg),
           ],
 
@@ -1080,6 +1097,83 @@ class _DetailsGrid extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// Every name of a title, whatever the title language setting is.
+List<(String, String)> _catalogNames(WidgetRef ref, MediaItem item) {
+  final ids = item.externalIds;
+  final malId = int.tryParse(ids['mal'] ?? '') ?? 0;
+  final country = ids['anilist_country'];
+  return [
+    for (final (label, name) in [
+      (
+        country == null || country == 'JP' ? 'Japanese' : 'Native',
+        ids['anilist_title_native'] ??
+            (item.id.startsWith('mal:') ? item.originalTitle : null),
+      ),
+      ('Romaji', ids['anilist_title_romaji']),
+      ('English', ids['anilist_title_english']),
+      (
+        'Russian',
+        malId <= 0
+            ? null
+            : ref
+                  .watch(
+                    russianCatalogTitleProvider((
+                      mal: malId,
+                      manga: isAniListManga(item),
+                    )),
+                  )
+                  .value,
+      ),
+    ])
+      if (name != null && name.trim().isNotEmpty) (label, name.trim()),
+  ];
+}
+
+class _CopyableName extends StatelessWidget {
+  const _CopyableName({required this.label, required this.name});
+
+  final String label;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Tooltip(
+      message: context.t('Copy title'),
+      child: InkWell(
+        key: ValueKey('details-name-$label'),
+        borderRadius: AppRadius.all(AppRadius.sm),
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: name));
+          _showSnack(context, context.t('Title copied'));
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.t(label),
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                    ),
+                    Text(name, style: theme.textTheme.bodyLarge),
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Icon(Icons.copy_rounded, size: 18, color: muted),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1468,7 +1562,7 @@ class _HeroCopy extends ConsumerWidget {
               if (item.rating > 0 && item.rating <= 10)
                 MetadataChip(
                   icon: Icons.star_rounded,
-                  label: item.rating.toStringAsFixed(1),
+                  label: scoreLabel(context, item.rating),
                   color: AppColors.accentAmber,
                   onImage: true,
                 ),
@@ -1476,7 +1570,7 @@ class _HeroCopy extends ConsumerWidget {
                 MetadataChip(
                   key: const ValueKey<String>('details-imdb-rating'),
                   icon: Icons.star_rounded,
-                  label: 'IMDB ${imdbRating.toStringAsFixed(1)}',
+                  label: 'IMDB ${scoreLabel(context, imdbRating)}',
                   color: AppColors.accentAmber,
                   onImage: true,
                 ),
@@ -1698,20 +1792,28 @@ class _ActionPanel extends ConsumerWidget {
         ? libraryItem != null
         : anilistEntry != null;
 
+    final VoidCallback? editEntry = mode == CatalogMode.tmdb
+        ? () => _editLocalEntry(
+            context,
+            controller,
+            item: item,
+            original: original,
+            current: libraryItem,
+          )
+        : canEditTracking
+        ? () => _editAniListEntry(context, ref, entry: anilistEntry, item: item)
+        : null;
     final _DetailsActionButton libraryAction = _DetailsActionButton(
       key: const ValueKey<String>('details-edit-action'),
-      onPressed: mode == CatalogMode.tmdb
-          ? () => _editLocalEntry(
-              context,
-              controller,
-              item: item,
-              original: original,
-              current: libraryItem,
-            )
-          : canEditTracking
-          ? () =>
-                _editAniListEntry(context, ref, entry: anilistEntry, item: item)
-          : null,
+      // One tap adds the title as planned. A long press opens every field.
+      onPressed: inLibrary || editEntry == null
+          ? editEntry
+          : mode == CatalogMode.tmdb
+          ? () => _addLocalEntry(context, controller, original ?? item)
+          : () => _isListLoaded(ref, item)
+                ? _addAniListEntry(context, item)
+                : editEntry(),
+      onLongPress: inLibrary ? null : editEntry,
       icon: inLibrary ? Icons.tune_rounded : Icons.bookmark_add_outlined,
       label: context.t(inLibrary ? 'Edit' : 'Add to Library'),
       style: hasSource == false
@@ -1812,6 +1914,70 @@ bool? _hasVideoAddon(WidgetRef ref, MediaItem item) {
   return addons.loading ? null : false;
 }
 
+final Set<String> _adding = <String>{};
+
+Future<void> _addOnce(String id, Future<void> Function() add) async {
+  if (!_adding.add(id)) return;
+  try {
+    await add();
+  } finally {
+    _adding.remove(id);
+  }
+}
+
+Future<void> _addLocalEntry(
+  BuildContext context,
+  LocalLibraryController controller,
+  MediaItem item,
+) => _addOnce(item.id, () async {
+  await controller.addToLibrary(item);
+  if (context.mounted) _showSnack(context, context.t('Saved to Library'));
+});
+
+Future<void> _addAniListEntry(BuildContext context, MediaItem item) => _addOnce(
+  item.id,
+  () => saveAniListEntryEdit(
+    context: context,
+    entry: _newAniListEntry(item),
+    draft: const AniListEntryEditDraft(
+      status: AniListListStatus.planning,
+      progress: 0,
+      score: null,
+      notes: '',
+      repeat: 0,
+    ),
+  ),
+);
+
+AniListAnimeListEntry _newAniListEntry(MediaItem item) => AniListAnimeListEntry(
+  id: 0,
+  status: AniListListStatus.planning,
+  progress: 0,
+  mediaItem: item,
+);
+
+/// Whether a title missing from the library is known to be new. Until the
+/// lists arrive, a quick add could replace progress saved on the tracker.
+bool _isListLoaded(WidgetRef ref, MediaItem item) {
+  final manga = isAniListManga(item);
+  final local = ref.read(
+    manga ? trackerLocalMangaLibraryProvider : trackerLocalAnimeLibraryProvider,
+  );
+  if (!local.hasValue || local.hasError) return false;
+  final settings = ref.read(settingsProvider);
+  if (!settings.hasTrackerSession) return true;
+  final list = ref.read(
+    settings.hasAniListSession
+        ? manga
+              ? anilistMangaListProvider
+              : anilistAnimeListProvider
+        : manga
+        ? trackerMangaListProvider
+        : trackerAnimeListProvider,
+  );
+  return list.hasValue && !list.hasError;
+}
+
 Future<void> _editLocalEntry(
   BuildContext context,
   LocalLibraryController controller, {
@@ -1850,12 +2016,14 @@ class _DetailsActionButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     required this.style,
+    this.onLongPress,
     super.key,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
   final _DetailsActionStyle style;
 
   @override
@@ -1889,6 +2057,7 @@ class _DetailsActionButton extends StatelessWidget {
       return FilledButton.icon(
         style: buttonStyle,
         onPressed: onPressed,
+        onLongPress: onLongPress,
         icon: symbol,
         label: caption,
       );
@@ -1896,6 +2065,7 @@ class _DetailsActionButton extends StatelessWidget {
     return TextButton.icon(
       style: buttonStyle,
       onPressed: onPressed,
+      onLongPress: onLongPress,
       icon: symbol,
       label: caption,
     );
@@ -1928,14 +2098,7 @@ Future<void> _editAniListEntry(
   required AniListAnimeListEntry? entry,
   required MediaItem item,
 }) async {
-  final AniListAnimeListEntry editableEntry =
-      entry ??
-      AniListAnimeListEntry(
-        id: 0,
-        status: AniListListStatus.planning,
-        progress: 0,
-        mediaItem: item,
-      );
+  final AniListAnimeListEntry editableEntry = entry ?? _newAniListEntry(item);
   final String scoreFormat = ref.read(aniListEffectiveScoreFormatProvider);
   final AniListEntryEditDraft? draft = await showAniListEntryEditor(
     context,
@@ -2583,7 +2746,7 @@ class _SeasonTile extends ConsumerWidget {
     final String typeLabel = context.t(_seasonTypeLabel(season));
     final String yearLabel = season.year > 0 ? '${season.year}' : '';
     final String ratingLabel = season.rating > 0
-        ? season.rating.toStringAsFixed(1)
+        ? scoreLabel(context, season.rating)
         : '';
     final String epLabel = season.episodeCount > 0
         ? context.tf('{count} ep.', <String, Object?>{

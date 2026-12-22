@@ -709,8 +709,10 @@ String _mediaFacts(BuildContext context, MediaItem media) {
   final status = humanReadableMediaStatus(media.statusLabel);
   return [
     context.t(
-      media.externalIds['anilist_format'] ??
-          (isAniListManga(media) ? 'Manga' : 'Anime'),
+      mediaFormatLabel(
+        media.externalIds['anilist_format'] ??
+            (isAniListManga(media) ? 'Manga' : 'Anime'),
+      ),
     ),
     if (status.isNotEmpty) context.t(status),
   ].join(' · ');

@@ -15,6 +15,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
+import '../../../shared/utils/score_label.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../profile/domain/anilist_profile_models.dart';
@@ -1372,14 +1373,23 @@ String _editFailure(AppLocalizations l10n, Object error) {
 
 // Score helpers
 
-String formatAniListScore(double score, String format) {
+String formatAniListScore(
+  double score,
+  String format, {
+  BuildContext? context,
+}) {
   if (score <= 0) return '';
   return switch (format) {
     'POINT_100' => '${(score * 10).round()}',
     'POINT_10' => score.round().toString(),
     'POINT_5' => '★' * (score / 2).round(),
     'POINT_3' || 'SMILEY' => aniListSmileyScoreSymbol(score),
-    _ => score % 1 == 0 ? score.toInt().toString() : score.toStringAsFixed(1),
+    _ =>
+      score % 1 == 0
+          ? score.toInt().toString()
+          : context == null
+          ? score.toStringAsFixed(1)
+          : scoreLabel(context, score),
   };
 }
 
@@ -1569,7 +1579,7 @@ class AniListScoreEditor extends StatelessWidget {
   Widget build(BuildContext context) {
     final String label = score <= 0
         ? context.t('No score')
-        : formatAniListScore(score, format);
+        : formatAniListScore(score, format, context: context);
     return switch (format) {
       'SMILEY' ||
       'POINT_3' => AniListSmileyPicker(score: score, onChanged: onChanged),

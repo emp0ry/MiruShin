@@ -6,6 +6,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../shared/utils/media_status_formatter.dart';
+import '../../../shared/utils/score_label.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 import 'library_collection.dart';
 
@@ -309,7 +310,7 @@ class _FilterPanelState extends State<_FilterPanel> {
   }
 
   Widget _minimum(String label, double score, ValueChanged<double> onChanged) {
-    final value = score <= 0 ? context.t('Any') : score.toStringAsFixed(1);
+    final value = score <= 0 ? context.t('Any') : scoreLabel(context, score);
     return Column(
       children: [
         Row(

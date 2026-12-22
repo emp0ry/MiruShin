@@ -56,6 +56,13 @@ class ContentSafetySection extends ConsumerWidget {
           key: const ValueKey('content-safety-mature'),
           contentPadding: EdgeInsets.zero,
           title: Text(context.t('Show mature content')),
+          subtitle: supported
+              ? Text(
+                  context.t(
+                    'Titles rated R or 17+. The 18+ switch is separate.',
+                  ),
+                )
+              : null,
           value: policy.allowsMature,
           onChanged: policy.knownMinor || !supported || preferences.isLoading
               ? null

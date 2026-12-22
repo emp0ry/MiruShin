@@ -86,7 +86,8 @@ final _shikimoriRussianDetailsProvider = FutureProvider.autoDispose
           );
     });
 
-final _cardRussianTitle = FutureProvider.autoDispose
+/// The Russian title from Shikimori, whatever the title language is.
+final russianCatalogTitleProvider = FutureProvider.autoDispose
     .family<String?, ({int mal, bool manga})>((ref, key) async {
       final client = ref.watch(shikimoriClientProvider);
       final result = key.manga
@@ -144,7 +145,9 @@ MediaItem localizedCatalogItem(
   if (titleOnly) {
     final manga = isAniListManga(item);
     final title =
-        ref.watch(_cardRussianTitle((mal: malId, manga: manga))).value ??
+        ref
+            .watch(russianCatalogTitleProvider((mal: malId, manga: manga)))
+            .value ??
         ref
             .read(shikimoriClientProvider)
             .cachedRussianTitle(malId, isManga: manga);

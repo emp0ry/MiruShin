@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_animations.dart';
@@ -37,17 +38,62 @@ Future<void> _showMoreDestinations(
         ),
         clipBehavior: Clip.antiAlias,
         builder: (BuildContext context) {
-          return _MoreDestinationsSheet(
-            items: items,
-            currentLocation: currentLocation,
-            catalogMode: catalogMode,
-            onSwitchCatalogMode: onSwitchCatalogMode,
+          return _CloseOnNavigation(
+            child: _MoreDestinationsSheet(
+              items: items,
+              currentLocation: currentLocation,
+              catalogMode: catalogMode,
+              onSwitchCatalogMode: onSwitchCatalogMode,
+            ),
           );
         },
       );
   if (selected != null) {
     onDestinationSelected(selected.path);
   }
+}
+
+/// Closes a menu above the shell when the page below it changes, for example
+/// with the browser's back button.
+class _CloseOnNavigation extends StatefulWidget {
+  const _CloseOnNavigation({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_CloseOnNavigation> createState() => _CloseOnNavigationState();
+}
+
+class _CloseOnNavigationState extends State<_CloseOnNavigation> {
+  GoRouterDelegate? _delegate;
+  Uri? _opened;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_delegate != null) return;
+    _delegate = GoRouter.maybeOf(context)?.routerDelegate;
+    _opened = _delegate?.currentConfiguration.uri;
+    _delegate?.addListener(_close);
+  }
+
+  void _close() {
+    if (_delegate?.currentConfiguration.uri == _opened) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.of(context).pop();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _delegate?.removeListener(_close);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class AdaptiveNavigation extends StatelessWidget {
