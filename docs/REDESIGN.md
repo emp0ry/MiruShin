@@ -1,6 +1,6 @@
 # MiruShin redesign
 
-**English** · [Русский](docs/translations/REDESIGN.ru.md) · [日本語](docs/translations/REDESIGN.ja.md) · [Documentation](docs/README.md)
+**English** · [Русский](REDESIGN.ru.md) · [日本語](REDESIGN.ja.md) · [Documentation](README.md)
 
 ## Working copy
 

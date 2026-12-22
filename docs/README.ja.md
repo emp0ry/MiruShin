@@ -52,5 +52,5 @@
 
 ## デザイン
 
-- [MiruShin のデザイン改修](translations/REDESIGN.ja.md)
+- [MiruShin のデザイン改修](REDESIGN.ja.md)
 - [デザイン素材の再生成](../tool/design_assets/README.ja.md)

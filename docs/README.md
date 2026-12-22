@@ -52,5 +52,5 @@
 
 ## Design
 
-- [MiruShin redesign](../REDESIGN.md)
+- [MiruShin redesign](REDESIGN.md)
 - [Rebuild design assets](../tool/design_assets/README.md)

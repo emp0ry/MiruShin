@@ -53,5 +53,5 @@
 
 ## Дизайн
 
-- [Обновление интерфейса MiruShin](translations/REDESIGN.ru.md)
+- [Обновление интерфейса MiruShin](REDESIGN.ru.md)
 - [Повторное создание графических ресурсов](../tool/design_assets/README.ru.md)

@@ -1,8 +1,8 @@
 # MiruShin のデザイン改修
 
-[English](../../REDESIGN.md) · [Русский](REDESIGN.ru.md) · **日本語** · [ドキュメント](../README.ja.md)
+[English](REDESIGN.md) · [Русский](REDESIGN.ru.md) · **日本語** · [ドキュメント](README.ja.md)
 
-> 機械翻訳を併用しています。[英語の原文](../../REDESIGN.md)
+> 機械翻訳を併用しています。[英語の原文](REDESIGN.md)
 
 ## 作業用コピー
 
