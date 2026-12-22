@@ -1,6 +1,6 @@
 {
-  "commit": "2454fcfd3df3d4b5bcf6aa1d1117edddc72ebbfc",
-  "version": "3.3.12+203",
+  "commit": "0247b81cf147ae80991d2ba2f531e48691639770",
+  "version": "3.3.12+204",
   "files": {
     "airing-client.js": "566fc30459926ccafc75b1c61c61bfc40e34a49d798db8d92fa6da7b6229eda5",
     "airing-store.js": "381e05f52f65941d588e8e5b7d99cf32060b620a6f31357645c0684fc49642f8",
@@ -38,9 +38,9 @@
     "assets/assets/fonts/licenses/Twemoji-CC-BY.txt": "b8eabf5cf276cea42d270cb9bb613505e024c20fc141590ca1781b38e21c55b8",
     "assets/assets/icons/tmdb.png": "6ba5d954e7ec35ef9e348ed755d0c1a1ded670c63b616ae07994202d82322d11",
     "assets/fonts/MaterialIcons-Regular.otf": "1f4849d91c2e4f1c9fe76445047381d60ddfac27d7ef934bb6c3c1d355dce49c",
-    "assets/lib/l10n/app_en.arb": "11e6ef2779588e715847cebe1bde789a096016c5140ec28be722ac0aff640004",
-    "assets/lib/l10n/app_ja.arb": "aae5c5be45c07534bd043cd8268d9265361cc667c23748e5d233a61f32460352",
-    "assets/lib/l10n/app_ru.arb": "7abb48c984c0f988c3952fd60285dbda1ccc704e87c2e1433478a5815c50a27f",
+    "assets/lib/l10n/app_en.arb": "a3c97169deddf996b2ad847e44c4bdf2f0c59c59ff297b020ea0e29f27c1b162",
+    "assets/lib/l10n/app_ja.arb": "c6cb4df6c64b70123d759c9bc15c1f2e6bd112b98df29ce12bb44aaec6550eab",
+    "assets/lib/l10n/app_ru.arb": "29d790ed42112985bbaa15c10e2da96d06577c973531b55a81bea80d6e1b1d48",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.css": "2e563220bd855e11f230dc27a0d6f2fd5b839a2996f86edc8025aab45e6fa5c3",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.html": "dc72cfc1f1d2a5013bb9de34f8cacf5e26e542d7d713fcbe09b865b4aaca6ddf",
     "assets/packages/flutter_inappwebview_web/assets/web/web_support.js": "2f9ccef9db4da6b73d3c678ffe570aad402791b00dfa520730fdb66d0dc209fc",
@@ -58,7 +58,7 @@
     "canvaskit/skwasm_heavy.wasm": "33f5c52d1612df0af41d12204fd54ec276e436f7e3319c2871a689dee18f82d1",
     "canvaskit/wimp.js": "fa58b2c534ef9c66dff68df1ea28c1739bb02ce34cc8eca459f716527d9b5cae",
     "canvaskit/wimp.wasm": "8d2bf4ac60320c1d7b14cc408cd16a10e78fdc70d4c92b46dd75e828058a99f5",
-    "drift_worker.js": "b116ae64584c5293f3aa44006a7d01da9cec9e8226307fbdd9def01dae63d478",
+    "drift_worker.js": "4464ab86b54fe3c734d5e075af702310f0084577c2ca14f7d3b757c7da06e254",
     "favicon.png": "546b6d398e98b58527b33d7fd11a1608f533195a1ce380ca3e86379e1e07d12b",
     "flutter.js": "a483fd28f51ed2fadd0da3fade5b672eba56310d549d736ce62eabf624a6a578",
     "flutter_bootstrap.js": "b863b90607e6527aa5721751add91e44d5f02f87edc915ee8ab510b78e9ce7d9",
@@ -70,7 +70,7 @@
     "id-callback.html": "4e031e67a1683483f4326c847347417b93b2b0c8117a567adc065dedfe0724ed",
     "id-callback.js": "5a08a758c90a218b0407e9cfd20fe5df07f91337d2dc384f7f805ff35f167b5e",
     "index.html": "fdbbcd21488120b661b346c6a1d96d455275e842aff7743904288fbef8ae1c18",
-    "main.dart.js": "ae58fe7ea6b7068095dbf37bc8f4cd5af2579ff4d9ca467c52dbc1792aadd91d",
+    "main.dart.js": "8796bc21f5c97c64f81bc6e0e859258874578c76decb20bd4df601fdb55c0dd6",
     "manifest.json": "0458fa4dcfcc656d2c6417b861f2eceb1049700ad356e79bb63168d574377e94",
     "player.js": "6c91b91c325118109913453a04a98e4f4655234d1e3ae575792cd5930bd0f165",
     "reader-tile.js": "1cc84cfa3edd9decab50f7026a9dcbadb759d77a70bcfa97b5c3d26aa34816dc",
@@ -91,7 +91,7 @@
     "splash/img/logo-3x.webp": "89fd21176999e240e3962bb68209533ecdfb26bc814af40e499ee2a20e1c00b8",
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "ee449868c9d11c7cde2529b821d133985efe028f387b82a80e4143f4a6f3e20d",
-    "sqlite3.wasm": "c41558c74d0ad954c2ece9d8c40ae9c3f247b4ae1c022eeb9899de44b37b9a39",
-    "version.json": "33c2a7b3708e3e26ec9f1b8c26c000ad6c8bf58e013af8e78bf07b09664cd06c"
+    "sqlite3.wasm": "13d3f11d05b39ba0618a7115fb41640a5d48b6300f5d3f325f554b42bd6688a4",
+    "version.json": "4731d810ad9dbca73f581fb5b8a8138a6a3b6bc5aac9d74a729d3b44ecded2dd"
   }
 }
