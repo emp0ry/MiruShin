@@ -1626,16 +1626,16 @@ class _ActionPanel extends ConsumerWidget {
     final bool isAniListAnime = _isAniListAnime(item);
     final bool readingMedia = isReadingMedia(item);
     final bool canRead = allowSources && readingMedia;
-    final hasDownloadedChapters =
+    final hasDownloads =
         offlineDownloadsAvailable &&
-        canRead &&
         ref
             .watch(downloadsProvider)
             .any(
-              (chapter) =>
-                  chapter.mediaId == item.id &&
-                  chapter.kind == DownloadKind.manga,
+              (download) =>
+                  download.mediaId == item.id &&
+                  (download.kind == DownloadKind.manga) == readingMedia,
             );
+    final hasDownloadedChapters = canRead && hasDownloads;
     final bool canWatch =
         allowSources &&
         !canRead &&
@@ -1648,7 +1648,8 @@ class _ActionPanel extends ConsumerWidget {
     final bool canEditTracking =
         mode == CatalogMode.anilist &&
         identity.hasProviderId &&
-        ((anilistToken.isNotEmpty &&
+        (!settings.hasTrackerSession ||
+            (anilistToken.isNotEmpty &&
                 (identity.anilistId != null || identity.malId != null)) ||
             (settings.hasMalSession && identity.malId != null) ||
             (settings.hasShikimoriSession &&
@@ -1677,7 +1678,45 @@ class _ActionPanel extends ConsumerWidget {
               )
               .firstOrNull;
 
+    // Without an addon Watch and Read lead to an empty source list, so the
+    // library becomes the main action. Unknown while addons are loading.
+    final bool? hasSource = hasDownloads || reader != null || soraReader != null
+        ? true
+        : canRead
+        ? watchHasReadingAddons(ref)
+        : canWatch
+        ? _hasVideoAddon(ref, item)
+        : false;
+    final _DetailsActionStyle sourceStyle = hasSource == false
+        ? _DetailsActionStyle.utility
+        : _DetailsActionStyle.primary;
+    final bool inLibrary = mode == CatalogMode.tmdb
+        ? libraryItem != null
+        : anilistEntry != null;
+
+    final _DetailsActionButton libraryAction = _DetailsActionButton(
+      key: const ValueKey<String>('details-edit-action'),
+      onPressed: mode == CatalogMode.tmdb
+          ? () => _editLocalEntry(
+              context,
+              controller,
+              item: item,
+              original: original,
+              current: libraryItem,
+            )
+          : canEditTracking
+          ? () =>
+                _editAniListEntry(context, ref, entry: anilistEntry, item: item)
+          : null,
+      icon: inLibrary ? Icons.tune_rounded : Icons.bookmark_add_outlined,
+      label: context.t(inLibrary ? 'Edit' : 'Add to Library'),
+      style: hasSource == false
+          ? _DetailsActionStyle.primary
+          : _DetailsActionStyle.utility,
+    );
+
     final List<_DetailsActionButton> actions = <_DetailsActionButton>[
+      if (hasSource == false) libraryAction,
       if (canRead)
         _DetailsActionButton(
           key: const ValueKey<String>('details-read-action'),
@@ -1693,7 +1732,7 @@ class _ActionPanel extends ConsumerWidget {
           label: context.t(
             reader == null && soraReader == null ? 'Read' : 'Continue reading',
           ),
-          style: _DetailsActionStyle.primary,
+          style: sourceStyle,
         ),
       if (canWatch)
         _DetailsActionButton(
@@ -1702,7 +1741,7 @@ class _ActionPanel extends ConsumerWidget {
               context.push(AppRoutes.watchPath(item.id), extra: item),
           icon: Icons.play_arrow_rounded,
           label: context.t('Watch'),
-          style: _DetailsActionStyle.primary,
+          style: sourceStyle,
         ),
       if (canPlayTrailer)
         _DetailsActionButton(
@@ -1712,53 +1751,7 @@ class _ActionPanel extends ConsumerWidget {
           label: context.t('Trailer'),
           style: _DetailsActionStyle.trailer,
         ),
-      if (mode == CatalogMode.anilist)
-        _DetailsActionButton(
-          key: const ValueKey<String>('details-edit-action'),
-          onPressed: canEditTracking
-              ? () => _editAniListEntry(
-                  context,
-                  ref,
-                  entry: anilistEntry,
-                  item: item,
-                )
-              : null,
-          icon: Icons.tune_rounded,
-          label: context.t(
-            readingMedia && anilistEntry == null ? 'Add to Library' : 'Edit',
-          ),
-          style: _DetailsActionStyle.utility,
-        ),
-      if (mode == CatalogMode.tmdb)
-        _DetailsActionButton(
-          key: const ValueKey<String>('details-edit-action'),
-          onPressed: () async {
-            final LocalLibraryEditResult? result = await showLocalLibraryEditor(
-              context,
-              item: item,
-              current: libraryItem?.status,
-            );
-            if (result == null || !context.mounted) return;
-            if (result.remove) {
-              await controller.remove(item.id);
-              if (context.mounted) {
-                _showSnack(context, context.t('Removed from Library'));
-              }
-            } else {
-              await controller.addToLibrary(
-                original ?? item,
-                status: result.status,
-                progress: libraryItem?.progress ?? 0,
-              );
-              if (context.mounted) {
-                _showSnack(context, context.t('Library updated'));
-              }
-            }
-          },
-          icon: Icons.tune_rounded,
-          label: context.t('Edit'),
-          style: _DetailsActionStyle.utility,
-        ),
+      if (hasSource != false) libraryAction,
     ];
 
     return Padding(
@@ -1806,6 +1799,42 @@ class _ActionPanel extends ConsumerWidget {
         ],
       ),
     );
+  }
+}
+
+bool? _hasVideoAddon(WidgetRef ref, MediaItem item) {
+  final addons = watchLibraryVideoAddons(ref, item, legacyType: item.type);
+  if (addons.network.isNotEmpty || addons.legacy.isNotEmpty) return true;
+  return addons.loading ? null : false;
+}
+
+Future<void> _editLocalEntry(
+  BuildContext context,
+  LocalLibraryController controller, {
+  required MediaItem item,
+  required MediaItem? original,
+  required LibraryItem? current,
+}) async {
+  final LocalLibraryEditResult? result = await showLocalLibraryEditor(
+    context,
+    item: item,
+    current: current?.status,
+  );
+  if (result == null || !context.mounted) return;
+  if (result.remove) {
+    await controller.remove(item.id);
+    if (context.mounted) {
+      _showSnack(context, context.t('Removed from Library'));
+    }
+  } else {
+    await controller.addToLibrary(
+      original ?? item,
+      status: result.status,
+      progress: current?.progress ?? 0,
+    );
+    if (context.mounted) {
+      _showSnack(context, context.t('Library updated'));
+    }
   }
 }
 

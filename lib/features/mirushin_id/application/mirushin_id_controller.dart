@@ -155,6 +155,8 @@ Map<String, Object?> portableSettings(SettingsState settings) => {
   if (settings.startupPage != _defaultSettings.startupPage)
     'startup': settings.startupPage.name,
   if (settings.compactMode) 'compact': true,
+  // The server accepts only true, so a missing value always means off, even
+  // though compact cards are on by default.
   if (settings.compactCards) 'cards': true,
   if (settings.accentColor != _defaultSettings.accentColor)
     'accent': (settings.accentColor.toARGB32() | 0xff000000).toRadixString(16),

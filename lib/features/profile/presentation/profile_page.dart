@@ -34,6 +34,7 @@ import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/anilist_markup.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../catalog/application/catalog_mode.dart';
+import '../../library/application/canonical_library_repository.dart';
 import '../../library/presentation/library_collection.dart';
 import '../../library/presentation/library_collection_controls.dart';
 import '../../media_details/application/anilist_connections.dart';
@@ -50,6 +51,7 @@ import '../../settings/application/settings_state.dart';
 import '../../settings/presentation/widgets/settings_widgets.dart';
 import '../../tracking/application/anilist_favorite_provider.dart';
 import '../../tracking/application/anilist_library_provider.dart';
+import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/data/anilist_api_client.dart';
 import '../../tracking/domain/anilist_connections.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
@@ -57,12 +59,14 @@ import '../../tracking/presentation/anilist_login_flow.dart';
 import '../application/anilist_profile_provider.dart';
 import '../application/anilist_user_settings_provider.dart';
 import '../domain/anilist_profile_models.dart';
+import '../domain/local_statistics.dart';
 import '../domain/statistics_scores.dart';
 import 'notification_inbox.dart';
 import 'widgets/anilist_rich_text.dart';
 
 part 'activities_page.dart';
 part 'favourites_page.dart';
+part 'local_profile.dart';
 part 'profile_collection_widgets.dart';
 part 'profile_media_list_page.dart';
 part 'profile_overview.dart';
@@ -92,55 +96,7 @@ class ProfilePage extends ConsumerWidget {
       );
     }
 
-    if (!settings.hasAniListSession) {
-      return AdaptivePage(
-        maxWidth: 1040,
-        child: ListView(
-          children: <Widget>[
-            PageHeading(context.t('Profile')),
-            const SizedBox(height: AppSpacing.lg),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const CircleAvatar(
-                    radius: 26,
-                    child: Icon(Icons.person_outline_rounded),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Text(
-                    context.t('AniList not connected'),
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    context.t(
-                      'Sign in with AniList to see your profile and activity.',
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => loginAniList(context, ref),
-                        icon: const Icon(Icons.login_rounded),
-                        label: Text(context.t('Sign in')),
-                      ),
-                      TextButton(
-                        onPressed: () => context.go(AppRoutes.library),
-                        child: Text(context.t('Library')),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
+    if (!settings.hasAniListSession) return const _LocalProfile();
 
     return const _ProfileLoader();
   }

@@ -804,10 +804,10 @@ class _ProfileRecentActivity extends StatelessWidget {
 }
 
 class _ProfileSummary extends StatelessWidget {
-  const _ProfileSummary({required this.profile, required this.route});
+  const _ProfileSummary({required this.profile, this.route});
 
   final AniListUserProfile profile;
-  final String route;
+  final String? route;
 
   @override
   Widget build(BuildContext context) {
@@ -825,7 +825,7 @@ class _ProfileSummary extends StatelessWidget {
     return _ProfileBlock(
       title: 'Statistics',
       action: 'Details',
-      onOpen: () => context.push(route),
+      onOpen: route == null ? null : () => context.push(route!),
       child: Column(
         children: [
           for (final (stats, anime) in [

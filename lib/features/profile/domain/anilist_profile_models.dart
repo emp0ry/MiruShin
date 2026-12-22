@@ -297,16 +297,12 @@ class AniListStatisticValue {
     required this.label,
     this.count = 0,
     this.meanScore = 0,
-    this.minutesWatched = 0,
-    this.chaptersRead = 0,
     this.value = 0,
   });
 
   final String label;
   final int count;
   final double meanScore;
-  final int minutesWatched;
-  final int chaptersRead;
   final int value;
 }
 
@@ -359,7 +355,6 @@ class AniListForumThread {
     required this.id,
     required this.title,
     required this.user,
-    this.replyUser,
     this.replyCount = 0,
     this.likeCount = 0,
     this.viewCount = 0,
@@ -375,7 +370,6 @@ class AniListForumThread {
   final int id;
   final String title;
   final AniListUserSnippet user;
-  final AniListUserSnippet? replyUser;
   final int replyCount;
   final int likeCount;
   final int viewCount;
@@ -396,7 +390,6 @@ class AniListForumComment {
     required this.threadTitle,
     this.comment = '',
     this.likeCount = 0,
-    this.isLiked = false,
     this.isLocked = false,
     this.siteUrl,
     this.createdAt,
@@ -408,7 +401,6 @@ class AniListForumComment {
   final String threadTitle;
   final String comment;
   final int likeCount;
-  final bool isLiked;
   final bool isLocked;
   final String? siteUrl;
   final DateTime? createdAt;

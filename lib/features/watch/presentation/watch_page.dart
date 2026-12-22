@@ -32,7 +32,6 @@ import '../../addons/application/legacy_addon_access.dart';
 import '../../addons/application/library_addon_identity.dart';
 import '../../addons/application/sora_addons_provider.dart';
 import '../../addons/application/sora_source_providers.dart';
-import '../../addons/application/universal_addons.dart';
 import '../../addons/data/sora_bridge.dart' show soraRequest;
 import '../../addons/domain/sora_models.dart';
 import '../../addons/domain/sora_parsers.dart';
@@ -46,7 +45,6 @@ import '../../addons/presentation/source_artwork_stub.dart'
     show sourceArtworkLayer;
 import '../../addons/presentation/source_selection_widgets.dart';
 import '../../addons/presentation/stream_ready_sheet.dart';
-import '../../addons/protocol/addon_protocol.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../downloads/application/download_episode_availability.dart';
@@ -2640,34 +2638,25 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
 
   @override
   Widget build(BuildContext context) {
-    final SoraAddonsState addonsState = ref.watch(soraAddonsProvider);
     final List<String> languageCodes = ref.watch(soraSourceLanguagesProvider);
     final SoraSourceLanguageController langController = ref.read(
       soraSourceLanguagesProvider.notifier,
     );
 
-    final networkState = ref.watch(universalAddonsProvider);
-    final network = compatibleLibraryVideoAddons(
+    // Load each enabled addon independently in its configured order.
+    final (
+      :network,
+      legacy: enabledAddons,
+      loading: loadingAddons,
+    ) = watchLibraryVideoAddons(
+      ref,
       widget.networkItem,
-      networkState.value ?? const [],
-      policy: AddonContentPolicy.fromPolicy(
-        ref.watch(metadataContentPolicyProvider),
-      ),
+      legacyType: widget.item.type,
     );
     _debugSourceSearchItem(languageCodes);
 
-    // Load each enabled addon independently in its configured order.
-    final consent = ref.watch(legacyAddonAccessProvider).value;
-    final enabledAddons = addonsState.enabledOrdered
-        .where(
-          (addon) =>
-              consent?.allows(addon.id) == true &&
-              legacyVideoTypes(addon.manifest).contains(widget.item.type.name),
-        )
-        .toList();
-
     if (enabledAddons.isEmpty && network.isEmpty) {
-      if (addonsState.loading || networkState.isLoading) {
+      if (loadingAddons) {
         return const SkeletonBox(height: 160, radius: AppRadius.xl);
       }
       return NeutralPlaceholder(

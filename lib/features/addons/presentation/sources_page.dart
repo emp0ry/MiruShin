@@ -429,7 +429,7 @@ class _AddSourceDialogState extends ConsumerState<_AddSourceDialog> {
                 enabled: !_loading,
                 decoration: InputDecoration(
                   labelText: context.t('Catalog URL'),
-                  hintText: 'example.com/modules.json',
+                  hintText: 'https://example.com/modules.json',
                   prefixIcon: const Icon(Icons.link_rounded),
                   suffixIcon: IconButton(
                     tooltip: context.t('Paste'),
@@ -439,6 +439,13 @@ class _AddSourceDialogState extends ConsumerState<_AddSourceDialog> {
                 ),
                 onSubmitted: (_) => _loading ? null : _add(),
               ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              context.t(
+                'Catalogs are made by third parties. Add only the ones you trust.',
+              ),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             if (_error != null) ...<Widget>[
               const SizedBox(height: AppSpacing.md),

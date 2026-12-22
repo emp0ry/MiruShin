@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
+import 'app/app_routes.dart';
 import 'app/deep_links/mirushin_deep_link_service.dart';
 import 'bootstrap/mirushin_fvp_bootstrap.dart';
 import 'bootstrap/mirushin_media_kit_bootstrap.dart';
@@ -22,6 +23,7 @@ import 'core/content/distribution_profile.dart';
 import 'core/persistence/indexed_preferences_stub.dart'
     if (dart.library.js_interop) 'core/persistence/indexed_preferences_web.dart';
 import 'core/persistence/shared_preferences_recovery.dart';
+import 'core/platform/private_qa.dart';
 import 'core/platform/single_instance_guard.dart';
 import 'core/platform/tv_platform.dart';
 import 'core/utils/settings_preferences.dart';
@@ -29,6 +31,7 @@ import 'features/mirushin_id/data/sora_pairing_stub.dart'
     if (dart.library.js_interop) 'features/mirushin_id/data/sora_pairing_web.dart';
 import 'features/settings/application/content_safety_preferences.dart';
 import 'features/settings/application/settings_state.dart';
+import 'features/welcome/presentation/welcome_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -113,6 +116,9 @@ bool _isRecoverableEmbeddedBrowserStartupError(Object error) {
 }
 
 Future<String> _loadInitialRoute(SharedPreferences preferences) async {
+  if (!PrivateQa.isolated && shouldShowWelcome(preferences)) {
+    return AppRoutes.welcome;
+  }
   final Object? storedRoute = preferences.get(
     SettingsPreferences.startupPageKey,
   );

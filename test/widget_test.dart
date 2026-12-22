@@ -625,28 +625,28 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets(
-    'AniList profile shows signed-out placeholder when not connected',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(1280, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('profile without AniList is built from the local library', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(const ProviderScope(child: MiruShinApp()));
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(const ProviderScope(child: MiruShinApp()));
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.text('MiruShin').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Profile').first);
-      await tester.pumpAndSettle();
+    await tester.tap(find.text('MiruShin').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Profile').first);
+    // The library database does not open here, so its progress keeps spinning.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
 
-      expect(find.text('AniList not connected'), findsWidgets);
-      expect(find.text('Sign in'), findsWidgets);
-      await tester.pump(const Duration(seconds: 3));
-      await tester.pumpAndSettle();
-    },
-  );
+    expect(find.text('Want the full profile?'), findsOneWidget);
+    expect(find.text('Sign in with AniList'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+  });
 
   testWidgets('Media details page lays out on desktop and compact sizes', (
     WidgetTester tester,
@@ -1191,7 +1191,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(edit);
       await tester.pumpAndSettle();
-      expect(find.text('Edit'), findsWidgets);
+      expect(find.text('Add to Library'), findsWidgets);
       expect(find.text('Not chosen'), findsOneWidget);
 
       final Finder score = find.byType(AniListScoreEditor);

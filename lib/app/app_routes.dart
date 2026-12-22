@@ -6,6 +6,7 @@ import '../features/tracking/domain/anilist_connections.dart';
 import '../shared/models/media_item.dart';
 
 abstract final class AppRoutes {
+  static const String welcome = '/welcome';
   static const String board = '/board';
   static const String discovery = '/discovery';
   static const String discoverySearch = '/discovery?focus=search';

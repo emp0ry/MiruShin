@@ -246,6 +246,8 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
 }) async {
   final int? total = entry.mediaItem.episodeCount;
   final bool isManga = _isMangaEntry(entry);
+  // Provider-only fields mean nothing to a library kept on this device.
+  final bool hasTracker = ref.read(settingsProvider).hasTrackerSession;
   final AniListUserSettings? listOptions = ref
       .read(aniListUserSettingsProvider)
       .value;
@@ -607,121 +609,123 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                               ),
                             ],
                           ),
-                          ExpansionTile(
-                            tilePadding: EdgeInsets.zero,
-                            childrenPadding: const EdgeInsets.only(
-                              bottom: AppSpacing.sm,
-                            ),
-                            leading: const Icon(Icons.tune_rounded),
-                            title: Text(sheetContext.t('AniList options')),
-                            subtitle: Text(
-                              sheetContext.t(
-                                'These fields sync only where supported.',
+                          if (hasTracker)
+                            ExpansionTile(
+                              tilePadding: EdgeInsets.zero,
+                              childrenPadding: const EdgeInsets.only(
+                                bottom: AppSpacing.sm,
                               ),
-                            ),
-                            children: <Widget>[
-                              ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(sheetContext.t('Priority')),
-                                subtitle: Slider(
-                                  value: draftPriority.toDouble(),
-                                  min: 0,
-                                  max: 100,
-                                  divisions: 100,
-                                  label: '$draftPriority',
-                                  onChanged: (double value) => setSheetState(
-                                    () => draftPriority = value.round(),
-                                  ),
-                                ),
-                                trailing: Text('$draftPriority'),
-                              ),
-                              CompactSwitchTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(sheetContext.t('Private entry')),
-                                value: draftPrivate,
-                                onChanged: (bool value) =>
-                                    setSheetState(() => draftPrivate = value),
-                              ),
-                              CompactSwitchTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: Text(
-                                  sheetContext.t('Hide from status lists'),
-                                ),
-                                value: draftHiddenFromStatusLists,
-                                onChanged: (bool value) => setSheetState(
-                                  () => draftHiddenFromStatusLists = value,
+                              leading: const Icon(Icons.tune_rounded),
+                              title: Text(sheetContext.t('AniList options')),
+                              subtitle: Text(
+                                sheetContext.t(
+                                  'These fields sync only where supported.',
                                 ),
                               ),
-                              if (customListNames.isNotEmpty) ...<Widget>[
-                                Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: AppSpacing.sm,
-                                      bottom: AppSpacing.xs,
-                                    ),
-                                    child: Text(
-                                      sheetContext.t('Custom lists'),
-                                      style: Theme.of(
-                                        sheetContext,
-                                      ).textTheme.titleSmall,
+                              children: <Widget>[
+                                ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(sheetContext.t('Priority')),
+                                  subtitle: Slider(
+                                    value: draftPriority.toDouble(),
+                                    min: 0,
+                                    max: 100,
+                                    divisions: 100,
+                                    label: '$draftPriority',
+                                    onChanged: (double value) => setSheetState(
+                                      () => draftPriority = value.round(),
                                     ),
                                   ),
+                                  trailing: Text('$draftPriority'),
                                 ),
-                                for (final String name in customListNames)
-                                  CheckboxListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    dense: true,
-                                    title: Text(name),
-                                    value: draftCustomLists[name] == true,
-                                    onChanged: (bool? value) => setSheetState(
-                                      () => draftCustomLists[name] =
-                                          value == true,
+                                CompactSwitchTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(sheetContext.t('Private entry')),
+                                  value: draftPrivate,
+                                  onChanged: (bool value) =>
+                                      setSheetState(() => draftPrivate = value),
+                                ),
+                                CompactSwitchTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text(
+                                    sheetContext.t('Hide from status lists'),
+                                  ),
+                                  value: draftHiddenFromStatusLists,
+                                  onChanged: (bool value) => setSheetState(
+                                    () => draftHiddenFromStatusLists = value,
+                                  ),
+                                ),
+                                if (customListNames.isNotEmpty) ...<Widget>[
+                                  Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: AppSpacing.sm,
+                                        bottom: AppSpacing.xs,
+                                      ),
+                                      child: Text(
+                                        sheetContext.t('Custom lists'),
+                                        style: Theme.of(
+                                          sheetContext,
+                                        ).textTheme.titleSmall,
+                                      ),
                                     ),
                                   ),
+                                  for (final String name in customListNames)
+                                    CheckboxListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      dense: true,
+                                      title: Text(name),
+                                      value: draftCustomLists[name] == true,
+                                      onChanged: (bool? value) => setSheetState(
+                                        () => draftCustomLists[name] =
+                                            value == true,
+                                      ),
+                                    ),
+                                ],
+                                if (advancedScoreNames.isNotEmpty) ...<Widget>[
+                                  Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(
+                                        top: AppSpacing.sm,
+                                        bottom: AppSpacing.xs,
+                                      ),
+                                      child: Text(
+                                        sheetContext.t('Advanced scores'),
+                                        style: Theme.of(
+                                          sheetContext,
+                                        ).textTheme.titleSmall,
+                                      ),
+                                    ),
+                                  ),
+                                  for (final String name in advancedScoreNames)
+                                    ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(name),
+                                      subtitle: Slider(
+                                        value: draftAdvancedScores[name] ?? 0,
+                                        min: 0,
+                                        max: 100,
+                                        divisions: 100,
+                                        label:
+                                            '${(draftAdvancedScores[name] ?? 0).round()}',
+                                        onChanged: (double value) =>
+                                            setSheetState(
+                                              () => draftAdvancedScores[name] =
+                                                  value,
+                                            ),
+                                      ),
+                                      trailing: Text(
+                                        '${(draftAdvancedScores[name] ?? 0).round()}',
+                                      ),
+                                    ),
+                                ],
                               ],
-                              if (advancedScoreNames.isNotEmpty) ...<Widget>[
-                                Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: AppSpacing.sm,
-                                      bottom: AppSpacing.xs,
-                                    ),
-                                    child: Text(
-                                      sheetContext.t('Advanced scores'),
-                                      style: Theme.of(
-                                        sheetContext,
-                                      ).textTheme.titleSmall,
-                                    ),
-                                  ),
-                                ),
-                                for (final String name in advancedScoreNames)
-                                  ListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    title: Text(name),
-                                    subtitle: Slider(
-                                      value: draftAdvancedScores[name] ?? 0,
-                                      min: 0,
-                                      max: 100,
-                                      divisions: 100,
-                                      label:
-                                          '${(draftAdvancedScores[name] ?? 0).round()}',
-                                      onChanged: (double value) =>
-                                          setSheetState(
-                                            () => draftAdvancedScores[name] =
-                                                value,
-                                          ),
-                                    ),
-                                    trailing: Text(
-                                      '${(draftAdvancedScores[name] ?? 0).round()}',
-                                    ),
-                                  ),
-                              ],
-                            ],
-                          ),
-                          if (entry.mediaItem.externalIds['mal'] != null ||
-                              malData.isNotEmpty)
+                            ),
+                          if (hasTracker &&
+                              (entry.mediaItem.externalIds['mal'] != null ||
+                                  malData.isNotEmpty))
                             ExpansionTile(
                               tilePadding: EdgeInsets.zero,
                               childrenPadding: const EdgeInsets.symmetric(
@@ -805,9 +809,10 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                 ),
                               ],
                             ),
-                          if (entry.mediaItem.externalIds['shikimori'] !=
-                                  null ||
-                              providerSnapshots['shikimori'] != null)
+                          if (hasTracker &&
+                              (entry.mediaItem.externalIds['shikimori'] !=
+                                      null ||
+                                  providerSnapshots['shikimori'] != null))
                             ExpansionTile(
                               tilePadding: EdgeInsets.zero,
                               leading: const Icon(Icons.sync_alt_rounded),
@@ -1020,7 +1025,14 @@ Future<AniListEntrySaveResult> saveAniListEntryEdit({
   // A list entry cannot have no status. For a new item the editor's seed
   // status is the local default; for an existing item choosing "Not chosen"
   // means keep its current status rather than sending an ambiguous null.
-  final AniListListStatus effectiveStatus = draft.status ?? entry.status;
+  // A new title with episodes or chapters already counted has been started.
+  final AniListListStatus effectiveStatus =
+      draft.status ??
+      (isNewEntry &&
+              entry.status == AniListListStatus.planning &&
+              draft.progress > 0
+          ? AniListListStatus.current
+          : entry.status);
   final int? knownEpisodeTotal =
       draft.finalEpisodeCount ?? entry.mediaItem.episodeCount;
   final effectiveMediaItem = draft.finalEpisodeCount != null

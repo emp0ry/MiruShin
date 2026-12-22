@@ -4,7 +4,7 @@
 
 [Чтение через Legacy Sora](../docs/addon-engine/legacy-sora.ru.md) · `READER_RULES`
 
-[Открыть аддоны MiruShin Web](https://mirushin.emp0ry.com/app/#/addons) → **Sora Web → Настроить новый Worker → Развернуть в Cloudflare**. Кнопка создаёт ключ, копирует его и открывает мастер установки. Оставьте вкладку MiruShin открытой.
+[Открыть аддоны MiruShin Web](https://mirushin.emp0ry.com/app/#/addons) → **⋯ → Sora Web → Настроить новый Worker → Развернуть в Cloudflare**. Кнопка создаёт ключ, копирует его и открывает мастер установки. Оставьте вкладку MiruShin открытой.
 
 ## Первое подключение
 

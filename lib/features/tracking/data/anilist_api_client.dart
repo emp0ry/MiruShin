@@ -1040,31 +1040,7 @@ class AniListApiClient {
       '''
       query ViewerSettings {
         Viewer {
-          id
-          options {
-            titleLanguage
-            staffNameLanguage
-            activityMergeTime
-            displayAdultContent
-            airingNotifications
-            notificationOptions { type enabled }
-            restrictMessagesToFollowing
-            disabledListActivity { type disabled }
-          }
-          mediaListOptions {
-            scoreFormat
-            rowOrder
-            animeList {
-              splitCompletedSectionByFormat
-              customLists
-              advancedScoring
-              advancedScoringEnabled
-            }
-            mangaList {
-              splitCompletedSectionByFormat
-              customLists
-            }
-          }
+          $_userSettingsFields
         }
       }
       ''',
@@ -1119,31 +1095,7 @@ class AniListApiClient {
             splitCompletedSectionByFormat: \$splitCompletedManga
           }
         ) {
-          id
-          options {
-            titleLanguage
-            staffNameLanguage
-            activityMergeTime
-            displayAdultContent
-            airingNotifications
-            notificationOptions { type enabled }
-            restrictMessagesToFollowing
-            disabledListActivity { type disabled }
-          }
-          mediaListOptions {
-            scoreFormat
-            rowOrder
-            animeList {
-              splitCompletedSectionByFormat
-              customLists
-              advancedScoring
-              advancedScoringEnabled
-            }
-            mangaList {
-              splitCompletedSectionByFormat
-              customLists
-            }
-          }
+          $_userSettingsFields
         }
       }
       ''',
@@ -1198,34 +1150,14 @@ class AniListApiClient {
           stats { activityHistory { date amount level } }
           statistics {
             anime {
-              count
-              meanScore
-              standardDeviation
-              minutesWatched
+              $_mediaStatisticsFields
               episodesWatched
-              chaptersRead
-              volumesRead
-              scores(sort: MEAN_SCORE) { count meanScore minutesWatched chaptersRead score }
-              lengths { count meanScore minutesWatched chaptersRead length }
-              formats { count meanScore minutesWatched chaptersRead format }
-              statuses { count meanScore minutesWatched chaptersRead status }
-              countries { count meanScore minutesWatched chaptersRead country }
-              genres(sort: COUNT_DESC, limit: 5) { genre count }
+              minutesWatched
             }
             manga {
-              count
-              meanScore
-              standardDeviation
-              minutesWatched
-              episodesWatched
+              $_mediaStatisticsFields
               chaptersRead
               volumesRead
-              scores(sort: MEAN_SCORE) { count meanScore minutesWatched chaptersRead score }
-              lengths { count meanScore minutesWatched chaptersRead length }
-              formats { count meanScore minutesWatched chaptersRead format }
-              statuses { count meanScore minutesWatched chaptersRead status }
-              countries { count meanScore minutesWatched chaptersRead country }
-              genres(sort: COUNT_DESC, limit: 5) { genre count }
             }
           }
         }
@@ -1615,19 +1547,18 @@ class AniListApiClient {
           pageInfo { hasNextPage total }
           threads(userId: $userId, sort: ID_DESC) {
             id
-            title
-            viewCount
-            likeCount
-            replyCount
+            siteUrl
             isSticky
             isLocked
-            siteUrl
-            createdAt
-            repliedAt
-            categories { name }
-            mediaCategories { title { userPreferred } }
+            title
             user { id name avatar { large } }
-            replyUser { id name avatar { large } }
+            replyCount
+            likeCount
+            viewCount
+            repliedAt
+            createdAt
+            mediaCategories { title { userPreferred } }
+            categories { name }
           }
         }
       }
@@ -1667,14 +1598,13 @@ class AniListApiClient {
           pageInfo { hasNextPage total }
           threadComments(userId: $userId, sort: ID_DESC) {
             id
-            comment
-            likeCount
-            isLiked
-            isLocked
-            createdAt
             siteUrl
-            user { id name avatar { large } }
             thread { id title }
+            user { id name avatar { large } }
+            comment
+            createdAt
+            likeCount
+            isLocked
           }
         }
       }
@@ -3421,16 +3351,12 @@ class AniListApiClient {
 
   AniListForumThread _threadFromJson(Map<String, dynamic> json) {
     final Object? user = json['user'];
-    final Object? replyUser = json['replyUser'];
     return AniListForumThread(
       id: _int(json['id']),
       title: _string(json['title'], fallback: 'AniList thread'),
       user: _userSnippetFromJson(
         user is Map<String, dynamic> ? user : const <String, dynamic>{},
       ),
-      replyUser: replyUser is Map<String, dynamic>
-          ? _userSnippetFromJson(replyUser)
-          : null,
       replyCount: _int(json['replyCount']),
       likeCount: _int(json['likeCount']),
       viewCount: _int(json['viewCount']),
@@ -3462,7 +3388,6 @@ class AniListApiClient {
       threadTitle: _string(threadMap['title'], fallback: 'AniList thread'),
       comment: _string(json['comment']),
       likeCount: _int(json['likeCount']),
-      isLiked: json['isLiked'] == true,
       isLocked: json['isLocked'] == true,
       siteUrl: _string(json['siteUrl']),
       createdAt: _epochToDateTime(_int(json['createdAt'])),
@@ -3549,8 +3474,6 @@ class AniListApiClient {
             },
             count: _int(json['count']),
             meanScore: (_num(json['meanScore']) ?? 0).toDouble(),
-            minutesWatched: _int(json['minutesWatched']),
-            chaptersRead: _int(json['chaptersRead']),
             value: _int(json['score'] ?? json['length']),
           ),
         )
@@ -3714,6 +3637,49 @@ class AniListApiClient {
         .whereType<MediaSeason>()
         .toList(growable: false);
   }
+
+  // Shared by the settings query and mutation, which are parsed the same way.
+  static const String _userSettingsFields = '''
+    id
+    options {
+      displayAdultContent
+      titleLanguage
+      staffNameLanguage
+      restrictMessagesToFollowing
+      activityMergeTime
+      disabledListActivity { type disabled }
+      airingNotifications
+      notificationOptions { type enabled }
+    }
+    mediaListOptions {
+      rowOrder
+      scoreFormat
+      animeList {
+        customLists
+        splitCompletedSectionByFormat
+        advancedScoringEnabled
+        advancedScoring
+      }
+      mangaList {
+        customLists
+        splitCompletedSectionByFormat
+      }
+    }
+  ''';
+
+  // Totals and breakdowns shared by anime and manga. The statistics page sorts
+  // the breakdowns itself.
+  static const String _mediaStatisticsFields = '''
+    count
+    meanScore
+    standardDeviation
+    scores { score count }
+    statuses { status count meanScore }
+    lengths { length count meanScore }
+    formats { format count meanScore }
+    countries { country count meanScore }
+    genres(sort: COUNT_DESC, limit: 5) { genre count }
+  ''';
 
   static const String _collectionEntryFields =
       '''

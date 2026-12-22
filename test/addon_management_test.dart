@@ -165,7 +165,31 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add Addon'));
+    expect(find.text('No addons installed'), findsOneWidget);
+    expect(find.text('Search addons'), findsNothing);
+    expect(find.byType(ChoiceChip), findsNothing);
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    for (final (label, enabled) in [
+      ('Sources', true),
+      ('Update All', false),
+      ('Import', true),
+      ('Export', false),
+      ('Addon settings', true),
+    ]) {
+      expect(
+        tester
+            .widget<PopupMenuItem<VoidCallback>>(
+              find.widgetWithText(PopupMenuItem<VoidCallback>, label),
+            )
+            .enabled,
+        enabled,
+        reason: label,
+      );
+    }
+    await tester.tapAt(const Offset(5, 800));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('add-addon')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Manifest URL or addon ID'),
@@ -180,11 +204,16 @@ void main() {
       'https://video.example/language=russian%7Cprofile=a%2Fb/mirushin/v1/capabilities.json?profile=av1',
     ]);
     expect(container.read(universalAddonsProvider).value, isEmpty);
-    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, 'Add'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Mock Video Library'), findsOneWidget);
     expect(find.text('Legacy Addons'), findsNothing);
-    expect(find.text('Sources'), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsWidgets);
     const destination = String.fromEnvironment('ADDON_SCREENSHOTS');
     if (destination.isNotEmpty) {
       await tester.pump(const Duration(seconds: 6));
@@ -225,7 +254,9 @@ void main() {
     await tester.tap(find.byTooltip('Clear search and filters'));
     await tester.pumpAndSettle();
     expect(find.text('Mock Video Library'), findsOneWidget);
-    await tester.tap(find.byTooltip('Addon settings'));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Addon settings'));
     await tester.pumpAndSettle();
     final Finder legacy = find.descendant(
       of: find.byType(AlertDialog),

@@ -230,7 +230,7 @@ void main() {
   );
 
   testWidgets(
-    'wide Board defaults to grid and enables compact rows on demand',
+    'wide Board defaults to compact rows and offers a grid on demand',
     (WidgetTester tester) async {
       await _pumpBoard(
         tester,
@@ -246,7 +246,11 @@ void main() {
       final ProviderContainer container = ProviderScope.containerOf(
         tester.element(find.byType(BoardPage)),
       );
-      expect(container.read(settingsProvider).compactCards, isFalse);
+      expect(container.read(settingsProvider).compactCards, isTrue);
+      expect(find.byType(GridView), findsNothing);
+
+      container.read(settingsProvider.notifier).setCompactCards(false);
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey<String>('media-section-horizontal-list')),
         findsNothing,
@@ -294,6 +298,11 @@ void main() {
       ),
       repository: repository,
     );
+
+    ProviderScope.containerOf(
+      tester.element(find.byType(BoardPage)),
+    ).read(settingsProvider.notifier).setCompactCards(false);
+    await tester.pumpAndSettle();
 
     GridView grid = tester.widget<GridView>(find.byType(GridView));
     expect(

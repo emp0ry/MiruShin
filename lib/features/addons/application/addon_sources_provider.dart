@@ -95,6 +95,14 @@ class AddonSourcesController extends Notifier<AddonSourcesState> {
         'Enter a valid catalog URL (e.g. https://example.com/modules.json).',
       );
     }
+    // Entries point to code that the app will run, so a catalog must not be
+    // replaceable on the way. Local development servers have no certificate.
+    if (uri.scheme != 'https' &&
+        !const {'localhost', '127.0.0.1', '::1'}.contains(uri.host)) {
+      throw const SoraAddonException(
+        'Use a secure https:// address for the catalog.',
+      );
+    }
     if (state.containsUrl(trimmed)) {
       throw const SoraAddonException('This source is already added.');
     }

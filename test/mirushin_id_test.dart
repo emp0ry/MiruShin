@@ -209,12 +209,19 @@ void main() {
   test(
     'portable settings omit defaults and delta preserves independent fields',
     () {
-      expect(portableSettings(const SettingsState()), isEmpty);
+      // Compact cards are on by default and a missing value means off, so
+      // devices that never saved the setting still agree with each other.
+      expect(portableSettings(const SettingsState()), {'cards': true});
+      expect(portableSettings(const SettingsState(compactCards: false)), {});
       final previous = portableSettings(
         const SettingsState(themeMode: AppThemeMode.dark, compactCards: true),
       );
       final current = portableSettings(
-        const SettingsState(themeMode: AppThemeMode.dark, compactMode: true),
+        const SettingsState(
+          themeMode: AppThemeMode.dark,
+          compactMode: true,
+          compactCards: false,
+        ),
       );
       expect(preferenceDelta(previous, current), {
         'cards': null,

@@ -23,7 +23,9 @@ import '../../watch/presentation/watch_episode_tile.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_playback.dart';
+import '../application/legacy_addon_access.dart';
 import '../application/library_addon_identity.dart';
+import '../application/sora_addons_provider.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_media_session.dart';
 import '../data/addon_transport.dart';
@@ -34,6 +36,7 @@ import '../protocol/addon_urls.dart';
 import '../protocol/torrent_source.dart';
 import 'addon_catalog_page.dart';
 import 'network_source_row.dart';
+import 'sora_reader_page.dart' show canBrowseSoraReader;
 import 'stream_ready_sheet.dart';
 import 'torrent_playback_consent.dart';
 
@@ -51,6 +54,64 @@ List<NetworkAddon> compatibleLibraryVideoAddons(
           policy.allowsTransport([addon.rating]))
         addon,
   ];
+}
+
+/// Installed addons that can search for [item]. [legacyType] is the catalog
+/// type a Legacy Sora module must support.
+({List<NetworkAddon> network, List<SoraInstalledAddon> legacy, bool loading})
+watchLibraryVideoAddons(
+  WidgetRef ref,
+  MediaItem item, {
+  required MediaType legacyType,
+}) {
+  final installed = ref.watch(universalAddonsProvider);
+  final legacy = ref.watch(soraAddonsProvider);
+  final consent = ref.watch(legacyAddonAccessProvider);
+  return (
+    network: compatibleLibraryVideoAddons(
+      item,
+      installed.value ?? const [],
+      policy: AddonContentPolicy.fromPolicy(
+        ref.watch(metadataContentPolicyProvider),
+      ),
+    ),
+    legacy: [
+      for (final addon in legacy.enabledOrdered)
+        if (consent.value?.allows(addon.id) == true &&
+            legacyVideoTypes(addon.manifest).contains(legacyType.name))
+          addon,
+    ],
+    loading:
+        installed.isLoading ||
+        consent.isLoading ||
+        (consent.value?.enabled == true && legacy.loading),
+  );
+}
+
+/// Whether a reader addon is installed for library titles. Null while loading.
+bool? watchHasReadingAddons(WidgetRef ref) {
+  final content = ref.watch(metadataContentPolicyProvider);
+  final policy = AddonContentPolicy.fromPolicy(content);
+  final installed = ref.watch(universalAddonsProvider);
+  final legacy = ref.watch(soraAddonsProvider);
+  final consent = ref.watch(legacyAddonAccessProvider);
+  if ((installed.value ?? const <NetworkAddon>[]).any(
+        (addon) =>
+            addon.readingTypes.any(addon.canRead) &&
+            policy.allowsTransport([addon.rating]),
+      ) ||
+      legacy.enabledOrdered.any(
+        (addon) =>
+            consent.value?.allows(addon.id) == true &&
+            canBrowseSoraReader(addon, content),
+      )) {
+    return true;
+  }
+  return installed.isLoading ||
+          consent.isLoading ||
+          (consent.value?.enabled == true && legacy.loading)
+      ? null
+      : false;
 }
 
 Future<void> showClassifiedLibraryVideoSources(

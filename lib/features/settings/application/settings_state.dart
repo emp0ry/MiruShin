@@ -130,7 +130,7 @@ class SettingsState {
     this.metadataLocale,
     this.accentColor = AppColors.accentPurple,
     this.compactMode = false,
-    this.compactCards = false,
+    this.compactCards = true,
     this.discordRpcEnabled = true,
     this.tmdbUseCustomKey = false,
     this.tmdbReadAccessToken = '',
@@ -277,6 +277,10 @@ class SettingsState {
   bool get hasShikimoriSession {
     return shikimoriAccessToken.trim().isNotEmpty && shikimoriViewerId != null;
   }
+
+  /// False for guests, whose edits stay in the local library.
+  bool get hasTrackerSession =>
+      hasAniListSession || hasMalSession || hasShikimoriSession;
 
   bool get malConfigured =>
       kIsWeb ||

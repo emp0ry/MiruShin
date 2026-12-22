@@ -28,6 +28,7 @@ import '../features/watch_party/domain/watch_party_qr.dart';
 import '../features/watch_party/presentation/create_room_screen.dart';
 import '../features/watch_party/presentation/join_room_screen.dart';
 import '../features/watch_party/presentation/watch_party_screen.dart';
+import '../features/welcome/presentation/welcome_page.dart';
 import '../shared/models/media_item.dart';
 import 'app_routes.dart';
 import 'navigation/app_page_transition.dart';
@@ -46,6 +47,10 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
     GoRoute(
       path: '/',
       redirect: (BuildContext context, GoRouterState state) => AppRoutes.board,
+    ),
+    GoRoute(
+      path: AppRoutes.welcome,
+      pageBuilder: (context, state) => _appPage(state, const WelcomePage()),
     ),
     GoRoute(
       path: AppRoutes.watchPlay,

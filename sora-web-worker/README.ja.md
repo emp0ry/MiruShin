@@ -4,7 +4,7 @@
 
 [Legacy Sora で読む](../docs/addon-engine/legacy-sora.ja.md) · `READER_RULES`
 
-[MiruShin Web のアドオン](https://mirushin.emp0ry.com/app/#/addons)で **Sora Web → 新しい Worker を設定 → Cloudflare にデプロイ** を選択します。キーが生成・コピーされ、Cloudflare の設定画面が開きます。MiruShin のタブも開いたままにしてください。
+[MiruShin Web のアドオン](https://mirushin.emp0ry.com/app/#/addons)で **⋯ → Sora Web → 新しい Worker を設定 → Cloudflare にデプロイ** を選択します。キーが生成・コピーされ、Cloudflare の設定画面が開きます。MiruShin のタブも開いたままにしてください。
 
 1. 自分の Cloudflare アカウントにログインします。案内が表示されたら GitHub を接続し、自分のプロジェクトを作成します。初回は workers.dev サブドメインを選択してください。
 2. **PAIRING_KEY** にコピーした 64 文字のキーを貼り付けます。コピーが失敗した場合はアプリのキー欄にあるコピーアイコンを使ってください。Cloudflare の API トークンは不要です。

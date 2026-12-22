@@ -346,171 +346,178 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
           Row(
             children: [
               Expanded(child: PageHeading(context.t('Addons'))),
-              if (legacyAddonBuildAvailable ||
-                  (torrentBuildIncluded && !kIsWeb))
-                IconButton(
-                  tooltip: context.t('Addon settings'),
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => const _AddonSettings(),
-                  ),
-                  icon: const Icon(Icons.settings_outlined),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            children: [
               FilledButton.icon(
+                key: const ValueKey('add-addon'),
                 onPressed: _busy ? null : () => showAddAddonDialog(context),
                 icon: const Icon(Icons.add_rounded),
-                label: Text(context.t('Add Addon')),
-              ),
-              if (soraWebAvailable)
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : () => showSoraWebSetup(context),
-                  icon: Icon(
-                    legacyEnabled && soraConnection().isNotEmpty
-                        ? Icons.cloud_done_outlined
-                        : Icons.cloud_outlined,
+                label: Text(
+                  context.t(
+                    MediaQuery.sizeOf(context).width < 600
+                        ? 'Add'
+                        : 'Add Addon',
                   ),
-                  label: const Text('Sora Web'),
                 ),
-              TextButton.icon(
-                onPressed: () => context.push(AppRoutes.addonsSources),
-                icon: const Icon(Icons.travel_explore_rounded),
-                label: Text(context.t('Sources')),
               ),
-              TextButton.icon(
-                onPressed:
+              PopupMenuButton<VoidCallback>(
+                tooltip: context.t('More'),
+                onSelected: (action) => action(),
+                itemBuilder: (_) => [
+                  if (soraWebAvailable)
+                    _pageAction(
+                      legacyEnabled && soraConnection().isNotEmpty
+                          ? Icons.cloud_done_outlined
+                          : Icons.cloud_outlined,
+                      'Sora Web',
+                      _busy ? null : () => showSoraWebSetup(context),
+                    ),
+                  _pageAction(
+                    Icons.travel_explore_rounded,
+                    'Sources',
+                    () => context.push(AppRoutes.addonsSources),
+                  ),
+                  _pageAction(
+                    Icons.update_rounded,
+                    'Update All',
                     _busy ||
-                        !(addons.any((addon) => addon.enabled) ||
-                            (legacyEnabled &&
-                                legacy.installed.any((addon) => addon.enabled)))
-                    ? null
-                    : () => _run(() => _updateAll(addons, legacyEnabled)),
-                icon: const Icon(Icons.update_rounded),
-                label: Text(context.t('Update All')),
-              ),
-              TextButton.icon(
-                onPressed: _busy
-                    ? null
-                    : () => _run(() => _importAddons(context, ref)),
-                icon: const Icon(Icons.file_download_outlined),
-                label: Text(context.t('Import')),
-              ),
-              TextButton.icon(
-                onPressed: _busy || all.isEmpty
-                    ? null
-                    : () => _run(() => _exportAddons(context, ref)),
-                icon: const Icon(Icons.file_upload_outlined),
-                label: Text(context.t('Export')),
+                            !(addons.any((addon) => addon.enabled) ||
+                                (legacyEnabled &&
+                                    legacy.installed.any(
+                                      (addon) => addon.enabled,
+                                    )))
+                        ? null
+                        : () => _run(() => _updateAll(addons, legacyEnabled)),
+                  ),
+                  _pageAction(
+                    Icons.file_download_outlined,
+                    'Import',
+                    _busy
+                        ? null
+                        : () => _run(() => _importAddons(context, ref)),
+                  ),
+                  _pageAction(
+                    Icons.file_upload_outlined,
+                    'Export',
+                    _busy || all.isEmpty
+                        ? null
+                        : () => _run(() => _exportAddons(context, ref)),
+                  ),
+                  if (legacyAddonBuildAvailable ||
+                      (torrentBuildIncluded && !kIsWeb))
+                    _pageAction(
+                      Icons.settings_outlined,
+                      'Addon settings',
+                      () => showDialog<void>(
+                        context: context,
+                        builder: (_) => const _AddonSettings(),
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
           if (_busy) const LinearProgressIndicator(),
-          Row(
-            children: [
-              Expanded(
-                child: TvTextFieldFocus(
-                  child: TextField(
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      labelText: context.t('Search addons'),
-                      prefixIcon: const Icon(Icons.search_rounded),
+          if (all.isNotEmpty) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: TvTextFieldFocus(
+                    child: TextField(
+                      controller: _search,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        labelText: context.t('Search addons'),
+                        prefixIcon: const Icon(Icons.search_rounded),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              if (filtered)
+                const SizedBox(width: AppSpacing.sm),
+                if (filtered)
+                  IconButton(
+                    tooltip: context.t('Clear search and filters'),
+                    onPressed: () => setState(() {
+                      _search.clear();
+                      _protocol = null;
+                      _enabled = null;
+                      _capability = null;
+                      _type = null;
+                      _sort = _AddonSort.priority;
+                    }),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
                 IconButton(
-                  tooltip: context.t('Clear search and filters'),
-                  onPressed: () => setState(() {
-                    _search.clear();
-                    _protocol = null;
-                    _enabled = null;
-                    _capability = null;
-                    _type = null;
-                    _sort = _AddonSort.priority;
-                  }),
-                  icon: const Icon(Icons.close_rounded),
+                  tooltip: context.t('Filter'),
+                  isSelected: _filters,
+                  onPressed: () => setState(() => _filters = !_filters),
+                  icon: const Icon(Icons.filter_list_rounded),
                 ),
-              IconButton(
-                tooltip: context.t('Filter'),
-                isSelected: _filters,
-                onPressed: () => setState(() => _filters = !_filters),
-                icon: const Icon(Icons.filter_list_rounded),
+              ],
+            ),
+            if (_filters)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  children: [
+                    _filter(
+                      'Media type',
+                      _type,
+                      [...addonVideoTypes, ...addonComicTypes, 'novel'],
+                      addonMediaTypeLabel,
+                      (value) => setState(() => _type = value),
+                    ),
+                    _filter(
+                      'Capability',
+                      _capability,
+                      AddonCapability.values,
+                      (item) => item.label,
+                      (value) => setState(() => _capability = value),
+                    ),
+                    _filter(
+                      'Status',
+                      _enabled,
+                      _AddonState.values,
+                      (item) => item.label,
+                      (value) => setState(() => _enabled = value),
+                    ),
+                    _filter(
+                      'Sort',
+                      _sort,
+                      _AddonSort.values,
+                      (item) => item.label,
+                      (value) =>
+                          setState(() => _sort = value ?? _AddonSort.priority),
+                      includeAll: false,
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
-          if (_filters)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
               child: Wrap(
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.xs,
                 children: [
-                  _filter(
-                    'Media type',
-                    _type,
-                    [...addonVideoTypes, ...addonComicTypes, 'novel'],
-                    addonMediaTypeLabel,
-                    (value) => setState(() => _type = value),
-                  ),
-                  _filter(
-                    'Capability',
-                    _capability,
-                    AddonCapability.values,
-                    (item) => item.label,
-                    (value) => setState(() => _capability = value),
-                  ),
-                  _filter(
-                    'Status',
-                    _enabled,
-                    _AddonState.values,
-                    (item) => item.label,
-                    (value) => setState(() => _enabled = value),
-                  ),
-                  _filter(
-                    'Sort',
-                    _sort,
-                    _AddonSort.values,
-                    (item) => item.label,
-                    (value) =>
-                        setState(() => _sort = value ?? _AddonSort.priority),
-                    includeAll: false,
-                  ),
+                  for (final protocol in [
+                    null,
+                    ..._AddonProtocol.values.where(
+                      (value) =>
+                          value != _AddonProtocol.legacy ||
+                          legacyAddonBuildAvailable,
+                    ),
+                  ])
+                    ChoiceChip(
+                      label: Text(context.t(protocol?.label ?? 'All')),
+                      showCheckmark: false,
+                      selected: _protocol == protocol,
+                      onSelected: (_) => setState(() => _protocol = protocol),
+                    ),
                 ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-            child: Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              children: [
-                for (final protocol in [
-                  null,
-                  ..._AddonProtocol.values.where(
-                    (value) =>
-                        value != _AddonProtocol.legacy ||
-                        legacyAddonBuildAvailable,
-                  ),
-                ])
-                  ChoiceChip(
-                    label: Text(context.t(protocol?.label ?? 'All')),
-                    showCheckmark: false,
-                    selected: _protocol == protocol,
-                    onSelected: (_) => setState(() => _protocol = protocol),
-                  ),
-              ],
-            ),
-          ),
+          ],
           if (network.error case final AddonException error)
             ListTile(title: Text(context.t(error.message))),
           if (storageHint != null)
@@ -547,6 +554,22 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
       ),
     );
   }
+
+  PopupMenuItem<VoidCallback> _pageAction(
+    IconData icon,
+    String label,
+    VoidCallback? action,
+  ) => PopupMenuItem(
+    value: action,
+    enabled: action != null,
+    child: Row(
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: AppSpacing.md),
+        Flexible(child: Text(context.t(label))),
+      ],
+    ),
+  );
 
   Widget _filter<T>(
     String label,

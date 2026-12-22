@@ -2430,8 +2430,6 @@ class _AiringSoonStrip extends ConsumerWidget {
   }
 }
 
-// Collection tile (156px, exact AnimeShin layout)
-
 String _libraryEntryIdentityKey(AniListAnimeListEntry entry) {
   final Map<String, String> ids = entry.mediaItem.externalIds;
   for (final String provider in const <String>['anilist', 'mal', 'shikimori']) {
@@ -2443,6 +2441,7 @@ String _libraryEntryIdentityKey(AniListAnimeListEntry entry) {
   return 'entry:${entry.id}';
 }
 
+/// A library entry row that adjusts progress on a horizontal swipe.
 class _CollectionTile extends ConsumerStatefulWidget {
   const _CollectionTile({super.key, required this.entry});
   final AniListAnimeListEntry entry;
@@ -3187,8 +3186,6 @@ class _LibraryFavoriteHeart extends StatelessWidget {
   }
 }
 
-// TextRail (mirrors AnimeShin's TextRail widget)
-
 class _LibraryLine extends ConsumerWidget {
   const _LibraryLine({
     required this.media,
@@ -3347,6 +3344,7 @@ class _LibraryLine extends ConsumerWidget {
   }
 }
 
+/// Entry facts on one line, separated by dots, with an optional rating.
 class _TextRail extends StatelessWidget {
   const _TextRail(this.items, {this.rating});
 
