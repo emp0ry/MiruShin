@@ -4,7 +4,7 @@
 
 > 機械翻訳を併用しています。[英語の原文](../../THIRD_PARTY_NOTICES.md)
 
-MiruShin のライセンスは [GPL-3.0](../../LICENSE) です。Flutter の依存関係は [pubspec.lock](../../pubspec.lock)、Worker の依存関係は各 npm ロックファイルに記載されています。ビルドを配布する際は、依存関係の表示と同梱素材のライセンスを保持してください。
+MiruShin のライセンスは [GPL-3.0](../../LICENSE) です。Discord Social SDK に関する[追加許可](../../LICENSE-EXCEPTIONS.md)があります。Flutter の依存関係は [pubspec.lock](../../pubspec.lock)、Worker の依存関係は各 npm ロックファイルに記載されています。ビルドを配布する際は、依存関係の表示と同梱素材のライセンスを保持してください。
 
 MiruShin ID クライアントは MIT ライセンスの [Supabase Dart SDK](https://github.com/supabase/supabase-flutter) を使用します。ホスト型サービスは [Supabase の利用規約](https://supabase.com/terms) に基づき別途運営されます。オプションのブラウザチャレンジは、オペレーターが構成するときに [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) を使用します。GoogleとAppleのサインインは、それぞれのプロバイダーの利用規約の対象となります。
 

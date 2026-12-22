@@ -45,7 +45,7 @@ If you switch the define for iOS, run `pod install` in `ios` after the first bui
 
 ## Licence
 
-MiruShin uses GPL-3.0 and the SDK is proprietary. Before you distribute a build with the SDK, the copyright holders need to add a permission for this combination under section 7 of the GPL.
+MiruShin uses GPL-3.0 and the SDK is proprietary. [An additional permission](../LICENSE-EXCEPTIONS.md) under section 7 of the GPL allows you to distribute builds that combine them. The SDK keeps its own terms.
 
 ## Code
 
