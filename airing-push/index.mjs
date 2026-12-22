@@ -68,8 +68,12 @@ async function inboxCursor(token, {viewer,types}) {
     'Page(page:1,perPage:1) { notifications(type_in:$types,resetNotificationCount:false) { '+
     fields+' } } }';
   const result = await fetch('https://graphql.anilist.co', {
-    method:'POST', redirect:'error', signal:AbortSignal.timeout(7000),
-    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    // Workers at our compatibility date require manual mode. Reject 3xx via result.ok.
+    method:'POST', redirect:'manual', signal:AbortSignal.timeout(7000),
+    headers:{
+      Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json',
+      'User-Agent':'MiruShin-Web-Push/1.0 (+https://github.com/emp0ry/MiruShin)',
+    },
     body:JSON.stringify({query,variables:{types}}),
   });
   if (!result.ok) throw new Error('Unavailable');

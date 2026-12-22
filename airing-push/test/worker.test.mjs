@@ -152,6 +152,27 @@ test('native enrollment requires a fresh single-use link and a signed schedule',
   assert.equal(data.size,0);
 });
 
+test('AniList checks never follow redirects or accept them as a baseline',async t=>{
+  let now=Date.now();
+  t.mock.method(Date,'now',()=>++now);
+  const {data,native,config}=receiverFixture();
+  config.ANILIST_TOKEN=randomBytes(32).toString('hex');
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    calls.push([url,options.redirect]);
+    return Response.redirect('https://example.org/',307);
+  });
+  await native('pair');
+  const response=await native('schedule',{
+    endpoint:'https://web.push.apple.com/'+randomBytes(32).toString('hex'),
+    times:[],inbox:{viewer:42,types:['RELATED_MEDIA_ADDITION']},
+  });
+  assert.deepEqual(calls,[['https://graphql.anilist.co','manual']]);
+  assert.equal(response.status,422);
+  assert.equal(data.has('queue'),false);
+  assert.equal(data.has('alarm'),false);
+});
+
 test('unused device codes expire and erase the temporary key',async t=>{
   let now=Date.now();
   t.mock.method(Date,'now',()=>++now);
