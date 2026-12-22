@@ -32,6 +32,7 @@ class CatalogOfflineNotice {
   String get titleKey => switch (storageIssue) {
     LibraryStorageIssue.unsaved => 'Changes are not being saved',
     LibraryStorageIssue.damaged => 'Library storage is damaged',
+    LibraryStorageIssue.repairing => 'Repairing your library',
     LibraryStorageIssue.partlyRepaired => 'Library repaired',
     null when isLocalFailure => 'Library sync needs attention',
     null => '{source} is temporarily unavailable',
@@ -43,6 +44,8 @@ class CatalogOfflineNotice {
         return 'The browser interrupted saving. Reload MiruShin to continue from the last saved state.';
       case LibraryStorageIssue.damaged:
         return 'Reload MiruShin to repair it. Everything that can still be read will be kept.';
+      case LibraryStorageIssue.repairing:
+        return 'Keep MiruShin open. A large library can take a few minutes.';
       case LibraryStorageIssue.partlyRepaired:
         return 'Some saved data could not be read. Your lists will return from connected services after syncing.';
       case null:

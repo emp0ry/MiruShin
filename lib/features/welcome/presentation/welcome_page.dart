@@ -8,6 +8,7 @@ import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../catalog/application/catalog_mode.dart';
+import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/presentation/anilist_login_flow.dart';
 import '../application/welcome_prompt.dart';
@@ -26,7 +27,16 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
     (Locale('ja'), '日本語'),
   ];
 
+  // The same title in each language says more than the names alone.
+  static const _titleLanguages = [
+    ('ENGLISH', 'English', 'Attack on Titan'),
+    ('ROMAJI', 'Romaji', 'Shingeki no Kyojin'),
+    ('NATIVE', '日本語', '進撃の巨人'),
+    ('RUSSIAN', 'Русский', 'Атака титанов'),
+  ];
+
   Locale? _language;
+  String? _titleLanguage;
   bool _leaving = false;
 
   Future<void> _setLanguage(Locale language) async {
@@ -37,12 +47,25 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
     if (mounted) settings.setAppLocale(language);
   }
 
+  Future<void> _setTitleLanguage(String language) async {
+    _titleLanguage = language;
+    final settings = ref.read(settingsProvider.notifier);
+    await settings.ready;
+    if (mounted) settings.setAniListTitleLanguage(language);
+  }
+
   Future<void> _signIn() async {
     await loginAniList(context, ref);
     if (!mounted || !ref.read(settingsProvider).hasAniListSession) return;
     // Signing in opens the account's own workspace with its own language.
     if (_language case final Locale language) {
       ref.read(settingsProvider.notifier).setAppLocale(language);
+    }
+    if (_titleLanguage case final String language) {
+      await ref
+          .read(aniListUserSettingsProvider.notifier)
+          .preferTitleLanguage(language);
+      if (!mounted) return;
     }
     await _leave();
   }
@@ -59,6 +82,9 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
     final theme = Theme.of(context);
     final anime = ref.watch(catalogModeProvider) == CatalogMode.anilist;
     final language = Localizations.localeOf(context).languageCode;
+    final titleLanguage = ref.watch(
+      settingsProvider.select((settings) => settings.anilistTitleLanguage),
+    );
     return Scaffold(
       body: DecoratedBox(
         decoration: BoxDecoration(
@@ -141,6 +167,39 @@ class _WelcomePageState extends ConsumerState<WelcomePage> {
                         ],
                       ),
                     ),
+                    if (anime) ...[
+                      const SizedBox(height: AppSpacing.xl),
+                      _Label(context.t('Title language')),
+                      for (var row = 0; row < _titleLanguages.length; row += 2)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: row == 0 ? 0 : AppSpacing.sm,
+                          ),
+                          child: IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final (index, (value, name, example))
+                                    in _titleLanguages
+                                        .sublist(row, row + 2)
+                                        .indexed) ...[
+                                  if (index > 0)
+                                    const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: _Choice(
+                                      key: ValueKey('welcome-titles-$value'),
+                                      label: name,
+                                      detail: example,
+                                      selected: titleLanguage == value,
+                                      onTap: () => _setTitleLanguage(value),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                     const SizedBox(height: AppSpacing.xxl),
                     if (anime) ...[
                       FilledButton(
@@ -204,6 +263,7 @@ class _Choice extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.icon,
+    this.detail,
     super.key,
   });
 
@@ -211,6 +271,7 @@ class _Choice extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final IconData? icon;
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
@@ -252,6 +313,14 @@ class _Choice extends StatelessWidget {
                       color: foreground,
                     ),
                   ),
+                  if (detail case final String detail)
+                    Text(
+                      detail,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
                 ],
               ),
             ),

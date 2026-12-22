@@ -7,6 +7,9 @@ enum LibraryStorageIssue {
   /// The database file cannot be read completely. The next start repairs it.
   damaged,
 
+  /// A repair is running.
+  repairing,
+
   /// A repair could not read everything.
   partlyRepaired,
 }

@@ -363,14 +363,24 @@ void main() {
     expect(preferences.getBool('welcome.pending'), isTrue);
 
     await tester.runAsync(() => AppLocalizations.load(const Locale('ru')));
-    await tester.tap(find.text('Русский'));
+    await tester.tap(find.byKey(const ValueKey('welcome-language-ru')));
     await tester.pumpAndSettle();
     expect(find.text('Что вы смотрите?'), findsOneWidget);
     expect(find.byKey(const ValueKey('welcome-sign-in')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('welcome-mode-tmdb')));
+    final titles = find.byKey(const ValueKey('welcome-titles-RUSSIAN'));
+    await tester.ensureVisible(titles);
+    await tester.tap(titles);
+    await tester.pumpAndSettle();
+    expect(preferences.getString('settings.anilistTitleLanguage'), 'RUSSIAN');
+    expect(tester.takeException(), isNull);
+
+    final movies = find.byKey(const ValueKey('welcome-mode-tmdb'));
+    await tester.ensureVisible(movies);
+    await tester.tap(movies);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('welcome-sign-in')), findsNothing);
+    expect(titles, findsNothing);
     expect(tester.takeException(), isNull);
 
     final guest = find.byKey(const ValueKey('welcome-guest'));

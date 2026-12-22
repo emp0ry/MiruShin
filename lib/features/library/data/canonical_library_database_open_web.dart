@@ -4,7 +4,6 @@ import 'dart:js_interop';
 import 'package:drift/drift.dart';
 import 'package:drift/wasm.dart';
 import 'package:flutter/foundation.dart';
-import 'package:sqlite3/wasm.dart';
 import 'package:web/web.dart' as web;
 
 import 'library_database_salvage.dart';
@@ -29,32 +28,31 @@ QueryExecutor openCanonicalLibraryDatabase({
 }) => DatabaseConnection.delayed(Future(() => _open(databaseName)));
 
 String _currentKey(String base) => 'mirushin.library.current.$base';
-String _previousKey(String base) => 'mirushin.library.previous.$base';
 String _damagedKey(String base) => 'mirushin.library.damaged.$base';
+
+/// The unfinished copy of a repair, and how often a repair was started.
+String _copyKey(String base) => 'mirushin.library.copy.$base';
+String _attemptsKey(String base) => 'mirushin.library.attempts.$base';
 
 Future<DatabaseConnection> _open(String base) async {
   final local = web.window.localStorage;
   final current = local.getItem(_currentKey(base)) ?? base;
-  var name = current;
-  ({Uint8List bytes, bool complete})? salvaged;
   final repairing = local.getItem(_damagedKey(base)) != null;
+  // Keep the damaged file as a backup and continue in a new one. Another tab
+  // may still be using the old file, so it is never changed or deleted here.
+  final name = repairing
+      ? '${base}_${DateTime.now().millisecondsSinceEpoch}'
+      : current;
+  var attempt = 0;
   if (repairing) {
-    // Keep the damaged file as a backup and continue in a new one. Another tab
-    // may still be using the old file, so it is never changed or deleted here.
-    name = '${base}_${DateTime.now().millisecondsSinceEpoch}';
-    try {
-      salvaged = await _salvage(current);
-    } on Object catch (error) {
-      debugPrint('Could not read the damaged library: ${error.runtimeType}');
-    }
+    libraryStorageIssue.value = LibraryStorageIssue.repairing;
+    attempt = int.tryParse(local.getItem(_attemptsKey(base)) ?? '') ?? 0;
+    local
+      ..setItem(_attemptsKey(base), '${attempt + 1}')
+      ..setItem(_copyKey(base), name);
   }
 
-  final result = await WasmDatabase.open(
-    databaseName: name,
-    sqlite3Uri: _sqlite,
-    driftWorkerUri: _worker,
-    initializeDatabase: repairing ? () => salvaged?.bytes : null,
-  );
+  final result = await _openFile(name);
   _openNames.add(name);
   _storage.onmessage = ((web.MessageEvent event) {
     final message = (event.data as JSString?)?.toDart;
@@ -72,71 +70,73 @@ Future<DatabaseConnection> _open(String base) async {
         local.setItem(_damagedKey(base), '1');
         libraryStorageIssue.value = LibraryStorageIssue.damaged;
       },
-      onReady: () async {
-        if (!repairing) return;
-        if (local.getItem(_damagedKey(base)) == null) {
-          // Another tab finished the same repair first.
-          libraryStorageIssue.value = LibraryStorageIssue.unsaved;
-          return;
-        }
-        // Switch only after the new file was opened, checked and saved.
-        final obsolete = local.getItem(_previousKey(base));
-        local
-          ..setItem(_currentKey(base), name)
-          ..setItem(_previousKey(base), current)
-          ..removeItem(_damagedKey(base));
-        // Tabs still using the old file must reload to see the new one.
-        _storage.postMessage(current.toJS);
-        if (salvaged?.complete != true) {
-          libraryStorageIssue.value = LibraryStorageIssue.partlyRepaired;
-        }
-        if (obsolete != null && obsolete != current) {
-          web.window.indexedDB.deleteDatabase(obsolete);
-        }
-      },
+      repair: !repairing
+          ? null
+          : (fresh) async {
+              // Two interrupted repairs mean that this device cannot finish
+              // one. Start empty then, instead of never opening the library.
+              final complete = attempt < 2 && await _salvage(current, fresh);
+              if (local.getItem(_copyKey(base)) != name) {
+                // Another tab started the same repair later and will finish it.
+                libraryStorageIssue.value = LibraryStorageIssue.unsaved;
+                return;
+              }
+              local
+                ..setItem(_currentKey(base), name)
+                ..removeItem(_copyKey(base))
+                ..removeItem(_attemptsKey(base))
+                ..removeItem(_damagedKey(base));
+              // Tabs still using the old file must reload to see the new one.
+              _storage.postMessage(current.toJS);
+              libraryStorageIssue.value = complete
+                  ? null
+                  : LibraryStorageIssue.partlyRepaired;
+              _deleteCopies(base, except: {name, current}).ignore();
+            },
     ),
   );
 }
 
-Future<({Uint8List bytes, bool complete})?> _salvage(String name) async {
-  final probe = await WasmDatabase.probe(
-    sqlite3Uri: _sqlite,
-    driftWorkerUri: _worker,
-    databaseName: name,
-  );
-  final existing = probe.existingDatabases
-      .where((database) => database.$2 == name)
-      .firstOrNull;
-  final source = existing == null ? null : await probe.exportDatabase(existing);
-  if (source == null) return null;
+Future<WasmDatabaseResult> _openFile(String name, {bool migrate = true}) =>
+    WasmDatabase.open(
+      databaseName: name,
+      sqlite3Uri: _sqlite,
+      driftWorkerUri: _worker,
+      enableMigrations: migrate,
+    );
 
-  final sqlite = await WasmSqlite3.loadFromUrl(_sqlite);
-  final files = InMemoryFileSystem();
-  sqlite.registerVirtualFileSystem(files, makeDefault: true);
-  files.xOpen(Sqlite3Filename('/damaged'), SqlFlag.SQLITE_OPEN_CREATE).file
-    ..xWrite(source, 0)
-    ..xClose();
-  final damaged = sqlite.open('/damaged');
-  final fresh = sqlite.open('/fresh');
-  final bool complete;
-  try {
-    complete = salvageLibraryDatabase(damaged, fresh);
-  } finally {
-    damaged.close();
-    fresh.close();
+/// Removes unfinished repairs and older backups of the same library.
+Future<void> _deleteCopies(String base, {required Set<String> except}) async {
+  final copy = RegExp('^${RegExp.escape(base)}(_\\d{13})?\$');
+  final found = await web.window.indexedDB.databases().toDart;
+  for (final name in found.toDart.map((database) => database.name)) {
+    if (copy.hasMatch(name) && !except.contains(name)) {
+      web.window.indexedDB.deleteDatabase(name);
+    }
   }
-  final file = files.xOpen(Sqlite3Filename('/fresh'), 0).file;
-  final bytes = Uint8List(file.xFileSize());
-  file.xRead(bytes, 0);
-  return (bytes: bytes, complete: complete);
+}
+
+Future<bool> _salvage(String name, QueryExecutor fresh) async {
+  QueryExecutor? damaged;
+  try {
+    damaged = (await _openFile(name, migrate: false)).resolvedExecutor;
+    return await salvageLibraryDatabase(damaged, fresh);
+  } on Object catch (error) {
+    debugPrint('Could not read the damaged library: $error');
+    return false;
+  } finally {
+    // Frees its memory in the worker. Nothing depends on when that happens.
+    damaged?.close().ignore();
+  }
 }
 
 class _DamageDetector extends QueryInterceptor {
-  _DamageDetector({required this.onDamaged, required this.onReady});
+  _DamageDetector({required this.onDamaged, required this.repair});
 
   final void Function() onDamaged;
-  final Future<void> Function() onReady;
-  bool _checked = false;
+  final Future<void> Function(QueryExecutor fresh)? repair;
+  QueryExecutor? _database;
+  Future<bool>? _opened;
 
   Future<T> _watch<T>(Future<T> Function() run) async {
     try {
@@ -149,21 +149,25 @@ class _DamageDetector extends QueryInterceptor {
 
   @override
   Future<bool> ensureOpen(QueryExecutor executor, QueryExecutorUser user) {
-    // Also called before every statement and to begin each transaction.
-    if (_checked || executor is TransactionExecutor) {
+    // Transactions are opened here as well. Only the database itself is
+    // checked, and everything else waits until a repair has finished.
+    if (!identical(_database ??= executor, executor)) {
       return super.ensureOpen(executor, user);
     }
-    _checked = true;
-    return _watch(() async {
-      final opened = await super.ensureOpen(executor, user);
-      final check = await executor.runSelect('PRAGMA quick_check(1)', []);
-      if (check.first.values.first == 'ok') {
-        await onReady();
-      } else {
-        onDamaged();
-      }
-      return opened;
-    });
+    return _opened ??=
+        _watch(() async {
+          final opened = await super.ensureOpen(executor, user);
+          await repair?.call(executor);
+          // A large file takes a while, so the library does not wait for this.
+          _watch(() async {
+            final check = await executor.runSelect('PRAGMA quick_check(1)', []);
+            if (check.first.values.first != 'ok') onDamaged();
+          }).ignore();
+          return opened;
+        }).onError<Object>((error, stack) {
+          _opened = null; // The next statement tries again.
+          Error.throwWithStackTrace(error, stack);
+        });
   }
 
   @override

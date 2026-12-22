@@ -121,6 +121,33 @@ void main() {
   );
 
   test(
+    'a title language chosen before signing in stays on this device',
+    () async {
+      final client = _Client()
+        ..remote = const AniListUserSettings(titleLanguage: 'ROMAJI');
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(_Settings.new),
+          aniListUserSettingsClientProvider.overrideWithValue(client),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(aniListEffectiveTitleLanguageProvider, (_, _) {});
+      await container.read(aniListUserSettingsProvider.future);
+      for (final language in ['ENGLISH', 'NATIVE', 'RUSSIAN', 'ROMAJI']) {
+        await container
+            .read(aniListUserSettingsProvider.notifier)
+            .preferTitleLanguage(language);
+        await container.pump();
+        await container.read(aniListUserSettingsProvider.future);
+        expect(container.read(aniListEffectiveTitleLanguageProvider), language);
+      }
+      expect(client.writes, 0);
+      expect(client.remote.titleLanguage, 'ROMAJI');
+    },
+  );
+
+  test(
     'saved remote settings stay current after a cache reload without a new read',
     () async {
       final client = _Client();

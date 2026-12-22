@@ -94,7 +94,8 @@ class CatalogOfflineBanner extends ConsumerWidget {
                 icon: const Icon(Icons.open_in_new_rounded, size: 16),
                 label: const Text('AniList Discord'),
               ),
-            if (issue != null && issue != LibraryStorageIssue.partlyRepaired)
+            if (issue == LibraryStorageIssue.unsaved ||
+                issue == LibraryStorageIssue.damaged)
               FilledButton(
                 onPressed: reloadLibraryStorage,
                 child: Text(strings?.t('Reload MiruShin') ?? 'Reload MiruShin'),

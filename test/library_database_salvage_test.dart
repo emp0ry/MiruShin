@@ -44,6 +44,36 @@ void main() {
             ),
           );
       }
+      for (final (id, field) in [('copy', 'metadata'), ('edit', 'status')]) {
+        batch
+          ..insert(
+            database.libraryOperationRecords,
+            LibraryOperationRecordsCompanion.insert(
+              operationId: id,
+              localId: 'title-1',
+              deviceId: 'device',
+              originKind: 'system',
+              intent: 'edit',
+              fieldsJson: '["$field"]',
+              beforeJson: '{}',
+              afterJson: '{}',
+              baseRevisionsJson: '{}',
+              resultingRevisionsJson: '{}',
+              targetsJson: '["drive"]',
+              visibleInLog: const Value(false),
+              occurredAtMs: 1,
+            ),
+          )
+          ..insert(
+            database.outboxDeliveryRecords,
+            OutboxDeliveryRecordsCompanion.insert(
+              deliveryId: 'delivery-$id',
+              operationId: id,
+              target: 'drive',
+              state: 'pending',
+            ),
+          );
+      }
       for (final scope in ['drive.changes.pageToken', 'migration:done']) {
         batch.insert(
           database.syncCursorRecords,
@@ -77,15 +107,13 @@ void main() {
   }
 
   Future<(bool, Database)> salvage() async {
-    final damaged = sqlite3.open(file.path);
+    final damaged = NativeDatabase(file, enableMigrations: false);
     final path = '${directory.path}/fresh.sqlite';
-    final fresh = sqlite3.open(path);
-    final complete = salvageLibraryDatabase(damaged, fresh);
-    damaged.close();
-    fresh.close();
-    // The app must accept the result as its own current database.
-    final app = CanonicalLibraryDatabase(NativeDatabase(File(path)));
+    final executor = NativeDatabase(File(path));
+    final app = CanonicalLibraryDatabase(executor);
     await app.customSelect('SELECT 1').get();
+    final complete = await salvageLibraryDatabase(damaged, executor);
+    await damaged.close();
     await app.close();
     final result = sqlite3.open(path);
     addTearDown(result.close);
@@ -117,6 +145,19 @@ void main() {
     expect(count(result, 'canonical_media_records'), 400);
     expect(count(result, 'canonical_library_records'), 400);
     expect(count(result, 'sync_cursor_records'), 2);
+    // Queued metadata copies stay behind, real changes do not.
+    expect(
+      result
+          .select(
+            'SELECT operation_id FROM library_operation_records '
+            'UNION ALL SELECT delivery_id FROM outbox_delivery_records',
+          )
+          .rows,
+      [
+        ['edit'],
+        ['delivery-edit'],
+      ],
+    );
     expect(count(result, 'reader_state'), 1);
   });
 
@@ -145,13 +186,17 @@ void main() {
 
   test('an unreadable file is reported instead of copied', () async {
     await erase(1);
-    final damaged = sqlite3.open(file.path);
-    final fresh = sqlite3.openInMemory();
-    expect(
-      () => salvageLibraryDatabase(damaged, fresh),
+    final damaged = NativeDatabase(file, enableMigrations: false);
+    final fresh = NativeDatabase(
+      File('${directory.path}/empty.sqlite'),
+      enableMigrations: false,
+    );
+    await fresh.ensureOpen(const SalvageUser());
+    await expectLater(
+      salvageLibraryDatabase(damaged, fresh),
       throwsA(isA<SqliteException>()),
     );
-    damaged.close();
-    fresh.close();
+    await damaged.close();
+    await fresh.close();
   });
 }

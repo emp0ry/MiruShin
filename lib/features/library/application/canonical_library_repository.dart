@@ -1339,6 +1339,28 @@ class CanonicalLibraryRepository {
     });
   }
 
+  /// Counters that change on almost every refresh. Each device reads them from
+  /// the provider, so they alone never justify a full copy in the Drive queue.
+  static const _volatileMetadata = {
+    'anilist_favourites',
+    'anilist_popularity',
+    'mal_num_list_users',
+    'mal_num_scoring_users',
+    'mal_popularity',
+    'mal_rank',
+  };
+
+  static bool _worthReplicating(MediaItem before, MediaItem after) {
+    MediaItem stable(MediaItem item) => item.copyWith(
+      externalIds: {
+        for (final MapEntry(:key, :value) in item.externalIds.entries)
+          if (!_volatileMetadata.contains(key)) key: value,
+      },
+    );
+    return jsonEncode(stable(before).toJson()) !=
+        jsonEncode(stable(after).toJson());
+  }
+
   Future<MediaItem> _refreshLibraryPresentationLocked(
     String localId, {
     bool replicate = true,
@@ -1375,7 +1397,7 @@ class CanonicalLibraryRepository {
             canonicalStateJson: Value<String>(jsonEncode(after.toJson())),
           ),
         );
-    if (replicate) {
+    if (replicate && _worthReplicating(before.mediaItem, merged)) {
       await _appendOperationLocked(
         LibraryOperationDraft(
           localId: localId,

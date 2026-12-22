@@ -196,6 +196,24 @@ class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
     }
   }
 
+  /// Uses [language] for titles in the current workspace without changing the
+  /// preference saved in the AniList account.
+  Future<void> preferTitleLanguage(String language) async {
+    final settings = ref.read(settingsProvider);
+    final store = WorkspacePreferencesStore(
+      await SharedPreferences.getInstance(),
+    );
+    if (!_isCurrentAccount(settings)) return;
+    await store.write(
+      _workspaceId(settings),
+      WorkspacePreferencesStore.syncedTitleKey,
+      language,
+    );
+    if (!_isCurrentAccount(settings)) return;
+    ref.read(settingsProvider.notifier).setAniListTitleLanguage(language);
+    ref.read(drivePreferencesRevisionProvider.notifier).changed();
+  }
+
   Future<AniListUserSettings> save(AniListUserSettings draft) async {
     final SettingsState settings = ref.read(settingsProvider);
     final client = settings.hasAniListSession

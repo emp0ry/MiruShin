@@ -741,6 +741,22 @@ void main() {
       );
       expect(await repository.watchActivity().first, isEmpty);
       expect(await repository.watchPendingDriveDeliveryCount().first, 1);
+
+      // A new popularity count is stored, but does not queue another copy.
+      await repository.enrichPresentationMetadata(
+        identity: initial.identity,
+        mediaItem: merged.copyWith(
+          externalIds: {...merged.externalIds, 'anilist_popularity': '12399'},
+        ),
+      );
+      expect(
+        (await repository.loadTrackingStates())
+            .single
+            .mediaItem
+            .externalIds['anilist_popularity'],
+        '12399',
+      );
+      expect(await repository.watchPendingDriveDeliveryCount().first, 1);
     });
 
     test(
