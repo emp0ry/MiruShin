@@ -160,7 +160,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             _CacheSection(settings: settings, controller: controller),
           ],
           _SettingsGroup.app: <Widget>[
-            const _UpdateSection(),
+            if (supportsNativeUpdates) const _UpdateSection(),
             const _AboutSection(),
             if (const {
               DistributionProfile.desktop,
