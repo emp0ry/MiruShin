@@ -79,3 +79,17 @@ test('a disconnected popup can use only its one-time same-origin channel', () =>
   callback(good);
   assert.equal(sent.length, 2);
 });
+
+test('the page follows the browser language', () => {
+  for (const [language, expected] of [['ru-RU', 'Доступ разрешён'], ['ja', 'アクセスが許可されました'], ['de', 'Access approved'], [undefined, 'Access approved']]) {
+    const elements = {status: {}, message: {}};
+    const window = {
+      navigator: {language},
+      opener: {postMessage() {}},
+      document: {getElementById: id => elements[id], documentElement: {setAttribute(name, value) { elements[name] = value; }}},
+    };
+    runInNewContext(source, {URLSearchParams, window, history: {replaceState() {}}, location: new URL(local + path + '?' + good)});
+    assert.equal(elements.status.textContent, expected);
+    assert.equal(elements.lang, language?.slice(0, 2) === 'de' || !language ? 'en' : language.slice(0, 2));
+  }
+});

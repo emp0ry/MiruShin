@@ -28,6 +28,7 @@ import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
+import '../../../shared/utils/media_duration_label.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../catalog/application/catalog_library.dart';
 import '../../catalog/application/catalog_mode.dart';
@@ -701,7 +702,7 @@ class _HeroSection extends ConsumerWidget {
                 if (mode != CatalogMode.anilist)
                   _HeroFact(context.t(item.type.labelKey)),
                 if (item.runtimeMinutes != null || item.episodeCount != null)
-                  _HeroFact(item.durationLabel),
+                  _HeroFact(mediaDurationLabel(context, item)),
                 if (item.rating > 0)
                   _HeroFact(
                     item.rating.toStringAsFixed(1),

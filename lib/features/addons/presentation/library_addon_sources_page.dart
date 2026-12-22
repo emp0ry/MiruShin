@@ -420,7 +420,7 @@ class _LibraryAddonEpisodePickerState
       }
     } on AddonException catch (error) {
       if (mounted && !cancellation.isCancelled) {
-        setState(() => _error = context.t(error.message));
+        setState(() => _error = context.l10n.message(error.message));
       }
     } on Object {
       if (mounted && !cancellation.isCancelled) {

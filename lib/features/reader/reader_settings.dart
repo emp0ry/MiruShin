@@ -145,7 +145,7 @@ extension _ReaderPanels on _ReaderState {
         ReaderOption k,
         String name, {
         int step = 1,
-        String unit = '',
+        String unit = '{count}',
       }) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
         child: Column(
@@ -153,7 +153,7 @@ extension _ReaderPanels on _ReaderState {
             Row(
               children: [
                 Expanded(child: Text(ctx.t(name))),
-                Text('${opt(k)}$unit'),
+                Text(ctx.tf(unit, {'count': opt(k)})),
               ],
             ),
             Slider(
@@ -276,8 +276,17 @@ extension _ReaderPanels on _ReaderState {
             ]),
             adjust(ReaderOption.size, 'Font size'),
             adjust(ReaderOption.weight, 'Font weight'),
-            adjust(ReaderOption.height, 'Line height', step: 5, unit: '%'),
-            adjust(ReaderOption.tracking, 'Letter spacing', unit: ' × 0.1'),
+            adjust(
+              ReaderOption.height,
+              'Line height',
+              step: 5,
+              unit: '{count}%',
+            ),
+            adjust(
+              ReaderOption.tracking,
+              'Letter spacing',
+              unit: '{count} × 0.1',
+            ),
             adjust(ReaderOption.paragraph, 'Paragraph spacing'),
             adjust(ReaderOption.indent, 'Indent'),
             adjust(ReaderOption.margin, 'Margins'),
@@ -313,15 +322,15 @@ extension _ReaderPanels on _ReaderState {
                 },
               ),
             ),
-          adjust(ReaderOption.light, 'Brightness', unit: '%'),
+          adjust(ReaderOption.light, 'Brightness', unit: '{count}%'),
           if (image) ...[
             if (!session.continuous) toggle(ReaderOption.crop, 'Crop margins'),
             toggle(ReaderOption.gray, 'Grayscale'),
             toggle(ReaderOption.invert, 'Invert colors'),
           ],
           label('Automatic scrolling'),
-          adjust(ReaderOption.speed, 'Speed', step: 5, unit: ' px/s'),
-          adjust(ReaderOption.seconds, 'Page interval', unit: ' s'),
+          adjust(ReaderOption.speed, 'Speed', step: 5, unit: '{count} px/s'),
+          adjust(ReaderOption.seconds, 'Page interval', unit: '{count}s'),
           if (widget.nextChapter != null)
             toggle(ReaderOption.autoNext, 'Open next chapter automatically'),
           label('Controls'),

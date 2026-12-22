@@ -422,7 +422,7 @@ class _UpdateProgress extends StatelessWidget {
         if (!failed) const SizedBox(height: AppSpacing.sm),
         Text(
           failed
-              ? '${context.t('Automatic update failed')}: ${state.error ?? context.t('Unknown error')}'
+              ? '${context.t('Automatic update failed')}: ${context.t(state.error ?? 'Unknown error')}'
               : _updateStatusLabel(context, state),
           maxLines: failed ? 3 : 1,
           overflow: TextOverflow.ellipsis,

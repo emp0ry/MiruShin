@@ -519,7 +519,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
             ),
           ],
           if (network.error case final AddonException error)
-            ListTile(title: Text(context.t(error.message))),
+            ListTile(title: Text(context.l10n.message(error.message))),
           if (storageHint != null)
             ListTile(
               leading: const Icon(Icons.storage_outlined),
@@ -783,7 +783,10 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                         ),
                     ],
                     if (status != null)
-                      Text(context.t(status), style: theme.textTheme.bodySmall),
+                      Text(
+                        context.l10n.message(status),
+                        style: theme.textTheme.bodySmall,
+                      ),
                   ],
                 ),
               ),
@@ -1746,7 +1749,7 @@ class _AddAddonDialogState extends ConsumerState<_AddAddonDialog> {
     try {
       await action();
     } on AddonException catch (error) {
-      if (mounted) setState(() => _error = context.t(error.message));
+      if (mounted) setState(() => _error = context.l10n.message(error.message));
     } on Object {
       if (mounted) {
         setState(() => _error = context.t('Could not install the addon.'));

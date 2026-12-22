@@ -1,5 +1,3 @@
-import '../utils/media_status_formatter.dart';
-
 const String anilistNextAiringEpisodeKey = 'anilist_next_airing_episode';
 const String anilistNextAiringAtKey = 'anilist_next_airing_at';
 
@@ -137,16 +135,6 @@ class MediaItem {
       originalLanguage: originalLanguage ?? this.originalLanguage,
       trailer: clearTrailer ? null : trailer ?? this.trailer,
     );
-  }
-
-  String get durationLabel {
-    if (runtimeMinutes != null) {
-      return '$runtimeMinutes min';
-    }
-    if (episodeCount != null) {
-      return '$episodeCount episodes';
-    }
-    return mediaStatusOrFallback(statusLabel);
   }
 
   Map<String, dynamic> toJson() {

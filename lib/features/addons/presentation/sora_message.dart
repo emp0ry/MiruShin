@@ -10,5 +10,5 @@ String soraMessage(BuildContext context, String message) {
       'host': host,
     });
   }
-  return context.t(message);
+  return context.l10n.message(message);
 }

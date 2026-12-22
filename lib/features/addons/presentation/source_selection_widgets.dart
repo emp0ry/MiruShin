@@ -15,6 +15,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/media_item.dart';
+import '../../../shared/utils/media_duration_label.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../metadata/application/metadata_providers.dart'
     show localizedCatalogTitle;
@@ -267,7 +268,7 @@ class SourceMediaHeader extends ConsumerWidget {
             'count': count,
           }),
       ] else if (item.episodeCount != null || item.runtimeMinutes != null)
-        item.durationLabel,
+        mediaDurationLabel(context, item),
     ];
     return Row(
       children: <Widget>[

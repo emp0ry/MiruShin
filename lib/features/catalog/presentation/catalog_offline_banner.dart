@@ -78,7 +78,7 @@ class CatalogOfflineBanner extends ConsumerWidget {
               if (notice.detail case final String detail) ...[
                 const SizedBox(height: AppSpacing.md),
                 SelectableText(
-                  strings?.t(detail) ?? detail,
+                  strings?.message(detail) ?? detail,
                   style: Theme.of(dialogContext).textTheme.bodySmall,
                 ),
               ],

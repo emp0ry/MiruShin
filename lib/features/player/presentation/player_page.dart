@@ -2723,7 +2723,9 @@ class _PlayerChrome extends ConsumerWidget {
                             maxWidth: MediaQuery.sizeOf(context).width * .23,
                           ),
                           child: _TopChip(
-                            label: state.server?.name ?? 'Server',
+                            label: state.server == null
+                                ? context.t('Server')
+                                : context.l10n.numbered(state.server!.name),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -3063,7 +3065,9 @@ class _TvChromeFocusTheme extends StatelessWidget {
 
 String _episodeLabel(BuildContext context, MediaPlaybackItem item) {
   final ep = item.episodeNumber;
-  final String title = item.subtitle;
+  final String title = item.id.contains(':trailer:')
+      ? context.t(item.subtitle)
+      : context.l10n.numbered(item.subtitle);
   if (item.mediaType == MediaType.movie || ep <= 0 || !ep.isFinite) {
     return title;
   }
@@ -3071,7 +3075,7 @@ String _episodeLabel(BuildContext context, MediaPlaybackItem item) {
       ? ep.toInt().toString()
       : ep.toString();
   final prefix = "${context.t('Episode')} $number";
-  if (title.isEmpty) return prefix;
+  if (title.isEmpty || title == prefix) return prefix;
   return '$prefix · $title';
 }
 
@@ -4898,13 +4902,13 @@ Future<void> _showEpisodes(
         initiallyExpanded:
             item!.seasons.length == 1 ||
             season.episodes.any((Episode e) => e.id == currentHref),
-        title: Text(season.title),
+        title: Text(context.t(context.l10n.numbered(season.title))),
         children: <Widget>[
           for (final Episode episode in season.episodes)
             ListTile(
               selected: episode.id == currentHref,
               leading: CircleAvatar(child: Text(episode.number.toString())),
-              title: Text(episode.title),
+              title: Text(context.l10n.numbered(episode.title)),
               subtitle: episode.progress > Duration.zero
                   ? Text(
                       context.tf('Progress {minutes} min', <String, Object?>{
@@ -5134,7 +5138,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
           title: Text(context.t('Player engine')),
           subtitle: Text(
             '${context.t(selectedBackend.title)} · '
-            'Reloads current stream.',
+            '${context.t('Reloads current stream.')}',
           ),
           onTap: () async {
             final PlayerBackend? picked = await showDialog<PlayerBackend>(
@@ -5417,7 +5421,11 @@ class _PlayerSettingsTiles extends ConsumerWidget {
         ListTile(
           leading: const Icon(Icons.keyboard_double_arrow_right_rounded),
           title: Text(context.t('Seek interval')),
-          subtitle: Text('${settings.seekInterval.inSeconds}s'),
+          subtitle: Text(
+            context.tf('{count}s', <String, Object?>{
+              'count': settings.seekInterval.inSeconds,
+            }),
+          ),
           onTap: () async {
             final int? seconds = await showDialog<int>(
               context: context,
@@ -5427,7 +5435,11 @@ class _PlayerSettingsTiles extends ConsumerWidget {
                   for (final int value in <int>[5, 10, 15, 30, 60])
                     SimpleDialogOption(
                       onPressed: () => Navigator.pop(context, value),
-                      child: Text('${value}s'),
+                      child: Text(
+                        context.tf('{count}s', <String, Object?>{
+                          'count': value,
+                        }),
+                      ),
                     ),
                 ],
               ),
@@ -5800,13 +5812,13 @@ class _NativePipOverlay extends StatelessWidget {
                   size: 48,
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Playing in Picture-in-Picture',
-                  style: TextStyle(color: Colors.white70, fontSize: 16),
+                Text(
+                  context.t('Playing in Picture-in-Picture'),
+                  style: const TextStyle(color: Colors.white70, fontSize: 16),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Close the PiP window to resume here',
+                  context.t('Close the PiP window to resume here'),
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: .4),
                     fontSize: 13,

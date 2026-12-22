@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/app_routes.dart';
+import '../../app/localization/app_localizations.dart';
 import '../../app/navigation/app_page_transition.dart';
 import '../../app/theme/app_animations.dart';
 import '../../app/theme/app_spacing.dart';
@@ -339,7 +340,9 @@ class _CatalogSwitchBannerState extends State<_CatalogSwitchBanner>
                       vertical: 12,
                     ),
                     child: Text(
-                      'Switched to ${widget.mode.label}',
+                      context.tf('Switched to {mode}', <String, Object?>{
+                        'mode': widget.mode.label,
+                      }),
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         color: scheme.onInverseSurface,
                         fontWeight: FontWeight.w700,

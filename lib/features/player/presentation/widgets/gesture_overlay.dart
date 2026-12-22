@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../app/localization/app_localizations.dart';
 import '../../application/playback_controller.dart';
 
 /// Lets non-pointer controls reuse the gesture overlay's accumulated seek
@@ -159,7 +161,7 @@ class _GestureOverlayState extends ConsumerState<GestureOverlay> {
     }
     setState(() {
       _chip = null;
-      _seekText = '$sign${seconds}s';
+      _seekText = '$sign${context.tf('{count}s', {'count': seconds})}';
       _seekAlignment = backward
           ? const Alignment(-0.88, 0)
           : const Alignment(0.88, 0);
@@ -413,7 +415,9 @@ class _GestureOverlayState extends ConsumerState<GestureOverlay> {
                 if (_suppressPointerGestures) return;
                 _hAccum += d.delta.dx;
                 final int secs = (_hAccum / 8).round() * 2;
-                _showChip(secs >= 0 ? '+${secs}s' : '${secs}s');
+                _showChip(
+                  '${secs >= 0 ? '+' : ''}${context.tf('{count}s', {'count': secs})}',
+                );
               }
             : null,
         onHorizontalDragEnd: widget.horizontalSwipeSeekEnabled

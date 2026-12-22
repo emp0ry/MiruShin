@@ -47,6 +47,52 @@ class AppLocalizations {
     return result;
   }
 
+  /// Localizes names the app itself gives to untitled items, such as
+  /// "Episode 4". Real titles are returned unchanged.
+  String numbered(String title) {
+    final Match? match = RegExp(
+      r'^(Episode|Season|Server) (\d+(?:\.\d+)?)$',
+    ).firstMatch(title);
+    return match == null
+        ? title
+        : tf('${match[1]} {number}', <String, Object?>{'number': match[2]});
+  }
+
+  /// Localizes a status or error text that may carry a variable part.
+  String message(String text) {
+    final Match? http = RegExp(
+      r'^(Request failed with|The addon server returned) HTTP (\d+)\.$',
+    ).firstMatch(text);
+    if (http != null) {
+      return tf('${http[1]} HTTP {status}.', <String, Object?>{
+        'status': http[2],
+      });
+    }
+    final Match? database = RegExp(
+      r'^Local library database error \((\d+)\)\. Please retry sync\.$',
+    ).firstMatch(text);
+    if (database != null) {
+      return tf(
+        'Local library database error ({code}). Please retry sync.',
+        <String, Object?>{'code': database[1]},
+      );
+    }
+    for (final String prefix in _detailedMessages) {
+      if (text.startsWith('$prefix: ')) {
+        return '${t(prefix)}: ${message(text.substring(prefix.length + 2))}';
+      }
+    }
+    return t(text);
+  }
+
+  static const List<String> _detailedMessages = <String>[
+    'Next episode failed',
+    'Episode selection failed',
+    'Player route failed',
+    'Could not create room',
+    'Could not join room',
+  ];
+
   static String _supportedCode(Locale locale) {
     return supportedLocales.any(
           (Locale supportedLocale) =>

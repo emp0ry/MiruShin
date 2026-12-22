@@ -1230,9 +1230,9 @@ Future<AniListEntrySaveResult> saveAniListEntryEdit({
     );
   } catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(aniListEditFailureMessage(error))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_editFailure(context.l10n, error))),
+      );
     }
     return AniListEntrySaveResult.failed;
   }
@@ -1302,9 +1302,9 @@ Future<void> deleteAniListEntry({
     );
   } catch (error) {
     if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(aniListEditFailureMessage(error))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_editFailure(context.l10n, error))),
+      );
     }
     return;
   }
@@ -1338,16 +1338,20 @@ bool _isRetryableAniListStatus(int? statusCode) {
   return statusCode == 408 || statusCode == 429 || statusCode >= 500;
 }
 
-String aniListEditFailureMessage(Object error) {
+String _editFailure(AppLocalizations l10n, Object error) {
   if (error is DioException) {
     final int? statusCode = error.response?.statusCode;
     if (statusCode == 401 || statusCode == 403) {
-      return 'AniList rejected the saved login. Reconnect AniList in Settings.';
+      return l10n.t(
+        'AniList rejected the saved login. Reconnect AniList in Settings.',
+      );
     }
     if (statusCode != null) {
-      return 'AniList save failed (HTTP $statusCode).';
+      return l10n.tf('AniList save failed (HTTP {status}).', {
+        'status': statusCode,
+      });
     }
-    return 'AniList save failed. Check your connection.';
+    return l10n.t('AniList save failed. Check your connection.');
   }
 
   String message = error.toString();
@@ -1362,8 +1366,8 @@ String aniListEditFailureMessage(Object error) {
     message = graphQlMessage.group(1)!.trim();
   }
   return message.isEmpty
-      ? 'AniList save failed.'
-      : 'AniList save failed: $message';
+      ? l10n.t('AniList save failed.')
+      : l10n.tf('AniList save failed: {message}', {'message': message});
 }
 
 // Score helpers

@@ -268,10 +268,10 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
                       inputFormatters: <TextInputFormatter>[
                         _RoomOrInviteFormatter(),
                       ],
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         counterText: '',
-                        hintText: 'ABC123 or a MiruShin invite link',
-                        border: OutlineInputBorder(),
+                        hintText: context.t('ABC123 or a MiruShin invite link'),
+                        border: const OutlineInputBorder(),
                       ),
                       onSubmitted: _join,
                     ),

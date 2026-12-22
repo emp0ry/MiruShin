@@ -1678,7 +1678,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                 id: episode.href,
                 number: episode.number.round(),
                 title: episode.title.trim().isNotEmpty
-                    ? episode.title
+                    ? context.l10n.numbered(episode.title)
                     : context.tf('Episode {number}', <String, Object?>{
                         'number': episode.displayNumber,
                       }),
@@ -3099,7 +3099,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               }
               if (snapshot.hasError) {
                 return Text(
-                  snapshot.error.toString(),
+                  soraMessage(context, snapshot.error.toString()),
                   style: Theme.of(
                     context,
                   ).textTheme.bodyMedium?.copyWith(color: AppColors.danger),

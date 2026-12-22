@@ -450,7 +450,8 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
               ),
             ),
             if (_busy) const LinearProgressIndicator(),
-            if (_error case final String error) Text(context.t(error)),
+            if (_error case final String error)
+              Text(context.l10n.message(error)),
             if (_hasSearched && _results.isEmpty)
               Text(context.t('No results.')),
             for (final AddonMedia item in _results.where(
@@ -993,7 +994,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
 
   void _showError(BuildContext context, String error) => ScaffoldMessenger.of(
     context,
-  ).showSnackBar(SnackBar(content: Text(context.t(error))));
+  ).showSnackBar(SnackBar(content: Text(context.l10n.message(error))));
 
   @override
   Widget build(BuildContext context) {
@@ -1258,7 +1259,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               for (final episode in AddonEpisode.fromMedia(media))
                 if (widget.embedded)
                   SourceResultTile(
-                    title: episode.title,
+                    title: context.l10n.numbered(episode.title),
                     selected: false,
                     subtitle:
                         episode.data['season'] is int &&
@@ -1269,7 +1270,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                   )
                 else
                   ListTile(
-                    title: Text(episode.title),
+                    title: Text(context.l10n.numbered(episode.title)),
                     subtitle: const {'series', 'anime'}.contains(media.type)
                         ? Text('S${episode.season} · E${episode.number}')
                         : null,

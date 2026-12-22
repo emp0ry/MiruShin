@@ -1,4 +1,5 @@
 import 'dart:io' show Directory, File, Platform;
+import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'package:timezone/data/latest.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../app/app_routes.dart';
+import '../../app/localization/app_localizations.dart';
 import '../../core/utils/serial_async_executor.dart';
 import '../../shared/models/anilist_models.dart';
 import 'airing_notification_scope.dart';
@@ -65,7 +67,7 @@ class AiringNotificationScheduler {
     List<AniListAnimeListFolder> folders, {
     required bool enabled,
     AiringNotificationScope scope = AiringNotificationScope.all,
-    String titleLanguage = 'ENGLISH',
+    Locale? locale,
   }) => _updates
       .run(() async {
         if (!isSupported) return;
@@ -73,7 +75,10 @@ class AiringNotificationScheduler {
           await _cancelAll();
           return;
         }
-        if (!await _ensureReady()) return;
+        final l10n = await AppLocalizations.load(
+          locale ?? PlatformDispatcher.instance.locale,
+        );
+        if (!await _ensureReady(l10n)) return;
 
         final now = DateTime.now();
         final pending = {
@@ -93,10 +98,14 @@ class AiringNotificationScheduler {
           if (!entry.airingAt!.isAfter(now.add(const Duration(minutes: 1)))) {
             continue;
           }
-          final signature = (entry.airingAt!, media.title, titleLanguage);
+          final signature = (
+            entry.airingAt!,
+            media.title,
+            l10n.locale.languageCode,
+          );
           if (_scheduled[id] == signature && pending.containsKey(id)) continue;
           try {
-            await _scheduleEntry(entry, titleLanguage: titleLanguage);
+            await _scheduleEntry(entry, l10n);
             _scheduled[id] = signature;
           } on Object catch (error) {
             failed = true;
@@ -136,9 +145,9 @@ class AiringNotificationScheduler {
   }
 
   static Future<void> _scheduleEntry(
-    AniListAnimeListEntry entry, {
-    String titleLanguage = 'ENGLISH',
-  }) async {
+    AniListAnimeListEntry entry,
+    AppLocalizations l10n,
+  ) async {
     final DateTime airingAt = entry.airingAt!;
     final int episode = entry.nextEpisode!;
     final MediaItemSnapshot media = MediaItemSnapshot.fromEntry(entry);
@@ -146,15 +155,15 @@ class AiringNotificationScheduler {
       media,
     ).timeout(const Duration(milliseconds: 500), onTimeout: () => null);
     final tz.TZDateTime scheduledDate = tz.TZDateTime.from(airingAt, tz.local);
-    final String body = titleLanguage == 'RUSSIAN'
-        ? 'Эпизод $episode уже доступен'
-        : 'Episode $episode is now available';
+    final String body = l10n.tf('Episode {number} is now available', {
+      'number': episode,
+    });
 
     final NotificationDetails details = NotificationDetails(
       android: AndroidNotificationDetails(
         'airing_episode_channel',
-        'Episode releases',
-        channelDescription: 'Notifications when new anime episodes air',
+        l10n.t('Episode releases'),
+        channelDescription: l10n.t('Notifications when new anime episodes air'),
         importance: Importance.high,
         priority: Priority.high,
         styleInformation: imagePath == null
@@ -206,11 +215,11 @@ class AiringNotificationScheduler {
     }
   }
 
-  static Future<bool> _ensureReady() async {
+  static Future<bool> _ensureReady(AppLocalizations l10n) async {
     if (!await _ensureInitialized()) return false;
     _ensureTimeZones();
     await _ensurePermissions();
-    await _ensureAndroidChannel();
+    await _ensureAndroidChannel(l10n);
     return true;
   }
 
@@ -283,17 +292,17 @@ class AiringNotificationScheduler {
     return _permissionGranted = allowed == true;
   }
 
-  static Future<void> _ensureAndroidChannel() async {
+  static Future<void> _ensureAndroidChannel(AppLocalizations l10n) async {
     if (_channelsCreated || !Platform.isAndroid) return;
     final AndroidFlutterLocalNotificationsPlugin? android = _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
     await android?.createNotificationChannel(
-      const AndroidNotificationChannel(
+      AndroidNotificationChannel(
         'airing_episode_channel',
-        'Episode releases',
-        description: 'Notifications when new anime episodes air',
+        l10n.t('Episode releases'),
+        description: l10n.t('Notifications when new anime episodes air'),
         importance: Importance.high,
       ),
     );

@@ -1,4 +1,24 @@
 (() => {
+  const copy = {
+    en: ['Return to MiruShin', 'Open the original tab to continue signing in.',
+      'Access approved', 'You can close this tab and return to MiruShin.',
+      'Sign-in could not finish', 'Return to MiruShin and connect again.'],
+    ru: ['Вернитесь в MiruShin', 'Откройте исходную вкладку, чтобы продолжить вход.',
+      'Доступ разрешён', 'Закройте эту вкладку и вернитесь в MiruShin.',
+      'Не удалось завершить вход', 'Вернитесь в MiruShin и подключитесь снова.'],
+    ja: ['MiruShinに戻ってください', '元のタブを開いてログインを続けてください。',
+      'アクセスが許可されました', 'このタブを閉じてMiruShinに戻ってください。',
+      'ログインを完了できませんでした', 'MiruShinに戻って、もう一度接続してください。'],
+  };
+  const tag = window.navigator?.language?.split('-')[0];
+  const language = Object.hasOwn(copy, tag) ? tag : 'en';
+  function show(index) {
+    if (!window.document) return;
+    window.document.documentElement?.setAttribute('lang', language);
+    window.document.getElementById('status').textContent = copy[language][index];
+    window.document.getElementById('message').textContent = copy[language][index + 1];
+  }
+  show(0);
   const origin = location.origin;
   const fields = new URLSearchParams(location.search);
   const code = fields.get('code');
@@ -11,11 +31,7 @@
       fields.getAll('attempt').length !== 1 ||
       !uuid.test(attempt)) return;
   function showResult() {
-    if (!window.document) return;
-    window.document.getElementById('status').textContent = valid ? 'Access approved' : 'Sign-in could not finish';
-    window.document.getElementById('message').textContent = valid
-      ? 'You can close this tab and return to MiruShin.'
-      : 'Return to MiruShin and connect again.';
+    show(valid ? 2 : 4);
   }
   const key = 'mirushin-id-google:' + attempt;
   const message = key + ':' + (valid ? code : 'cancel');

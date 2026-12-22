@@ -420,8 +420,10 @@ extension _ReaderControls on _ReaderState {
           _icon('Slower', Icons.remove, () => _speed(-1)),
           Text(
             isTimer
-                ? '${opt(ReaderOption.seconds)} s'
-                : '${opt(ReaderOption.speed)} px/s',
+                ? context.tf('{count}s', {'count': opt(ReaderOption.seconds)})
+                : context.tf('{count} px/s', {
+                    'count': opt(ReaderOption.speed),
+                  }),
             style: const TextStyle(color: Colors.white, fontSize: 12),
           ),
           _icon('Faster', Icons.add, () => _speed(1)),

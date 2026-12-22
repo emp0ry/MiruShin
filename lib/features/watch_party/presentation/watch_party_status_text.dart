@@ -39,7 +39,7 @@ class WatchPartyStatusText extends StatelessWidget {
         colors.error,
       ),
       WatchPartyConnectionStatus.error => (
-        context.t(party.lastError ?? 'Something went wrong'),
+        context.l10n.message(party.lastError ?? 'Something went wrong'),
         colors.error,
       ),
     };

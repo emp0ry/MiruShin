@@ -389,7 +389,7 @@ String _settingsUpdateSubtitle(
     DesktopUpdatePhase.preparing => context.t('Preparing update'),
     DesktopUpdatePhase.restarting => context.t('Restarting to finish update'),
     DesktopUpdatePhase.failed =>
-      '${context.t('Automatic update failed')}: ${state.error ?? context.t('Unknown error')}',
+      '${context.t('Automatic update failed')}: ${context.t(state.error ?? 'Unknown error')}',
   };
   return status == null ? info.tagName : '${info.tagName} · $status';
 }
@@ -1647,7 +1647,7 @@ class _AccountCard extends StatelessWidget {
               IconButton(
                 onPressed: onSync,
                 icon: const Icon(Icons.sync_rounded),
-                tooltip: 'Sync',
+                tooltip: context.t('Sync'),
               ),
             if (onSwitch != null)
               OutlinedButton(
@@ -3047,7 +3047,7 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
       if (mounted) {
         _showBackupMessage(
           context.tf('Backup export failed: {error}', <String, Object?>{
-            'error': error,
+            'error': context.t('$error'),
           }),
         );
       }
@@ -3089,7 +3089,7 @@ class _BackupSectionState extends ConsumerState<_BackupSection> {
       if (mounted) {
         _showBackupMessage(
           context.tf('Backup import failed: {error}', <String, Object?>{
-            'error': error,
+            'error': context.t('$error'),
           }),
         );
       }

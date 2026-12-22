@@ -30,6 +30,7 @@ import '../../../core/widgets/skeleton_box.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
+import '../../../shared/utils/media_duration_label.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_reader_resume.dart';
@@ -1487,7 +1488,10 @@ class _HeroCopy extends ConsumerWidget {
                   onImage: true,
                 ),
               if (mode != CatalogMode.anilist)
-                MetadataChip(label: item.durationLabel, onImage: true),
+                MetadataChip(
+                  label: mediaDurationLabel(context, item),
+                  onImage: true,
+                ),
               if (mode != CatalogMode.anilist)
                 MetadataChip(label: item.sourceProvider, onImage: true),
             ],
@@ -2143,7 +2147,7 @@ class _AnimeThemeDetailTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    _animeThemeSubtitle(theme),
+                    _animeThemeSubtitle(context, theme),
                     style: tt.labelSmall?.copyWith(color: AppColors.textMuted),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -2270,11 +2274,15 @@ class _AnimeThemePoster extends StatelessWidget {
   }
 }
 
-String _animeThemeSubtitle(AnimeThemeInfo theme) {
+String _animeThemeSubtitle(BuildContext context, AnimeThemeInfo theme) {
   final List<String> parts = <String>[theme.label];
-  if (theme.episodes.isNotEmpty) parts.add('Episodes ${theme.episodes}');
-  if (theme.versionCount > 1) parts.add('${theme.versionCount} versions');
-  if (theme.spoiler) parts.add('Spoiler');
+  if (theme.episodes.isNotEmpty) {
+    parts.add(context.tf('Episodes {range}', {'range': theme.episodes}));
+  }
+  if (theme.versionCount > 1) {
+    parts.add(context.tf('{count} versions', {'count': theme.versionCount}));
+  }
+  if (theme.spoiler) parts.add(context.t('Spoiler'));
   if (theme.nsfw) parts.add('NSFW');
   return parts.join(' · ');
 }

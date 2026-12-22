@@ -99,7 +99,7 @@ class StreamReadySheetState extends State<StreamReadySheet> {
     final labels = [
       for (final server
           in widget.bundle?.availableServers ?? const <NormalizedServer>[])
-        server.title,
+        context.l10n.numbered(server.title),
     ];
     final voiceovers =
         widget.bundle?.availableVoiceOvers ?? const <NormalizedVoiceOver>[];

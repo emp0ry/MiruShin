@@ -997,7 +997,7 @@ Future<List<AniListAnimeListFolder>> _maybeEnrichAnimeFoldersWithRussian(
           scope:
               userSettings?.airingNotificationScope ??
               AiringNotificationScope.all,
-          titleLanguage: 'RUSSIAN',
+          locale: ref.read(settingsProvider).appLocale,
         ),
       );
     }
@@ -1193,7 +1193,7 @@ Future<List<AniListAnimeListFolder>> _fetchCollection(
         fetchedFolders,
         enabled: airingNotificationsEnabled,
         scope: airingNotificationScope,
-        titleLanguage: requestedTitleLanguage,
+        locale: ref.read(settingsProvider).appLocale,
       ),
     );
   }

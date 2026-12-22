@@ -36,6 +36,7 @@ class PlayerShortcutsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final int step = seekSeconds <= 0 ? 10 : seekSeconds;
+    final String seek = context.tf('{count}s', {'count': step});
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -64,13 +65,13 @@ class PlayerShortcutsView extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _LabeledKey(glyph: '←', label: '−${step}s'),
+              _LabeledKey(glyph: '←', label: '−$seek'),
               const SizedBox(width: 10),
               if (volumeControlsEnabled) ...<Widget>[
                 _LabeledKey(glyph: '↓', label: context.t('Volume down')),
                 const SizedBox(width: 10),
               ],
-              _LabeledKey(glyph: '→', label: '+${step}s'),
+              _LabeledKey(glyph: '→', label: '+$seek'),
             ],
           ),
         ),
@@ -107,7 +108,7 @@ class PlayerShortcutsView extends StatelessWidget {
         _GestureRow(
           icon: Icons.keyboard_double_arrow_right_rounded,
           gesture: context.t('Double-tap edges'),
-          action: '${context.t('Seek')} ±${step}s',
+          action: '${context.t('Seek')} ±$seek',
         ),
         _GestureRow(
           icon: Icons.fast_forward_rounded,

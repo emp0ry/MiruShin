@@ -1003,15 +1003,16 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
     _AniListStatusBannerState? banner;
     if (waitingForFirstFullResult) {
       banner = _AniListStatusBannerState(
-        message: _fullListBannerMessage,
+        message: context.t(_fullListBannerMessage),
         isLoading: true,
       );
     } else if (fullUnavailable) {
       final String? errorDetail = anilistOfflineNotice?.detail;
       banner = _AniListStatusBannerState(
         message: errorDetail != null
-            ? '$_fullListUnavailableMessage\nError: $errorDetail'
-            : _fullListUnavailableMessage,
+            ? '${context.t(_fullListUnavailableMessage)}\n'
+                  '${context.tf('Error: {error}', {'error': context.l10n.message(errorDetail)})}'
+            : context.t(_fullListUnavailableMessage),
         actionLabel: 'Retry',
         onAction: () => retryAniListFullListForMediaType(
           ProviderScope.containerOf(context, listen: false),
@@ -1020,8 +1021,8 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
       );
     } else if ((hasFullContent && fullRussianPending) ||
         (!hasFullContent && hasPreviewContent && previewRussianPending)) {
-      banner = const _AniListStatusBannerState(
-        message: 'Updating Russian titles in the background.',
+      banner = _AniListStatusBannerState(
+        message: context.t('Updating Russian titles in the background.'),
         isLoading: true,
       );
     }
@@ -1058,11 +1059,17 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
     } else if (showOfflinePlaceholder) {
       state = _AniListTabViewState(
         phase: _AniListTabPhase.offline,
-        offlineTitle:
-            anilistOfflineNotice?.title ?? 'AniList is temporarily unavailable',
-        offlineMessage:
-            anilistOfflineNotice?.message ??
-            'MiruShin cannot load this page yet because the AniList full list request failed. Please try again later.',
+        offlineTitle: anilistOfflineNotice == null
+            ? 'AniList is temporarily unavailable'
+            : context.tf(anilistOfflineNotice.titleKey, {
+                'source': anilistOfflineNotice.sourceName,
+              }),
+        offlineMessage: anilistOfflineNotice == null
+            ? 'MiruShin cannot load this page yet because the AniList full list request failed. Please try again later.'
+            : context.tf(anilistOfflineNotice.messageKey, {
+                'source': anilistOfflineNotice.sourceName,
+                'fallback': anilistOfflineNotice.fallbackSourceName,
+              }),
         onRetry: () => refreshAniListLibraryForMediaType(
           ProviderScope.containerOf(context, listen: false),
           mediaType: widget.mediaType,
@@ -1397,14 +1404,14 @@ class _AniListLoadingState extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           AppText(
-            title,
+            context.t(title),
             style: Theme.of(context).textTheme.titleMedium,
             textAlign: TextAlign.center,
           ),
           if (message != null) ...<Widget>[
             const SizedBox(height: AppSpacing.xs),
             Text(
-              message!,
+              context.t(message!),
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: AppThemeExtension.of(context).textMutedColor,
               ),
@@ -2325,7 +2332,7 @@ class _SummaryPill extends StatelessWidget {
           Icon(icon, size: 14, color: cs.primary),
           const SizedBox(width: 5),
           Text(
-            '$label $value',
+            '${context.t(label)} $value',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: palette.textSecondaryColor,
               fontWeight: FontWeight.w700,

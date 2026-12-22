@@ -888,7 +888,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
                             ),
                             title: AppText(entry.title),
                             subtitle: Text(
-                              '${entry.mediaKind.toUpperCase()} · '
+                              '${_mediaKindLabel(context, entry.mediaKind)} · '
                               '${context.t('Local')}: $local\n'
                               '${preview.provider.toUpperCase()}: $remote',
                             ),
@@ -1260,6 +1260,10 @@ Object? _operationValue(Map<String, dynamic> snapshot, String field) {
   }
   return null;
 }
+
+String _mediaKindLabel(BuildContext context, String kind) => kind.isEmpty
+    ? kind
+    : context.t('${kind[0].toUpperCase()}${kind.substring(1).toLowerCase()}');
 
 String _fieldLabel(String field) => switch (field) {
   'membership' => 'Library membership',

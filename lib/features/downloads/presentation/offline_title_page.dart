@@ -874,7 +874,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       case DownloadStatus.paused:
         return context.t('Paused');
       case DownloadStatus.failed:
-        return ep.error ?? context.t('Failed');
+        return context.l10n.message(ep.error ?? 'Failed');
     }
   }
 
