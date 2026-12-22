@@ -41,7 +41,7 @@ jobs:
           node --test sora-web-worker/test/*.test.mjs
 
       - name: Test the personal Web Push Worker and browser client
-        run: node --test airing-push/test/*.test.mjs tool/tests/airing_push.test.mjs
+        run: node --test airing-push/test/*.test.mjs tool/tests/airing_push.test.mjs tool/tests/web_database.test.mjs
 
       - uses: ./.github/actions/setup-flutter
         with:

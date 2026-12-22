@@ -6,6 +6,8 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../library/data/canonical_library_database_open.dart';
+import '../../library/data/library_storage_issue.dart';
 import '../application/catalog_mode.dart';
 import '../application/catalog_status.dart';
 
@@ -27,8 +29,21 @@ class CatalogOfflineBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = noticeProvider ?? catalogOfflineNoticeProvider;
-    final CatalogOfflineNotice? notice = ref.watch(provider);
     final CatalogMode mode = ref.watch(catalogModeProvider);
+    final issue = ref.watch(libraryStorageIssueProvider);
+    final CatalogOfflineNotice? catalogNotice = ref.watch(provider);
+    // Lost changes matter more than an unavailable source.
+    final notice = issue == null
+        ? catalogNotice
+        : CatalogOfflineNotice(
+            mode: mode,
+            sourceName: '',
+            operation: 'storage',
+            usingCache: issue == LibraryStorageIssue.partlyRepaired,
+            occurredAt: DateTime.now(),
+            isLocalFailure: true,
+            storageIssue: issue,
+          );
     if (notice == null || notice.mode != mode) {
       return const SizedBox.shrink();
     }
@@ -78,6 +93,11 @@ class CatalogOfflineBanner extends ConsumerWidget {
                 ),
                 icon: const Icon(Icons.open_in_new_rounded, size: 16),
                 label: const Text('AniList Discord'),
+              ),
+            if (issue != null && issue != LibraryStorageIssue.partlyRepaired)
+              FilledButton(
+                onPressed: reloadLibraryStorage,
+                child: Text(strings?.t('Reload MiruShin') ?? 'Reload MiruShin'),
               ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
@@ -160,7 +180,9 @@ class CatalogOfflineBanner extends ConsumerWidget {
             ),
             IconButton(
               key: const ValueKey<String>('catalog-offline-banner-dismiss'),
-              onPressed: () => ref.read(provider.notifier).dismiss(notice),
+              onPressed: () => issue == null
+                  ? ref.read(provider.notifier).dismiss(notice)
+                  : libraryStorageIssue.value = null,
               tooltip: strings?.t('Dismiss') ?? 'Dismiss',
               icon: const Icon(Icons.close_rounded, size: 17),
               color: palette.textSecondaryColor,

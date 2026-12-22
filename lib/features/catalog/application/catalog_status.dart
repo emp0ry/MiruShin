@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqlite3/common.dart' show SqliteException;
 
+import '../../library/data/library_storage_issue.dart';
 import 'catalog_mode.dart';
 
 class CatalogOfflineNotice {
@@ -13,6 +14,7 @@ class CatalogOfflineNotice {
     this.detail,
     this.fallbackSourceName,
     this.isLocalFailure = false,
+    this.storageIssue,
   });
 
   final CatalogMode mode;
@@ -23,14 +25,29 @@ class CatalogOfflineNotice {
   final String? detail;
   final String? fallbackSourceName;
   final bool isLocalFailure;
+  final LibraryStorageIssue? storageIssue;
 
   bool get isAniList => sourceName == 'AniList';
 
-  String get titleKey => isLocalFailure
-      ? 'Library sync needs attention'
-      : '{source} is temporarily unavailable';
+  String get titleKey => switch (storageIssue) {
+    LibraryStorageIssue.unsaved => 'Changes are not being saved',
+    LibraryStorageIssue.damaged => 'Library storage is damaged',
+    LibraryStorageIssue.partlyRepaired => 'Library repaired',
+    null when isLocalFailure => 'Library sync needs attention',
+    null => '{source} is temporarily unavailable',
+  };
 
   String get messageKey {
+    switch (storageIssue) {
+      case LibraryStorageIssue.unsaved:
+        return 'The browser interrupted saving. Reload MiruShin to continue from the last saved state.';
+      case LibraryStorageIssue.damaged:
+        return 'Reload MiruShin to repair it. Everything that can still be read will be kept.';
+      case LibraryStorageIssue.partlyRepaired:
+        return 'Some saved data could not be read. Your lists will return from connected services after syncing.';
+      case null:
+        break;
+    }
     if (isLocalFailure) {
       return 'Your saved library is available. The latest changes could not sync.';
     }
@@ -47,6 +64,12 @@ class CatalogOfflineNotice {
       .replaceAll('{fallback}', fallbackSourceName ?? '')
       .replaceAll('{source}', sourceName);
 }
+
+final libraryStorageIssueProvider = Provider<LibraryStorageIssue?>((ref) {
+  libraryStorageIssue.addListener(ref.invalidateSelf);
+  ref.onDispose(() => libraryStorageIssue.removeListener(ref.invalidateSelf));
+  return libraryStorageIssue.value;
+});
 
 final catalogOfflineNoticeProvider =
     NotifierProvider<CatalogOfflineNoticeController, CatalogOfflineNotice?>(
@@ -121,6 +144,11 @@ String? _friendlyError(Object? error) {
     return 'Local library database error (${error.extendedResultCode}). Please retry sync.';
   }
   final String raw = error.toString();
+  // A database worker sends its errors as text, including the SQL statement.
+  final sqlite = RegExp(r'SqliteException\((\d+)\)').firstMatch(raw);
+  if (sqlite != null) {
+    return 'Local library database error (${sqlite[1]}). Please retry sync.';
+  }
   if (raw.trim().isEmpty) return null;
   if (raw.contains('SocketException') || raw.contains('Connection')) {
     return 'Network connection failed.';

@@ -174,7 +174,7 @@ class _PickerState extends State<_Picker> {
           Text(
             context.t(
               widget.web
-                  ? 'Could not update alerts. Check your Worker version, secret and AniList account.'
+                  ? 'Could not update alerts. AniList may be blocking your Worker. If not, check its version, secret and AniList account.'
                   : 'Could not save alerts. Check notification permissions.',
             ),
             style: TextStyle(color: theme.colorScheme.error),

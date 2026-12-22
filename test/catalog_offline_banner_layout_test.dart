@@ -5,6 +5,7 @@ import 'package:mirushin/app/theme/app_spacing.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 import 'package:mirushin/features/catalog/application/catalog_status.dart';
 import 'package:mirushin/features/catalog/presentation/catalog_offline_banner.dart';
+import 'package:mirushin/features/library/data/library_storage_issue.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
@@ -45,6 +46,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('database error (2067)'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a storage problem offers a reload and hides SQL text', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'catalog.mode': 'anilist'});
+    addTearDown(() => libraryStorageIssue.value = null);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    // The browser database worker sends errors as plain text.
+    markCatalogOffline(
+      container.read(Provider((ref) => ref)),
+      mode: CatalogMode.anilist,
+      sourceName: 'AniList',
+      operation: 'library',
+      usingCache: true,
+      error: 'SqliteException(11): database disk image is malformed, SELECT *',
+    );
+    final detail = container.read(catalogOfflineNoticeProvider)!.detail!;
+    expect(detail, contains('database error (11)'));
+    expect(detail, isNot(contains('SELECT')));
+
+    libraryStorageIssue.value = LibraryStorageIssue.damaged;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: CatalogOfflineBanner())),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Library storage is damaged'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reload MiruShin'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    libraryStorageIssue.value = LibraryStorageIssue.partlyRepaired;
+    await tester.pumpAndSettle();
+    expect(find.text('Library repaired'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('catalog-offline-banner-dismiss')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Library repaired'), findsNothing);
   });
 
   testWidgets('standalone catalog banner applies the Library side inset', (

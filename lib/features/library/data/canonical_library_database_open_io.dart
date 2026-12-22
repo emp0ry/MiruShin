@@ -8,6 +8,9 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'canonical_library_database_path_io.dart';
 
+/// Only the browser version can lose a write and needs a reload.
+void reloadLibraryStorage() {}
+
 QueryExecutor openCanonicalLibraryDatabase({
   required String databaseName,
   String? legacyDatabaseName,
