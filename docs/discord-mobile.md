@@ -7,7 +7,9 @@ Rich Presence on phones uses the official [Discord Social SDK](https://docs.disc
 | Without a sign-in | Works when the Discord app is installed and signed in | Not supported by Discord |
 | With a Discord account | Works | Works |
 
-Sharing is off by default on phones. Connecting an account turns it on. Settings → Connections → Discord controls both.
+Sharing is off by default on computers and phones. MiruShin keeps your saved choice. Connecting a Discord account on a phone turns sharing on. You can change it in Settings → Connections → Discord.
+
+When a catalog or addon marks a title as 18+, MiruShin clears your previous Discord status and skips sharing that title, even if you allow it in your library.
 
 The web app cannot set Rich Presence. Discord offers no official way for a browser page to do it.
 

@@ -19,9 +19,8 @@ class DiscordRpcService {
 
   static final SerialAsyncExecutor _operations = SerialAsyncExecutor();
   static _DiscordIpcClient? _client;
-  static DiscordRpcPresence? _lastPresence;
   static DateTime? _lastConnectFailureAt;
-  static bool _appEnabled = true;
+  static bool _appEnabled = false;
   static bool _playerEnabled = true;
 
   static bool get isSupported =>
@@ -45,12 +44,6 @@ class DiscordRpcService {
 
       if (!_effectiveEnabled) {
         await _clearActivity();
-        return;
-      }
-
-      final DiscordRpcPresence? lastPresence = _lastPresence;
-      if (lastPresence != null) {
-        await _updatePresence(lastPresence);
       }
     });
   }
@@ -59,10 +52,7 @@ class DiscordRpcService {
     if (DiscordMobilePresence.isSupported) {
       return DiscordMobilePresence.update(presence);
     }
-    return _operations.run(() async {
-      _lastPresence = presence;
-      await _updatePresence(presence);
-    });
+    return _operations.run(() => _updatePresence(presence));
   }
 
   static Future<void> _updatePresence(DiscordRpcPresence presence) async {
@@ -89,7 +79,6 @@ class DiscordRpcService {
   }
 
   static Future<void> _clearActivity() async {
-    _lastPresence = null;
     final _DiscordIpcClient? client = _client;
     if (client != null) {
       try {
@@ -104,8 +93,7 @@ class DiscordRpcService {
   static Future<void> dispose() {
     if (DiscordMobilePresence.isSupported) return DiscordMobilePresence.clear();
     return _operations.run(() async {
-      _lastPresence = null;
-      _appEnabled = true;
+      _appEnabled = false;
       _playerEnabled = true;
       await _closeClient();
     });

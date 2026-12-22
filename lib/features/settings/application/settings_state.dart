@@ -130,7 +130,7 @@ class SettingsState {
     this.accentColor = AppColors.accentPurple,
     this.compactMode = false,
     this.compactCards = true,
-    this.discordRpcEnabled = true,
+    this.discordRpcEnabled = SettingsPreferences.discordRpcDefault,
     this.tmdbUseCustomKey = false,
     this.tmdbReadAccessToken = '',
     this.fanartTvApiKey = '',

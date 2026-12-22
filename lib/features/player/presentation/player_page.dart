@@ -21,6 +21,7 @@ import '../../../shared/models/media_item.dart' show MediaType;
 import '../../addons/presentation/stream_ready_sheet.dart';
 import '../../downloads/application/downloads_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
+import '../../settings/application/settings_state.dart';
 import '../../watch/domain/stream_identity.dart';
 import '../../watch_party/application/watch_party_controller.dart';
 import '../../watch_party/domain/watch_party_models.dart';
@@ -5092,6 +5093,9 @@ class _PlayerSettingsTiles extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final PlayerSettings settings =
         ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
+    final bool discordEnabled = ref.watch(
+      settingsProvider.select((s) => s.discordRpcEnabled),
+    );
     final List<PlayerBackend> backends = availablePlayerBackends();
     final PlayerBackend selectedBackend = visiblePlayerBackend(
       settings.playerBackend,
@@ -5346,7 +5350,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
           ),
         if (DiscordRpcService.isSupported)
           CompactSwitchTile(
-            value: settings.discordRpcEnabled,
+            value: discordEnabled && settings.discordRpcEnabled,
             secondary: const Icon(Icons.hub_rounded),
             title: Text(context.t('Discord RPC')),
             subtitle: Text(
@@ -5354,9 +5358,9 @@ class _PlayerSettingsTiles extends ConsumerWidget {
                 'Share this playback to Discord while the app setting is enabled',
               ),
             ),
-            onChanged: (bool value) => ref
-                .read(playerSettingsProvider.notifier)
-                .setDiscordRpcEnabled(value),
+            onChanged: discordEnabled
+                ? ref.read(playerSettingsProvider.notifier).setDiscordRpcEnabled
+                : null,
           ),
         CompactSwitchTile(
           value: settings.autoAnilistSync,

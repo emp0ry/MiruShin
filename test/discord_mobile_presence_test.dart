@@ -137,24 +137,40 @@ void main() {
     );
   });
 
-  test('a phone shares only after the user turns it on', () async {
-    final preferences = await SharedPreferences.getInstance();
-    for (final (platform, enabled) in [
-      (TargetPlatform.android, false),
-      (TargetPlatform.iOS, false),
-      (TargetPlatform.macOS, true),
-      (TargetPlatform.windows, true),
-      (TargetPlatform.linux, true),
-    ]) {
-      debugDefaultTargetPlatformOverride = platform;
-      expect(
-        SettingsPreferences(preferences).readDiscordRpcEnabled(),
-        enabled,
-        reason: '$platform',
-      );
-    }
-    debugDefaultTargetPlatformOverride = null;
-  });
+  test(
+    'sharing is opt-in across desktop and mobile, including startup',
+    () async {
+      expect(const SettingsState().discordRpcEnabled, isFalse);
+      final preferences = await SharedPreferences.getInstance();
+      for (final platform in [
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        debugDefaultTargetPlatformOverride = platform;
+        expect(
+          SettingsPreferences(preferences).readDiscordRpcEnabled(),
+          isFalse,
+          reason: '$platform',
+        );
+      }
+    },
+  );
+
+  test(
+    'a saved desktop choice survives startup and stays separate from mobile',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final prefs = SettingsPreferences(await SharedPreferences.getInstance());
+      await prefs.saveDiscordRpcEnabled(true);
+      final c = await container();
+      expect(c.read(settingsProvider).discordRpcEnabled, isTrue);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(prefs.readDiscordRpcEnabled(), isFalse);
+    },
+  );
 
   test('Android uses the local Discord app, iOS waits for a sign-in', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;

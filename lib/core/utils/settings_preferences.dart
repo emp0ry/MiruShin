@@ -17,15 +17,14 @@ class SettingsPreferences {
   static const String accentColorKey = 'settings.accentColor';
   static const String compactModeKey = 'settings.compactMode';
   static const String compactCardsKey = 'settings.compactCards';
-  // Sharing is on by default only on computers, where it always was. A phone
-  // starts to share after the user turns it on, so its choice has its own key.
+  // Keep desktop and phone consent separate when restoring preferences.
   static bool get _phone =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
   static String get discordRpcEnabledKey =>
       _phone ? 'settings.discordMobileEnabled' : 'settings.discordRpcEnabled';
-  static bool get discordRpcDefault => !_phone;
+  static const bool discordRpcDefault = false;
   static const String tmdbUseCustomKeyKey = 'settings.tmdbUseCustomKey';
   static const String tvdbEnabledKey = 'settings.tvdbEnabled';
   static const String tmdbLanguageKey = 'settings.tmdbLanguage';

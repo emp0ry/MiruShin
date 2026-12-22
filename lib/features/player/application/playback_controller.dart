@@ -331,6 +331,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   Timer? _seekSettleTimer;
   Timer? _manualSeekEofQuarantineTimer;
   int _playbackGeneration = 0;
+  int _discordRevision = 0;
   int _playbackActivityEpoch = 0;
   PlaybackRouteHint? _provenPlaybackRoute;
   int _seekPreviewGeneration = 0;
@@ -845,15 +846,27 @@ class PlaybackController extends Notifier<PlaybackState> {
     PlayerEngineState engineState, {
     required bool isPlaying,
   }) async {
+    final revision = ++_discordRevision;
+    if (!item.canShareOnDiscord) {
+      await DiscordRpcService.clearActivity();
+      return;
+    }
     final SettingsState settings = ref.read(settingsProvider);
     final PlayerSettings playerSettings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
-    // Phones send the activity with the saved Discord sign-in.
-    ref.read(discordConnectionProvider);
     await DiscordRpcService.configure(
       appEnabled: settings.discordRpcEnabled,
       playerEnabled: playerSettings.discordRpcEnabled,
     );
+    if (!settings.discordRpcEnabled ||
+        !playerSettings.discordRpcEnabled ||
+        !ref.mounted ||
+        revision != _discordRevision ||
+        !identical(state.item, item)) {
+      return;
+    }
+    // Phones send the activity with the saved Discord sign-in.
+    ref.read(discordConnectionProvider);
     final String rpcTitle = _nowPlayingTitle(item);
     await DiscordRpcService.updatePresence(
       DiscordRpcPresence(
@@ -991,6 +1004,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     MediaPlaybackItem item, {
     PlaybackRouteHint? preferredPlaybackRoute,
   }) async {
+    // Clear the previous title and any queued update even if opening fails.
+    if (!item.canShareOnDiscord) {
+      _discordRevision++;
+      unawaited(
+        _ignorePlaybackTeardownErrors(DiscordRpcService.clearActivity()),
+      );
+    }
     final loadEpoch = ++_streamRecoveryEpoch;
     _streamRecovery = null;
     _automaticStreamRefreshUsed = false;

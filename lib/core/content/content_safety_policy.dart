@@ -140,31 +140,78 @@ class ContentSafetyPolicy {
     _ => false,
   };
 
+  static const _providers = ['tmdb', 'anilist', 'mal', 'shikimori'];
+
+  static ContentRating _providerRating(
+    Map<String, String> ids,
+    String provider,
+  ) => switch (provider) {
+    'tmdb' => classifyTmdb(
+      ids['tmdb_adult'],
+      ids['tmdb_certification'],
+      region: ids['tmdb_certification_region'],
+    ),
+    'anilist' => classifyAniList(ids['anilist_is_adult']),
+    'mal' => classifyMal(ids['mal_nsfw'], ids['mal_rating']),
+    'shikimori' => classifyShikimori(ids['shikimori_rating']),
+    _ => ContentRating.unknown,
+  };
+
+  // Public presence must honor 18+ labels even from secondary catalogs and
+  // saved downloads, regardless of the viewer's local content preferences.
+  static bool allowsPublicPresence(Map<String, String> ids) {
+    if (ids.isEmpty) return true;
+    for (final provider in _providers) {
+      if (_providerRating(ids, provider).index > ContentRating.mature.index) {
+        return false;
+      }
+    }
+    // The catalog groups some 18+ certifications with ordinary R/17+ titles.
+    for (final key in const [
+      'tmdb_certification',
+      'mal_rating',
+      'shikimori_rating',
+    ]) {
+      if (const {
+        '18',
+        '18+',
+        'r18',
+        'r18+',
+        'nc-17',
+      }.contains(_code(ids[key]))) {
+        return false;
+      }
+    }
+    for (final key in const [
+      'title_classification',
+      'artwork_classification',
+      'poster_classification',
+    ]) {
+      final label = _code(ids[key]);
+      if (_blockedField(label) ||
+          const {'nsfw', 'sexualized', 'sensitive'}.contains(label)) {
+        return false;
+      }
+    }
+    final saved = ids['addon_source_ratings'];
+    return saved == null ||
+        saved.split(',').every((label) => _nonExplicitField(_code(label)));
+  }
+
   // The raw provider fields are retained in externalIds through cache and
   // library round trips. Classify only the canonical provider when known.
   // Legacy records without an exact owner must respect every supplied veto.
   static ({String? provider, ContentRating rating}) classify(MediaItem media) {
     final ids = media.externalIds;
     final primary = _catalogSource(media);
-    ContentRating read(String provider) => switch (provider) {
-      'tmdb' => classifyTmdb(
-        ids['tmdb_adult'],
-        ids['tmdb_certification'],
-        region: ids['tmdb_certification_region'],
-      ),
-      'anilist' => classifyAniList(ids['anilist_is_adult']),
-      'mal' => classifyMal(ids['mal_nsfw'], ids['mal_rating']),
-      'shikimori' => classifyShikimori(ids['shikimori_rating']),
-      _ => ContentRating.unknown,
-    };
     if (primary != null) {
-      final rating = read(primary);
+      final rating = _providerRating(ids, primary);
       return (provider: primary, rating: rating);
     }
     String? source;
     var strongest = ContentRating.unknown;
-    for (final key in const ['tmdb', 'anilist', 'mal', 'shikimori']) {
-      final rating = read(key);
+    for (final key in _providers) {
+      final rating = _providerRating(ids, key);
       if (rating == ContentRating.adult && strongest == ContentRating.adult) {
         // No canonical owner to break a tie between provider-specific gates.
         source = null;

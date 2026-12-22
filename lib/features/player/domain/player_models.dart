@@ -713,6 +713,15 @@ class MediaPlaybackItem {
   final Set<ContentRating> sourceRatings;
   final bool classifiedUserVideo;
 
+  bool get canShareOnDiscord =>
+      sourceRatings.every(
+        (rating) => rating.index <= ContentRating.mature.index,
+      ) &&
+      ContentSafetyPolicy.allowsPublicPresence(externalIds) &&
+      (contentMedia == null ||
+          identical(contentMedia!.externalIds, externalIds) ||
+          ContentSafetyPolicy.allowsPublicPresence(contentMedia!.externalIds));
+
   bool allowedBy(ContentSafetyPolicy policy) =>
       (contentMedia == null ||
           (externalIds.containsKey('mirushin_offline_download_id')
