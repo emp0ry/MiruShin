@@ -6,7 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/constants/app_constants.dart';
 import '../../../core/utils/serial_async_executor.dart';
-import '../../../shared/models/media_item.dart';
+import 'discord_activity.dart';
+import 'discord_mobile_presence.dart';
 import 'discord_rpc_models.dart';
 
 export 'discord_rpc_models.dart';
@@ -24,12 +25,20 @@ class DiscordRpcService {
   static bool _playerEnabled = true;
 
   static bool get isSupported =>
+      _isDesktop || DiscordMobilePresence.isSupported;
+
+  static bool get _isDesktop =>
       !kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows);
 
   static Future<void> configure({
     required bool appEnabled,
     required bool playerEnabled,
   }) {
+    if (DiscordMobilePresence.isSupported) {
+      return DiscordMobilePresence.configure(
+        enabled: appEnabled && playerEnabled,
+      );
+    }
     return _operations.run(() async {
       _appEnabled = appEnabled;
       _playerEnabled = playerEnabled;
@@ -47,6 +56,9 @@ class DiscordRpcService {
   }
 
   static Future<void> updatePresence(DiscordRpcPresence presence) {
+    if (DiscordMobilePresence.isSupported) {
+      return DiscordMobilePresence.update(presence);
+    }
     return _operations.run(() async {
       _lastPresence = presence;
       await _updatePresence(presence);
@@ -54,7 +66,7 @@ class DiscordRpcService {
   }
 
   static Future<void> _updatePresence(DiscordRpcPresence presence) async {
-    if (!isSupported || !_effectiveEnabled) {
+    if (!_isDesktop || !_effectiveEnabled) {
       return;
     }
 
@@ -64,7 +76,7 @@ class DiscordRpcService {
     }
 
     try {
-      await _client?.setActivity(_buildActivity(presence));
+      await _client?.setActivity(DiscordActivity.of(presence));
     } on Object {
       _lastConnectFailureAt = DateTime.now();
       await _closeClient();
@@ -72,6 +84,7 @@ class DiscordRpcService {
   }
 
   static Future<void> clearActivity() {
+    if (DiscordMobilePresence.isSupported) return DiscordMobilePresence.clear();
     return _operations.run(_clearActivity);
   }
 
@@ -89,6 +102,7 @@ class DiscordRpcService {
   }
 
   static Future<void> dispose() {
+    if (DiscordMobilePresence.isSupported) return DiscordMobilePresence.clear();
     return _operations.run(() async {
       _lastPresence = null;
       _appEnabled = true;
@@ -100,7 +114,7 @@ class DiscordRpcService {
   static bool get _effectiveEnabled => _appEnabled && _playerEnabled;
 
   static Future<bool> _ensureConnected() async {
-    if (!isSupported) {
+    if (!_isDesktop) {
       return false;
     }
 
@@ -147,124 +161,6 @@ class DiscordRpcService {
     _client = null;
     await client?.close();
   }
-
-  static _DiscordActivity _buildActivity(DiscordRpcPresence presence) {
-    final String details = _truncate(presence.title, 128);
-    final String state = _truncate(_stateLabel(presence), 128);
-    final String mediaUrl = _normalizedMediaUrl(presence.mediaUrl);
-    final String posterUrl = _normalizedMediaUrl(presence.posterUrl);
-    final String largeImage = posterUrl.isNotEmpty
-        ? posterUrl
-        : AppConstants.discordRpcLogoImageUrl;
-
-    final _DiscordActivityTimestamps? timestamps = presence.isPlaying
-        ? _buildTimestamps(presence.position, presence.duration)
-        : null;
-
-    return _DiscordActivity(
-      name: AppConstants.appName,
-      type: 3,
-      details: details,
-      detailsUrl: mediaUrl.isEmpty ? null : mediaUrl,
-      state: state,
-      stateUrl: mediaUrl.isEmpty ? null : mediaUrl,
-      timestamps: timestamps,
-      assets: _DiscordActivityAssets(
-        largeImage: largeImage,
-        largeText: details,
-        largeUrl: AppConstants.appWebsiteUrl,
-        smallImage: AppConstants.discordRpcLogoImageUrl,
-        smallText: AppConstants.appName,
-        smallUrl: AppConstants.appWebsiteUrl,
-      ),
-      buttons: <_DiscordActivityButton>[
-        if (mediaUrl.isNotEmpty)
-          _DiscordActivityButton(label: 'Open in MiruShin', url: mediaUrl)
-        else
-          const _DiscordActivityButton(
-            label: 'Visit Website',
-            url: AppConstants.appWebsiteUrl,
-          ),
-        const _DiscordActivityButton(
-          label: 'Download MiruShin',
-          url: AppConstants.githubLatestReleaseUrl,
-        ),
-      ],
-    );
-  }
-
-  static _DiscordActivityTimestamps? _buildTimestamps(
-    Duration position,
-    Duration duration,
-  ) {
-    final Duration safePosition = position < Duration.zero
-        ? Duration.zero
-        : position;
-    final DateTime start = DateTime.now().subtract(safePosition);
-    final DateTime? end = duration > Duration.zero ? start.add(duration) : null;
-    return _DiscordActivityTimestamps(start: start, end: end);
-  }
-
-  static String _stateLabel(DiscordRpcPresence presence) {
-    if (presence.mediaType == MediaType.movie) {
-      return 'Movie';
-    }
-
-    final String episode = _episodeLabel(
-      presence.episodeNumber,
-      presence.episodeCount,
-    );
-    if (episode.isEmpty) {
-      return presence.mediaType == MediaType.anime ? 'Anime' : 'TV Show';
-    }
-
-    return episode;
-  }
-
-  static String _episodeLabel(double episodeNumber, int? episodeCount) {
-    if (episodeNumber <= 0) {
-      return '';
-    }
-    final String number = _displayEpisodeNumber(episodeNumber);
-    final String total = episodeCount != null && episodeCount > 0
-        ? episodeCount.toString()
-        : '?';
-    return 'Episode $number of $total';
-  }
-
-  static String _displayEpisodeNumber(double episodeNumber) {
-    if (episodeNumber == episodeNumber.roundToDouble()) {
-      return episodeNumber.round().toString();
-    }
-    return episodeNumber.toString();
-  }
-
-  static String _normalizedMediaUrl(String? raw) {
-    final String trimmed = raw?.trim() ?? '';
-    if (trimmed.isEmpty) {
-      return '';
-    }
-    final Uri? uri = Uri.tryParse(trimmed);
-    if (uri == null || !uri.hasScheme) {
-      return '';
-    }
-    final String scheme = uri.scheme.toLowerCase();
-    if (scheme != 'http' && scheme != 'https') {
-      return '';
-    }
-    return uri.toString();
-  }
-
-  static String _truncate(String value, int maxLength) {
-    final String trimmed = value.trim();
-    if (trimmed.length <= maxLength) {
-      return trimmed;
-    }
-    if (maxLength <= 3) {
-      return trimmed.substring(0, maxLength);
-    }
-    return '${trimmed.substring(0, maxLength - 3)}...';
-  }
 }
 
 class _DiscordIpcClient {
@@ -293,7 +189,7 @@ class _DiscordIpcClient {
     );
   }
 
-  Future<void> setActivity(_DiscordActivity? activity) async {
+  Future<void> setActivity(DiscordActivity? activity) async {
     final _DiscordTransport? transport = _transport;
     if (transport == null || _closed) {
       throw StateError('Discord IPC is not connected.');
@@ -644,102 +540,4 @@ class _DiscordWindowsTransport extends _DiscordTransport {
   }
 
   String _pipePath(int index) => '\\\\?\\pipe\\discord-ipc-$index';
-}
-
-class _DiscordActivity {
-  const _DiscordActivity({
-    required this.name,
-    required this.type,
-    this.details,
-    this.detailsUrl,
-    this.state,
-    this.stateUrl,
-    this.timestamps,
-    this.assets,
-    this.buttons = const <_DiscordActivityButton>[],
-  });
-
-  final String name;
-  final int type;
-  final String? details;
-  final String? detailsUrl;
-  final String? state;
-  final String? stateUrl;
-  final _DiscordActivityTimestamps? timestamps;
-  final _DiscordActivityAssets? assets;
-  final List<_DiscordActivityButton> buttons;
-
-  Map<String, Object?> toJson() {
-    final Map<String, Object?> json = <String, Object?>{
-      'name': name,
-      'type': type,
-      'details': details,
-      'details_url': detailsUrl,
-      'state': state,
-      'state_url': stateUrl,
-      'timestamps': timestamps?.toJson(),
-      'assets': assets?.toJson(),
-      'buttons': buttons.isEmpty
-          ? null
-          : buttons.map((button) => button.toJson()).toList(growable: false),
-    };
-    json.removeWhere((_, Object? value) => value == null);
-    return json;
-  }
-}
-
-class _DiscordActivityAssets {
-  const _DiscordActivityAssets({
-    this.largeImage,
-    this.largeText,
-    this.largeUrl,
-    this.smallImage,
-    this.smallText,
-    this.smallUrl,
-  });
-
-  final String? largeImage;
-  final String? largeText;
-  final String? largeUrl;
-  final String? smallImage;
-  final String? smallText;
-  final String? smallUrl;
-
-  Map<String, Object?> toJson() {
-    final Map<String, Object?> json = <String, Object?>{
-      'large_image': largeImage,
-      'large_text': largeText,
-      'large_url': largeUrl,
-      'small_image': smallImage,
-      'small_text': smallText,
-      'small_url': smallUrl,
-    };
-    json.removeWhere((_, Object? value) => value == null);
-    return json;
-  }
-}
-
-class _DiscordActivityButton {
-  const _DiscordActivityButton({required this.label, required this.url});
-
-  final String label;
-  final String url;
-
-  Map<String, String> toJson() => <String, String>{'label': label, 'url': url};
-}
-
-class _DiscordActivityTimestamps {
-  const _DiscordActivityTimestamps({this.start, this.end});
-
-  final DateTime? start;
-  final DateTime? end;
-
-  Map<String, Object?> toJson() {
-    final Map<String, Object?> json = <String, Object?>{
-      'start': start == null ? null : start!.millisecondsSinceEpoch ~/ 1000,
-      'end': end == null ? null : end!.millisecondsSinceEpoch ~/ 1000,
-    };
-    json.removeWhere((_, Object? value) => value == null);
-    return json;
-  }
 }

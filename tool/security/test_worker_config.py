@@ -19,8 +19,7 @@ class WorkerConfigTest(unittest.TestCase):
         ])
         variables = template["vars"]
         self.assertEqual(variables["SHIKIMORI_REDIRECT_URI"], "https://auth.example.org/callback")
-        self.assertEqual(variables["GOOGLE_WEB_CLIENT_ID"], "")
-        self.assertEqual(variables["GOOGLE_DESKTOP_CLIENT_ID"], "")
+        self.assertFalse([name for name in variables if name.startswith("GOOGLE")])
         types = (root / "worker-configuration.d.ts").read_text()
         for name in variables:
             self.assertIn(f"{name}: string;", types)

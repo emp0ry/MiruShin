@@ -7,12 +7,12 @@
 - [MiruShin overview and installation](../README.md)
 - [User guide](guide.md)
 - [Build from source](development.md)
+- [Discord on Android and iOS](discord-mobile.md)
 - [Legacy Web and your own Cloudflare Worker](../legacy-web-worker/README.md)
 - [Web Push and your personal Cloudflare Worker](../airing-push/README.md)
 - [MiruShin Watch with Friends relay](../watch-party-relay/README.md)
 - [macOS player fullscreen](macos-fullscreen.md)
 - [Local-first tracking sync](tracking-sync.md)
-- [Google Drive OAuth configuration](google-drive-oauth.md)
 
 ## Accounts, privacy and content
 

@@ -779,6 +779,7 @@ class _AccountFormState extends State<_AccountForm> {
         automatic: model.automatic!,
         partyAutomatic: model.partyAutomatic,
         pushAutomatic: model.pushAutomatic,
+        discordAutomatic: model.discordAutomatic,
         client: client,
         owner: user.id,
       ),

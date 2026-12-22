@@ -127,7 +127,7 @@ AniList と TMDB を切り替えるには、左上のロゴを押します。ス
 ### 詳しい使い方
 
 - [読み込みとエクスポート](../guide.ja.md#読み込みとエクスポート)
-- [ライブラリ同期と Google ドライブ](../guide.ja.md#ライブラリ同期と-google-ドライブ)
+- [ライブラリ同期](../guide.ja.md#ライブラリ同期)
 - [通知](../guide.ja.md#通知)
 - [MiruShin ID](../guide.ja.md#mirushin-id)
 - [ブラウザで Legacy JS モジュールを使う](../../legacy-web-worker/README.ja.md)
@@ -152,6 +152,12 @@ MiruShin を気に入っていただけたら、コーヒー 1 杯分の支援�
 - 本製品は TMDB API を利用していますが、TMDB による推奨や認定を受けていません。
 
 詳しくは [法的事項](LEGAL.ja.md)、[プライバシーポリシー](PRIVACY_POLICY.ja.md)、[コンテンツポリシー](CONTENT_POLICY.ja.md) をご覧ください。
+
+## 訪問者
+
+<p align="center">
+  <img alt="訪問者カウンター" src="https://count.getloli.com/get/@mirushin?theme=moebooru">
+</p>
 
 ## 開発者向け情報
 

@@ -74,7 +74,7 @@ void main() {
             ),
           );
       }
-      for (final scope in ['drive.changes.pageToken', 'migration:done']) {
+      for (final scope in ['mal:1:anime', 'migration:done']) {
         batch.insert(
           database.syncCursorRecords,
           SyncCursorRecordsCompanion.insert(
@@ -161,28 +161,23 @@ void main() {
     expect(count(result, 'reader_state'), 1);
   });
 
-  test(
-    'a lost page keeps the rows around it and restarts Drive sync',
-    () async {
-      // A leaf in the middle of the media table.
-      final raw = sqlite3.open(file.path);
-      final leaves = raw.select(
-        "SELECT pageno FROM dbstat WHERE name = 'canonical_media_records' "
-        "AND pagetype = 'leaf' ORDER BY path",
-      );
-      raw.close();
-      await erase(leaves[leaves.length ~/ 2].values.first! as int);
-      final (complete, result) = await salvage();
-      expect(complete, isFalse);
-      final media = count(result, 'canonical_media_records');
-      expect(media, inInclusiveRange(350, 399));
-      expect(count(result, 'canonical_library_records'), media);
-      expect(result.select('SELECT scope FROM sync_cursor_records').rows, [
-        ['migration:done'],
-      ]);
-      expect(count(result, 'reader_state'), 1);
-    },
-  );
+  test('a lost page keeps the rows around it', () async {
+    // A leaf in the middle of the media table.
+    final raw = sqlite3.open(file.path);
+    final leaves = raw.select(
+      "SELECT pageno FROM dbstat WHERE name = 'canonical_media_records' "
+      "AND pagetype = 'leaf' ORDER BY path",
+    );
+    raw.close();
+    await erase(leaves[leaves.length ~/ 2].values.first! as int);
+    final (complete, result) = await salvage();
+    expect(complete, isFalse);
+    final media = count(result, 'canonical_media_records');
+    expect(media, inInclusiveRange(350, 399));
+    expect(count(result, 'canonical_library_records'), media);
+    expect(count(result, 'sync_cursor_records'), 2);
+    expect(count(result, 'reader_state'), 1);
+  });
 
   test('an unreadable file is reported instead of copied', () async {
     await erase(1);

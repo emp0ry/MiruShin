@@ -500,13 +500,7 @@ void main() {
                 c.read(canonicalLibraryDatabaseProvider).outboxDeliveryRecords,
               )
               .get();
-          expect(
-            deliveries.every(
-              (delivery) =>
-                  {'drive', 'drive.playback'}.contains(delivery.target),
-            ),
-            isTrue,
-          );
+          expect(deliveries, isEmpty);
         },
       );
       test(
@@ -1136,35 +1130,38 @@ void main() {
       },
     );
 
-    test('failed teardown releases Drive after the final local save', () async {
-      final c = container();
-      await c.read(playerSettingsProvider.future);
-      await c.read(playerSettingsProvider.notifier).setAutoAnilistSync(false);
-      final controller = c.read(playbackControllerProvider.notifier);
-      final item = _testPlaybackItem('anilist:10');
-      final engine = _FailingDisposalEngine(
-        const PlayerEngineState(
-          isInitialized: true,
-          position: Duration(seconds: 95),
-          duration: Duration(seconds: 1400),
-        ),
-      );
-      controller.debugSetPlaybackState(
-        PlaybackState(item: item, engine: engine),
-      );
-      c.read(playbackActivityProvider.notifier).setActive(true);
-      // Existing teardown policy absorbs native errors; that policy is kept.
-      await controller.stop();
-      expect(engine.disposeCalls, 1);
-      expect(c.read(playbackActivityProvider), isFalse);
-      expect(
-        (await c
-                .read(localLibraryProvider.notifier)
-                .loadEpisodeProgress(item.id, 1, 1))
-            ?.positionSeconds,
-        95,
-      );
-    });
+    test(
+      'failed teardown ends the activity after the final local save',
+      () async {
+        final c = container();
+        await c.read(playerSettingsProvider.future);
+        await c.read(playerSettingsProvider.notifier).setAutoAnilistSync(false);
+        final controller = c.read(playbackControllerProvider.notifier);
+        final item = _testPlaybackItem('anilist:10');
+        final engine = _FailingDisposalEngine(
+          const PlayerEngineState(
+            isInitialized: true,
+            position: Duration(seconds: 95),
+            duration: Duration(seconds: 1400),
+          ),
+        );
+        controller.debugSetPlaybackState(
+          PlaybackState(item: item, engine: engine),
+        );
+        c.read(playbackActivityProvider.notifier).setActive(true);
+        // Existing teardown policy absorbs native errors; that policy is kept.
+        await controller.stop();
+        expect(engine.disposeCalls, 1);
+        expect(c.read(playbackActivityProvider), isFalse);
+        expect(
+          (await c
+                  .read(localLibraryProvider.notifier)
+                  .loadEpisodeProgress(item.id, 1, 1))
+              ?.positionSeconds,
+          95,
+        );
+      },
+    );
 
     test('stop tears down only the session it captured', () async {
       final ProviderContainer c = container();

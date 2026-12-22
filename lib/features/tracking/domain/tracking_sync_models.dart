@@ -1375,8 +1375,7 @@ List<UserMediaState> userMediaStatesFromFolders(
 }) {
   // A fetch timestamp is not a provider edit revision. Providers that omit
   // entry timestamps must yield the same snapshot on every read; otherwise
-  // destructive confirmation never reaches two matching snapshots and Drive
-  // considers an unchanged library a new full backup on every pass.
+  // destructive confirmation never reaches two matching snapshots.
   final DateTime fallbackTime =
       (fetchedAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true))
           .toUtc();

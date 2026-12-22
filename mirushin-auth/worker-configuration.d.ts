@@ -6,8 +6,6 @@ interface __BaseEnv_Env {
 	WATCH_PARTY: KVNamespace;
 	SHIKIMORI_REDIRECT_URI: string;
 	SHIKIMORI_USER_AGENT: string;
-	GOOGLE_DESKTOP_CLIENT_ID: string;
-	GOOGLE_WEB_CLIENT_ID: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -20,7 +18,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "SHIKIMORI_REDIRECT_URI" | "SHIKIMORI_USER_AGENT" | "GOOGLE_DESKTOP_CLIENT_ID" | "GOOGLE_WEB_CLIENT_ID">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "SHIKIMORI_REDIRECT_URI" | "SHIKIMORI_USER_AGENT">> {}
 }
 
 // Begin runtime types

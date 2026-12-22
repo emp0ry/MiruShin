@@ -20,11 +20,6 @@ interface Env extends AniListEnv {
 	MAL_CLIENT_ID_WEB?: string;
 	MAL_CLIENT_SECRET_WEB?: string;
 
-	GOOGLE_DESKTOP_CLIENT_ID: string;
-	GOOGLE_DESKTOP_CLIENT_SECRET: string;
-	GOOGLE_WEB_CLIENT_ID: string;
-	GOOGLE_WEB_CLIENT_SECRET: string;
-
 	// Watch-party WebRTC signaling (temporary pairing data, TTL-expired).
 	WATCH_PARTY: KVNamespace;
 
@@ -44,15 +39,7 @@ const MAL_MOBILE_REDIRECT_URI = 'app://mirushin/auth';
 const MAL_WEB_REDIRECT_URI = 'https://auth.emp0ry.com/callback';
 const MAL_WEB_STATE_PREFIX = 'mal_web_';
 
-const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
-const GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const SHIKIMORI_BROWSER_STATE_PREFIX = 'shikimori_web_';
-const GOOGLE_DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
-const GOOGLE_DESKTOP_REDIRECT_URI = 'http://127.0.0.1:28375/';
-const GOOGLE_TV_REDIRECT_URI = 'https://auth.emp0ry.com/callback';
-const GOOGLE_DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
-const GOOGLE_TV_STATE_PREFIX = 'google_tv_';
-const GOOGLE_TV_SESSION_TTL_SECONDS = 10 * 60;
 
 export const corsHeaders = {
 	'Access-Control-Allow-Origin': '*',
@@ -142,18 +129,6 @@ async function hasValidAppProof(request: Request, url: URL, env: Env): Promise<b
 // the MAL/AniList flow). The manual copy box stays as a fallback.
 const SHIKIMORI_DESKTOP_CALLBACK = 'http://localhost:28374/';
 
-interface GoogleTvSession {
-	codeChallenge: string;
-	browser?: boolean;
-	code?: string;
-	error?: string;
-	errorDescription?: string;
-}
-
-function googleTvSessionKey(state: string): string {
-	return `google-oauth:${state}`;
-}
-
 async function callbackPage(request: Request, url: URL, env: Env): Promise<Response> {
 	const code = url.searchParams.get('code')?.trim() ?? '';
 	const state = url.searchParams.get('state')?.trim() ?? '';
@@ -166,29 +141,6 @@ async function callbackPage(request: Request, url: URL, env: Env): Promise<Respo
 
 	if (state.startsWith(SHIKIMORI_BROWSER_STATE_PREFIX)) {
 		return shikimoriBrowserCallback(request, state, code, !!error, env);
-	}
-
-	if (state.startsWith(GOOGLE_TV_STATE_PREFIX)) {
-		const key = googleTvSessionKey(state);
-		const rawSession = await env.WATCH_PARTY.get(key);
-		if (!rawSession) return trackerLoginPage('Google Drive', 'expired', { code: 400 });
-		const session = JSON.parse(rawSession) as GoogleTvSession;
-		if (error || !code) {
-			await env.WATCH_PARTY.put(
-				key,
-				JSON.stringify({ ...session, error: error || 'missing_code', errorDescription }),
-				{ expirationTtl: 2 * 60 },
-			);
-			if (session.browser) {
-				return error === 'access_denied'
-					? trackerLoginComplete('Google Drive', true)
-					: trackerLoginPage('Google Drive', 'error', { code: 400 });
-			}
-			return trackerLoginPage('Google Drive', error === 'access_denied' ? 'denied' : 'error', { code: 400 });
-		}
-		await env.WATCH_PARTY.put(key, JSON.stringify({ ...session, code }), { expirationTtl: 5 * 60 });
-		if (session.browser) return trackerLoginComplete('Google Drive', false);
-		return trackerLoginPage('Google Drive', 'connected');
 	}
 
 	if (!code) {
@@ -583,149 +535,8 @@ async function shikimoriToken(payload: Record<string, unknown>, env: Env): Promi
 	}
 }
 
-type GooglePlatform = 'desktop' | 'tv';
-
-function googlePlatform(value: unknown): GooglePlatform | null {
-	if (value === 'desktop' || value === 'tv') return value;
-	return null;
-}
-
-function googleCredentials(env: Env, platform: GooglePlatform): { clientId: string; clientSecret: string } {
-	return platform === 'tv'
-		? { clientId: (env.GOOGLE_WEB_CLIENT_ID ?? '').trim(), clientSecret: (env.GOOGLE_WEB_CLIENT_SECRET ?? '').trim() }
-		: {
-				clientId: (env.GOOGLE_DESKTOP_CLIENT_ID ?? '').trim(),
-				clientSecret: (env.GOOGLE_DESKTOP_CLIENT_SECRET ?? '').trim(),
-			};
-}
-
 function bytesToBase64Url(bytes: Uint8Array): string {
 	return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
-}
-
-async function sha256Base64Url(value: string): Promise<string> {
-	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-	return bytesToBase64Url(new Uint8Array(digest));
-}
-
-function payloadString(payload: Record<string, unknown>, key: string, maxLength: number): string {
-	const value = typeof payload[key] === 'string' ? payload[key].trim() : '';
-	return value.length <= maxLength ? value : '';
-}
-
-async function googleUpstream(url: string, form: URLSearchParams): Promise<Response> {
-	const upstream = await fetch(url, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-		body: form.toString(),
-	});
-
-	return new Response(await upstream.text(), {
-		status: upstream.status,
-		headers: {
-			...corsHeaders,
-			'Cache-Control': 'no-store',
-			'Content-Type': upstream.headers.get('Content-Type') ?? 'application/json',
-		},
-	});
-}
-
-async function googleDeviceCode(payload: Record<string, unknown>, env: Env): Promise<Response> {
-	if (payload.platform !== 'tv') return json({ error: 'unsupported_platform' }, 400);
-	const { clientId, clientSecret } = googleCredentials(env, 'tv');
-	if (!clientId) return json({ error: 'missing_google_tv_client_id' }, 500);
-	if (!clientSecret) return json({ error: 'missing_google_tv_client_secret' }, 500);
-	const codeChallenge = payloadString(payload, 'code_challenge', 128);
-	if (!/^[A-Za-z0-9._~-]{43,128}$/.test(codeChallenge)) return json({ error: 'invalid_code_challenge' }, 400);
-
-	const state = `${GOOGLE_TV_STATE_PREFIX}${crypto.randomUUID().replaceAll('-', '')}`;
-	const session: GoogleTvSession = { codeChallenge, browser: payload.browser === 'true' };
-	await env.WATCH_PARTY.put(googleTvSessionKey(state), JSON.stringify(session), {
-		expirationTtl: GOOGLE_TV_SESSION_TTL_SECONDS,
-	});
-
-	const authorizeUrl = new URL(GOOGLE_AUTHORIZE_URL);
-	authorizeUrl.searchParams.set('client_id', clientId);
-	authorizeUrl.searchParams.set('redirect_uri', GOOGLE_TV_REDIRECT_URI);
-	authorizeUrl.searchParams.set('response_type', 'code');
-	authorizeUrl.searchParams.set('scope', GOOGLE_DRIVE_APPDATA_SCOPE);
-	authorizeUrl.searchParams.set('code_challenge', codeChallenge);
-	authorizeUrl.searchParams.set('code_challenge_method', 'S256');
-	authorizeUrl.searchParams.set('access_type', session.browser ? 'online' : 'offline');
-	authorizeUrl.searchParams.set('prompt', 'consent');
-	authorizeUrl.searchParams.set('state', state);
-
-	return json({
-		device_code: state,
-		user_code: '',
-		verification_uri: authorizeUrl.toString(),
-		expires_in: GOOGLE_TV_SESSION_TTL_SECONDS,
-		interval: 5,
-	});
-}
-
-async function googleToken(payload: Record<string, unknown>, env: Env): Promise<Response> {
-	const platform = googlePlatform(payload.platform);
-	if (!platform) return json({ error: 'unsupported_platform' }, 400);
-	const grantType = payloadString(payload, 'grant_type', 128);
-	const { clientId, clientSecret } = googleCredentials(env, platform);
-	if (!clientId) return json({ error: `missing_google_${platform}_client_id` }, 500);
-	if (!clientSecret) return json({ error: `missing_google_${platform}_client_secret` }, 500);
-
-	const form = new URLSearchParams({
-		client_id: clientId,
-		client_secret: clientSecret,
-		grant_type: grantType,
-	});
-
-	if (grantType === 'authorization_code') {
-		if (platform !== 'desktop') return json({ error: 'unsupported_grant_type' }, 400);
-		const code = payloadString(payload, 'code', 4096);
-		const codeVerifier = payloadString(payload, 'code_verifier', 256);
-		const redirectUri = payloadString(payload, 'redirect_uri', 256);
-		if (!code) return json({ error: 'missing_code' }, 400);
-		if (!codeVerifier) return json({ error: 'missing_code_verifier' }, 400);
-		if (redirectUri !== GOOGLE_DESKTOP_REDIRECT_URI) return json({ error: 'invalid_redirect_uri' }, 400);
-		form.set('code', code);
-		form.set('code_verifier', codeVerifier);
-		form.set('redirect_uri', GOOGLE_DESKTOP_REDIRECT_URI);
-	} else if (grantType === 'refresh_token') {
-		const refreshToken = payloadString(payload, 'refresh_token', 4096);
-		if (!refreshToken) return json({ error: 'missing_refresh_token' }, 400);
-		form.set('refresh_token', refreshToken);
-	} else if (grantType === GOOGLE_DEVICE_GRANT) {
-		if (platform !== 'tv') return json({ error: 'unsupported_grant_type' }, 400);
-		const deviceCode = payloadString(payload, 'device_code', 4096);
-		const codeVerifier = payloadString(payload, 'code_verifier', 256);
-		if (!deviceCode) return json({ error: 'missing_device_code' }, 400);
-		if (!codeVerifier) return json({ error: 'missing_code_verifier' }, 400);
-		if (!deviceCode.startsWith(GOOGLE_TV_STATE_PREFIX)) return json({ error: 'invalid_device_code' }, 400);
-		const key = googleTvSessionKey(deviceCode);
-		const rawSession = await env.WATCH_PARTY.get(key);
-		if (!rawSession) return json({ error: 'expired_token', error_description: 'Authorization session expired.' }, 400);
-		const session = JSON.parse(rawSession) as GoogleTvSession;
-		if ((await sha256Base64Url(codeVerifier)) !== session.codeChallenge) {
-			return json({ error: 'invalid_grant', error_description: 'PKCE verification failed.' }, 400);
-		}
-		if (session.error) {
-			await env.WATCH_PARTY.delete(key);
-			return json({ error: session.error, error_description: session.errorDescription ?? '' }, 400);
-		}
-		if (!session.code) {
-			return json({ error: 'authorization_pending', error_description: 'Waiting for Google authorization.' }, 428);
-		}
-		form.set('grant_type', 'authorization_code');
-		form.set('code', session.code);
-		form.set('code_verifier', codeVerifier);
-		form.set('redirect_uri', GOOGLE_TV_REDIRECT_URI);
-		const response = await googleUpstream(GOOGLE_TOKEN_URL, form);
-		await env.WATCH_PARTY.delete(key);
-		return response;
-	} else {
-		return json({ error: 'unsupported_grant_type' }, 400);
-	}
-
-	return googleUpstream(GOOGLE_TOKEN_URL, form);
 }
 
 const authResponseHeaders = {
@@ -763,7 +574,7 @@ function aniListCallbackPage(): Response {
 async function anilistRoute(request: Request, url: URL, env: Env): Promise<Response> {
 	if (request.method === 'GET' && url.pathname === '/anilist/complete') {
 		const tracker = url.searchParams.get('tracker');
-		const provider = tracker === 'Shikimori' || tracker === 'MyAnimeList' || tracker === 'Google Drive' ? tracker : 'AniList';
+		const provider = tracker === 'Shikimori' || tracker === 'MyAnimeList' ? tracker : 'AniList';
 		const status = url.searchParams.get('status');
 		return trackerLoginPage(provider, status === 'error' || status === 'denied' ? status : 'success');
 	}
@@ -894,11 +705,6 @@ export default {
 			if (payload.action === 'browser_login') return malBrowserToken(payload, env);
 			if (payload.action === 'api') return malApi(request, payload);
 			return malToken(payload, env);
-		}
-		if (payload.provider === 'google') {
-			if (payload.action === 'device_code') return googleDeviceCode(payload, env);
-			if (payload.action === 'token') return googleToken(payload, env);
-			return json({ error: 'unsupported_google_action' }, 400);
 		}
 		if (payload.provider === 'shikimori' && payload.action === 'browser_login') {
 			return shikimoriBrowserToken(payload, env);

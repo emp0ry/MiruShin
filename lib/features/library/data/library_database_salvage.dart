@@ -1,8 +1,8 @@
 import 'package:drift/backends.dart';
 import 'package:drift/drift.dart' show OpeningDetails;
 
-/// Metadata copies queued for Drive. Titles already hold the latest version,
-/// while thousands of these can make up most of a large library.
+/// Metadata copies left by an old sync queue. Titles already hold the latest
+/// version, while thousands of these can make up most of a large library.
 const _skipped = {
   'library_operation_records':
       "NOT (visible_in_log = 0 AND fields_json = '[\"metadata\"]')",
@@ -101,15 +101,6 @@ Future<bool> salvageLibraryDatabase(
     }
   }
 
-  if (!complete) {
-    // Lost rows must come back from Drive, so forget which changes this device
-    // has already applied.
-    await fresh.runCustom(
-      "DELETE FROM sync_cursor_records WHERE scope LIKE 'drive.%' "
-      "OR scope LIKE 'playback.%'",
-      const [],
-    );
-  }
   await _removeOrphans(fresh);
   await fresh.runCustom('PRAGMA foreign_keys = ON', const []);
   return complete;

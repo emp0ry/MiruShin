@@ -12,8 +12,8 @@ formats, secure storage, and production build configuration.
 1. In the official release, save two Legacy addons in a known order and
    enable just one. Choose a source, server, audio language and quality. Set
    distinct watch and reading progress, favorite both library entries, and
-   download a fixture episode. Choose a custom accent, playback speed, OP/ED
-   preferences and a Drive sync setting. Shut down and back up the profile
+   download a fixture episode. Choose a custom accent, playback speed and
+   OP/ED preferences. Shut down and back up the profile
    consistently before launching the candidate.
 2. Use a working copy of the backup. For the protected credential check, use
    an isolated OS user with dedicated accounts and the normal production
@@ -25,7 +25,7 @@ formats, secure storage, and production build configuration.
    and disable it. Check that Library history, favorites, both reading and
    watch progress, and Continue Watching/Reading remain usable. Open a saved
    video with the fixture server stopped and verify playback restoration.
-4. Compare retained AniList, MyAnimeList, Shikimori and Drive credentials and
+4. Compare retained AniList, MyAnimeList and Shikimori credentials and
    settings with the v3.0.10 behavior. Existing macOS Login Keychain prompts
    are expected under ad hoc signing. Credential loss or plaintext
    persistence is a failure. Use only test accounts for actual delivery.
@@ -51,8 +51,7 @@ formats, secure storage, and production build configuration.
    progress and completion, then repeat with automatic progress disabled.
    For verified manga, select **Mark chapter read** after rendering the final
    page of the next chapter. Disconnect and reconnect the tracker network
-   and check that delivery happens once. Compare existing Drive behavior
-   using a dedicated Drive account and separate profile.
+   and check that delivery happens once.
    In the Web beta, open **Settings → Connections → AniList Accounts** and
    sign in through the browser. After approval, return to MiruShin and refresh
    both Library tabs. Verify that a same-account sign-in after an expired

@@ -91,6 +91,12 @@ import DeclaredAgeRange
       binaryMessenger: npReg.messenger()
     )
     nativePlayerCoordinator = NativePlayerCoordinator(channel: nativeCh, appDelegate: self)
+    // Only builds with the Discord Social SDK contain this class.
+    let registerDiscord = Selector(("registerWithMessenger:"))
+    if let discord = NSClassFromString("MiruDiscordPresence") as? NSObject.Type,
+       discord.responds(to: registerDiscord) {
+      discord.perform(registerDiscord, with: npReg.messenger())
+    }
     let ageChannel = FlutterMethodChannel(
       name: "mirushin/age_assurance",
       binaryMessenger: npReg.messenger()

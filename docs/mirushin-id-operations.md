@@ -2,9 +2,11 @@
 
 **English** · [Русский](mirushin-id-operations.ru.md) · [日本語](mirushin-id-operations.ja.md) · [Documentation](README.md)
 
-MiruShin ID is an opt-in preview. A new installation starts with registration closed. For public signup, enable email confirmation and the Google provider in Supabase Auth, configure the native and Web return URLs, and verify the before-user-created hook and email challenge. Open the singleton registration gate and allow new users in Auth. Keep the admission limits and anonymous signup restrictions in place. Set the public build variables `MIRUSHIN_ID_REGISTRATION=true` and `MIRUSHIN_ID_GOOGLE=true` for supported clients. The server can suspend new registrations independently of installed clients. Builds without a configured MiruShin ID backend continue as guests and retain their tracker and Google Drive integrations.
+MiruShin ID is an opt-in preview. A new installation starts with registration closed. For public signup, enable email confirmation and the Google provider in Supabase Auth, configure the native and Web return URLs, and verify the before-user-created hook and email challenge. Open the singleton registration gate and allow new users in Auth. Keep the admission limits and anonymous signup restrictions in place. Set the public build variables `MIRUSHIN_ID_REGISTRATION=true` and `MIRUSHIN_ID_GOOGLE=true` for supported clients. The server can suspend new registrations independently of installed clients. Builds without a configured MiruShin ID backend continue as guests and retain their tracker integrations.
 
 Apply `20261219093000_web_push_connections.sql` after the existing connection migrations. Run `supabase/tests/web_push_connections.sql` on a disposable database. Web Push uses a separate encrypted record and revision so earlier clients can still open their existing copies.
+
+Before you release a mobile build with the Discord Social SDK, also apply `20261223090000_discord_connections.sql` and run `supabase/tests/discord_connections.sql` the same way. It stores the encrypted Discord sign-in in its own record.
 
 ## Search and library preferences
 

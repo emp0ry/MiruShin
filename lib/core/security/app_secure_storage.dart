@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../platform/private_qa.dart';
+import '../platform/retired_drive_sync.dart';
 import 'platform_credentials_stub.dart'
     if (dart.library.js_interop) 'platform_credentials_web.dart';
 
@@ -30,14 +31,6 @@ class AppSecureStorage {
   static const String shikimoriCustomClientSecretKey =
       'shikimori.customClientSecret';
   static const String trackerAccountWorkspacesKey = 'tracker.accountWorkspaces';
-  static const String accountDriveSnapshotKey = 'accounts.drive.snapshot.v1';
-  static const String preferencesDriveSnapshotKey =
-      'preferences.drive.snapshot.v1';
-  static const String googleDriveAccessTokenKey = 'googleDrive.accessToken';
-  static const String googleDriveRefreshTokenKey = 'googleDrive.refreshToken';
-  static const String googleDriveExpiresAtKey = 'googleDrive.expiresAt';
-  static const String googleDriveAccountProfileKey =
-      'googleDrive.accountProfile';
   static const String _fallbackPrefix = 'secureStorageFallback.';
   static final Map<String, String> _sessionValues = {};
   static const int _missingKeychainEntitlement = -34018;
@@ -285,54 +278,19 @@ class AppSecureStorage {
   Future<void> writeTrackerAccountWorkspaces(String value) =>
       _writeOrDelete(trackerAccountWorkspacesKey, value);
 
-  Future<String?> readAccountDriveSnapshot() => _read(accountDriveSnapshotKey);
+  // The Discord sign-in is not part of backups. MiruShin ID can copy it in the
+  // encrypted connections.
+  static const String _discordSessionKey = 'discord.session.v1';
 
-  Future<void> writeAccountDriveSnapshot(String value) =>
-      _writeOrDelete(accountDriveSnapshotKey, value);
+  Future<String?> readDiscordSession() =>
+      _readPlatformValue(_discordSessionKey);
 
-  Future<String?> readPreferencesDriveSnapshot() =>
-      _read(preferencesDriveSnapshotKey);
+  Future<void> writeDiscordSession(String value) =>
+      _writePlatformValue(_discordSessionKey, value);
 
-  Future<void> writePreferencesDriveSnapshot(String value) =>
-      _writeOrDelete(preferencesDriveSnapshotKey, value);
-
-  // Google Drive refresh credentials are deliberately device-local and are
-  // not listed in [backupKeys], so they never enter portable backups/Drive.
-  Future<String?> readGoogleDriveAccessToken() =>
-      _read(googleDriveAccessTokenKey);
-
-  Future<void> writeGoogleDriveAccessToken(String token) =>
-      _writeOrDelete(googleDriveAccessTokenKey, token);
-
-  Future<String?> readGoogleDriveRefreshToken() =>
-      _read(googleDriveRefreshTokenKey);
-
-  Future<void> writeGoogleDriveRefreshToken(String token) =>
-      _writeOrDelete(googleDriveRefreshTokenKey, token);
-
-  Future<DateTime?> readGoogleDriveExpiresAt() async {
-    final String? value = await _read(googleDriveExpiresAtKey);
-    return value == null ? null : DateTime.tryParse(value);
-  }
-
-  Future<void> writeGoogleDriveExpiresAt(DateTime? value) {
-    return value == null
-        ? _delete(googleDriveExpiresAtKey)
-        : _write(googleDriveExpiresAtKey, value.toIso8601String());
-  }
-
-  Future<String?> readGoogleDriveAccountProfile() =>
-      _read(googleDriveAccountProfileKey);
-
-  Future<void> writeGoogleDriveAccountProfile(String value) =>
-      _writeOrDelete(googleDriveAccountProfileKey, value);
-
-  Future<void> clearGoogleDriveSession() async {
-    await _delete(googleDriveAccessTokenKey);
-    await _delete(googleDriveRefreshTokenKey);
-    await _delete(googleDriveExpiresAtKey);
-    await _delete(googleDriveAccountProfileKey);
-  }
+  /// Deletes the sign-in of the removed Google Drive sync.
+  Future<void> removeRetiredDriveSync() =>
+      RetiredDriveSync.removeLeftovers(_delete);
 
   // Configured manifest paths and queries can contain credentials. This
   // registry must persist successfully in the OS store before changing state.

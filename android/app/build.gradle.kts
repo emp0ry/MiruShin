@@ -32,6 +32,7 @@ if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = tr
     }
 }
 val usesPlayAgeSignals = miruProfile == "google-play"
+val discordPresence = rootProject.findProject(":discord_presence")
 if (hasReleaseKeystore) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
@@ -42,6 +43,9 @@ android {
     ndkVersion = flutter.ndkVersion
     sourceSets.getByName("main").java.srcDir(
         if (usesPlayAgeSignals) "src/playAge/kotlin" else "src/noPlayAge/kotlin"
+    )
+    sourceSets.getByName("main").java.srcDir(
+        if (discordPresence != null) "src/discord/kotlin" else "src/noDiscord/kotlin"
     )
 
     compileOptions {
@@ -108,6 +112,10 @@ flutter {
 dependencies {
     if (usesPlayAgeSignals) {
         implementation("com.google.android.play:age-signals:0.0.6")
+    }
+    discordPresence?.let {
+        implementation(it)
+        implementation(files("../../native/discord_presence/sdk/discord_partner_sdk.aar"))
     }
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

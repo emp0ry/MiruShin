@@ -33,7 +33,6 @@ import '../data/download_integrity.dart';
 import '../data/download_store.dart';
 import '../data/downloaded_chapter.dart';
 import '../domain/download_identity.dart';
-import '../domain/download_inventory.dart';
 import '../domain/download_models.dart';
 import 'download_episode_availability.dart';
 import 'download_stream_candidates.dart';
@@ -118,7 +117,6 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
               : e,
         )
         .toList(growable: false);
-    unawaited(DownloadInventory.record(loaded));
     unawaited(_cacheMissingArtworkForCompletedDownloads());
     unawaited(_pump());
   }
@@ -1573,7 +1571,6 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
   Future<void> _saveRegistry(List<DownloadedEpisode> entries) async {
     try {
       await _store.save(entries);
-      await DownloadInventory.record(entries);
     } on Object catch (error) {
       debugPrint('Could not save downloads (${error.runtimeType}).');
     }

@@ -94,6 +94,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         bindPlatformAge(this, flutterEngine.dartExecutor.binaryMessenger)
+        bindDiscord(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mirushin/reader")
             .setMethodCallHandler { call, result ->

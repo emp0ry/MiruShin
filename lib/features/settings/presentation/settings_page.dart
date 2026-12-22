@@ -37,12 +37,8 @@ import '../../calendar/application/calendar_items_provider.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../downloads/application/download_settings.dart';
 import '../../downloads/application/downloads_provider.dart';
-import '../../downloads/domain/download_inventory.dart';
 import '../../library/application/canonical_library_repository.dart';
-import '../../library/application/google_drive_sync_controller.dart';
 import '../../library/application/local_library_provider.dart';
-import '../../library/data/google_drive_account_client.dart';
-import '../../library/presentation/google_drive_login_flow.dart';
 import '../../library/presentation/library_import_flow.dart';
 import '../../metadata/application/metadata_cache_provider.dart';
 import '../../metadata/application/metadata_providers.dart';
@@ -50,7 +46,9 @@ import '../../metadata/data/russian_catalog_cache.dart';
 import '../../metadata/data/tmdb_metadata_provider.dart';
 import '../../mirushin_id/presentation/mirushin_id_section.dart';
 import '../../notifications/web_airing.dart';
+import '../../player/application/discord_connection.dart';
 import '../../player/application/player_settings.dart';
+import '../../player/data/discord_mobile_presence.dart';
 import '../../player/data/discord_rpc_service.dart';
 import '../../player/domain/player_models.dart';
 import '../../player/presentation/widgets/player_diagnostics_controls.dart';
@@ -70,12 +68,10 @@ import '../application/desktop_update_controller.dart';
 import '../application/mirushin_backup_service.dart';
 import '../application/settings_state.dart';
 import '../application/update_checker_provider.dart';
-import '../data/workspace_preferences_store.dart';
 import 'content_safety_section.dart';
 import 'mirushin_backup_file.dart';
 import 'platform_age_section.dart';
 import 'third_party_licenses.dart';
-import 'widgets/google_drive_library_sync_row.dart';
 import 'widgets/library_export_section.dart';
 import 'widgets/library_sync_source_row.dart';
 import 'widgets/settings_widgets.dart';
@@ -147,7 +143,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               const PlatformAgeSection(),
             if (aniList) const _AccountSection(),
             if (aniList) const _TrackerConnectionsSection(),
-            const _GoogleDriveSyncSection(),
             _ApiConnectionsSection(settings: settings, controller: controller),
             if (DiscordRpcService.isSupported)
               _DiscordRpcSection(settings: settings, controller: controller),
@@ -728,472 +723,68 @@ class _LibraryDiagnosticsSection extends StatelessWidget {
   }
 }
 
-class _GoogleDriveSyncSection extends ConsumerStatefulWidget {
-  const _GoogleDriveSyncSection();
-
-  @override
-  ConsumerState<_GoogleDriveSyncSection> createState() =>
-      _GoogleDriveSyncSectionState();
-}
-
-class _GoogleDriveSyncSectionState
-    extends ConsumerState<_GoogleDriveSyncSection> {
-  bool _busy = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final AsyncValue<GoogleDriveSyncState> asyncState = ref.watch(
-      googleDriveSyncControllerProvider,
-    );
-    final GoogleDriveSyncState? state = asyncState.value;
-    final int pendingDriveChanges =
-        ref.watch(pendingDriveDeliveryCountProvider).value ?? 0;
-    final bool connected = state?.connected == true;
-    final bool configured = state?.configured == true;
-    final bool syncing = state?.syncing == true;
-    final bool libraryEnabled = ref.watch(
-      settingsProvider.select(
-        (settings) => settings.googleDriveLibrarySyncEnabled,
-      ),
-    );
-    String status = !configured
-        ? context.t(
-            'Google OAuth is not configured in this build. Local Library and tracker sync continue normally.',
-          )
-        : connected
-        ? state?.lastSyncAt == null
-              ? context.t('Connected. Waiting for the first sync.')
-              : '${context.t('Last sync')}: ${_formatDriveTime(state!.lastSyncAt!)}'
-        : context.t(
-            'Back up preferences and progress in your Google Drive. Library sync is optional.',
-          );
-    if (connected && pendingDriveChanges > 0) {
-      status =
-          '$status • ${context.t('Waiting to sync')}: '
-          '$pendingDriveChanges';
-    }
-    if (connected && state?.deferredForPlayback == true) {
-      status = context.t('Sync resumes after playback.');
-    }
-    if (connected && state?.checking == true) {
-      status = '$status • ${context.t('Checking for updates…')}';
-    }
-
-    return SettingsSection(
-      title: context.t('Google Drive Sync'),
-      icon: connected ? Icons.cloud_done_rounded : Icons.cloud_sync_rounded,
-      children: <Widget>[
-        if (connected)
-          GoogleDriveAccountCard(
-            account: state?.account,
-            status: status,
-            syncing: syncing,
-            syncStage: state?.syncStage,
-            progress: state?.progress,
-            transferredBytes: state?.transferredBytes ?? 0,
-            totalBytes: state?.totalBytes ?? 0,
-            processedItems: state?.processedItems ?? 0,
-            totalItems: state?.totalItems ?? 0,
-            driveUsageBytes: state?.driveUsageBytes,
-            cloudEntryCount: libraryEnabled ? state?.cloudEntryCount : null,
-            busy: _busy,
-            onSync: _syncNow,
-            onCancel:
-                syncing &&
-                    ref
-                        .read(googleDriveSyncControllerProvider.notifier)
-                        .canCancelSync
-                ? ref
-                      .read(googleDriveSyncControllerProvider.notifier)
-                      .cancelSync
-                : null,
-            onDisconnect: _disconnect,
-            onDeleteCloudData: _deleteCloudAccount,
-          )
-        else
-          SettingsRow(
-            title: 'Google Drive',
-            subtitle: status,
-            fullWidthTrailing: true,
-            trailing: FilledButton.icon(
-              onPressed: !configured || _busy ? null : _connect,
-              icon: _busy
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.login_rounded),
-              label: Text(context.t('Connect Google Drive')),
-            ),
-          ),
-        SettingsRow(
-          title: context.t('Sync across devices'),
-          subtitle: context.t(
-            'Drive syncs portable settings, progress and eligible addon links. Sign in separately on each device. Older backups may contain credentials.',
-          ),
-        ),
-        const GoogleDriveLibrarySyncRow(),
-        if (state?.lastError != null)
-          Text(
-            _googleDriveErrorText(context, state!.lastError!),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-      ],
-    );
-  }
-
-  Future<void> _connect() async {
-    setState(() => _busy = true);
-    try {
-      await loginGoogleDrive(context, ref);
-    } on Object catch (error) {
-      debugPrint('Google Drive sign-in failed: $error');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.t('Could not connect to Google Drive. Please try again.'),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _syncNow() async {
-    setState(() => _busy = true);
-    try {
-      await ref.read(googleDriveSyncControllerProvider.notifier).syncNow();
-    } on Object catch (error) {
-      debugPrint('Google Drive manual sync failed: $error');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.t('Google Drive sync failed. Please try again.'),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _disconnect() async {
-    setState(() => _busy = true);
-    try {
-      await ref.read(googleDriveSyncControllerProvider.notifier).disconnect();
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _deleteCloudAccount() async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: Text(context.t('Delete account?')),
-        content: Text(
-          context.t(
-            'This deletes all MiruShin data from Google Drive and disconnects this device. Your Google account is not deleted, and your local library stays on this device.',
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.t('Cancel')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(context.t('Delete account')),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      await ref
-          .read(googleDriveSyncControllerProvider.notifier)
-          .deleteCloudDataAndDisconnect();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.t('Drive account and synced data were deleted.'),
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-}
-
-class GoogleDriveAccountCard extends StatelessWidget {
-  const GoogleDriveAccountCard({
-    super.key,
-    required this.account,
-    required this.status,
-    required this.syncing,
-    required this.syncStage,
-    required this.progress,
-    required this.transferredBytes,
-    required this.totalBytes,
-    required this.processedItems,
-    required this.totalItems,
-    required this.driveUsageBytes,
-    required this.cloudEntryCount,
-    required this.busy,
-    required this.onSync,
-    required this.onCancel,
-    required this.onDisconnect,
-    required this.onDeleteCloudData,
-  });
-
-  final GoogleDriveAccountProfile? account;
-  final String status;
-  final bool syncing;
-  final String? syncStage;
-  final double? progress;
-  final int transferredBytes;
-  final int totalBytes;
-  final int processedItems;
-  final int totalItems;
-  final int? driveUsageBytes;
-  final int? cloudEntryCount;
-  final bool busy;
-  final VoidCallback onSync;
-  final VoidCallback? onCancel;
-  final VoidCallback onDisconnect;
-  final VoidCallback onDeleteCloudData;
-
-  @override
-  Widget build(BuildContext context) {
-    final String? avatarUrl = account?.avatarUrl;
-    final Widget identity = Row(
-      children: <Widget>[
-        CircleAvatar(
-          radius: 24,
-          backgroundColor: Theme.of(
-            context,
-          ).colorScheme.surfaceContainerHighest,
-          backgroundImage: avatarUrl == null
-              ? null
-              : CachedNetworkImageProvider(avatarUrl),
-          child: avatarUrl == null
-              ? Icon(
-                  Icons.person_rounded,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                )
-              : null,
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                account?.title ?? 'Google Drive',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              if (account?.email.isNotEmpty == true)
-                Text(
-                  account!.email,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                status,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: AppColors.success),
-              ),
-              if (driveUsageBytes != null) ...<Widget>[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  cloudEntryCount == null
-                      ? context.tf(
-                          'MiruShin data in Drive: {size}',
-                          <String, Object?>{
-                            'size': _formatStorageSize(driveUsageBytes!),
-                          },
-                        )
-                      : context.tf(
-                          'MiruShin data in Drive: {size} · {count} library entries',
-                          <String, Object?>{
-                            'size': _formatStorageSize(driveUsageBytes!),
-                            'count': cloudEntryCount ?? 0,
-                          },
-                        ),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-    final Widget actions = Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.sm,
-      children: <Widget>[
-        FilledButton.icon(
-          onPressed: busy || syncing ? null : onSync,
-          icon: syncing
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.sync_rounded),
-          label: Text(context.t('Sync now')),
-        ),
-        if (syncing && onCancel != null)
-          OutlinedButton.icon(
-            onPressed: onCancel,
-            icon: const Icon(Icons.stop_circle_outlined),
-            label: Text(context.t('Cancel sync')),
-          ),
-        OutlinedButton.icon(
-          onPressed: busy || syncing ? null : onDisconnect,
-          icon: const Icon(Icons.logout_rounded),
-          label: Text(context.t('Disconnect')),
-        ),
-        FilledButton.icon(
-          onPressed: busy || syncing ? null : onDeleteCloudData,
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-            foregroundColor: Theme.of(context).colorScheme.onError,
-          ),
-          icon: const Icon(Icons.delete_forever_rounded),
-          label: Text(context.t('Delete account')),
-        ),
-      ],
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints constraints) {
-              if (constraints.maxWidth < 720) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    identity,
-                    const SizedBox(height: AppSpacing.md),
-                    actions,
-                  ],
-                );
-              }
-              return Row(
-                children: <Widget>[
-                  Flexible(flex: 2, fit: FlexFit.tight, child: identity),
-                  const SizedBox(width: AppSpacing.lg),
-                  Flexible(flex: 3, child: actions),
-                ],
-              );
-            },
-          ),
-          if (syncing) ...<Widget>[
-            const SizedBox(height: AppSpacing.md),
-            LinearProgressIndicator(value: progress),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              _driveProgressLabel(context),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  String _driveProgressLabel(BuildContext context) {
-    final String stage = context.t(syncStage ?? 'Syncing…');
-    if (totalBytes > 0) {
-      return '$stage ${_formatStorageSize(transferredBytes)} / '
-          '${_formatStorageSize(totalBytes)}';
-    }
-    if (totalItems > 0) return '$stage $processedItems / $totalItems';
-    return stage;
-  }
-}
-
-String _formatStorageSize(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  const List<String> units = <String>['KB', 'MB', 'GB', 'TB'];
-  double value = bytes / 1024;
-  int index = 0;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-  final int decimals = value >= 100
-      ? 0
-      : value >= 10
-      ? 1
-      : 2;
-  return '${value.toStringAsFixed(decimals)} ${units[index]}';
-}
-
-String _googleDriveErrorText(BuildContext context, String error) {
-  const String prefix = 'drive.partialSync:';
-  if (!error.startsWith(prefix)) return context.t(error);
-  const Map<String, String> labels = <String, String>{
-    'account': 'Accounts',
-    'preferences': 'Settings',
-    'addons': 'Addons',
-    'playback': 'Watch progress',
-  };
-  final String items = error
-      .substring(prefix.length)
-      .split(',')
-      .map((String value) => labels[value])
-      .whereType<String>()
-      .map(context.t)
-      .toSet()
-      .join(', ');
-  return context.tf(
-    'Some data could not be synced: {items}. MiruShin will retry.',
-    <String, Object?>{'items': items},
-  );
-}
-
-String _formatDriveTime(DateTime value) {
-  final DateTime local = value.toLocal();
-  String two(int number) => number.toString().padLeft(2, '0');
-  return '${local.year}-${two(local.month)}-${two(local.day)} '
-      '${two(local.hour)}:${two(local.minute)}:${two(local.second)}';
-}
-
-class _DiscordRpcSection extends StatelessWidget {
+class _DiscordRpcSection extends ConsumerWidget {
   const _DiscordRpcSection({required this.settings, required this.controller});
 
   final SettingsState settings;
   final SettingsController controller;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool mobile = DiscordMobilePresence.isSupported;
     return SettingsSection(
-      title: 'Discord RPC',
+      title: mobile ? 'Discord' : 'Discord RPC',
       icon: Icons.integration_instructions_rounded,
       children: <Widget>[
         SettingsRow(
           title: 'Enable Discord Rich Presence',
-          subtitle:
-              'Show what you are watching in Discord on desktop. Player Settings can still disable it per player.',
+          subtitle: !mobile
+              ? 'Show what you are watching in Discord on desktop. Player Settings can still disable it per player.'
+              : DiscordMobilePresence.needsSignIn
+              ? 'Show what you are watching in your Discord status. Connect your Discord account first.'
+              : 'Show what you are watching in your Discord status. This uses the Discord app on this device or your connected account.',
           trailing: CompactSwitch(
             value: settings.discordRpcEnabled,
             onChanged: controller.setDiscordRpcEnabled,
           ),
         ),
+        if (mobile) const _DiscordAccountRow(),
       ],
+    );
+  }
+}
+
+class _DiscordAccountRow extends ConsumerWidget {
+  const _DiscordAccountRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final DiscordConnection discord = ref.watch(discordConnectionProvider);
+    final DiscordConnectionController controller = ref.read(
+      discordConnectionProvider.notifier,
+    );
+    final DiscordSession? session = discord.session;
+    return SettingsRow(
+      title: 'Discord account',
+      subtitle: discord.failed
+          ? 'Could not connect to Discord. Try again.'
+          : discord.rejected
+          ? 'Discord ended this sign-in. Connect again.'
+          : session == null
+          ? 'Not connected'
+          : session.name.isEmpty
+          ? 'Connected'
+          : session.name,
+      trailing: discord.busy
+          ? const SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : _TrackerConnectButton(
+              connected: session != null && !discord.rejected,
+              onConnect: controller.signIn,
+              onDisconnect: controller.signOut,
+            ),
     );
   }
 }
@@ -2936,19 +2527,12 @@ String _formatDownloadSize(int bytes) {
   return '${size.toStringAsFixed(decimals)} ${units[unit]}';
 }
 
-final _backupInventory = FutureProvider.autoDispose<List<String>>((ref) {
-  ref.watch(drivePreferencesRevisionProvider);
-  ref.watch(downloadsProvider);
-  return DownloadInventory.otherDevices();
-});
-
 class _DownloadsSection extends ConsumerWidget {
   const _DownloadsSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final int episodeCount = ref.watch(downloadsProvider).length;
-    final inventory = ref.watch(_backupInventory).value ?? const <String>[];
     final String sizeLabel = ref
         .watch(_downloadsSizeProvider)
         .when(data: (String s) => s, loading: () => '…', error: (_, _) => '—');
@@ -2966,46 +2550,6 @@ class _DownloadsSection extends ConsumerWidget {
             child: Text(context.t('Delete all')),
           ),
         ),
-        if (inventory.isNotEmpty)
-          SettingsRow(
-            title: context.t('Download history from other devices'),
-            subtitle: context.t(
-              'References only. Download again on this device to play offline.',
-            ),
-            trailing: TextButton(
-              child: Text('${inventory.length} ›'),
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: Text(context.t('Download history from other devices')),
-                  content: SizedBox(
-                    width: 400,
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: inventory.length,
-                      itemBuilder: (_, index) {
-                        final fields = inventory[index].split('.');
-                        return ListTile(
-                          title: Text(
-                            '${fields[0].toUpperCase()} #${fields[2]} · ${context.t(fields[1])}',
-                          ),
-                          subtitle: Text(
-                            '${context.t("Season")} ${fields[3]} · ${context.t(fields[1] == "manga" ? "Chapter" : "Episode")} ${fields.skip(4).join(".")}',
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: Text(context.t("Close")),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }

@@ -108,7 +108,7 @@ void main() {
       await container.read(contentSafetyPreferencesProvider.future);
       final profileClient = container.read(aniListProfileClientProvider);
       for (int index = 0; index < 4; index++) {
-        container.read(drivePreferencesRevisionProvider.notifier).changed();
+        container.read(workspacePreferencesRevisionProvider.notifier).changed();
         (container.read(settingsProvider.notifier) as _Settings)
             .unrelatedChange();
         await container.pump();
@@ -167,7 +167,7 @@ void main() {
       );
       await container.read(aniListUserSettingsProvider.notifier).save(draft);
       await container.pump();
-      container.read(drivePreferencesRevisionProvider.notifier).changed();
+      container.read(workspacePreferencesRevisionProvider.notifier).changed();
       await container.pump();
       final settings = await container.read(aniListUserSettingsProvider.future);
       expect(client.reads, 1);

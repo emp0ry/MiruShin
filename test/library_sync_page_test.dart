@@ -91,12 +91,9 @@ void main() {
         'notes': 'Started',
         'repeat': 1,
       },
-      targets: const <String>{'drive', 'anilist'},
+      targets: const <String>{'anilist'},
       occurredAt: DateTime.utc(2026, 9, 23),
-      deliveryStates: const <String, String>{
-        'drive': 'pending',
-        'anilist': 'pending',
-      },
+      deliveryStates: const <String, String>{'anilist': 'pending'},
     );
 
     final String summary = libraryChangeSummary(event);
@@ -119,7 +116,7 @@ void main() {
       after: const <String, dynamic>{
         'state': <String, dynamic>{'status': 'completed', 'progress': 4},
       },
-      targets: const <String>{'drive', 'anilist'},
+      targets: const <String>{'anilist'},
       occurredAt: DateTime.utc(2026, 9, 24),
       deliveryStates: const <String, String>{},
     );
@@ -142,7 +139,7 @@ void main() {
       fields: const <String>{'score'},
       before: const <String, dynamic>{},
       after: const <String, dynamic>{'score': 8},
-      targets: const <String>{'drive', 'anilist'},
+      targets: const <String>{'anilist'},
       occurredAt: DateTime.utc(2026, 9, 24),
       deliveryStates: const <String, String>{},
     );

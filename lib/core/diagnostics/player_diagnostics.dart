@@ -18,7 +18,7 @@ class PlayerDiagnosticEvent {
 }
 
 /// Opt-in, memory-only observations. This recorder has no player control,
-/// networking or persistence dependencies and never uploads to Drive.
+/// networking or persistence dependencies and never uploads anything.
 class PlayerDiagnosticSpan {
   const PlayerDiagnosticSpan(this.elapsedUs, this.generation);
   final int elapsedUs;

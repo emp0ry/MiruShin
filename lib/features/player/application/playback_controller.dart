@@ -40,6 +40,7 @@ import '../engine/player_engine_factory.dart';
 import '../engine/seek_thumbnail.dart';
 import '../engine/seek_thumbnail_extractor.dart';
 import '../engine/seek_thumbnail_source.dart';
+import 'discord_connection.dart';
 import 'playback_activity.dart';
 import 'player_settings.dart';
 import 'resume_stability.dart';
@@ -847,6 +848,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     final SettingsState settings = ref.read(settingsProvider);
     final PlayerSettings playerSettings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
+    // Phones send the activity with the saved Discord sign-in.
+    ref.read(discordConnectionProvider);
     await DiscordRpcService.configure(
       appEnabled: settings.discordRpcEnabled,
       playerEnabled: playerSettings.discordRpcEnabled,

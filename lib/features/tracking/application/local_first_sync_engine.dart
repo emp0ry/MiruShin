@@ -241,7 +241,7 @@ class LocalFirstSyncEngine {
             nextIdentity,
           );
           // A user-supplied final episode count is trusted metadata. Preserve
-          // it with the same atomic status/progress edit and its Drive record.
+          // it with the same atomic status/progress edit.
           if ((previous.mediaItem.episodeCount ?? 0) <= 0 &&
               (mediaItem?.episodeCount ?? 0) > 0) {
             previous = previous.withMediaItem(

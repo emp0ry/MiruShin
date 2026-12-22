@@ -8,7 +8,6 @@ import '../../../core/network/request_cancellation_scope.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
 import '../../library/application/canonical_library_repository.dart';
-import '../../library/application/google_drive_sync_controller.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../data/anilist_api_client.dart';
@@ -29,14 +28,13 @@ final trackingSyncStoreProvider = Provider<TrackingSyncStore>((Ref ref) {
         settings.malViewerId,
         settings.shikimoriViewerId,
         settings.primaryTrackerSource,
-        settings.googleDriveLibrarySyncEnabled,
       ),
     ),
   );
   return CanonicalTrackingSyncStore(
     repository: ref.watch(canonicalLibraryRepositoryProvider),
     authoritativeSource: accounts.$4,
-    catalogAuthoritative: !accounts.$5,
+    catalogAuthoritative: true,
     healthAccountIds: {
       if (accounts.$1 != null) TrackerSource.anilist: '${accounts.$1}',
       if (accounts.$2 != null) TrackerSource.mal: '${accounts.$2}',
@@ -92,7 +90,6 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((
         shikimoriViewerId: settings.shikimoriViewerId,
         hasShikimoriSession: settings.hasShikimoriSession,
         primary: settings.primaryTrackerSource,
-        driveLibrarySyncEnabled: settings.googleDriveLibrarySyncEnabled,
       ),
     ),
   );
@@ -107,21 +104,6 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((
     settingsController: ref.read(settingsProvider.notifier),
     repository: repository,
     effectiveTitleLanguage: settings.anilistTitleLanguage,
-    beforeTrackerNetwork: () async {
-      // Lightweight Drive sync must never gate catalog reads or deliveries,
-      // including native Google sign-in initialization and expired sessions.
-      if (!ref.read(settingsProvider).googleDriveLibrarySyncEnabled) {
-        return true;
-      }
-      final GoogleDriveSyncState drive = await ref.read(
-        googleDriveSyncControllerProvider.future,
-      );
-      if (!ref.mounted) return false;
-      if (!drive.configured) return true;
-      return ref
-          .read(googleDriveSyncControllerProvider.notifier)
-          .ensureWorkspaceReadyForTrackerDelivery(repository.replicaNamespace);
-    },
   );
   ref.read(trackerSyncCoordinatorRegistryProvider).register(coordinator);
   ref.onDispose(() => unawaited(coordinator.prepareForExit()));
@@ -130,7 +112,6 @@ final trackerSyncCoordinatorProvider = Provider<TrackerSyncCoordinator>((
 
 enum TrackerLibraryRefreshIssue {
   noSource,
-  waitingForDrive,
   accountApproval,
   authentication,
   rateLimited,
@@ -248,7 +229,7 @@ class TrackerSyncCoordinator {
   final Map<TrackerSource, Timer> _retryTimers = {};
   final Map<TrackerSource, String> _authBlockedCredentials = {};
   Timer? _deliveryDebounce;
-  Future<bool>? _driveGate;
+  Future<bool>? _networkGate;
   final RequestCancellationScope _networkCancellation =
       RequestCancellationScope();
   bool _shuttingDown = false;
@@ -634,7 +615,7 @@ class TrackerSyncCoordinator {
     if (!await _canContactTrackers()) {
       return _cachedSnapshot(
         mediaKind,
-        issue: TrackerLibraryRefreshIssue.waitingForDrive,
+        issue: TrackerLibraryRefreshIssue.unavailable,
       );
     }
     final result = await _refreshSource(
@@ -935,10 +916,10 @@ class TrackerSyncCoordinator {
 
   Future<bool> _canContactTrackers() async {
     if (_shuttingDown) return false;
-    final gate = _driveGate ??=
+    final gate = _networkGate ??=
         (_beforeTrackerNetwork?.call() ?? Future<bool>.value(true));
     final allowed = await gate;
-    if (identical(_driveGate, gate)) _driveGate = null;
+    if (identical(_networkGate, gate)) _networkGate = null;
     return !_shuttingDown && allowed;
   }
 

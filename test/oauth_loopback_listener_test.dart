@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/library/presentation/google_drive_login_flow.dart';
 import 'package:mirushin/features/tracking/data/anilist_oauth_listener.dart';
 import 'package:mirushin/features/tracking/data/oauth_code_listener.dart';
 import 'package:mirushin/features/tracking/data/oauth_token_bundle.dart';
@@ -115,33 +114,6 @@ void main() {
       } finally {
         await listener.cancel();
       }
-    },
-  );
-
-  test(
-    'Google Drive flow keeps callback listener alive while waiting',
-    () async {
-      final int port = await _unusedPort();
-      final OAuthCodeListener listener = await startOAuthCodeListener(
-        port: port,
-      );
-      final Future<OAuthCodeResult?> pending = waitForGoogleDriveOAuthCallback(
-        listener,
-      );
-
-      // Let the flow enter its wait before simulating the browser redirect. The
-      // regression used to close the server at this exact point.
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      await _get(
-        Uri.parse(
-          'http://127.0.0.1:$port/'
-          '?code=google-code&state=google-state',
-        ),
-      );
-
-      final OAuthCodeResult? result = await pending;
-      expect(result?.code, 'google-code');
-      expect(result?.state, 'google-state');
     },
   );
 

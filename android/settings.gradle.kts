@@ -25,6 +25,17 @@ plugins {
 }
 
 include(":app")
+
+// The Discord Social SDK is optional. See docs/discord-mobile.md.
+val discordSdkEnabled = providers.gradleProperty("dart-defines").orElse("").get()
+    .split(",")
+    .mapNotNull {
+        runCatching { String(java.util.Base64.getDecoder().decode(it), Charsets.UTF_8) }.getOrNull()
+    }
+    .contains("MIRUSHIN_DISCORD_SDK=true")
+if (discordSdkEnabled) {
+    include(":discord_presence")
+}
 val legacyRuntimeDirectory = file("vendor/android-js-runtimes/quickjs")
 if (legacyRuntimeDirectory.isDirectory) {
     include(":fastdev-jsruntimes-quickjs")

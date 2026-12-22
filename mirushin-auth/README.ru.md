@@ -4,7 +4,7 @@
 
 > Перевод с английского подготовлен с помощью автоматических средств. [Свериться с оригиналом](README.md)
 
-MiruShin использует Cloudflare Worker для авторизации через OAuth в Google Drive, MyAnimeList и Shikimori.
+MiruShin использует Cloudflare Worker для авторизации через OAuth в AniList, MyAnimeList и Shikimori.
 
 Worker позволяет хранить общие учётные данные приложения OAuth вне репозитория Flutter, GitHub Actions и файлов релиза. Он формирует адреса авторизации у провайдеров, обменивает коды на токены, обновляет токены и обслуживает общую страницу обратного вызова Shikimori по адресу `https://auth.emp0ry.com/callback`.
 
@@ -15,7 +15,6 @@ Worker позволяет хранить общие учётные данные 
 - `GET /shikimori/authorize`
 - `POST /token`
 - `GET /callback`
-- `POST /token` с `provider=google` — обмен и обновление токенов на компьютерах и телевизорах, а также авторизация на устройствах Android TV с ограниченными возможностями ввода.
 
 ### Обмен сигналами для Watch with Friends
 
@@ -41,7 +40,7 @@ npm ci
 cp wrangler.jsonc wrangler.local.jsonc
 ```
 
-Укажите имя Worker и привяжите свой домен в Cloudflare. В локальном файле задайте адрес обратного вызова, идентификаторы клиентов Google и пространство имён KV. Используйте этот файл и при настройке секретов. При регистрации адресов перенаправления замените `auth.example.org` на свой домен. Обновите соответствующие адреса в приложении, `src/index.ts` и `src/tracker-login-page.ts`. Проверьте разрешённые маршруты и ограничения запросов. После настройки выполните `npm run deploy`.
+Укажите имя Worker и привяжите свой домен в Cloudflare. В локальном файле задайте адрес обратного вызова и пространство имён KV. Используйте этот файл и при настройке секретов. При регистрации адресов перенаправления замените `auth.example.org` на свой домен. Обновите соответствующие адреса в приложении, `src/index.ts` и `src/tracker-login-page.ts`. Проверьте разрешённые маршруты и ограничения запросов. После настройки выполните `npm run deploy`.
 
 ## Подтверждение подлинности приложения и защита от ошибок 401
 
@@ -79,8 +78,6 @@ npx wrangler secret put MAL_CLIENT_ID_DESKTOP --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_ID_MOBILE --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_ID_WEB --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_SECRET_WEB --config wrangler.local.jsonc
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
 Если у ваших приложений MAL есть секреты для клиентов, установите их также:
@@ -97,13 +94,11 @@ npx wrangler secret put MAL_CLIENT_SECRET_MOBILE --config wrangler.local.jsonc
 ```jsonc
 "vars": {
   "SHIKIMORI_REDIRECT_URI": "https://auth.example.org/callback",
-  "SHIKIMORI_USER_AGENT": "MiruShin",
-  "GOOGLE_DESKTOP_CLIENT_ID": "<public desktop client id>",
-  "GOOGLE_WEB_CLIENT_ID": "<public Web client id>"
+  "SHIKIMORI_USER_AGENT": "MiruShin"
 }
 ```
 
-Секреты клиентов Google для компьютеров и веб-версии хранятся только в Cloudflare. Worker игнорирует переданные клиентом идентификаторы и секреты, ограничивает доступ к Диску областью `drive.appdata` и принимает только те типы авторизации и адреса перенаправления, которые использует MiruShin. Android TV запускает временный сеанс авторизации веб-клиента и показывает ссылку Google в виде QR-кода. Обработчик `/callback` хранит код авторизации в KV не дольше пяти минут. Прежде чем Worker обменяет код на токен, телевизор должен подтвердить наличие исходного проверочного значения PKCE. Токены обновления и доступа передаются по TLS. Worker не сохраняет их и не записывает в журнал.
+Токены обновления и доступа передаются по TLS. Worker не сохраняет их и не записывает в журнал.
 
 ## Пространство имён KV для совместного просмотра
 
@@ -123,7 +118,6 @@ npx wrangler kv namespace create WATCH_PARTY --config wrangler.local.jsonc
 
 - Shikimori — `https://auth.example.org/callback`
 - Клиент браузера AniList: `https://auth.example.org/anilist/callback`
-- Клиент Google Web (веб-браузер и передача QR-кода Android TV): `https://auth.example.org/callback`
 - Прототип настольного приложения MAL: `http://localhost:28373/token`
 - Мобильное приложение MAL: `app://mirushin/auth`
 - Веб-приложение MAL (также используется в версиях браузеров на локальном сервере): `https://auth.example.org/callback`. Зарегистрируйте его как веб-клиент в MyAnimeList.

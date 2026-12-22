@@ -56,7 +56,7 @@ class WatchPartyConnectionSettings {
 }
 
 // A single protected record binds the key to the exact endpoint and mode.
-// Invites, Drive restores and backups must never supply a signing destination.
+// Invites, restores and backups must never supply a signing destination.
 class PartyPairingStore {
   static const _slot = 'watch-party.owner.v1';
   const PartyPairingStore();
@@ -171,6 +171,6 @@ class WatchPartyConnectionSettingsController
     state = AsyncData(
       data == null ? const WatchPartyConnectionSettings() : _public(data),
     );
-    ref.read(drivePreferencesRevisionProvider.notifier).changed();
+    ref.read(workspacePreferencesRevisionProvider.notifier).changed();
   }
 }

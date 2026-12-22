@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:collection/collection.dart' show ListExtensions;
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
@@ -9,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/content/content_safety_policy.dart';
-import '../../../core/utils/lazy_mapped_list.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/anime_airing.dart';
 import '../../../shared/models/library_item.dart';
@@ -21,17 +19,10 @@ import '../../tracking/domain/tracker_models.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
 import '../data/canonical_library_database.dart';
 import '../domain/canonical_library_models.dart';
-import '../domain/cloud_replica_models.dart';
 import '../domain/library_export_snapshot.dart';
-import '../domain/playback_sync_models.dart';
 import 'tracking_state_decoder.dart';
 
 part 'library_import_repository.dart';
-part 'playback_library_repository.dart';
-
-String _driveSegmentChecksum(DriveReplicaSegment segment) => segment.checksum;
-String _driveSnapshotChecksum(DriveLibrarySnapshot snapshot) =>
-    snapshot.checksum;
 
 class LibraryWorkspaceScope {
   const LibraryWorkspaceScope({
@@ -66,22 +57,6 @@ class LibraryWorkspaceScope {
     importsLegacyData,
     legacyDatabaseName,
   );
-}
-
-class DriveSnapshotApplyResult {
-  const DriveSnapshotApplyResult({
-    required this.cloudEntryCount,
-    required this.localEntryCount,
-    required this.restoredEntries,
-    required this.recoveredOperations,
-    required this.freshBootstrap,
-  });
-
-  final int cloudEntryCount;
-  final int localEntryCount;
-  final int restoredEntries;
-  final int recoveredOperations;
-  final bool freshBootstrap;
 }
 
 final libraryWorkspaceScopeProvider = Provider<LibraryWorkspaceScope>((
@@ -230,7 +205,7 @@ final canonicalLibraryDatabaseProvider = Provider<CanonicalLibraryDatabase>((
   Ref ref,
 ) {
   final LibraryWorkspaceScope scope = ref.watch(libraryWorkspaceScopeProvider);
-  // Account switches can leave an in-flight Drive delivery using the previous
+  // Account switches can leave an in-flight tracker delivery using the previous
   // workspace for a few milliseconds. The per-name provider keeps that DB
   // alive until the root ProviderContainer shuts down instead of closing its
   // isolate channel underneath the operation.
@@ -260,18 +235,6 @@ final libraryActivityProvider =
     StreamProvider.autoDispose<List<LibraryActivityEvent>>((Ref ref) {
       return ref.watch(canonicalLibraryRepositoryProvider).watchActivity();
     });
-
-final pendingDriveDeliveryCountProvider = StreamProvider.autoDispose<int>((
-  Ref ref,
-) {
-  return ref
-      .watch(canonicalLibraryRepositoryProvider)
-      .watchPendingCloudDeliveryCount(
-        includeLibrary: ref.watch(
-          settingsProvider.select((s) => s.googleDriveLibrarySyncEnabled),
-        ),
-      );
-});
 
 final libraryConflictsProvider =
     StreamProvider.autoDispose<List<CanonicalLibraryConflict>>((Ref ref) {
@@ -894,7 +857,7 @@ class CanonicalLibraryRepository {
             },
             before: const <String, dynamic>{},
             after: <String, dynamic>{'state': migrated.toJson()},
-            targets: const <String>{'drive'},
+            targets: const <String>{},
             occurredAt: item.updatedAt.toUtc(),
             title: media.title,
           ),
@@ -1095,7 +1058,7 @@ class CanonicalLibraryRepository {
     LibraryOriginKind originKind = LibraryOriginKind.user,
     LibraryMutationIntent intent = LibraryMutationIntent.edit,
     Set<String> fields = const <String>{'status'},
-    Set<String> targets = const <String>{'drive'},
+    Set<String> targets = const <String>{},
   }) async {
     await initialize();
     await database.transaction(() async {
@@ -1136,7 +1099,7 @@ class CanonicalLibraryRepository {
 
   Future<void> removeLocalState(
     MediaIdentity identity, {
-    Set<String> targets = const <String>{'drive'},
+    Set<String> targets = const <String>{},
   }) async {
     await initialize();
     await database.transaction(() async {
@@ -1324,8 +1287,8 @@ class CanonicalLibraryRepository {
   }
 
   /// Merges richer presentation data without changing the user's tracking
-  /// state. The canonical media and library row are then replicated to Drive
-  /// so a title remains fully renderable while providers are unavailable.
+  /// state. The library row keeps its own copy, so a title remains fully
+  /// renderable while providers are unavailable.
   Future<MediaItem> enrichPresentationMetadata({
     required MediaIdentity identity,
     required MediaItem mediaItem,
@@ -1340,32 +1303,7 @@ class CanonicalLibraryRepository {
     });
   }
 
-  /// Counters that change on almost every refresh. Each device reads them from
-  /// the provider, so they alone never justify a full copy in the Drive queue.
-  static const _volatileMetadata = {
-    'anilist_favourites',
-    'anilist_popularity',
-    'mal_num_list_users',
-    'mal_num_scoring_users',
-    'mal_popularity',
-    'mal_rank',
-  };
-
-  static bool _worthReplicating(MediaItem before, MediaItem after) {
-    MediaItem stable(MediaItem item) => item.copyWith(
-      externalIds: {
-        for (final MapEntry(:key, :value) in item.externalIds.entries)
-          if (!_volatileMetadata.contains(key)) key: value,
-      },
-    );
-    return jsonEncode(stable(before).toJson()) !=
-        jsonEncode(stable(after).toJson());
-  }
-
-  Future<MediaItem> _refreshLibraryPresentationLocked(
-    String localId, {
-    bool replicate = true,
-  }) async {
+  Future<MediaItem> _refreshLibraryPresentationLocked(String localId) async {
     final CanonicalMediaRecord storedMedia =
         await (database.select(database.canonicalMediaRecords)..where(
               (CanonicalMediaRecords table) => table.localId.equals(localId),
@@ -1389,7 +1327,6 @@ class CanonicalLibraryRepository {
     if (libraryRow.canonicalStateJson == jsonEncode(after.toJson())) {
       return merged;
     }
-    final int now = DateTime.now().toUtc().millisecondsSinceEpoch;
     await (database.update(database.canonicalLibraryRecords)..where(
           (CanonicalLibraryRecords table) => table.localId.equals(localId),
         ))
@@ -1398,100 +1335,44 @@ class CanonicalLibraryRepository {
             canonicalStateJson: Value<String>(jsonEncode(after.toJson())),
           ),
         );
-    if (replicate && _worthReplicating(before.mediaItem, merged)) {
-      await _appendOperationLocked(
-        LibraryOperationDraft(
-          localId: localId,
-          originKind: LibraryOriginKind.system,
-          intent: LibraryMutationIntent.edit,
-          fields: const <String>{'metadata'},
-          before: <String, dynamic>{'media': before.mediaItem.toJson()},
-          after: <String, dynamic>{'media': merged.toJson()},
-          targets: const <String>{'drive'},
-          occurredAt: DateTime.fromMillisecondsSinceEpoch(now, isUtc: true),
-          title: merged.title,
-          visibleInLog: false,
-        ),
-      );
-      await _dropSupersededMetadataLocked(localId);
-    }
     return merged;
   }
 
-  /// Every queued metadata edit holds two full copies of a title, and only the
-  /// newest matters to Drive. Drops the older ones that were never sent, so
-  /// the queue cannot outgrow the library while Drive is not connected.
-  Future<int> _dropSupersededMetadataLocked(String localId) async {
-    final queued = await database
-        .customSelect(
-          'SELECT o.operation_id AS id FROM library_operation_records AS o '
-          'JOIN outbox_delivery_records AS d ON d.operation_id = o.operation_id '
-          "WHERE o.local_id = ? AND o.origin_kind = 'system' "
-          "AND o.fields_json = '[\"metadata\"]' "
-          "GROUP BY o.operation_id HAVING count(*) = 1 "
-          "AND min(d.target) = 'drive' AND min(d.state) = 'pending' "
-          'ORDER BY o.occurred_at_ms, o.operation_id',
-          variables: [Variable<String>(localId)],
-        )
-        .map((row) => row.read<String>('id'))
-        .get();
-    if (queued.length < 2) return 0;
-    final table = database.libraryOperationRecords;
-    Future<Map<String, dynamic>> bases(String id) async => _jsonMap(
-      (await (database.selectOnly(table)
-                ..addColumns([table.baseRevisionsJson])
-                ..where(table.operationId.equals(id)))
-              .getSingle())
-          .read(table.baseRevisionsJson),
-    );
-    // Other devices are still at the revision before the oldest dropped edit.
-    // The previous base covers an upload that is finishing right now.
-    final newest = queued.removeLast();
-    final revisions = await bases(newest);
-    revisions['metadata'] = <Object?>[
-      _revisionLeaves((await bases(queued.first))['metadata']).firstOrNull,
-      _revisionLeaves(revisions['metadata']).lastOrNull,
-    ];
-    await (database.update(
-      table,
-    )..where((row) => row.operationId.equals(newest))).write(
-      LibraryOperationRecordsCompanion(
-        baseRevisionsJson: Value(jsonEncode(revisions)),
-      ),
-    );
-    // SQLite limits the number of variables in one statement.
-    for (final ids in queued.slices(500)) {
-      await (database.delete(
-        database.outboxDeliveryRecords,
-      )..where((row) => row.operationId.isIn(ids))).go();
-      await (database.delete(
-        table,
-      )..where((row) => row.operationId.isIn(ids))).go();
-    }
-    return queued.length;
-  }
-
-  /// Shrinks a library that collected metadata copies before they replaced
-  /// each other. Runs once, in short steps that let other writes in between.
-  Future<void> compactMetadataQueue() async {
-    const migration = 'drive.metadata-queue.v1';
+  /// Google Drive sync was removed. Drops what it left behind: the queue of
+  /// changes to upload and the full title copies kept only for that queue.
+  /// Runs once, in short steps that let other writes in between.
+  Future<void> removeDriveQueue() async {
+    const migration = 'drive.removed.v1';
     await initialize();
     if (await hasMigration(migration)) return;
-    final titles = await database
-        .customSelect(
-          'SELECT local_id FROM library_operation_records '
-          "WHERE origin_kind = 'system' AND fields_json = '[\"metadata\"]' "
-          'GROUP BY local_id HAVING count(*) > 1',
-        )
-        .map((row) => row.read<String>('local_id'))
-        .get();
-    for (final batch in titles.slices(20)) {
-      await database.transaction(() async {
-        for (final localId in batch) {
-          await _dropSupersededMetadataLocked(localId);
-        }
-      });
+    Future<void> clear(String table, String id, String where) async {
+      while (await database.customUpdate(
+            'DELETE FROM $table WHERE $id IN '
+            '(SELECT $id FROM $table WHERE $where LIMIT 500)',
+            updateKind: UpdateKind.delete,
+          ) >
+          0) {
+        await Future<void>.delayed(Duration.zero);
+      }
     }
+
+    await clear(
+      'outbox_delivery_records',
+      'delivery_id',
+      "target IN ('drive', 'drive.playback')",
+    );
+    await clear(
+      'library_operation_records',
+      'operation_id',
+      "origin_kind = 'system' AND visible_in_log = 0 "
+          "AND fields_json = '[\"metadata\"]' AND operation_id NOT IN "
+          '(SELECT operation_id FROM outbox_delivery_records)',
+    );
+    await clear(
+      'sync_cursor_records',
+      'scope',
+      "scope LIKE 'drive.%' OR scope LIKE 'playback.%'",
+    );
     // A browser may stop halfway through rewriting the file. It keeps the
     // free space and fills it again instead.
     if (!kIsWeb) {
@@ -2391,7 +2272,7 @@ class CanonicalLibraryRepository {
         );
       }
     }
-    // Keep the old media row as an alias anchor for old Drive segments/devices.
+    // Keep the old media row as an alias anchor for older references.
     await database
         .into(database.mediaAliasRecords)
         .insertOnConflictUpdate(
@@ -4032,7 +3913,7 @@ class CanonicalLibraryRepository {
             )..where((table) => table.localId.equals(current.identity.localId)))
             .getSingle();
     // This is transport work, not a new edit: preserve all canonical values,
-    // revision clocks and Drive history. The durable payload survives restart.
+    // revision clocks. The durable payload survives restart.
     await database
         .into(database.libraryOperationRecords)
         .insert(
@@ -5090,8 +4971,8 @@ class CanonicalLibraryRepository {
             ))
             .getSingleOrNull();
     if (bound == null) return delivery;
-    // Old Drive ledgers/queues can leave an unbound alias alongside a bound
-    // row. Retain the alias for audit/Drive references, but never bind both to
+    // Older queues can leave an unbound alias alongside a bound
+    // row. Retain the alias for the history, but never bind both to
     // the same unique operation/provider/account or resurrect settled work.
     await (database.update(
       database.outboxDeliveryRecords,
@@ -5166,151 +5047,6 @@ class CanonicalLibraryRepository {
         destructiveConfirmationCount: const Value(0),
       ),
     );
-  }
-
-  Future<Map<String, Map<String, String>>>
-  confirmedTrackerDeliveryLedger() async {
-    await initialize();
-    final List<OutboxDeliveryRecord> rows =
-        await (database.select(database.outboxDeliveryRecords)..where(
-              (OutboxDeliveryRecords table) =>
-                  table.target.isIn(
-                    TrackerSource.values.map((source) => source.name),
-                  ) &
-                  table.state.equals('confirmed'),
-            ))
-            .get();
-    return <String, Map<String, String>>{
-      for (final OutboxDeliveryRecord row in rows)
-        row.deliveryId: <String, String>{
-          'state': 'confirmed',
-          if (row.confirmedAtMs != null)
-            'confirmedAt': DateTime.fromMillisecondsSinceEpoch(
-              row.confirmedAtMs!,
-              isUtc: true,
-            ).toIso8601String(),
-          if (row.accountId != null) 'accountId': row.accountId!,
-        },
-    };
-  }
-
-  Future<void> applyRemoteDeliveryLedger(
-    Map<String, Map<String, String>> ledger,
-  ) async {
-    if (ledger.isEmpty) return;
-    await initialize();
-    await database.transaction(() async {
-      final affected = <(String, TrackerSource, String?)>{};
-      final int now = DateTime.now().toUtc().millisecondsSinceEpoch;
-      final ordered = ledger.entries.toList()
-        ..sort((a, b) {
-          int confirmedAt(Map<String, String> value) =>
-              DateTime.tryParse(
-                value['confirmedAt'] ?? '',
-              )?.millisecondsSinceEpoch ??
-              0;
-          return confirmedAt(a.value).compareTo(confirmedAt(b.value));
-        });
-      for (final MapEntry<String, Map<String, String>> item in ordered) {
-        if (item.value['state'] != 'confirmed') continue;
-        final OutboxDeliveryRecord? originalDelivery =
-            await (database.select(database.outboxDeliveryRecords)..where(
-                  (OutboxDeliveryRecords table) =>
-                      table.deliveryId.equals(item.key),
-                ))
-                .getSingleOrNull();
-        if (originalDelivery == null ||
-            !TrackerSource.values.any(
-              (source) => source.name == originalDelivery.target,
-            )) {
-          continue;
-        }
-        final accountId = item.value['accountId'];
-        if (originalDelivery.accountId != null &&
-            originalDelivery.accountId != accountId) {
-          continue;
-        }
-        if (originalDelivery.state == 'confirmed' &&
-            originalDelivery.accountId == accountId) {
-          continue;
-        }
-        final delivery = await _accountDeliveryLocked(
-          originalDelivery,
-          accountId,
-        );
-        if (delivery == null) continue;
-        final LibraryOperationRecord? operation =
-            await (database.select(database.libraryOperationRecords)..where(
-                  (LibraryOperationRecords table) =>
-                      table.operationId.equals(delivery.operationId),
-                ))
-                .getSingleOrNull();
-        if (operation == null) continue;
-        final int confirmedAt =
-            DateTime.tryParse(
-              item.value['confirmedAt'] ?? '',
-            )?.millisecondsSinceEpoch ??
-            now;
-        if (delivery.nextAttemptAtMs != null &&
-            delivery.lastError ==
-                'Catalog has an older edit; queued the current canonical value.' &&
-            confirmedAt < delivery.nextAttemptAtMs!) {
-          // A historical Drive acknowledgment cannot settle a later repair
-          // of that same winning edit. A fresh send/readback must confirm it.
-          continue;
-        }
-        await (database.update(database.outboxDeliveryRecords)..where(
-              (OutboxDeliveryRecords table) =>
-                  table.deliveryId.equals(delivery.deliveryId),
-            ))
-            .write(
-              OutboxDeliveryRecordsCompanion(
-                accountId: Value(accountId ?? delivery.accountId),
-                state: const Value<String>('confirmed'),
-                deliveredAtMs: Value<int>(
-                  delivery.deliveredAtMs ?? confirmedAt,
-                ),
-                confirmedAtMs: Value<int>(confirmedAt),
-                lastError: const Value<String?>(null),
-              ),
-            );
-        if (accountId != null) {
-          await _advanceConfirmedProviderSnapshotLocked(
-            operation,
-            TrackerSource.fromName(delivery.target),
-            accountId,
-          );
-        }
-        affected.add((
-          operation.operationId,
-          TrackerSource.fromName(delivery.target),
-          accountId ?? delivery.accountId,
-        ));
-      }
-
-      if (affected.isEmpty) return;
-      List<SyncJournalEntry> journal = await loadJournal();
-      for (final (operationId, target, accountId) in affected) {
-        // Confirm exactly the delivered operation/account, not every queued
-        // edit for the title. Retired aliases and other accounts cannot keep
-        // this operation waiting or cause unrelated successors to disappear.
-        journal = journal
-            .map(
-              (SyncJournalEntry entry) =>
-                  entry.operationId == operationId &&
-                      (entry.targetAccountIds[target] == null ||
-                          entry.targetAccountIds[target] == accountId)
-                  ? entry.confirmedBy(target).deliveredTo(target)
-                  : entry,
-            )
-            .where((SyncJournalEntry entry) => !entry.isSettled)
-            .toList(growable: false);
-      }
-      await _writeBucketLocked(
-        'tracking.journal',
-        journal.map((SyncJournalEntry value) => value.toJson()).toList(),
-      );
-    });
   }
 
   Future<List<LocalMediaFavoriteState>> loadFavorites() =>
@@ -5431,8 +5167,7 @@ class CanonicalLibraryRepository {
 
   /// Raw episode aliases that cannot yet be attached to an exact canonical
   /// media id (for example an addon source episode) also belong in SQLite, never
-  /// NSUserDefaults. Exact identities continue to use EpisodeStateRecords and
-  /// are included in Drive snapshots.
+  /// NSUserDefaults. Exact identities continue to use EpisodeStateRecords.
   Future<Map<String, dynamic>> loadLocalEpisodeProgress() async {
     await initialize();
     final LegacyBucketRecord? row =
@@ -5605,7 +5340,7 @@ class CanonicalLibraryRepository {
       }
       // The caller's list was read before this transaction. Apply only the
       // requested fields to the live row, never replace a workspace with that
-      // stale list (Drive and background reconciliation can run meanwhile).
+      // stale list (background reconciliation can run meanwhile).
       if (patch.delete) {
         after = null;
       } else if (before != null) {
@@ -5845,1474 +5580,6 @@ class CanonicalLibraryRepository {
     return database.transaction(() => _appendOperationLocked(draft));
   }
 
-  /// Emits only when the amount of unsent local Drive work changes.
-  ///
-  /// This is the event source for lightweight, debounced cloud pushes. It does
-  /// not poll SQLite or Google Drive, and confirmed deliveries disappear from
-  /// the stream so a successful upload cannot schedule itself again.
-  Stream<int> watchPendingDriveDeliveryCount() {
-    return Stream<void>.fromFuture(initialize())
-        .asyncExpand((_) {
-          final SimpleSelectStatement<
-            $OutboxDeliveryRecordsTable,
-            OutboxDeliveryRecord
-          >
-          query = database.select(database.outboxDeliveryRecords)
-            ..where(
-              (OutboxDeliveryRecords table) =>
-                  table.target.equals('drive') &
-                  table.state.isIn(const <String>['pending', 'retry']),
-            );
-          return database.trackReadStream(query.watch());
-        })
-        .map((List<OutboxDeliveryRecord> rows) => rows.length)
-        .distinct();
-  }
-
-  Future<int> pendingDriveDeliveryCount() async {
-    await initialize();
-    final Expression<int> count = database.outboxDeliveryRecords.deliveryId
-        .count();
-    final TypedResult row =
-        await (database.selectOnly(database.outboxDeliveryRecords)
-              ..addColumns(<Expression<Object>>[count])
-              ..where(
-                database.outboxDeliveryRecords.target.equals('drive') &
-                    database.outboxDeliveryRecords.state.isIn(const <String>[
-                      'pending',
-                      'retry',
-                    ]),
-              ))
-            .getSingle();
-    return row.read(count) ?? 0;
-  }
-
-  Future<DriveReplicaSegment?> buildPendingDriveSegment({
-    int limit = 200,
-  }) async {
-    await initialize();
-    // Delivery IDs are not a chronological queue (legacy IDs in particular
-    // are not UUIDv7). Preserve delete→add and conflict-resolution order even
-    // when a backlog spans several Drive segments.
-    final List<QueryRow> orderedIds = await database
-        .customSelect(
-          'SELECT d.delivery_id FROM outbox_delivery_records AS d '
-          'JOIN library_operation_records AS o ON o.operation_id = d.operation_id '
-          "WHERE d.target = 'drive' AND d.state IN ('pending', 'retry') "
-          'ORDER BY o.occurred_at_ms ASC, o.operation_id ASC LIMIT ?',
-          variables: <Variable<int>>[Variable<int>(limit)],
-          readsFrom: <ResultSetImplementation>{
-            database.outboxDeliveryRecords,
-            database.libraryOperationRecords,
-          },
-        )
-        .get();
-    final List<String> deliveryIds = orderedIds
-        .map((QueryRow row) => row.read<String>('delivery_id'))
-        .toList(growable: false);
-    if (deliveryIds.isEmpty) return null;
-    final List<OutboxDeliveryRecord> pending = deliveryIds.isEmpty
-        ? const <OutboxDeliveryRecord>[]
-        : await (database.select(database.outboxDeliveryRecords)..where(
-                (OutboxDeliveryRecords table) =>
-                    table.deliveryId.isIn(deliveryIds),
-              ))
-              .get();
-    final Map<String, int> order = <String, int>{
-      for (var index = 0; index < deliveryIds.length; index += 1)
-        deliveryIds[index]: index,
-    };
-    pending.sort(
-      (OutboxDeliveryRecord a, OutboxDeliveryRecord b) =>
-          (order[a.deliveryId] ?? 0).compareTo(order[b.deliveryId] ?? 0),
-    );
-    if (pending.isEmpty) return null;
-    final List<LibraryOperationRecord> operations = <LibraryOperationRecord>[];
-    final Set<String> localIds = <String>{};
-    for (final OutboxDeliveryRecord delivery in pending) {
-      final LibraryOperationRecord? operation =
-          await (database.select(database.libraryOperationRecords)..where(
-                (LibraryOperationRecords table) =>
-                    table.operationId.equals(delivery.operationId),
-              ))
-              .getSingleOrNull();
-      if (operation == null) continue;
-      operations.add(operation);
-      localIds.add(operation.localId);
-    }
-    if (operations.isEmpty) return null;
-    final List<CanonicalMediaRecord> media =
-        await (database.select(database.canonicalMediaRecords)..where(
-              (CanonicalMediaRecords table) => table.localId.isIn(localIds),
-            ))
-            .get();
-    final List<CanonicalLibraryRecord> library =
-        await (database.select(database.canonicalLibraryRecords)..where(
-              (CanonicalLibraryRecords table) => table.localId.isIn(localIds),
-            ))
-            .get();
-    final List<EpisodeStateRecord> episodes =
-        await (database.select(database.episodeStateRecords)..where(
-              (EpisodeStateRecords table) => table.localId.isIn(localIds),
-            ))
-            .get();
-    final List<StreamPreferenceRecord> streams =
-        await (database.select(database.streamPreferenceRecords)..where(
-              (StreamPreferenceRecords table) => table.localId.isIn(localIds),
-            ))
-            .get();
-    return DriveReplicaSegment(
-      segmentId: _uuid.v7(),
-      deviceId: await deviceId(),
-      createdAt: DateTime.now().toUtc(),
-      operations: operations.map(_operationRowJson).toList(growable: false),
-      media: media.map(_mediaRowJson).toList(growable: false),
-      libraryEntries: library.map(_libraryRowJson).toList(growable: false),
-      episodeStates: episodes.map(_episodeRowJson).toList(growable: false),
-      streamPreferences: streams
-          .map(_streamReplicaRowJson)
-          .toList(growable: false),
-      replicaNamespace: replicaNamespace,
-    );
-  }
-
-  Future<DriveLibrarySnapshot> buildDriveSnapshot() async {
-    return compute(
-      _buildDriveSnapshotFromRows,
-      await _loadDriveSnapshotRows(),
-      debugLabel: 'MiruShin Drive snapshot rows',
-    );
-  }
-
-  Future<EncodedDriveLibrarySnapshot> buildEncodedDriveSnapshot() async {
-    return compute(
-      _encodeDriveSnapshotRows,
-      await _loadDriveSnapshotRows(),
-      debugLabel: 'MiruShin Drive snapshot bytes',
-    );
-  }
-
-  Future<_DriveSnapshotRows> _loadDriveSnapshotRows() async {
-    await initialize();
-    final List<CanonicalLibraryRecord> library = await database
-        .select(database.canonicalLibraryRecords)
-        .get();
-    final Set<String> localIds = library
-        .map((CanonicalLibraryRecord row) => row.localId)
-        .toSet();
-    final List<CanonicalMediaRecord> media = localIds.isEmpty
-        ? const <CanonicalMediaRecord>[]
-        : await (database.select(database.canonicalMediaRecords)..where(
-                (CanonicalMediaRecords table) => table.localId.isIn(localIds),
-              ))
-              .get();
-    final List<ProviderBindingRecord> bindings = localIds.isEmpty
-        ? const <ProviderBindingRecord>[]
-        : await (database.select(database.providerBindingRecords)..where(
-                (ProviderBindingRecords table) => table.localId.isIn(localIds),
-              ))
-              .get();
-    final List<ProviderSnapshotRecord> providerSnapshots = localIds.isEmpty
-        ? const <ProviderSnapshotRecord>[]
-        : await (database.select(database.providerSnapshotRecords)..where(
-                (ProviderSnapshotRecords table) => table.localId.isIn(localIds),
-              ))
-              .get();
-    final List<EpisodeStateRecord> episodes = localIds.isEmpty
-        ? const <EpisodeStateRecord>[]
-        : await (database.select(database.episodeStateRecords)..where(
-                (EpisodeStateRecords table) => table.localId.isIn(localIds),
-              ))
-              .get();
-    final List<StreamPreferenceRecord> streams = localIds.isEmpty
-        ? const <StreamPreferenceRecord>[]
-        : await (database.select(database.streamPreferenceRecords)..where(
-                (StreamPreferenceRecords table) => table.localId.isIn(localIds),
-              ))
-              .get();
-    final List<LibraryOperationRecord> operations = localIds.isEmpty
-        ? const <LibraryOperationRecord>[]
-        : await (database.select(database.libraryOperationRecords)..where(
-                (LibraryOperationRecords table) =>
-                    table.localId.isIn(localIds) &
-                    (table.originId.isNull() |
-                        table.originId.like('mirror:%').not()),
-              ))
-              .get();
-    return _DriveSnapshotRows(
-      snapshotId: _uuid.v7(),
-      deviceId: await deviceId(),
-      createdAt: DateTime.now().toUtc(),
-      replicaNamespace: replicaNamespace,
-      media: media,
-      library: library,
-      bindings: bindings,
-      providerSnapshots: providerSnapshots,
-      episodes: episodes,
-      streams: streams,
-      operations: operations,
-    );
-  }
-
-  /// Number of immutable local segments already confirmed by Drive. A full
-  /// backup can be deferred while these segments remain sufficient for a new
-  /// device to replay the latest user actions.
-  Future<int> pushedDriveSegmentCount() async {
-    await initialize();
-    final count = database.syncCursorRecords.scope.count();
-    final row =
-        await (database.selectOnly(database.syncCursorRecords)
-              ..addColumns(<Expression<Object>>[count])
-              ..where(database.syncCursorRecords.scope.like('drive.pushed:%')))
-            .getSingle();
-    return row.read(count) ?? 0;
-  }
-
-  Future<int> activeLibraryEntryCount() async {
-    await initialize();
-    final count = database.canonicalLibraryRecords.localId.count();
-    final row =
-        await (database.selectOnly(database.canonicalLibraryRecords)
-              ..addColumns(<Expression<Object>>[count])
-              ..where(database.canonicalLibraryRecords.inLibrary.equals(true)))
-            .getSingle();
-    return row.read(count) ?? 0;
-  }
-
-  Future<int> checkpointedDriveSegmentCount() async {
-    await initialize();
-    final SyncCursorRecord? row =
-        await (database.select(database.syncCursorRecords)..where(
-              (SyncCursorRecords table) =>
-                  table.scope.equals('drive.snapshot.pushedSegmentCount.v1'),
-            ))
-            .getSingleOrNull();
-    return int.tryParse(row?.cursor ?? '') ?? 0;
-  }
-
-  /// Record only the count captured before building the published snapshot.
-  /// A segment uploaded concurrently remains above this watermark and will
-  /// cause another checkpoint on a later full sync.
-  Future<void> markDriveSnapshotPublished(int pushedSegmentCount) async {
-    await initialize();
-    await database
-        .into(database.syncCursorRecords)
-        .insertOnConflictUpdate(
-          SyncCursorRecordsCompanion.insert(
-            scope: 'drive.snapshot.pushedSegmentCount.v1',
-            cursor: '$pushedSegmentCount',
-            updatedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
-          ),
-        );
-  }
-
-  Future<String?> appliedDriveSnapshotChecksum() async {
-    await initialize();
-    final SyncCursorRecord? cursor =
-        await (database.select(database.syncCursorRecords)..where(
-              (SyncCursorRecords table) => table.scope.equals(
-                'drive.snapshot.reconciled.v2:$replicaNamespace',
-              ),
-            ))
-            .getSingleOrNull();
-    return cursor?.cursor;
-  }
-
-  Future<bool> hasAppliedDriveSnapshot(String checksum) async =>
-      await appliedDriveSnapshotChecksum() == checksum;
-
-  /// Atomically merges a complete Drive checkpoint into the current
-  /// workspace. A fresh device must end with exactly the advertised number of
-  /// active entries or the whole transaction is rolled back.
-  Future<DriveSnapshotApplyResult> applyDriveSnapshot(
-    DriveLibrarySnapshot snapshot, {
-    void Function(int completed, int total)? onProgress,
-    void Function()? requireActive,
-    Set<TrackerSource> trackerTargets = const <TrackerSource>{},
-  }) async {
-    await initialize();
-    if (snapshot.replicaNamespace != replicaNamespace &&
-        !(importsLegacyData && snapshot.replicaNamespace == 'legacy')) {
-      throw StateError(
-        'Drive library workspace mismatch: '
-        '${snapshot.replicaNamespace} != $replicaNamespace',
-      );
-    }
-    final snapshotChecksum = await compute(
-      _driveSnapshotChecksum,
-      snapshot,
-      debugLabel: 'MiruShin Drive snapshot hash',
-    );
-    final DriveSnapshotApplyResult
-    baseResult = await database.transaction(() async {
-      requireActive?.call();
-      final int beforeCount =
-          await (database.selectOnly(database.canonicalLibraryRecords)
-                ..addColumns(<Expression<Object>>[
-                  database.canonicalLibraryRecords.localId.count(),
-                ])
-                ..where(
-                  database.canonicalLibraryRecords.inLibrary.equals(true),
-                ))
-              .map(
-                (TypedResult row) =>
-                    row.read(
-                      database.canonicalLibraryRecords.localId.count(),
-                    ) ??
-                    0,
-              )
-              .getSingle();
-      final bool freshBootstrap = beforeCount == 0;
-      final Map<String, String> translatedIds = <String, String>{};
-      // Progress is expressed in actual canonical titles. Media and entry rows
-      // are two halves of the same title and must not make a 375-title restore
-      // look like 750 separate uploads/downloads in the UI.
-      final int total = snapshot.libraryEntries.length;
-      int completed = 0;
-
-      for (final Map<String, dynamic> row in snapshot.media) {
-        final String remoteLocalId = '${row['localId'] ?? ''}';
-        final Object? rawMedia = row['media'];
-        if (remoteLocalId.isEmpty || rawMedia is! Map) continue;
-        final MediaItem media = MediaItem.fromJson(
-          Map<String, dynamic>.from(rawMedia),
-        );
-        final MediaIdentity parsed = MediaIdentity.fromExternalIds(
-          media.externalIds,
-          mediaId: media.id,
-        );
-        translatedIds[remoteLocalId] = await _resolveOrCreateMediaLocked(
-          identity: MediaIdentity(
-            localId: remoteLocalId,
-            kind: '${row['mediaKind'] ?? ''}' == 'manga' ? 'manga' : null,
-            anilistId: parsed.anilistId,
-            malId: parsed.malId,
-            shikimoriId: parsed.shikimoriId,
-          ),
-          mediaItem: media,
-        );
-      }
-
-      int restored = 0;
-      final Set<String> activeIds = (await _readBucketLocked(
-        'tracking.stateIds',
-      )).whereType<String>().toSet();
-      final Set<String> restoredRemoteIds = <String>{};
-      for (final Map<String, dynamic> row in snapshot.libraryEntries) {
-        final String remoteLocalId = '${row['localId'] ?? ''}';
-        final Object? rawState = row['state'];
-        if (remoteLocalId.isEmpty || rawState is! Map) continue;
-        final UserMediaState remote = UserMediaState.fromJson(
-          Map<String, dynamic>.from(rawState),
-        );
-        final String localId = translatedIds[remoteLocalId] ??=
-            await _resolveOrCreateMediaLocked(
-              identity: remote.identity,
-              mediaItem: remote.mediaItem,
-            );
-        final CanonicalLibraryRecord? existing =
-            await (database.select(database.canonicalLibraryRecords)..where(
-                  (CanonicalLibraryRecords table) =>
-                      table.localId.equals(localId),
-                ))
-                .getSingleOrNull();
-        final int remoteUpdated =
-            (row['updatedAtMs'] as num?)?.toInt() ??
-            remote.updatedAt.toUtc().millisecondsSinceEpoch;
-        // A checkpoint is authoritative for missing rows, not a second merge
-        // protocol. Existing rows continue to merge through immutable
-        // operations and field revisions below, so a newer whole-record
-        // timestamp can never erase an unrelated local field change.
-        final existingRevisions = _jsonMap(existing?.fieldRevisionsJson);
-        final playbackOnly =
-            existing != null &&
-            !existing.inLibrary &&
-            existing.tombstonedAtMs == null &&
-            existingRevisions.keys.every(_isPlaybackRevisionField);
-        // Compact playback can arrive before the first full restore. Its
-        // hidden identity row is not an existing library entry, and must not
-        // prevent bootstrapping membership or discard newer resume revisions.
-        if (existing == null || playbackOnly) {
-          final MediaIdentity translated = MediaIdentity(
-            localId: localId,
-            kind: remote.identity.mediaKind,
-            anilistId: remote.identity.anilistId,
-            malId: remote.identity.malId,
-            shikimoriId: remote.identity.shikimoriId,
-          );
-          await _upsertTrackingStateLocked(remote.withIdentity(translated));
-          bool? restoredFavorite = row['favorite'] as bool?;
-          if (restoredFavorite == null) {
-            // Compatibility with checkpoints written before favorite was
-            // serialized: recover it from the immutable operation history.
-            final history =
-                snapshot.operations
-                    .where(
-                      (op) =>
-                          op['localId'] == remoteLocalId &&
-                          _jsonMap(op['after']).containsKey('favorite'),
-                    )
-                    .toList()
-                  ..sort(
-                    (a, b) =>
-                        '${a['occurredAt']}'.compareTo('${b['occurredAt']}'),
-                  );
-            if (history.isNotEmpty) {
-              restoredFavorite =
-                  _jsonMap(history.last['after'])['favorite'] as bool?;
-            }
-          }
-          if (restoredFavorite != null) {
-            await _setFavoriteLocked(
-              localId: localId,
-              identity: translated,
-              favorite: restoredFavorite,
-              at: DateTime.fromMillisecondsSinceEpoch(
-                remoteUpdated,
-                isUtc: true,
-              ),
-              mediaItem: remote.mediaItem,
-            );
-          }
-          await (database.update(database.canonicalLibraryRecords)..where(
-                (CanonicalLibraryRecords table) =>
-                    table.localId.equals(localId),
-              ))
-              .write(
-                CanonicalLibraryRecordsCompanion(
-                  inLibrary: Value<bool>(row['inLibrary'] == true),
-                  fieldRevisionsJson: Value<String>(
-                    jsonEncode({
-                      ..._jsonMap(row['fieldRevisions']),
-                      if (playbackOnly) ...existingRevisions,
-                    }),
-                  ),
-                  updatedAtMs: Value<int>(remoteUpdated),
-                  tombstonedAtMs: Value<int?>(
-                    (row['tombstonedAtMs'] as num?)?.toInt(),
-                  ),
-                ),
-              );
-          restored += 1;
-          if (existing == null) restoredRemoteIds.add(remoteLocalId);
-          if (row['inLibrary'] == true) {
-            activeIds.add(localId);
-          } else {
-            activeIds.remove(localId);
-          }
-        }
-        completed += 1;
-        onProgress?.call(completed, total);
-      }
-      await _writeBucketLocked('tracking.stateIds', activeIds.toList()..sort());
-
-      for (final Map<String, dynamic> row in snapshot.providerBindings) {
-        final String? localId = translatedIds['${row['localId'] ?? ''}'];
-        final int externalId = (row['externalMediaId'] as num?)?.toInt() ?? 0;
-        if (localId == null || externalId <= 0) continue;
-        await _upsertBindingLocked(
-          localId: localId,
-          provider: '${row['provider'] ?? ''}',
-          mediaKind: '${row['mediaKind'] ?? 'anime'}',
-          externalMediaId: externalId,
-          providerEntryId: (row['providerEntryId'] as num?)?.toInt(),
-          evidence: '${row['evidence'] ?? 'drive_snapshot'}',
-          verifiedAtMs: (row['verifiedAtMs'] as num?)?.toInt(),
-          quarantined: row['quarantined'] == true,
-        );
-      }
-      for (final Map<String, dynamic> row in snapshot.providerSnapshots) {
-        final String? localId = translatedIds['${row['localId'] ?? ''}'];
-        if (localId == null) continue;
-        final String provider = '${row['provider'] ?? ''}';
-        final String accountId = '${row['accountId'] ?? 'active'}';
-        if (provider.isEmpty) continue;
-        final String snapshotId = '$provider:$accountId:$localId';
-        final int fetchedAtMs =
-            (row['fetchedAtMs'] as num?)?.toInt() ??
-            snapshot.createdAt.millisecondsSinceEpoch;
-        final ProviderSnapshotRecord? existingSnapshot =
-            await (database.select(database.providerSnapshotRecords)..where(
-                  (ProviderSnapshotRecords table) =>
-                      table.snapshotId.equals(snapshotId),
-                ))
-                .getSingleOrNull();
-        if (existingSnapshot != null &&
-            existingSnapshot.fetchedAtMs >= fetchedAtMs) {
-          continue;
-        }
-        await database
-            .into(database.providerSnapshotRecords)
-            .insertOnConflictUpdate(
-              ProviderSnapshotRecordsCompanion.insert(
-                snapshotId: snapshotId,
-                localId: localId,
-                provider: provider,
-                accountId: accountId,
-                providerEntryId: Value<int?>(
-                  (row['providerEntryId'] as num?)?.toInt(),
-                ),
-                normalizedJson: jsonEncode(
-                  row['normalized'] ?? const <String, dynamic>{},
-                ),
-                rawJson: jsonEncode(row['raw'] ?? const <String, dynamic>{}),
-                contentHash: '${row['contentHash'] ?? ''}',
-                fetchedAtMs: fetchedAtMs,
-                completeSnapshot: row['completeSnapshot'] == true,
-                destructiveConfirmationCount: Value<int>(
-                  (row['destructiveConfirmationCount'] as num?)?.toInt() ?? 0,
-                ),
-              ),
-            );
-      }
-
-      final DriveReplicaSegment rows = DriveReplicaSegment(
-        segmentId: snapshot.snapshotId,
-        deviceId: snapshot.deviceId,
-        createdAt: snapshot.createdAt,
-        operations: const <Map<String, dynamic>>[],
-        media: snapshot.media,
-        libraryEntries: snapshot.libraryEntries,
-        episodeStates: snapshot.episodeStates,
-        streamPreferences: snapshot.streamPreferences,
-        replicaNamespace: snapshot.replicaNamespace,
-      );
-      await _importDriveEpisodeRows(rows, translatedIds);
-      await _importDriveStreamRows(rows, translatedIds, snapshot.createdAt);
-      await _importSnapshotOperations(
-        snapshot.operations.where(
-          (Map<String, dynamic> row) =>
-              restoredRemoteIds.contains('${row['localId'] ?? ''}'),
-        ),
-        translatedIds,
-      );
-
-      final int localCount =
-          await (database.selectOnly(database.canonicalLibraryRecords)
-                ..addColumns(<Expression<Object>>[
-                  database.canonicalLibraryRecords.localId.count(),
-                ])
-                ..where(
-                  database.canonicalLibraryRecords.inLibrary.equals(true),
-                ))
-              .map(
-                (TypedResult row) =>
-                    row.read(
-                      database.canonicalLibraryRecords.localId.count(),
-                    ) ??
-                    0,
-              )
-              .getSingle();
-      if (freshBootstrap && localCount != snapshot.entryCount) {
-        throw StateError(
-          'Drive snapshot restore count mismatch: '
-          '$localCount != ${snapshot.entryCount}',
-        );
-      }
-      await database
-          .into(database.syncCursorRecords)
-          .insertOnConflictUpdate(
-            SyncCursorRecordsCompanion.insert(
-              scope: 'drive.snapshot:${snapshot.replicaNamespace}',
-              cursor: snapshotChecksum,
-              metadataJson: Value<String>(
-                jsonEncode(<String, dynamic>{
-                  'snapshotId': snapshot.snapshotId,
-                  'entryCount': snapshot.entryCount,
-                  'localEntryCount': localCount,
-                }),
-              ),
-              updatedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
-            ),
-          );
-      requireActive?.call();
-      return DriveSnapshotApplyResult(
-        cloudEntryCount: snapshot.entryCount,
-        localEntryCount: localCount,
-        restoredEntries: restored,
-        recoveredOperations: 0,
-        freshBootstrap: freshBootstrap,
-      );
-    });
-
-    // A checkpoint is also the durable repair path when an older client
-    // missed (or incorrectly skipped) one of the immutable segment files.
-    // Replay only operation IDs absent locally and let applyDriveSegment's
-    // per-field causal revision checks decide what is safe. This never turns
-    // the checkpoint into a whole-record latest-wins overwrite.
-    final List<Map<String, dynamic>> orderedOperations =
-        snapshot.operations.toList(growable: false)
-          ..sort((Map<String, dynamic> left, Map<String, dynamic> right) {
-            final DateTime leftAt =
-                DateTime.tryParse('${left['occurredAt'] ?? ''}') ??
-                DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-            final DateTime rightAt =
-                DateTime.tryParse('${right['occurredAt'] ?? ''}') ??
-                DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-            final int occurred = leftAt.compareTo(rightAt);
-            if (occurred != 0) return occurred;
-            return '${left['operationId'] ?? ''}'.compareTo(
-              '${right['operationId'] ?? ''}',
-            );
-          });
-    final int recovered = await applyDriveSegment(
-      DriveReplicaSegment(
-        segmentId: 'snapshot-recovery-v2-$snapshotChecksum',
-        deviceId: snapshot.deviceId,
-        createdAt: snapshot.createdAt,
-        operations: orderedOperations,
-        media: snapshot.media,
-        libraryEntries: snapshot.libraryEntries,
-        episodeStates: snapshot.episodeStates,
-        streamPreferences: snapshot.streamPreferences,
-        replicaNamespace: snapshot.replicaNamespace,
-      ),
-      trackerTargets: trackerTargets,
-      requireActive: requireActive,
-    );
-    requireActive?.call();
-    final int now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await database
-        .into(database.syncCursorRecords)
-        .insertOnConflictUpdate(
-          SyncCursorRecordsCompanion.insert(
-            scope: 'drive.snapshot.reconciled.v2:${snapshot.replicaNamespace}',
-            cursor: snapshotChecksum,
-            metadataJson: Value<String>(
-              jsonEncode(<String, dynamic>{
-                'snapshotId': snapshot.snapshotId,
-                'entryCount': snapshot.entryCount,
-                'recoveredOperations': recovered,
-              }),
-            ),
-            updatedAtMs: now,
-          ),
-        );
-    final Expression<int> activeCount = database.canonicalLibraryRecords.localId
-        .count();
-    final TypedResult countRow =
-        await (database.selectOnly(database.canonicalLibraryRecords)
-              ..addColumns(<Expression<Object>>[activeCount])
-              ..where(database.canonicalLibraryRecords.inLibrary.equals(true)))
-            .getSingle();
-    final int reconciledLocalCount = countRow.read(activeCount) ?? 0;
-    return DriveSnapshotApplyResult(
-      cloudEntryCount: baseResult.cloudEntryCount,
-      localEntryCount: reconciledLocalCount,
-      restoredEntries: baseResult.restoredEntries,
-      recoveredOperations: recovered,
-      freshBootstrap: baseResult.freshBootstrap,
-    );
-  }
-
-  Future<void> _importSnapshotOperations(
-    Iterable<Map<String, dynamic>> operations,
-    Map<String, String> translatedIds,
-  ) async {
-    for (final Map<String, dynamic> row in operations) {
-      final String operationId = '${row['operationId'] ?? ''}';
-      final String? localId = translatedIds['${row['localId'] ?? ''}'];
-      if (operationId.isEmpty || localId == null) continue;
-      final LibraryOperationRecord? existing =
-          await (database.select(database.libraryOperationRecords)..where(
-                (LibraryOperationRecords table) =>
-                    table.operationId.equals(operationId),
-              ))
-              .getSingleOrNull();
-      if (existing != null) continue;
-      await database
-          .into(database.libraryOperationRecords)
-          .insert(
-            LibraryOperationRecordsCompanion.insert(
-              operationId: operationId,
-              localId: localId,
-              deviceId: '${row['deviceId'] ?? ''}',
-              originKind:
-                  '${row['originKind'] ?? LibraryOriginKind.drive.name}',
-              originId: Value<String?>(row['originId']?.toString()),
-              intent: '${row['intent'] ?? LibraryMutationIntent.edit.name}',
-              fieldsJson: jsonEncode(row['fields'] ?? const <String>[]),
-              beforeJson: jsonEncode(
-                row['before'] ?? const <String, dynamic>{},
-              ),
-              afterJson: jsonEncode(row['after'] ?? const <String, dynamic>{}),
-              baseRevisionsJson: jsonEncode(
-                row['baseRevisions'] ?? const <String, dynamic>{},
-              ),
-              resultingRevisionsJson: jsonEncode(
-                row['resultingRevisions'] ?? const <String, dynamic>{},
-              ),
-              targetsJson: jsonEncode(row['targets'] ?? const <String>[]),
-              undoOf: Value<String?>(row['undoOf']?.toString()),
-              title: Value<String?>(row['title']?.toString()),
-              visibleInLog: Value<bool>(row['visibleInLog'] != false),
-              occurredAtMs:
-                  DateTime.tryParse(
-                    '${row['occurredAt'] ?? ''}',
-                  )?.millisecondsSinceEpoch ??
-                  DateTime.now().toUtc().millisecondsSinceEpoch,
-            ),
-          );
-    }
-  }
-
-  Future<void> markDriveSegmentDelivered(
-    DriveReplicaSegment segment, {
-    required String remoteFileId,
-  }) async {
-    await initialize();
-    final checksum = await compute(
-      _driveSegmentChecksum,
-      segment,
-      debugLabel: 'MiruShin Drive delivered segment hash',
-    );
-    await database.transaction(() async {
-      final int now = DateTime.now().toUtc().millisecondsSinceEpoch;
-      final Set<String> operationIds = segment.operations
-          .map((Map<String, dynamic> value) => '${value['operationId'] ?? ''}')
-          .where((String value) => value.isNotEmpty)
-          .toSet();
-      if (operationIds.isNotEmpty) {
-        await (database.update(database.outboxDeliveryRecords)..where(
-              (OutboxDeliveryRecords table) =>
-                  table.target.equals('drive') &
-                  table.operationId.isIn(operationIds),
-            ))
-            .write(
-              OutboxDeliveryRecordsCompanion(
-                state: const Value<String>('confirmed'),
-                deliveredAtMs: Value<int>(now),
-                confirmedAtMs: Value<int>(now),
-                lastError: const Value<String?>(null),
-              ),
-            );
-      }
-      await database
-          .into(database.syncCursorRecords)
-          .insertOnConflictUpdate(
-            SyncCursorRecordsCompanion.insert(
-              scope: 'drive.pushed:${segment.fileName}',
-              cursor: remoteFileId,
-              metadataJson: Value<String>(
-                jsonEncode(<String, dynamic>{'checksum': checksum}),
-              ),
-              updatedAtMs: now,
-            ),
-          );
-    });
-  }
-
-  Future<Set<String>> processedDriveSegmentNames() async {
-    await initialize();
-    final List<SyncCursorRecord> rows =
-        await (database.select(database.syncCursorRecords)..where(
-              (SyncCursorRecords table) =>
-                  table.scope.like('drive.pulled:%') |
-                  table.scope.like('drive.pushed:%'),
-            ))
-            .get();
-    return rows
-        .map((SyncCursorRecord row) => row.scope.split(':').skip(1).join(':'))
-        .where((String value) => value.isNotEmpty)
-        .toSet();
-  }
-
-  Future<String?> driveChangePageToken() async {
-    await initialize();
-    final SyncCursorRecord? row =
-        await (database.select(database.syncCursorRecords)..where(
-              (SyncCursorRecords table) =>
-                  table.scope.equals('drive.changes.pageToken'),
-            ))
-            .getSingleOrNull();
-    return row?.cursor;
-  }
-
-  Future<void> saveDriveChangePageToken(String token) async {
-    await initialize();
-    await database
-        .into(database.syncCursorRecords)
-        .insertOnConflictUpdate(
-          SyncCursorRecordsCompanion.insert(
-            scope: 'drive.changes.pageToken',
-            cursor: token,
-            updatedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
-          ),
-        );
-  }
-
-  Future<int> applyDriveSegment(
-    DriveReplicaSegment segment, {
-    required Set<TrackerSource> trackerTargets,
-    void Function()? requireActive,
-  }) async {
-    await initialize();
-    if (segment.replicaNamespace != replicaNamespace &&
-        !(importsLegacyData && segment.replicaNamespace == 'legacy')) {
-      throw StateError(
-        'Drive library workspace mismatch: '
-        '${segment.replicaNamespace} != $replicaNamespace',
-      );
-    }
-    // This can encode/hash a large restored segment. Never do it while the
-    // UI isolate is holding the import transaction's SQLite write lock.
-    final checksum = await compute(
-      _driveSegmentChecksum,
-      segment,
-      debugLabel: 'MiruShin Drive segment hash',
-    );
-    return database.transaction(() async {
-      requireActive?.call();
-      final SyncCursorRecord? processed =
-          await (database.select(database.syncCursorRecords)..where(
-                (SyncCursorRecords table) =>
-                    table.scope.equals('drive.pulled:${segment.fileName}'),
-              ))
-              .getSingleOrNull();
-      if (processed != null) return 0;
-      final DateTime importedAt = DateTime.now().toUtc();
-      int applied = 0;
-      List<SyncJournalEntry> journal = await loadJournal();
-      final Map<String, Map<String, dynamic>> mediaByRemoteId =
-          <String, Map<String, dynamic>>{
-            for (final Map<String, dynamic> value in segment.media)
-              '${value['localId'] ?? ''}': value,
-          };
-      final Map<String, String> translatedIds = <String, String>{};
-
-      final handledEpisodes = <String>{};
-      final knownOperations = await _readRevisionGraphLocked();
-      for (final Map<String, dynamic> remoteOperation in segment.operations) {
-        final String operationId = '${remoteOperation['operationId'] ?? ''}';
-        final String remoteLocalId = '${remoteOperation['localId'] ?? ''}';
-        if (operationId.isEmpty || remoteLocalId.isEmpty) continue;
-        final LibraryOperationRecord? duplicate =
-            await (database.select(database.libraryOperationRecords)..where(
-                  (LibraryOperationRecords table) =>
-                      table.operationId.equals(operationId),
-                ))
-                .getSingleOrNull();
-        if (duplicate != null) {
-          translatedIds[remoteLocalId] = duplicate.localId;
-          final episodeKey = _episodeRevisionKey(
-            _jsonMap(duplicate.afterJson)['episode'],
-          );
-          if (episodeKey != null) {
-            handledEpisodes.add('${duplicate.localId}:$episodeKey');
-          }
-          continue;
-        }
-
-        final Map<String, dynamic> mediaRow =
-            mediaByRemoteId[remoteLocalId] ?? const <String, dynamic>{};
-        final Map<String, dynamic> after = _jsonMap(remoteOperation['after']);
-        final Map<String, dynamic> before = _jsonMap(remoteOperation['before']);
-        final Object? rawAfterState = after['state'];
-        final Object? rawBeforeState = before['state'];
-        final UserMediaState? incomingAfter = rawAfterState is Map
-            ? UserMediaState.fromJson(Map<String, dynamic>.from(rawAfterState))
-            : null;
-        final UserMediaState? incomingBefore = rawBeforeState is Map
-            ? UserMediaState.fromJson(Map<String, dynamic>.from(rawBeforeState))
-            : null;
-        final DateTime operationAt =
-            DateTime.tryParse(
-              '${remoteOperation['occurredAt'] ?? ''}',
-            )?.toUtc() ??
-            incomingAfter?.updatedAt.toUtc() ??
-            segment.createdAt.toUtc();
-        final MediaItem mediaItem =
-            incomingAfter?.mediaItem ??
-            incomingBefore?.mediaItem ??
-            (mediaRow['media'] is Map
-                ? MediaItem.fromJson(
-                    Map<String, dynamic>.from(mediaRow['media'] as Map),
-                  )
-                : _placeholderMedia(
-                    MediaIdentity(
-                      localId: remoteLocalId,
-                      kind: '${mediaRow['mediaKind'] ?? ''}' == 'manga'
-                          ? 'manga'
-                          : null,
-                    ),
-                    mediaId: remoteLocalId,
-                  ));
-        final mediaIdentity = MediaIdentity.fromExternalIds(
-          mediaItem.externalIds,
-          mediaId: mediaItem.id,
-        );
-        final MediaIdentity incomingIdentity =
-            incomingAfter?.identity ??
-            incomingBefore?.identity ??
-            MediaIdentity(
-              localId: remoteLocalId,
-              kind: mediaIdentity.mediaKind,
-              anilistId: mediaIdentity.anilistId,
-              malId: mediaIdentity.malId,
-              shikimoriId: mediaIdentity.shikimoriId,
-            );
-        final String localId = translatedIds[remoteLocalId] ??=
-            await _resolveOrCreateMediaLocked(
-              identity: incomingIdentity,
-              mediaItem: mediaItem,
-            );
-        final CanonicalLibraryRecord? currentRow =
-            await (database.select(database.canonicalLibraryRecords)..where(
-                  (CanonicalLibraryRecords table) =>
-                      table.localId.equals(localId),
-                ))
-                .getSingleOrNull();
-        final UserMediaState? current = currentRow == null
-            ? null
-            : UserMediaState.fromJson(_jsonMap(currentRow.canonicalStateJson));
-        final Set<String> fields = _dynamicStringSet(remoteOperation['fields']);
-        final Map<String, dynamic> baseRevisions = _jsonMap(
-          remoteOperation['baseRevisions'],
-        );
-        final Map<String, dynamic> resultingRevisions = _jsonMap(
-          remoteOperation['resultingRevisions'],
-        );
-        final Map<String, dynamic> currentRevisions = _jsonMap(
-          currentRow?.fieldRevisionsJson,
-        );
-        final Set<String> accepted = <String>{};
-        final Set<String> equivalent = <String>{};
-        final String? episodeRevisionKey = fields.contains('episodeProgress')
-            ? _episodeRevisionKey(after['episode'])
-            : null;
-        EpisodeStateRecord? currentEpisode;
-        if (fields.contains('episodeProgress') && after['episode'] is Map) {
-          final checkpoint = _jsonMap(after['episode']);
-          final season = (checkpoint['season'] as num?)?.toInt() ?? 1;
-          final episode = (checkpoint['episode'] as num?)?.toDouble() ?? 1;
-          final cycle = (checkpoint['watchCycle'] as num?)?.toInt() ?? 0;
-          currentEpisode =
-              await (database.select(database.episodeStateRecords)..where(
-                    (table) =>
-                        table.localId.equals(localId) &
-                        table.seasonNumber.equals(season) &
-                        table.episodeNumber.equals(episode) &
-                        table.watchCycle.equals(cycle),
-                  ))
-                  .getSingleOrNull();
-          handledEpisodes.add('$localId:${_episodeRevisionKey(checkpoint)}');
-        }
-        for (final String field in fields) {
-          final currentRevision =
-              field == 'episodeProgress' && episodeRevisionKey != null
-              ? currentRevisions[episodeRevisionKey] ?? currentRevisions[field]
-              : currentRevisions[field];
-          final Object? currentValue = field == 'episodeProgress'
-              ? (currentEpisode == null
-                    ? null
-                    : _episodeCheckpointValue({
-                        'season': currentEpisode.seasonNumber,
-                        'episode': currentEpisode.episodeNumber,
-                        'watchCycle': currentEpisode.watchCycle,
-                        'positionSeconds': currentEpisode.positionSeconds,
-                        'durationSeconds': currentEpisode.durationSeconds,
-                        'completed': currentEpisode.completed,
-                      }))
-              : _canonicalFieldValue(
-                  field,
-                  current,
-                  membership: currentRow?.inLibrary ?? false,
-                  favorite: currentRow?.favorite ?? false,
-                );
-          final Object? beforeValue = _operationFieldValue(
-            field,
-            before,
-            parsedState: incomingBefore,
-          );
-          final Object? afterValue = _operationFieldValue(
-            field,
-            after,
-            parsedState: incomingAfter,
-          );
-          // Do not replay an ancestor after a newer descendant has already
-          // arrived via a checkpoint or another device's segment.
-          if (_revisionDescendsFrom(
-            currentRevision,
-            operationId,
-            field,
-            knownOperations,
-          )) {
-            continue;
-          }
-          if (field != 'metadata' &&
-              _jsonEquivalent(currentValue, afterValue)) {
-            accepted.add(field);
-            equivalent.add(field);
-          } else if (_baseRevisionMatches(
-                currentRevision,
-                baseRevisions[field],
-              ) ||
-              _jsonEquivalent(currentRevision, resultingRevisions[field]) ||
-              (field == 'episodeProgress' && currentEpisode == null) ||
-              (field != 'metadata' &&
-                  _jsonEquivalent(currentValue, beforeValue))) {
-            accepted.add(field);
-          } else if (_revisionEditTime(resultingRevisions[field]) > 0 &&
-              _revisionEditTime(currentRevision) > 0 &&
-              _revisionEditTime(resultingRevisions[field]) !=
-                  _revisionEditTime(currentRevision)) {
-            if (_revisionEditTime(resultingRevisions[field]) >
-                _revisionEditTime(currentRevision)) {
-              accepted.add(field);
-            }
-          } else if ('${remoteOperation['originKind']}' ==
-                  LibraryOriginKind.provider.name &&
-              _revisionOrigins(currentRevisions[field]).any(
-                (origin) =>
-                    origin == LibraryOriginKind.user.name ||
-                    origin == LibraryOriginKind.undo.name,
-              )) {
-            // Independently fetched provider state has no causal evidence of
-            // replacing an explicit local action. Its fetch time is not an
-            // action timestamp and must not turn it into a winning edit.
-            continue;
-          } else {
-            if (field == 'metadata') continue;
-            final existingConflict =
-                await (database.select(database.libraryConflictRecords)..where(
-                      (table) =>
-                          table.localId.equals(localId) &
-                          table.fieldName.equals(field) &
-                          table.incomingOperationId.equals(operationId),
-                    ))
-                    .getSingleOrNull();
-            if (existingConflict != null) continue;
-            await database
-                .into(database.libraryConflictRecords)
-                .insert(
-                  LibraryConflictRecordsCompanion.insert(
-                    conflictId: _uuid.v7(),
-                    localId: localId,
-                    fieldName: field,
-                    localValueJson: jsonEncode({
-                      ...?current?.toJson(),
-                      if (field == 'favorite')
-                        'favorite': currentRow?.favorite ?? false,
-                      if (field == 'episodeProgress' && currentEpisode != null)
-                        'episode': _episodeRowCheckpoint(currentEpisode),
-                    }),
-                    incomingValueJson: jsonEncode(<String, dynamic>{
-                      ...?incomingAfter?.toJson(),
-                      if (incomingAfter == null && field == 'membership')
-                        '__deleted': true,
-                      if (field == 'favorite') 'favorite': after['favorite'],
-                      if (field == 'episodeProgress')
-                        'episode': after['episode'],
-                      '__incomingRevision': resultingRevisions[field],
-                    }),
-                    localOperationId: Value<String?>(
-                      _jsonMap(currentRevision)['operationId']?.toString(),
-                    ),
-                    incomingOperationId: Value<String?>(operationId),
-                    createdAtMs: importedAt.millisecondsSinceEpoch,
-                  ),
-                );
-          }
-        }
-        knownOperations[operationId] = remoteOperation;
-        if (accepted.isEmpty) {
-          await _recordReceivedDriveOperationLocked(
-            remoteOperation,
-            localId,
-            segment.deviceId,
-            operationAt,
-            importedAt,
-          );
-          continue;
-        }
-
-        // A resolution operation may explicitly name both sides of a prior
-        // conflict as causal parents. Once it applies, that old prompt is no
-        // longer actionable on this device.
-        for (final String field in accepted) {
-          final Object? rawBase = baseRevisions[field];
-          if (rawBase is! List) continue;
-          final Set<String> parentIds = rawBase
-              .whereType<Map>()
-              .map(
-                (Map<dynamic, dynamic> value) =>
-                    value['operationId']?.toString(),
-              )
-              .whereType<String>()
-              .toSet();
-          if (parentIds.isEmpty) continue;
-          await (database.update(database.libraryConflictRecords)..where(
-                (LibraryConflictRecords table) =>
-                    table.localId.equals(localId) &
-                    table.fieldName.equals(field) &
-                    table.state.equals('open') &
-                    (table.localOperationId.isIn(parentIds) |
-                        table.incomingOperationId.isIn(parentIds)),
-              ))
-              .write(
-                LibraryConflictRecordsCompanion(
-                  state: const Value<String>('resolved'),
-                  resolvedAtMs: Value<int>(importedAt.millisecondsSinceEpoch),
-                ),
-              );
-        }
-
-        UserMediaState? next = current;
-        final bool removesMembership =
-            accepted.contains('membership') && incomingAfter == null;
-        if (removesMembership) {
-          if (currentRow == null) {
-            // Keep a revisioned tombstone even if deletion arrives before
-            // the original add segment. A late add must not resurrect it.
-            final identity = MediaIdentity(
-              localId: localId,
-              kind: incomingIdentity.mediaKind,
-              anilistId: incomingIdentity.anilistId,
-              malId: incomingIdentity.malId,
-              shikimoriId: incomingIdentity.shikimoriId,
-            );
-            await _upsertTrackingStateLocked(
-              incomingBefore?.withIdentity(identity) ??
-                  UserMediaState(
-                    identity: identity,
-                    mediaItem: mediaItem,
-                    status: AniListListStatus.planning,
-                    progress: 0,
-                    createdAt: operationAt,
-                    updatedAt: operationAt,
-                    source: TrackerSource.anilist,
-                  ),
-            );
-          }
-          await (database.update(database.canonicalLibraryRecords)..where(
-                (CanonicalLibraryRecords table) =>
-                    table.localId.equals(localId),
-              ))
-              .write(
-                CanonicalLibraryRecordsCompanion(
-                  inLibrary: const Value<bool>(false),
-                  tombstonedAtMs: Value<int>(
-                    operationAt.millisecondsSinceEpoch,
-                  ),
-                  updatedAtMs: Value<int>(operationAt.millisecondsSinceEpoch),
-                ),
-              );
-          next = null;
-        } else if (incomingAfter != null) {
-          final mergedIdentity =
-              current?.identity.merge(incomingAfter.identity) ??
-              incomingAfter.identity;
-          final MediaIdentity translated = MediaIdentity(
-            localId: localId,
-            kind: mergedIdentity.mediaKind,
-            anilistId: mergedIdentity.anilistId,
-            malId: mergedIdentity.malId,
-            shikimoriId: mergedIdentity.shikimoriId,
-          );
-          if (current == null) {
-            next = incomingAfter.withIdentity(translated);
-          } else {
-            final Set<UserMediaField> acceptedFields = accepted
-                .map(_fieldFromPersistedName)
-                .whereType<UserMediaField>()
-                .toSet();
-            next = current.apply(
-              _patchFromState(incomingAfter, acceptedFields),
-              current.updatedAt.isAfter(operationAt)
-                  ? current.updatedAt
-                  : operationAt,
-            );
-            // Provider-specific editable fields were already patched above.
-            // A full stale provider payload must not replace independent
-            // priority/privacy/custom-list edits that were not accepted.
-            next = next.withIdentity(translated);
-          }
-          await _upsertTrackingStateLocked(next);
-          final bool legacyAdd =
-              currentRow == null &&
-              incomingBefore == null &&
-              const {
-                'add',
-                'remoteImport',
-                'migration',
-              }.contains(remoteOperation['intent']);
-          if (currentRow?.inLibrary != true &&
-              !accepted.contains('membership') &&
-              !legacyAdd) {
-            await (database.update(
-              database.canonicalLibraryRecords,
-            )..where((table) => table.localId.equals(localId))).write(
-              CanonicalLibraryRecordsCompanion(
-                inLibrary: const Value(false),
-                tombstonedAtMs: Value(currentRow?.tombstonedAtMs),
-              ),
-            );
-          }
-        }
-        if (accepted.contains('metadata')) {
-          // A metadata-only segment has no after.state. Update the embedded
-          // presentation too, without creating a Drive echo or tracking write.
-          final rawMedia = after['media'];
-          if (rawMedia is Map) {
-            // translatedIds skips identity resolution after the first action
-            // for this title. A later metadata action still carries new data.
-            await _resolveOrCreateMediaLocked(
-              identity:
-                  current?.identity ?? incomingIdentity.withLocalId(localId),
-              mediaItem: MediaItem.fromJson(
-                Map<String, dynamic>.from(rawMedia),
-              ),
-            );
-          }
-          await _refreshLibraryPresentationLocked(localId, replicate: false);
-        }
-        final Map<String, dynamic> nextRevisions = <String, dynamic>{
-          ...currentRevisions,
-        };
-        for (final String field in accepted) {
-          nextRevisions[field] = resultingRevisions[field];
-          if (equivalent.contains(field)) {
-            nextRevisions[field] = _mergeEquivalentRevisions(
-              field == 'episodeProgress' && episodeRevisionKey != null
-                  ? currentRevisions[episodeRevisionKey] ??
-                        currentRevisions[field]
-                  : currentRevisions[field],
-              resultingRevisions[field],
-            );
-          }
-        }
-        if (accepted.contains('episodeProgress') &&
-            episodeRevisionKey != null) {
-          if (currentRow == null && next == null) {
-            await _ensureHiddenTrackingRowLocked(
-              localId,
-              mediaItem,
-              operationAt,
-            );
-          }
-          nextRevisions[episodeRevisionKey] = nextRevisions['episodeProgress'];
-          await _writeReceivedEpisodeCheckpointLocked(
-            localId,
-            _jsonMap(after['episode']),
-            operationAt,
-            currentEpisode,
-          );
-        }
-        if (accepted.contains('favorite') && after['favorite'] is bool) {
-          await _setFavoriteLocked(
-            localId: localId,
-            identity: MediaIdentity(
-              localId: localId,
-              kind: incomingIdentity.mediaKind,
-              anilistId: incomingIdentity.anilistId,
-              malId: incomingIdentity.malId,
-              shikimoriId: incomingIdentity.shikimoriId,
-            ),
-            favorite: after['favorite'] as bool,
-            at: operationAt,
-            mediaItem: mediaItem,
-          );
-        }
-        await (database.update(database.canonicalLibraryRecords)..where(
-              (CanonicalLibraryRecords table) => table.localId.equals(localId),
-            ))
-            .write(
-              CanonicalLibraryRecordsCompanion(
-                fieldRevisionsJson: Value<String>(jsonEncode(nextRevisions)),
-              ),
-            );
-
-        final String originKind =
-            '${remoteOperation['originKind'] ?? LibraryOriginKind.drive.name}';
-        final String? originId = remoteOperation['originId']?.toString();
-        final Set<TrackerSource> outboundTargets = <TrackerSource>{
-          ...trackerTargets,
-        };
-        if (originKind == LibraryOriginKind.provider.name && originId != null) {
-          final String providerName = originId.split(':').first;
-          outboundTargets.removeWhere(
-            (TrackerSource target) => target.name == providerName,
-          );
-        }
-        final Set<UserMediaField> acceptedMediaFields = accepted
-            .map(_fieldFromPersistedName)
-            .whereType<UserMediaField>()
-            .toSet();
-        UserMediaPatch outboundPatch = removesMembership
-            ? UserMediaPatch(delete: true)
-            : incomingAfter == null
-            ? UserMediaPatch(fields: acceptedMediaFields)
-            : _patchFromState(incomingAfter, acceptedMediaFields).mergedWith(
-                accepted.contains('favorite') && after['favorite'] is bool
-                    ? UserMediaPatch(favorite: after['favorite'] as bool)
-                    : UserMediaPatch(fields: const {}),
-              );
-        if (!removesMembership &&
-            accepted.contains('favorite') &&
-            after['favorite'] is bool) {
-          outboundPatch = outboundPatch.mergedWith(
-            UserMediaPatch(favorite: after['favorite'] as bool),
-          );
-        }
-        final libraryRow = await (database.select(
-          database.canonicalLibraryRecords,
-        )..where((table) => table.localId.equals(localId))).getSingleOrNull();
-        if (!removesMembership && libraryRow?.inLibrary != true) {
-          outboundPatch = _patchSubset(
-            outboundPatch,
-            {...outboundPatch.fields}..retainAll({UserMediaField.favorite}),
-          );
-        }
-        if (!removesMembership && outboundPatch.fields.isEmpty) {
-          outboundTargets.clear();
-        }
-        if (outboundTargets.isNotEmpty &&
-            (removesMembership || outboundPatch.fields.isNotEmpty)) {
-          journal = _mergeJournalMutation(
-            journal,
-            SyncJournalEntry(
-              operationId: operationId,
-              identity: next?.identity ?? current?.identity ?? incomingIdentity,
-              patch: outboundPatch,
-              pendingTargets: outboundTargets,
-              createdAt: importedAt,
-              updatedAt: importedAt,
-              mediaTitle: next?.mediaItem.title ?? current?.mediaItem.title,
-            ),
-          );
-        }
-        await database
-            .into(database.libraryOperationRecords)
-            .insert(
-              LibraryOperationRecordsCompanion.insert(
-                operationId: operationId,
-                localId: localId,
-                deviceId: '${remoteOperation['deviceId'] ?? segment.deviceId}',
-                originKind: originKind,
-                originId: Value<String?>(originId),
-                intent:
-                    '${remoteOperation['intent'] ?? LibraryMutationIntent.edit.name}',
-                fieldsJson: jsonEncode(fields.toList()..sort()),
-                beforeJson: jsonEncode(before),
-                afterJson: jsonEncode(after),
-                baseRevisionsJson: jsonEncode(baseRevisions),
-                resultingRevisionsJson: jsonEncode(resultingRevisions),
-                targetsJson: jsonEncode(
-                  outboundTargets
-                      .map((TrackerSource source) => source.name)
-                      .toList(),
-                ),
-                undoOf: Value<String?>(remoteOperation['undoOf']?.toString()),
-                title: Value<String?>(remoteOperation['title']?.toString()),
-                visibleInLog: Value<bool>(
-                  remoteOperation['visibleInLog'] != false &&
-                      !fields.every((field) => field == 'metadata'),
-                ),
-                occurredAtMs: operationAt.millisecondsSinceEpoch,
-              ),
-            );
-        await database
-            .into(database.outboxDeliveryRecords)
-            .insertOnConflictUpdate(
-              OutboxDeliveryRecordsCompanion.insert(
-                deliveryId: '$operationId:drive',
-                operationId: operationId,
-                target: 'drive',
-                state: 'confirmed',
-                deliveredAtMs: Value<int>(importedAt.millisecondsSinceEpoch),
-                confirmedAtMs: Value<int>(importedAt.millisecondsSinceEpoch),
-              ),
-            );
-        for (final TrackerSource target in outboundTargets) {
-          await database
-              .into(database.outboxDeliveryRecords)
-              .insertOnConflictUpdate(
-                OutboxDeliveryRecordsCompanion.insert(
-                  deliveryId: '$operationId:${target.name}',
-                  operationId: operationId,
-                  target: target.name,
-                  state: 'pending',
-                ),
-              );
-        }
-        applied += 1;
-      }
-
-      await _importDriveEpisodeRows(
-        segment,
-        translatedIds,
-        handledEpisodes: handledEpisodes,
-      );
-      await _importDriveStreamRows(segment, translatedIds, importedAt);
-      await _refreshActiveIdsLocked();
-      await _retireObsoleteConflictsLocked(knownOperations);
-      await _writeBucketLocked(
-        'tracking.journal',
-        journal.map((SyncJournalEntry value) => value.toJson()).toList(),
-      );
-      await database
-          .into(database.syncCursorRecords)
-          .insertOnConflictUpdate(
-            SyncCursorRecordsCompanion.insert(
-              scope: 'drive.pulled:${segment.fileName}',
-              cursor: checksum,
-              metadataJson: Value<String>(
-                jsonEncode(<String, dynamic>{'applied': applied}),
-              ),
-              updatedAtMs: importedAt.millisecondsSinceEpoch,
-            ),
-          );
-      requireActive?.call();
-      return applied;
-    });
-  }
-
-  Future<void> _importDriveEpisodeRows(
-    DriveReplicaSegment segment,
-    Map<String, String> translatedIds, {
-    Set<String> handledEpisodes = const {},
-  }) async {
-    for (final Map<String, dynamic> row in segment.episodeStates) {
-      final String? localId = translatedIds['${row['localId'] ?? ''}'];
-      if (localId == null) continue;
-      final int season = (row['seasonNumber'] as num?)?.toInt() ?? 1;
-      final double episode = (row['episodeNumber'] as num?)?.toDouble() ?? 0;
-      final int watchCycle = (row['watchCycle'] as num?)?.toInt() ?? 0;
-      if (handledEpisodes.contains(
-        '$localId:episodeProgress:$watchCycle:$season:$episode',
-      )) {
-        continue;
-      }
-      final int incomingUpdated = (row['updatedAtMs'] as num?)?.toInt() ?? 0;
-      final String id = '$localId:$watchCycle:$season:$episode';
-      final EpisodeStateRecord? existing =
-          await (database.select(database.episodeStateRecords)..where(
-                (EpisodeStateRecords table) => table.episodeStateId.equals(id),
-              ))
-              .getSingleOrNull();
-      if (existing != null && existing.updatedAtMs >= incomingUpdated) continue;
-      await database
-          .into(database.episodeStateRecords)
-          .insertOnConflictUpdate(
-            EpisodeStateRecordsCompanion.insert(
-              episodeStateId: id,
-              localId: localId,
-              seasonNumber: season,
-              episodeNumber: episode,
-              positionSeconds: Value<int>(
-                (row['positionSeconds'] as num?)?.toInt() ?? 0,
-              ),
-              durationSeconds: Value<int?>(
-                (row['durationSeconds'] as num?)?.toInt(),
-              ),
-              completed: Value<bool>(row['completed'] == true),
-              watchCycle: Value<int>(watchCycle),
-              updatedAtMs: incomingUpdated,
-            ),
-          );
-    }
-  }
-
   Future<void> _writeReceivedEpisodeCheckpointLocked(
     String localId,
     Map<String, dynamic> checkpoint,
@@ -7347,67 +5614,10 @@ class CanonicalLibraryRepository {
         );
   }
 
-  Future<void> _importDriveStreamRows(
-    DriveReplicaSegment segment,
-    Map<String, String> translatedIds,
-    DateTime importedAt, {
-    bool replaceEqualTimestamp = false,
-  }) async {
-    for (final Map<String, dynamic> row in segment.streamPreferences) {
-      final String? localId = translatedIds['${row['localId'] ?? ''}'];
-      if (localId == null) continue;
-      final int? season = (row['seasonNumber'] as num?)?.toInt();
-      final double? episode = (row['episodeNumber'] as num?)?.toDouble();
-      final int incomingUpdated =
-          (row['updatedAtMs'] as num?)?.toInt() ??
-          importedAt.millisecondsSinceEpoch;
-      final String id = season == null && episode == null
-          ? '$localId:title'
-          : '$localId:${season ?? 'all'}:${episode ?? 'all'}';
-      final StreamPreferenceRecord? existing =
-          await (database.select(database.streamPreferenceRecords)..where(
-                (StreamPreferenceRecords table) =>
-                    table.preferenceId.equals(id),
-              ))
-              .getSingleOrNull();
-      if (existing != null &&
-          (existing.updatedAtMs > incomingUpdated ||
-              (!replaceEqualTimestamp &&
-                  existing.updatedAtMs == incomingUpdated))) {
-        continue;
-      }
-      await database
-          .into(database.streamPreferenceRecords)
-          .insertOnConflictUpdate(
-            StreamPreferenceRecordsCompanion.insert(
-              preferenceId: id,
-              localId: localId,
-              seasonNumber: Value<int?>(season),
-              episodeNumber: Value<double?>(episode),
-              addonId: Value<String>('${row['addonId'] ?? ''}'),
-              sourceId: Value<String>('${row['sourceId'] ?? ''}'),
-              serverId: Value<String>('${row['serverId'] ?? ''}'),
-              serverTitle: Value<String>('${row['serverTitle'] ?? ''}'),
-              voiceoverId: Value<String>('${row['voiceoverId'] ?? ''}'),
-              voiceoverTitle: Value<String>('${row['voiceoverTitle'] ?? ''}'),
-              qualityId: Value<String>('${row['qualityId'] ?? ''}'),
-              qualityLabel: Value<String>('${row['qualityLabel'] ?? ''}'),
-              updatedAtMs: incomingUpdated,
-            ),
-          );
-    }
-  }
-
   Future<String> _appendOperationLocked(LibraryOperationDraft draft) async {
     final String operationId = draft.operationId ?? _uuid.v7();
     final String currentDeviceId = await deviceId();
-    final Set<String> deliveryTargets = <String>{
-      'drive',
-      if (draft.fields.contains('episodeProgress') ||
-          draft.fields.contains('streamPreference'))
-        'drive.playback',
-      ...draft.targets,
-    };
+    final Set<String> deliveryTargets = <String>{...draft.targets};
     CanonicalLibraryRecord? entry =
         await (database.select(database.canonicalLibraryRecords)..where(
               (CanonicalLibraryRecords table) =>
@@ -7588,55 +5798,6 @@ class CanonicalLibraryRepository {
       };
     }
     return result;
-  }
-
-  Future<void> _recordReceivedDriveOperationLocked(
-    Map<String, dynamic> operation,
-    String localId,
-    String deviceId,
-    DateTime at,
-    DateTime receivedAt,
-  ) async {
-    final String id = '${operation['operationId']}';
-    // Even a quarantined operation was received. Persist its original causal
-    // history so another checkpoint cannot create the same prompts again.
-    await database
-        .into(database.libraryOperationRecords)
-        .insertOnConflictUpdate(
-          LibraryOperationRecordsCompanion.insert(
-            operationId: id,
-            localId: localId,
-            deviceId: '${operation['deviceId'] ?? deviceId}',
-            originKind: '${operation['originKind'] ?? 'drive'}',
-            originId: Value(operation['originId']?.toString()),
-            intent: '${operation['intent'] ?? 'edit'}',
-            fieldsJson: jsonEncode(
-              _dynamicStringSet(operation['fields']).toList()..sort(),
-            ),
-            beforeJson: jsonEncode(_jsonMap(operation['before'])),
-            afterJson: jsonEncode(_jsonMap(operation['after'])),
-            baseRevisionsJson: jsonEncode(_jsonMap(operation['baseRevisions'])),
-            resultingRevisionsJson: jsonEncode(
-              _jsonMap(operation['resultingRevisions']),
-            ),
-            targetsJson: '[]',
-            title: Value(operation['title']?.toString()),
-            undoOf: Value(operation['undoOf']?.toString()),
-            occurredAtMs: at.millisecondsSinceEpoch,
-          ),
-        );
-    await database
-        .into(database.outboxDeliveryRecords)
-        .insertOnConflictUpdate(
-          OutboxDeliveryRecordsCompanion.insert(
-            deliveryId: '$id:drive',
-            operationId: id,
-            target: 'drive',
-            state: 'confirmed',
-            deliveredAtMs: Value(receivedAt.millisecondsSinceEpoch),
-            confirmedAtMs: Value(receivedAt.millisecondsSinceEpoch),
-          ),
-        );
   }
 
   Stream<({bool pending, bool blocked, CanonicalLibraryConflict? conflict})>
@@ -8034,10 +6195,9 @@ class CanonicalLibraryRepository {
             if (fields.contains(UserMediaField.favorite))
               'favorite': selectedFavorite,
           },
-          targets: <String>{
-            'drive',
-            ...trackerTargets.map((TrackerSource value) => value.name),
-          },
+          targets: trackerTargets
+              .map((TrackerSource value) => value.name)
+              .toSet(),
           occurredAt: now,
           title: next?.mediaItem.title ?? current?.mediaItem.title,
           baseRevisionAlternatives: alternateBases,
@@ -8103,7 +6263,7 @@ class CanonicalLibraryRepository {
           if (previous != null) 'episode': _episodeRowCheckpoint(previous),
         },
         after: {'episode': selected},
-        targets: const {'drive'},
+        targets: const <String>{},
         occurredAt: now,
         baseRevisionAlternatives: {
           'episodeProgress': [
@@ -8594,7 +6754,7 @@ class CanonicalLibraryRepository {
                 'watchCycle': watchCycle,
               },
             },
-            targets: const <String>{'drive'},
+            targets: const <String>{},
             occurredAt: DateTime.fromMillisecondsSinceEpoch(now, isUtc: true),
             title: mediaItem?.title,
             visibleInLog: recordActivity && completedNow,
@@ -8688,7 +6848,7 @@ class CanonicalLibraryRepository {
             after: <String, dynamic>{
               'preference': _streamPreferenceJson(preference),
             },
-            targets: const <String>{'drive'},
+            targets: const <String>{},
             occurredAt: DateTime.fromMillisecondsSinceEpoch(now, isUtc: true),
             title: mediaItem.title,
             visibleInLog: recordActivity,
@@ -8869,7 +7029,10 @@ class CanonicalLibraryRepository {
     fields: _jsonStringSet(row.fieldsJson),
     before: _jsonMap(row.beforeJson),
     after: _jsonMap(row.afterJson),
-    targets: _jsonStringSet(row.targetsJson),
+    // Rows written before Google Drive sync was removed still name it.
+    targets: _jsonStringSet(
+      row.targetsJson,
+    ).difference(const {'drive', 'drive.playback'}),
     occurredAt: DateTime.fromMillisecondsSinceEpoch(
       row.occurredAtMs,
       isUtc: true,
@@ -9007,158 +7170,10 @@ Map<String, dynamic> _streamPreferenceJson(CanonicalStreamPreference value) =>
       'qualityLabel': value.qualityLabel,
     };
 
-class _DriveSnapshotRows {
-  const _DriveSnapshotRows({
-    required this.snapshotId,
-    required this.deviceId,
-    required this.createdAt,
-    required this.replicaNamespace,
-    required this.media,
-    required this.library,
-    required this.bindings,
-    required this.providerSnapshots,
-    required this.episodes,
-    required this.streams,
-    required this.operations,
-  });
-
-  final String snapshotId;
-  final String deviceId;
-  final DateTime createdAt;
-  final String replicaNamespace;
-  final List<CanonicalMediaRecord> media;
-  final List<CanonicalLibraryRecord> library;
-  final List<ProviderBindingRecord> bindings;
-  final List<ProviderSnapshotRecord> providerSnapshots;
-  final List<EpisodeStateRecord> episodes;
-  final List<StreamPreferenceRecord> streams;
-  final List<LibraryOperationRecord> operations;
-}
-
-EncodedDriveLibrarySnapshot _encodeDriveSnapshotRows(_DriveSnapshotRows rows) =>
-    encodeDriveLibrarySnapshot(
-      _buildDriveSnapshotFromRows(rows, lazyHistory: true),
-    );
-
-DriveLibrarySnapshot _buildDriveSnapshotFromRows(
-  _DriveSnapshotRows rows, {
-  bool lazyHistory = false,
-}) => DriveLibrarySnapshot(
-  snapshotId: rows.snapshotId,
-  deviceId: rows.deviceId,
-  createdAt: rows.createdAt,
-  replicaNamespace: rows.replicaNamespace,
-  media: rows.media.map(_mediaRowJson).toList(growable: false),
-  libraryEntries: rows.library.map(_libraryRowJson).toList(growable: false),
-  providerBindings: rows.bindings
-      .map(_providerBindingRowJson)
-      .toList(growable: false),
-  providerSnapshots: lazyHistory
-      ? LazyMappedList(rows.providerSnapshots, _providerSnapshotRowJson)
-      : rows.providerSnapshots
-            .map(_providerSnapshotRowJson)
-            .toList(growable: false),
-  episodeStates: rows.episodes.map(_episodeRowJson).toList(growable: false),
-  streamPreferences: rows.streams
-      .map(_streamReplicaRowJson)
-      .toList(growable: false),
-  operations: lazyHistory
-      ? LazyMappedList(rows.operations, _operationRowJson)
-      : rows.operations.map(_operationRowJson).toList(growable: false),
-);
-
-Map<String, dynamic> _operationRowJson(LibraryOperationRecord value) =>
-    <String, dynamic>{
-      'operationId': value.operationId,
-      'localId': value.localId,
-      'deviceId': value.deviceId,
-      'originKind': value.originKind,
-      if (value.originId != null) 'originId': value.originId,
-      'intent': value.intent,
-      'fields': _jsonList(value.fieldsJson),
-      'before': _jsonMap(value.beforeJson),
-      'after': _jsonMap(value.afterJson),
-      'baseRevisions': _jsonMap(value.baseRevisionsJson),
-      'resultingRevisions': _jsonMap(value.resultingRevisionsJson),
-      'targets': _jsonList(value.targetsJson),
-      if (value.undoOf != null) 'undoOf': value.undoOf,
-      if (value.title != null) 'title': value.title,
-      'visibleInLog': value.visibleInLog,
-      'occurredAt': DateTime.fromMillisecondsSinceEpoch(
-        value.occurredAtMs,
-        isUtc: true,
-      ).toIso8601String(),
-    };
-
-Map<String, dynamic> _mediaRowJson(CanonicalMediaRecord value) =>
-    <String, dynamic>{
-      'localId': value.localId,
-      'mediaKind': value.mediaKind,
-      'media': _jsonMap(value.mediaJson),
-      'createdAtMs': value.createdAtMs,
-      'updatedAtMs': value.updatedAtMs,
-    };
-
-Map<String, dynamic> _libraryRowJson(CanonicalLibraryRecord value) =>
-    <String, dynamic>{
-      'localId': value.localId,
-      'inLibrary': value.inLibrary,
-      'favorite': value.favorite,
-      'state': _jsonMap(value.canonicalStateJson),
-      'fieldRevisions': _jsonMap(value.fieldRevisionsJson),
-      'updatedAtMs': value.updatedAtMs,
-      if (value.tombstonedAtMs != null) 'tombstonedAtMs': value.tombstonedAtMs,
-    };
-
-Map<String, dynamic> _providerBindingRowJson(
-  ProviderBindingRecord value,
-) => <String, dynamic>{
-  'localId': value.localId,
-  'provider': value.provider,
-  'mediaKind': value.mediaKind,
-  'externalMediaId': value.externalMediaId,
-  if (value.providerEntryId != null) 'providerEntryId': value.providerEntryId,
-  'evidence': value.evidence,
-  'verifiedAtMs': value.verifiedAtMs,
-  'quarantined': value.quarantined,
-};
-
-Map<String, dynamic> _providerSnapshotRowJson(
-  ProviderSnapshotRecord value,
-) => <String, dynamic>{
-  'localId': value.localId,
-  'provider': value.provider,
-  'accountId': value.accountId,
-  if (value.providerEntryId != null) 'providerEntryId': value.providerEntryId,
-  'normalized': _jsonMap(value.normalizedJson),
-  'raw': _decodeJsonValue(value.rawJson),
-  'contentHash': value.contentHash,
-  'fetchedAtMs': value.fetchedAtMs,
-  'completeSnapshot': value.completeSnapshot,
-  'destructiveConfirmationCount': value.destructiveConfirmationCount,
-};
-
-Map<String, dynamic> _episodeRowJson(
-  EpisodeStateRecord value,
-) => <String, dynamic>{
-  'localId': value.localId,
-  'seasonNumber': value.seasonNumber,
-  'episodeNumber': value.episodeNumber,
-  'positionSeconds': value.positionSeconds,
-  if (value.durationSeconds != null) 'durationSeconds': value.durationSeconds,
-  'completed': value.completed,
-  'watchCycle': value.watchCycle,
-  'updatedAtMs': value.updatedAtMs,
-};
-
-Map<String, dynamic> _streamReplicaRowJson(StreamPreferenceRecord value) =>
-    <String, dynamic>{
-      'localId': value.localId,
-      if (value.seasonNumber != null) 'seasonNumber': value.seasonNumber,
-      if (value.episodeNumber != null) 'episodeNumber': value.episodeNumber,
-      ..._streamRowJson(value),
-      'updatedAtMs': value.updatedAtMs,
-    };
+bool _isPlaybackRevisionField(String key) =>
+    key == 'episodeProgress' ||
+    key.startsWith('episodeProgress:') ||
+    key == 'streamPreference';
 
 List<dynamic> _jsonList(String source) {
   try {
@@ -9423,17 +7438,6 @@ UserMediaPatch _patchSubset(UserMediaPatch patch, Set<UserMediaField> fields) =>
 
 List<Object?> _revisionLeaves(Object? value) =>
     value is List ? value.expand(_revisionLeaves).toList() : <Object?>[value];
-
-bool _baseRevisionMatches(Object? current, Object? base) =>
-    _revisionLeaves(current).every(
-      (value) => _revisionLeaves(base).any(
-        (candidate) =>
-            _jsonEquivalent(value, candidate) ||
-            (_jsonMap(value)['operationId'] != null &&
-                _jsonMap(value)['operationId'] ==
-                    _jsonMap(candidate)['operationId']),
-      ),
-    );
 
 Object? _mergeEquivalentRevisions(Object? current, Object? incoming) {
   final values = <Object?>[];

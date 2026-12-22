@@ -4,7 +4,7 @@
 
 > 機械翻訳を併用しています。[英語の原文](README.md)
 
-Cloudflare WorkerはMiruShinがGoogle Drive、MyAnimeList、Shikimori OAuthで使用しています。
+Cloudflare WorkerはMiruShinがAniList、MyAnimeList、Shikimori の OAuth で使用しています。
 
 Workerは、FlutterリポジトリのGitHub Actionsおよびリリースバイナリから共有されたOAuthアプリの認証情報を保持しています。プロバイダー認証URLを構築し、トークン交換/更新を処理し、共有されたShikimoriコールバックページを`https://auth.emp0ry.com/callback`で提供します。
 
@@ -15,7 +15,6 @@ Workerは、FlutterリポジトリのGitHub Actionsおよびリリースバイ�
 - `GET /shikimori/authorize`
 - `POST /token`
 - `GET /callback`
-- `POST /token`と`provider=google` — デスクトップ/TVトークン交換、リフレッシュ、およびAndroid TV限られた入力デバイスの承認
 
 ### Watch with Friends のシグナリング
 
@@ -40,7 +39,7 @@ npm ci
 cp wrangler.jsonc wrangler.local.jsonc
 ```
 
-Worker 名を指定して Cloudflare で独自ドメインを関連付けます。ローカルファイルにコールバック URL、Google クライアント ID、KV 名前空間を設定し、シークレットの設定にも同じファイルを使います。リダイレクト先を登録するときは `auth.example.org` を自分のドメインに置き換えます。アプリ、`src/index.ts`、`src/tracker-login-page.ts` のホスト名も合わせて変更します。許可するルートとレート制限を確認してから `npm run deploy` を実行します。
+Worker 名を指定して Cloudflare で独自ドメインを関連付けます。ローカルファイルにコールバック URL と KV 名前空間を設定し、シークレットの設定にも同じファイルを使います。リダイレクト先を登録するときは `auth.example.org` を自分のドメインに置き換えます。アプリ、`src/index.ts`、`src/tracker-login-page.ts` のホスト名も合わせて変更します。許可するルートとレート制限を確認してから `npm run deploy` を実行します。
 
 ## アプリの認証と 401 エラー対策
 
@@ -78,8 +77,6 @@ npx wrangler secret put MAL_CLIENT_ID_DESKTOP --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_ID_MOBILE --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_ID_WEB --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_SECRET_WEB --config wrangler.local.jsonc
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
 MALアプリにクライアントシークレットがある場合は、それも設定してください：
@@ -96,13 +93,11 @@ npx wrangler secret put MAL_CLIENT_SECRET_MOBILE --config wrangler.local.jsonc
 ```jsonc
 "vars": {
   "SHIKIMORI_REDIRECT_URI": "https://auth.example.org/callback",
-  "SHIKIMORI_USER_AGENT": "MiruShin",
-  "GOOGLE_DESKTOP_CLIENT_ID": "<public desktop client id>",
-  "GOOGLE_WEB_CLIENT_ID": "<public Web client id>"
+  "SHIKIMORI_USER_AGENT": "MiruShin"
 }
 ```
 
-Google DesktopとWebの秘密情報はCloudflareにのみ保存されます。Workerは、呼び出し元から送信されたクライアントID/秘密を無視し、Driveへのアクセスを`drive.appdata`に修正し、MiruShinが使用した正確なグランティングとリダイレクトのみを受け入れます。Android TV は一時的なWebクライアント認可セッションを開始し、そのGoogle URLをQRコードとして表示します。`/callback` は認可コードをKVに最大5分間保存します。Workerがそれを交換する前に、TVは元のPKCE検証器の所有権を証明する必要があります。リフレッシュ/アクセストークンはTLSを通過しますが、ワーカーによってログ記録または永続化されません。
+更新トークンとアクセストークンは TLS で送信されます。Worker はトークンを保存せず、ログにも記録しません。
 
 ## Watch with Friends の KV 名前空間
 
@@ -122,7 +117,6 @@ npx wrangler kv namespace create WATCH_PARTY --config wrangler.local.jsonc
 
 - Shikimori は `https://auth.example.org/callback`
 - AniListブラウザクライアント：`https://auth.example.org/anilist/callback`
-- Google Webクライアント（ウェブブラウザおよびAndroid TV QRハンドオフ）：`https://auth.example.org/callback`
 - MALデスクトップアプリ：`http://localhost:28373/token`
 - MALモバイルアプリ：`app://mirushin/auth`
 - MAL Webアプリ（localhost上のブラウザビルドでも使用されます）：`https://auth.example.org/callback`。MyAnimeListでWebクライアントとして登録してください。

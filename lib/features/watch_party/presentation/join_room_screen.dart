@@ -160,7 +160,7 @@ class _JoinRoomScreenState extends ConsumerState<JoinRoomScreen> {
         if (accepted != true) return;
         if (remember) {
           await trustStore.trust(relay);
-          ref.read(drivePreferencesRevisionProvider.notifier).changed();
+          ref.read(workspacePreferencesRevisionProvider.notifier).changed();
         }
       }
       if (!mounted) return;

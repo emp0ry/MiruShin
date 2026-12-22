@@ -1,9 +1,7 @@
-export type OAuthProvider = 'AniList' | 'Shikimori' | 'MyAnimeList' | 'Google Drive';
-type LoginStatus = 'waiting' | 'success' | 'denied' | 'error' | 'expired' | 'connected' | 'returning';
+export type OAuthProvider = 'AniList' | 'Shikimori' | 'MyAnimeList';
+type LoginStatus = 'waiting' | 'success' | 'denied' | 'error' | 'returning';
 
 const messages = {
-	expired: ['Login expired', 'Return to MiruShin and start again.'],
-	connected: ['Google Drive connected', 'You can close this tab and return to MiruShin.'],
 	returning: ['Returning to MiruShin…', 'If the app does not open, copy this authorization code into MiruShin.'],
 	waiting: ['Finishing sign-in…', 'Keep this tab open for a moment.'],
 	success: ['Access approved', 'You can close this tab and return to MiruShin.'],

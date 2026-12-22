@@ -349,7 +349,7 @@ class CanonicalLibraryDatabase extends _$CanonicalLibraryDatabase {
     },
     onUpgrade: (Migrator migrator, int from, int to) async {
       // v2 changes only the lookup path. Existing v1 rows, operation history,
-      // and old Drive-file identity remain untouched.
+      // and the old file identity remain untouched.
       if (from < 4) await _createReaderState();
       if (from < 2) await _createOperationDeliveryIndexes();
       if (from < 3) {

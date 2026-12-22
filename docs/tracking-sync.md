@@ -38,8 +38,7 @@ Pending local changes remain protected field by field. A verified newer source
 edit supersedes an older pending edit; equal or unknown times keep the pending
 local action until delivery/read-back confirms it. Unknown source edit times
 remain unverified in audit revisions. Identity conflicts and account approval
-remain separate. Enabling full-library Drive sync retains its existing review
-and merge policy.
+remain separate.
 
 Library pull-to-refresh and the refresh button read the selected source directly,
 without waiting for other catalogs. Repeated calls share one operation per media
@@ -80,8 +79,7 @@ fields on refresh. Destination snapshots confirm deliveries, resolve identity
 mappings, and queue corrections from the canonical local values. Remote-only
 destination titles are neither imported nor deleted; a verified local tombstone
 is required to mirror a deletion. Unknown catalog-specific fields are left alone.
-Mirror repairs do not change local edit timestamps or field revisions and are
-not exported as new edits through Google Drive.
+Mirror repairs do not change local edit timestamps or field revisions.
 
 `MediaIdentity` owns the stable local id and the known AniList, MAL, and
 Shikimori ids. A newly fetched provider record is joined by any known id; the

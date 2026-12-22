@@ -13,8 +13,9 @@ import '../../../core/content/distribution_profile.dart';
 import '../../../core/security/app_secure_storage.dart';
 import '../../addons/application/legacy_js_source_providers.dart';
 import '../../library/application/canonical_library_repository.dart';
-import '../../library/application/google_drive_sync_controller.dart';
+import '../../player/application/discord_connection.dart';
 import '../../player/application/player_settings.dart';
+import '../../player/data/discord_mobile_presence.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
 import '../../watch_party/application/watch_party_connection_settings.dart';
@@ -55,27 +56,36 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
       kind: ConnectionScope.webPush,
     );
   }
+  if (DiscordMobilePresence.isSupported) {
+    final discord = controller.discordAutomatic = AutomaticConnections(
+      controller.client,
+      ref.read(connectionTransferProvider),
+      kind: ConnectionScope.discord,
+    );
+    ref.listen(discordConnectionProvider.select((d) => d.session), (_, _) {
+      discord.changed();
+    });
+    ref.listen(settingsProvider.select((s) => s.discordRpcEnabled), (_, _) {
+      discord.changed();
+    });
+  }
   ref.listen(watchPartyConnectionSettingsProvider, (_, next) {
     if (next.hasValue) party.changed();
   });
-  ref.listen(
-    googleDriveSyncControllerProvider.select((v) => v.value?.connected),
-    (_, _) => automatic.changed(),
-  );
   controller.workspace = () =>
       ref.read(libraryWorkspaceScopeProvider).workspaceId;
   controller.openTabs = () => ref.read(libraryTabsProvider);
   controller.invalidateLanguages = () =>
       ref.invalidate(legacyJsSourceLanguagesProvider);
   controller.invalidateLibrary = () =>
-      ref.read(drivePreferencesRevisionProvider.notifier).changed();
+      ref.read(workspacePreferencesRevisionProvider.notifier).changed();
   ref.listen(
     libraryWorkspaceScopeProvider.select((s) => s.workspaceId),
     (_, _) => controller.viewsChanged(),
   );
   ref.listen(libraryTabsProvider, (_, _) => controller.viewsChanged());
   ref.listen(
-    drivePreferencesRevisionProvider,
+    workspacePreferencesRevisionProvider,
     (_, _) => controller.viewsChanged(),
   );
   ref.listen(legacyJsSourceLanguagesProvider, (previous, _) {
@@ -211,11 +221,15 @@ class MirushinIdController extends ChangeNotifier {
   bool get viewsEnabled => syncEnabled && _cache()?['viewBaseline'] is Map;
   String? _owner;
 
-  AutomaticConnections? automatic, partyAutomatic, pushAutomatic;
+  AutomaticConnections? automatic,
+      partyAutomatic,
+      pushAutomatic,
+      discordAutomatic;
   Iterable<AutomaticConnections> get _connectionSyncs => [
     ?automatic,
     ?partyAutomatic,
     ?pushAutomatic,
+    ?discordAutomatic,
   ];
   PortableJournal? _journal;
   VoidCallback? invalidatePlayer;

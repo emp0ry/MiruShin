@@ -257,3 +257,6 @@ wrangler.*.local.*
 !.dev.vars.example
 .wrangler/
 /.runtime_window.png
+
+# The Discord Social SDK licence does not allow redistribution.
+/native/discord_presence/sdk/

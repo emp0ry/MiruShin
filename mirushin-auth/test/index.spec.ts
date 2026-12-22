@@ -17,10 +17,6 @@ const baseEnv = {
 	MAL_CLIENT_ID_MOBILE: 'mal-mobile',
 	MAL_CLIENT_ID_WEB: 'mal-web',
 	MAL_CLIENT_SECRET_WEB: 'mal-web-secret',
-	GOOGLE_DESKTOP_CLIENT_ID: 'google-desktop-client',
-	GOOGLE_DESKTOP_CLIENT_SECRET: 'google-desktop-secret',
-	GOOGLE_WEB_CLIENT_ID: 'google-web-client',
-	GOOGLE_WEB_CLIENT_SECRET: 'google-web-secret',
 	ANILIST_CLIENT_ID: 'anilist-client',
 	ANILIST_CLIENT_SECRET: 'anilist-test-secret',
 	APP_PROOF_SECRET: 'test-app-proof-secret',
@@ -200,30 +196,6 @@ describe('mirushin-auth worker', () => {
 		expect((await redeem(verifier)).status).toBe(410);
 	});
 
-	it('uses a regular online Google code flow from a web origin', async () => {
-		const codeChallenge = await pkceChallenge('v'.repeat(43));
-		const response = await fetchWorker('/token', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1:18987' },
-			body: JSON.stringify({ provider: 'google', action: 'device_code', platform: 'tv', browser: 'true', code_challenge: codeChallenge }),
-		});
-		expect(response.status).toBe(200);
-		const payload = await response.json<{ verification_uri: string }>();
-		const authorize = new URL(payload.verification_uri);
-		expect(authorize.origin).toBe('https://accounts.google.com');
-		expect(authorize.searchParams.get('response_type')).toBe('code');
-		expect(authorize.searchParams.get('access_type')).toBe('online');
-		expect(authorize.searchParams.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
-		const state = authorize.searchParams.get('state')!;
-		const callback = await fetchWorker('/callback?' + new URLSearchParams({
-			code: 'browser-google-code', state,
-		}), { redirect: 'manual' }, { proof: false });
-		expect(callback.status).toBe(303);
-		expect(callback.headers.get('location')).not.toContain('browser-google-code');
-		const complete = await fetchWorker(callback.headers.get('location')!, {}, { proof: false });
-		expect(await complete.text()).toContain('Google Drive · MiruShin');
-	});
-
 	it('identifies a Shikimori upstream failure without forwarding its body', async () => {
 		expectUpstream('https://shikimori.io/oauth/token', 'POST',
 			new Response('Private upstream diagnostics', { status: 500, headers: { 'X-Request-Id': 'shiki-request' } }),
@@ -377,139 +349,6 @@ describe('mirushin-auth worker', () => {
 		expect((await api('GET', 'https://example.org/users/@me')).status).toBe(400);
 		expect((await api('GET', '/users/@me/../../oauth/token')).status).toBe(400);
 		expect((await api('DELETE', '/users/@me')).status).toBe(400);
-	});
-
-	it('exchanges a desktop Google code with server-side credentials and fixed redirect', async () => {
-		let upstreamForm: URLSearchParams | undefined;
-		expectUpstream('https://oauth2.googleapis.com/token', 'POST',
-			Response.json({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 }),
-			async (request) => {
-				upstreamForm = new URLSearchParams(await request.text());
-			});
-
-		const response = await fetchWorker('/token', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({
-				provider: 'google',
-				action: 'token',
-				platform: 'desktop',
-				grant_type: 'authorization_code',
-				code: 'authorization-code',
-				code_verifier: 'pkce-verifier',
-				redirect_uri: 'http://127.0.0.1:28375/',
-				client_id: 'attacker-controlled-client',
-				client_secret: 'attacker-controlled-secret',
-			}),
-		});
-
-		expect(response.status).toBe(200);
-		expect(response.headers.get('cache-control')).toBe('no-store');
-		expect(upstreamForm?.get('client_id')).toBe('google-desktop-client');
-		expect(upstreamForm?.get('client_secret')).toBe('google-desktop-secret');
-		expect(upstreamForm?.get('code')).toBe('authorization-code');
-		expect(upstreamForm?.get('code_verifier')).toBe('pkce-verifier');
-		expect(upstreamForm?.get('redirect_uri')).toBe('http://127.0.0.1:28375/');
-	});
-
-	it('runs Google TV QR handoff with PKCE and server-side Web credentials', async () => {
-		const verifier = 'A'.repeat(64);
-		const challenge = await pkceChallenge(verifier);
-		const started = await fetchWorker('/token', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({
-				provider: 'google',
-				action: 'device_code',
-				platform: 'tv',
-				code_challenge: challenge,
-				client_id: 'ignored',
-			}),
-		});
-
-		expect(started.status).toBe(200);
-		const startPayload = (await started.json()) as { device_code: string; user_code: string; verification_uri: string };
-		expect(startPayload.device_code).toMatch(/^google_tv_[a-f0-9]{32}$/);
-		expect(startPayload.user_code).toBe('');
-		const authorizeUrl = new URL(startPayload.verification_uri);
-		expect(authorizeUrl.origin).toBe('https://accounts.google.com');
-		expect(authorizeUrl.searchParams.get('client_id')).toBe('google-web-client');
-		expect(authorizeUrl.searchParams.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
-		expect(authorizeUrl.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/drive.appdata');
-		expect(authorizeUrl.searchParams.get('code_challenge')).toBe(challenge);
-		expect(authorizeUrl.searchParams.get('state')).toBe(startPayload.device_code);
-
-		const pending = await fetchWorker('/token', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({
-				provider: 'google',
-				action: 'token',
-				platform: 'tv',
-				grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-				device_code: startPayload.device_code,
-				code_verifier: verifier,
-			}),
-		});
-		expect(pending.status).toBe(428);
-		expect((await pending.json()) as unknown).toEqual({
-			error: 'authorization_pending',
-			error_description: 'Waiting for Google authorization.',
-		});
-
-		const callback = await fetchWorker(
-			`/callback?code=tv-authorization-code&state=${encodeURIComponent(startPayload.device_code)}`,
-			{ redirect: 'manual' },
-			{ proof: false },
-		);
-		expect(callback.status).toBe(200);
-		expect(await callback.text()).toContain('Google Drive connected');
-
-		let tokenForm: URLSearchParams | undefined;
-		expectUpstream('https://oauth2.googleapis.com/token', 'POST',
-			Response.json({ access_token: 'tv-access', refresh_token: 'tv-refresh', expires_in: 3600 }),
-			async (request) => {
-				tokenForm = new URLSearchParams(await request.text());
-			});
-
-		const completed = await fetchWorker('/token', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({
-				provider: 'google',
-				action: 'token',
-				platform: 'tv',
-				grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-				device_code: startPayload.device_code,
-				code_verifier: verifier,
-			}),
-		});
-		expect(completed.status).toBe(200);
-		expect(tokenForm?.get('client_id')).toBe('google-web-client');
-		expect(tokenForm?.get('client_secret')).toBe('google-web-secret');
-		expect(tokenForm?.get('grant_type')).toBe('authorization_code');
-		expect(tokenForm?.get('code')).toBe('tv-authorization-code');
-		expect(tokenForm?.get('code_verifier')).toBe(verifier);
-		expect(tokenForm?.get('redirect_uri')).toBe('https://auth.emp0ry.com/callback');
-	});
-
-	it('rejects an unexpected Google redirect before contacting Google', async () => {
-		const response = await fetchWorker('/token', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({
-				provider: 'google',
-				action: 'token',
-				platform: 'desktop',
-				grant_type: 'authorization_code',
-				code: 'authorization-code',
-				code_verifier: 'pkce-verifier',
-				redirect_uri: 'https://attacker.example/callback',
-			}),
-		});
-
-		expect(response.status).toBe(400);
-		expect((await response.json()) as unknown).toEqual({ error: 'invalid_redirect_uri' });
 	});
 
 	it('runs a full watch-party signaling handshake', async () => {

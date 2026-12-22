@@ -24,7 +24,7 @@ final trackerLibraryOptimisticMutationsProvider =
 /// Durable local view of the selected tracker account.
 ///
 /// SQLite is always the authority, including while trackers are unavailable.
-/// A reactive query refreshes this view after local commits and Drive imports;
+/// A reactive query refreshes this view after local commits;
 /// the delivery journal never overlays already-committed canonical fields.
 final trackerLocalAnimeLibraryProvider =
     FutureProvider<TrackerLocalAnimeLibrary>(

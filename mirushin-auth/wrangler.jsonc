@@ -28,9 +28,7 @@
   ],
   "vars": {
     "SHIKIMORI_REDIRECT_URI": "https://auth.example.org/callback",
-    "SHIKIMORI_USER_AGENT": "MiruShin",
-    "GOOGLE_DESKTOP_CLIENT_ID": "",
-    "GOOGLE_WEB_CLIENT_ID": ""
+    "SHIKIMORI_USER_AGENT": "MiruShin"
   },
   "kv_namespaces": [
     {

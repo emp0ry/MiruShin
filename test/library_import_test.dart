@@ -251,7 +251,6 @@ void main() {
           hasLength(2),
         );
         expect(await repo.loadJournal(), isEmpty);
-        expect(await repo.pendingDriveDeliveryCount(), 2);
       },
     );
     test(
@@ -265,7 +264,6 @@ void main() {
         );
         await expectLater(repo.addLibraryImport(plan), throwsA(anything));
         expect(await repo.loadTrackingStates(), isEmpty);
-        expect(await repo.pendingDriveDeliveryCount(), 0);
       },
     );
 

@@ -70,15 +70,7 @@ enum CanonicalScoreFormat {
   }
 }
 
-enum LibraryOriginKind {
-  user,
-  player,
-  provider,
-  drive,
-  migration,
-  undo,
-  system,
-}
+enum LibraryOriginKind { user, player, provider, migration, undo, system }
 
 enum LibraryMutationIntent {
   add,

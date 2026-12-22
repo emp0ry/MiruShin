@@ -127,7 +127,7 @@ https://mirushin.emp0ry.com/source.json
 ### Подробнее
 
 - [Импорт и экспорт](../guide.ru.md#импорт-и-экспорт)
-- [Синхронизация библиотеки и Google Диск](../guide.ru.md#синхронизация-библиотеки-и-google-диск)
+- [Синхронизация библиотеки](../guide.ru.md#синхронизация-библиотеки)
 - [Уведомления](../guide.ru.md#уведомления)
 - [MiruShin ID](../guide.ru.md#mirushin-id)
 - [Модули Legacy JS в браузере](../../legacy-web-worker/README.ru.md)
@@ -152,6 +152,12 @@ https://mirushin.emp0ry.com/source.json
 - Этот продукт использует API TMDB. TMDB не одобрял и не сертифицировал продукт.
 
 Полные тексты: [Правовая информация](LEGAL.ru.md), [Политика конфиденциальности](PRIVACY_POLICY.ru.md) и [Правила в отношении контента](CONTENT_POLICY.ru.md).
+
+## Посетители
+
+<p align="center">
+  <img alt="Счётчик посещений" src="https://count.getloli.com/get/@mirushin?theme=moebooru">
+</p>
 
 ## Разработчикам
 

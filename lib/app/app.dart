@@ -15,6 +15,7 @@ import '../core/constants/app_constants.dart';
 import '../core/platform/native_exit_handshake.dart';
 import '../core/platform/tv_platform.dart';
 import '../core/responsive/app_viewport.dart';
+import '../core/security/app_secure_storage.dart';
 import '../features/addons/application/cloudflare_challenge_service.dart';
 import '../features/addons/application/legacy_js_addons_provider.dart';
 import '../features/addons/application/universal_addons.dart';
@@ -24,7 +25,6 @@ import '../features/addons/presentation/cloudflare_challenge_page.dart';
 import '../features/catalog/application/catalog_mode.dart';
 import '../features/downloads/application/downloads_provider.dart';
 import '../features/library/application/canonical_library_repository.dart';
-import '../features/library/application/google_drive_sync_controller.dart';
 import '../features/metadata/application/metadata_cache_provider.dart';
 import '../features/mirushin_id/application/mirushin_id_controller.dart';
 import '../features/notifications/web_airing.dart';
@@ -62,10 +62,8 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
   late final PlaybackController _playbackController;
   late final LegacyJsRuntime _legacyJsRuntime;
   late final AddonTransport _addonTransport;
-  late final GoogleDriveSyncController _googleDriveSyncController;
   late final CanonicalLibraryDatabaseRegistry _libraryDatabaseRegistry;
   late final TrackerSyncCoordinatorRegistry _trackerCoordinatorRegistry;
-  late final VoidCallback _stopDriveLifecycle;
   late final Future<void> Function() _stopTrackerReconciliation;
   final NativeExitHandshake _nativeExitHandshake = NativeExitHandshake();
   Future<void>? _exitCleanup;
@@ -81,16 +79,17 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     _playbackController = ref.read(playbackControllerProvider.notifier);
     _legacyJsRuntime = ref.read(legacyJsRuntimeProvider);
     _addonTransport = ref.read(addonProtocolProvider).transport;
-    _googleDriveSyncController = ref.read(
-      googleDriveSyncControllerProvider.notifier,
-    );
     _libraryDatabaseRegistry = ref.read(
       canonicalLibraryDatabaseRegistryProvider,
     );
     _trackerCoordinatorRegistry = ref.read(
       trackerSyncCoordinatorRegistryProvider,
     );
-    _stopDriveLifecycle = ref.read(googleDriveSyncLifecycleProvider);
+    unawaited(
+      const AppSecureStorage().removeRetiredDriveSync().catchError((Object _) {
+        debugPrint('Old sync data was not removed. MiruShin will try again.');
+      }),
+    );
     _stopTrackerReconciliation = ref.read(
       trackerReconciliationLifecycleProvider,
     );
@@ -152,7 +151,6 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
         }
       }
 
-      _stopDriveLifecycle();
       final downloads = step('download registry', () async {
         if (_providerContainer.exists(downloadsProvider)) {
           await _providerContainer
@@ -170,7 +168,6 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
         'tracker reconciliation',
         _stopTrackerReconciliation,
       );
-      final drive = step('Drive', _googleDriveSyncController.prepareForExit);
       final legacyResources = step('addon WebViews', () async {
         try {
           await _legacyJsRuntime.shutdown().timeout(_exitWebViewCleanupTimeout);
@@ -195,7 +192,6 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
       try {
         await Future.wait<void>([
           playerAndTracker,
-          drive,
           reconciliation,
           legacyResources,
           downloads,
@@ -217,7 +213,6 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     final SettingsState settings = ref.watch(settingsProvider);
     final metadataCache = ref.watch(metadataCacheStoreProvider);
     ref.watch(legacyJsAddonsProvider);
-    ref.watch(googleDriveSyncLifecycleProvider);
     ref.watch(mirushinIdProvider);
     ref.watch(trackerReconciliationLifecycleProvider);
     ref.watch(streamSelectionMigrationProvider);

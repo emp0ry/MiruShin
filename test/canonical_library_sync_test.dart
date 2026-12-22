@@ -9,7 +9,6 @@ import 'package:mirushin/features/library/application/canonical_library_reposito
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/library/data/canonical_library_database_open_io.dart';
 import 'package:mirushin/features/library/domain/canonical_library_models.dart';
-import 'package:mirushin/features/library/domain/cloud_replica_models.dart';
 import 'package:mirushin/features/tracking/data/canonical_tracking_sync_store.dart';
 import 'package:mirushin/features/tracking/data/tracking_sync_store.dart';
 import 'package:mirushin/features/tracking/domain/tracker_models.dart';
@@ -57,41 +56,6 @@ void main() {
 
     tearDown(() => database.close());
 
-    test('encoded backup preserves canonical state and all history', () async {
-      await repository.saveTrackingStates([_state(progress: 4)]);
-      final localId =
-          (await repository.loadTrackingStates()).single.identity.localId;
-      for (var i = 0; i < 20; i++) {
-        await repository.appendOperation(
-          LibraryOperationDraft(
-            operationId: 'history-$i',
-            localId: localId,
-            originKind: LibraryOriginKind.user,
-            intent: LibraryMutationIntent.edit,
-            fields: {'notes'},
-            before: {
-              'notes': 'Привет 日本語 😀 $i',
-              'nested': {'tags': List.generate(30, (j) => 'tag-$j')},
-            },
-            after: {'notes': 'Updated $i', 'progress': i},
-            targets: {'drive'},
-            occurredAt: DateTime.utc(2026, 1, 1).add(Duration(seconds: i)),
-          ),
-        );
-      }
-      final before = await repository.buildDriveSnapshot();
-      final encoded = await repository.buildEncodedDriveSnapshot();
-      final restored = DriveLibrarySnapshot.fromJson(
-        jsonDecode(utf8.decode(encoded.bytes)),
-      );
-      expect(restored.checksum, before.checksum);
-      expect(restored.libraryEntries, before.libraryEntries);
-      expect(restored.operations, before.operations);
-      expect(restored.operations.length, greaterThanOrEqualTo(20));
-      expect(encoded.checksum, before.checksum);
-      expect(encoded.entryCount, before.entryCount);
-    });
-
     test(
       'decoded reads follow direct writes and transaction rollback',
       () async {
@@ -123,53 +87,50 @@ void main() {
       },
     );
 
-    test(
-      'native Library reads do not wait for a Drive write transaction',
-      () async {
-        final Directory temporary = await Directory.systemTemp.createTemp(
-          'mirushin-library-read-pool-',
-        );
-        final CanonicalLibraryDatabase fileDatabase = CanonicalLibraryDatabase(
-          canonicalLibraryNativeConnection(
-            File('${temporary.path}/library.sqlite'),
+    test('native Library reads do not wait for a write transaction', () async {
+      final Directory temporary = await Directory.systemTemp.createTemp(
+        'mirushin-library-read-pool-',
+      );
+      final CanonicalLibraryDatabase fileDatabase = CanonicalLibraryDatabase(
+        canonicalLibraryNativeConnection(
+          File('${temporary.path}/library.sqlite'),
+        ),
+      );
+      final CanonicalLibraryRepository fileRepository =
+          CanonicalLibraryRepository(fileDatabase);
+      final Completer<void> writerStarted = Completer<void>();
+      final Completer<void> finishWriter = Completer<void>();
+      Future<void>? writer;
+      try {
+        await fileRepository.saveTrackingStates(<UserMediaState>[
+          _state(progress: 6),
+        ]);
+        writer = fileDatabase.transaction(() async {
+          await fileDatabase.customStatement(
+            "UPDATE legacy_bucket_records SET value_json = 'busy' "
+            "WHERE bucket = 'meta.deviceId'",
+          );
+          writerStarted.complete();
+          await finishWriter.future;
+        });
+        await writerStarted.future;
+        final Future<List<UserMediaState>> read = fileRepository
+            .loadTrackingStates();
+        final bool returnedWhileWriting = await Future.any(<Future<bool>>[
+          read.then(
+            (List<UserMediaState> rows) =>
+                rows.length == 1 && rows.single.progress == 6,
           ),
-        );
-        final CanonicalLibraryRepository fileRepository =
-            CanonicalLibraryRepository(fileDatabase);
-        final Completer<void> writerStarted = Completer<void>();
-        final Completer<void> finishWriter = Completer<void>();
-        Future<void>? writer;
-        try {
-          await fileRepository.saveTrackingStates(<UserMediaState>[
-            _state(progress: 6),
-          ]);
-          writer = fileDatabase.transaction(() async {
-            await fileDatabase.customStatement(
-              "UPDATE legacy_bucket_records SET value_json = 'busy' "
-              "WHERE bucket = 'meta.deviceId'",
-            );
-            writerStarted.complete();
-            await finishWriter.future;
-          });
-          await writerStarted.future;
-          final Future<List<UserMediaState>> read = fileRepository
-              .loadTrackingStates();
-          final bool returnedWhileWriting = await Future.any(<Future<bool>>[
-            read.then(
-              (List<UserMediaState> rows) =>
-                  rows.length == 1 && rows.single.progress == 6,
-            ),
-            Future<bool>.delayed(const Duration(seconds: 2), () => false),
-          ]);
-          expect(returnedWhileWriting, isTrue);
-        } finally {
-          finishWriter.complete();
-          if (writer != null) await writer;
-          await fileDatabase.close();
-          await temporary.delete(recursive: true);
-        }
-      },
-    );
+          Future<bool>.delayed(const Duration(seconds: 2), () => false),
+        ]);
+        expect(returnedWhileWriting, isTrue);
+      } finally {
+        finishWriter.complete();
+        if (writer != null) await writer;
+        await fileDatabase.close();
+        await temporary.delete(recursive: true);
+      }
+    });
 
     test(
       'upgrades a v1 database without losing local state or journal',
@@ -230,74 +191,6 @@ void main() {
         } finally {
           await temporary.delete(recursive: true);
         }
-      },
-    );
-
-    test(
-      'Device B pulls an A operation without creating Drive upload work',
-      () async {
-        final UserMediaState original = _state(progress: 2);
-        await repository.saveTrackingStates(<UserMediaState>[original]);
-        final DriveLibrarySnapshot initial = await repository
-            .buildDriveSnapshot();
-        final CanonicalLibraryDatabase peerDatabase = CanonicalLibraryDatabase(
-          NativeDatabase.memory(),
-        );
-        addTearDown(peerDatabase.close);
-        final CanonicalLibraryRepository peer = CanonicalLibraryRepository(
-          peerDatabase,
-        );
-        await peer.applyDriveSnapshot(initial);
-        expect(await peer.pendingDriveDeliveryCount(), 0);
-
-        final UserMediaPatch patch = UserMediaPatch(progress: 7);
-        final UserMediaState changed = original.apply(
-          patch,
-          DateTime.utc(2026, 9, 28),
-        );
-        await repository.commitTrackingMutation(
-          operationId: 'device-a-progress-7',
-          states: <UserMediaState>[changed],
-          journal: <SyncJournalEntry>[
-            SyncJournalEntry(
-              operationId: 'device-a-progress-7',
-              identity: changed.identity,
-              patch: patch,
-              pendingTargets: const <TrackerSource>{},
-              createdAt: DateTime.utc(2026, 9, 28),
-              updatedAt: DateTime.utc(2026, 9, 28),
-            ),
-          ],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: changed.identity,
-          patch: patch,
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 28),
-        );
-        final DriveReplicaSegment segment = (await repository
-            .buildPendingDriveSegment())!;
-        expect(
-          await peer.applyDriveSegment(
-            segment,
-            trackerTargets: const <TrackerSource>{},
-          ),
-          1,
-        );
-        expect((await peer.loadTrackingStates()).single.progress, 7);
-        expect(
-          (await peer.loadTrackingStates()).single.updatedAt,
-          DateTime.utc(2026, 9, 28),
-          reason: 'Receiving a Drive operation must not change Updated sort.',
-        );
-        expect(await peer.pendingDriveDeliveryCount(), 0);
-        expect(await peer.watchConflicts().first, isEmpty);
-        expect(
-          await peer.applyDriveSegment(
-            segment,
-            trackerTargets: const <TrackerSource>{},
-          ),
-          0,
-        );
       },
     );
 
@@ -375,53 +268,6 @@ void main() {
         'pending',
       );
     });
-
-    test(
-      'Drive batches preserve delete then re-add across batch boundaries',
-      () async {
-        final UserMediaState original = _state(progress: 2);
-        await repository.saveTrackingStates(<UserMediaState>[original]);
-        final String localId =
-            (await repository.loadTrackingStates()).single.identity.localId;
-        await repository.appendOperation(
-          LibraryOperationDraft(
-            operationId: 'z-delete-first',
-            localId: localId,
-            originKind: LibraryOriginKind.user,
-            intent: LibraryMutationIntent.remove,
-            fields: const <String>{'membership'},
-            before: <String, dynamic>{'state': original.toJson()},
-            after: const <String, dynamic>{},
-            targets: const <String>{},
-            occurredAt: DateTime.utc(2026, 9, 28, 1),
-          ),
-        );
-        await repository.appendOperation(
-          LibraryOperationDraft(
-            operationId: 'a-readd-second',
-            localId: localId,
-            originKind: LibraryOriginKind.user,
-            intent: LibraryMutationIntent.add,
-            fields: const <String>{'membership'},
-            before: const <String, dynamic>{},
-            after: <String, dynamic>{'state': original.toJson()},
-            targets: const <String>{},
-            occurredAt: DateTime.utc(2026, 9, 28, 2),
-          ),
-        );
-
-        final DriveReplicaSegment first = (await repository
-            .buildPendingDriveSegment(limit: 1))!;
-        expect(first.operations.single['operationId'], 'z-delete-first');
-        await repository.markDriveSegmentDelivered(
-          first,
-          remoteFileId: 'first',
-        );
-        final DriveReplicaSegment second = (await repository
-            .buildPendingDriveSegment(limit: 1))!;
-        expect(second.operations.single['operationId'], 'a-readd-second');
-      },
-    );
 
     test('recovers delete and re-add from the v1 operation outbox', () async {
       final UserMediaState initial = _state(progress: 2);
@@ -503,84 +349,7 @@ void main() {
     });
 
     test(
-      'full Drive snapshot bootstraps every render-ready library entry atomically',
-      () async {
-        final UserMediaState base = _state(progress: 7);
-        final UserMediaState rich = base.withMediaItem(
-          base.mediaItem.copyWith(
-            overview: 'Complete offline presentation metadata',
-            posterUrl: 'https://cdn.example/poster.jpg',
-            externalIds: <String, String>{
-              ...base.mediaItem.externalIds,
-              'anilist_popularity': '123456',
-              'anilist_favourites': '7890',
-              anilistNextAiringEpisodeKey: '9',
-              anilistNextAiringAtKey: '1790280000',
-            },
-          ),
-        );
-        await repository.saveTrackingStates(<UserMediaState>[rich]);
-        final DriveLibrarySnapshot snapshot = await repository
-            .buildDriveSnapshot();
-        expect(snapshot.entryCount, 1);
-        expect(snapshot.media.single['media'], isA<Map>());
-
-        final CanonicalLibraryDatabase peerDatabase = CanonicalLibraryDatabase(
-          NativeDatabase.memory(),
-        );
-        final CanonicalLibraryRepository peer = CanonicalLibraryRepository(
-          peerDatabase,
-        );
-        addTearDown(peerDatabase.close);
-        final DriveSnapshotApplyResult result = await peer.applyDriveSnapshot(
-          snapshot,
-        );
-        expect(result.freshBootstrap, isTrue);
-        expect(result.cloudEntryCount, 1);
-        expect(result.localEntryCount, 1);
-        final UserMediaState restored =
-            (await peer.loadTrackingStates()).single;
-        expect(restored.progress, 7);
-        expect(restored.mediaItem.posterUrl, contains('poster.jpg'));
-        expect(restored.mediaItem.externalIds['anilist_popularity'], '123456');
-        expect(
-          restored.mediaItem.externalIds[anilistNextAiringEpisodeKey],
-          '9',
-        );
-        expect(restored.providerStates[TrackerSource.anilist]?.entryId, 100);
-      },
-    );
-
-    test(
-      'Drive snapshot checksum changes only with replicated content',
-      () async {
-        await repository.saveTrackingStates(<UserMediaState>[
-          _state(progress: 4),
-        ]);
-        final DriveLibrarySnapshot first = await repository
-            .buildDriveSnapshot();
-        await Future<void>.delayed(const Duration(milliseconds: 2));
-        final DriveLibrarySnapshot same = await repository.buildDriveSnapshot();
-
-        expect(same.snapshotId, isNot(first.snapshotId));
-        expect(same.createdAt, isNot(first.createdAt));
-        expect(same.checksum, first.checksum);
-        expect(
-          same.legacyEnvelopeChecksum,
-          isNot(first.legacyEnvelopeChecksum),
-        );
-
-        await repository.saveTrackingStates(<UserMediaState>[
-          _state(progress: 5),
-        ]);
-        final DriveLibrarySnapshot changed = await repository
-            .buildDriveSnapshot();
-        expect(changed.checksum, isNot(first.checksum));
-      },
-    );
-
-    test(
-      'provider verification timestamps do not rewrite full backup',
+      'checking an unchanged provider list does not rewrite the library',
       () async {
         final UserMediaState remote = _state(progress: 4);
         await repository.reconcileProviderSnapshot(
@@ -605,8 +374,14 @@ void main() {
           propagationTargets: const <TrackerSource>{},
           completeSnapshot: true,
         );
-        final String checksum =
-            (await repository.buildDriveSnapshot()).checksum;
+        Future<List<Object?>> rows() async => [
+          for (final row
+              in await database
+                  .customSelect('SELECT * FROM canonical_library_records')
+                  .get())
+            row.data,
+        ];
+        final before = await rows();
         await Future<void>.delayed(const Duration(milliseconds: 2));
         await repository.reconcileProviderSnapshot(
           source: TrackerSource.anilist,
@@ -617,99 +392,76 @@ void main() {
           propagationTargets: const <TrackerSource>{},
           completeSnapshot: true,
         );
-        expect((await repository.buildDriveSnapshot()).checksum, checksum);
+        expect(await rows(), before);
       },
     );
 
-    test(
-      'unchanged tracking refreshes airing metadata and replicates it',
-      () async {
-        Future<void> pull(UserMediaState remote) =>
-            repository.reconcileProviderSnapshot(
-              source: TrackerSource.anilist,
-              accountId: 'airing-viewer',
-              mediaKind: 'anime',
-              remote: [remote],
-              journal: const [],
-              propagationTargets: const {TrackerSource.mal},
-              completeSnapshot: true,
-            );
-        UserMediaState airing(int? episode, DateTime? at) {
-          final initial = _state(progress: 6);
-          return UserMediaState.fromJson({
-            ...initial.toJson(),
-            'nextEpisode': episode,
-            'airingAt': at?.toIso8601String(),
-            'mediaItem': initial.mediaItem
-                .copyWith(
-                  externalIds: {
-                    ...initial.mediaItem.externalIds,
-                    'anilist_airing_known': 'true',
-                    if (episode != null)
-                      anilistNextAiringEpisodeKey: '$episode',
-                    if (at != null)
-                      anilistNextAiringAtKey:
-                          '${at.millisecondsSinceEpoch ~/ 1000}',
-                  },
-                )
-                .toJson(),
-          });
-        }
+    test('unchanged tracking refreshes airing metadata', () async {
+      Future<void> pull(UserMediaState remote) =>
+          repository.reconcileProviderSnapshot(
+            source: TrackerSource.anilist,
+            accountId: 'airing-viewer',
+            mediaKind: 'anime',
+            remote: [remote],
+            journal: const [],
+            propagationTargets: const {TrackerSource.mal},
+            completeSnapshot: true,
+          );
+      UserMediaState airing(int? episode, DateTime? at) {
+        final initial = _state(progress: 6);
+        return UserMediaState.fromJson({
+          ...initial.toJson(),
+          'nextEpisode': episode,
+          'airingAt': at?.toIso8601String(),
+          'mediaItem': initial.mediaItem
+              .copyWith(
+                externalIds: {
+                  ...initial.mediaItem.externalIds,
+                  'anilist_airing_known': 'true',
+                  if (episode != null) anilistNextAiringEpisodeKey: '$episode',
+                  if (at != null)
+                    anilistNextAiringAtKey:
+                        '${at.millisecondsSinceEpoch ~/ 1000}',
+                },
+              )
+              .toJson(),
+        });
+      }
 
-        final old = airing(7, DateTime.utc(2026, 10, 7));
-        await pull(old);
-        await repository.approveProviderAccount(
-          provider: 'anilist',
-          accountId: 'airing-viewer',
-        );
-        await pull(old);
-        final logCount = (await repository.watchActivity().first).length;
-        final peerDb = CanonicalLibraryDatabase(NativeDatabase.memory());
-        final peer = CanonicalLibraryRepository(peerDb);
-        addTearDown(peerDb.close);
-        await peer.applyDriveSnapshot(await repository.buildDriveSnapshot());
-        final journalBefore = (await repository.loadJournal())
-            .map((e) => e.operationId)
-            .toList();
-        final fresh = airing(8, DateTime.utc(2026, 10, 14));
-        await pull(fresh);
-        final stored = (await repository.loadTrackingStates()).single;
-        expect(stored.nextEpisode, 8);
-        expect(stored.airingAt, DateTime.utc(2026, 10, 14));
-        expect(stored.progress, 6);
-        expect(stored.updatedAt, old.updatedAt);
-        expect((await repository.watchActivity().first).length, logCount);
-        expect(
-          (await repository.loadJournal()).map((e) => e.operationId).toList(),
-          journalBefore,
-        );
-        final segment = await repository.buildPendingDriveSegment();
-        expect(segment, isNotNull);
-        await peer.applyDriveSegment(segment!, trackerTargets: const {});
-        final restored = (await peer.loadTrackingStates()).single;
-        expect(restored.nextEpisode, 8);
-        expect(restored.airingAt, stored.airingAt);
-        expect(await peer.watchPendingDriveDeliveryCount().first, 0);
-        final checksum = (await repository.buildDriveSnapshot()).checksum;
-        await pull(fresh);
-        expect((await repository.buildDriveSnapshot()).checksum, checksum);
-        await pull(airing(null, null));
-        final finished = (await repository.loadTrackingStates()).single;
-        expect(finished.nextEpisode, isNull);
-        expect(finished.airingAt, isNull);
-        expect(
-          finished.mediaItem.externalIds[anilistNextAiringEpisodeKey],
-          isNull,
-        );
-        await peer.applyDriveSegment(
-          (await repository.buildPendingDriveSegment())!,
-          trackerTargets: const {},
-        );
-        expect((await peer.loadTrackingStates()).single.nextEpisode, isNull);
-      },
-    );
+      final old = airing(7, DateTime.utc(2026, 10, 7));
+      await pull(old);
+      await repository.approveProviderAccount(
+        provider: 'anilist',
+        accountId: 'airing-viewer',
+      );
+      await pull(old);
+      final logCount = (await repository.watchActivity().first).length;
+      final journalBefore = (await repository.loadJournal())
+          .map((e) => e.operationId)
+          .toList();
+      final fresh = airing(8, DateTime.utc(2026, 10, 14));
+      await pull(fresh);
+      final stored = (await repository.loadTrackingStates()).single;
+      expect(stored.nextEpisode, 8);
+      expect(stored.airingAt, DateTime.utc(2026, 10, 14));
+      expect(stored.progress, 6);
+      expect(stored.updatedAt, old.updatedAt);
+      expect((await repository.watchActivity().first).length, logCount);
+      expect(
+        (await repository.loadJournal()).map((e) => e.operationId).toList(),
+        journalBefore,
+      );
+      await pull(airing(null, null));
+      final finished = (await repository.loadTrackingStates()).single;
+      expect(finished.nextEpisode, isNull);
+      expect(finished.airingAt, isNull);
+      expect(
+        finished.mediaItem.externalIds[anilistNextAiringEpisodeKey],
+        isNull,
+      );
+    });
 
-    test('detail enrichment updates only metadata and queues Drive', () async {
+    test('detail enrichment updates only metadata', () async {
       final UserMediaState initial = _state(progress: 6);
       await repository.saveTrackingStates(<UserMediaState>[initial]);
       final MediaItem rich = initial.mediaItem.copyWith(
@@ -740,9 +492,8 @@ void main() {
         contains('Slapstick'),
       );
       expect(await repository.watchActivity().first, isEmpty);
-      expect(await repository.watchPendingDriveDeliveryCount().first, 1);
 
-      // A new popularity count is stored, but does not queue another copy.
+      // A new popularity count is stored without any queue or log entry.
       await repository.enrichPresentationMetadata(
         identity: initial.identity,
         mediaItem: merged.copyWith(
@@ -756,307 +507,11 @@ void main() {
             .externalIds['anilist_popularity'],
         '12399',
       );
-      expect(await repository.watchPendingDriveDeliveryCount().first, 1);
+      expect(
+        await database.select(database.libraryOperationRecords).get(),
+        isEmpty,
+      );
     });
-
-    test(
-      'Drive checkpoint fills missing entries without whole-record overwrites',
-      () async {
-        final UserMediaState remoteShared = _state(progress: 7, score: 7);
-        final UserMediaState remoteOnly = _remoteShikimoriState(333);
-        await repository.saveTrackingStates(<UserMediaState>[
-          remoteShared,
-          remoteOnly,
-        ]);
-        final DriveLibrarySnapshot snapshot = await repository
-            .buildDriveSnapshot();
-
-        final CanonicalLibraryDatabase peerDatabase = CanonicalLibraryDatabase(
-          NativeDatabase.memory(),
-        );
-        final CanonicalLibraryRepository peer = CanonicalLibraryRepository(
-          peerDatabase,
-        );
-        addTearDown(peerDatabase.close);
-        await peer.saveTrackingStates(<UserMediaState>[
-          _state(progress: 2, score: 9.5),
-        ]);
-
-        final DriveSnapshotApplyResult result = await peer.applyDriveSnapshot(
-          snapshot,
-        );
-        final List<UserMediaState> restored = await peer.loadTrackingStates();
-        final UserMediaState shared = restored.singleWhere(
-          (UserMediaState value) => value.identity.anilistId == 10,
-        );
-
-        expect(result.freshBootstrap, isFalse);
-        expect(result.restoredEntries, 1);
-        expect(result.localEntryCount, 2);
-        expect(shared.progress, 2);
-        expect(shared.score, 9.5);
-        expect(
-          restored.any(
-            (UserMediaState value) => value.identity.shikimoriId == 100333,
-          ),
-          isTrue,
-        );
-      },
-    );
-
-    test(
-      'Drive checkpoint causally repairs a missed operation on an existing device',
-      () async {
-        final UserMediaState initial = _state(progress: 2);
-        await repository.saveTrackingStates(<UserMediaState>[initial]);
-        final DriveLibrarySnapshot initialSnapshot = await repository
-            .buildDriveSnapshot();
-
-        final CanonicalLibraryDatabase peerDatabase = CanonicalLibraryDatabase(
-          NativeDatabase.memory(),
-        );
-        final CanonicalLibraryRepository peer = CanonicalLibraryRepository(
-          peerDatabase,
-        );
-        addTearDown(peerDatabase.close);
-        await peer.applyDriveSnapshot(initialSnapshot);
-
-        final UserMediaState updated = _state(progress: 7);
-        final UserMediaPatch patch = UserMediaPatch(progress: 7);
-        await repository.commitTrackingMutation(
-          states: <UserMediaState>[updated],
-          journal: <SyncJournalEntry>[_journal(updated, patch)],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: updated.identity,
-          patch: patch,
-          targets: const <TrackerSource>{TrackerSource.mal},
-          occurredAt: DateTime.utc(2026, 9, 24),
-          mediaTitle: updated.mediaItem.title,
-        );
-        final DriveLibrarySnapshot repairedSnapshot = await repository
-            .buildDriveSnapshot();
-
-        final List<int> progressTotals = <int>[];
-        final DriveSnapshotApplyResult result = await peer.applyDriveSnapshot(
-          repairedSnapshot,
-          trackerTargets: const <TrackerSource>{TrackerSource.mal},
-          onProgress: (int _, int total) => progressTotals.add(total),
-        );
-        final UserMediaState restored =
-            (await peer.loadTrackingStates()).single;
-
-        expect(restored.progress, 7);
-        expect(result.restoredEntries, 0);
-        expect(result.recoveredOperations, 1);
-        expect(progressTotals, isNotEmpty);
-        expect(progressTotals.toSet(), <int>{1});
-        expect(
-          await peer.hasAppliedDriveSnapshot(repairedSnapshot.checksum),
-          isTrue,
-        );
-
-        final DriveSnapshotApplyResult repeated = await peer.applyDriveSnapshot(
-          repairedSnapshot,
-          trackerTargets: const <TrackerSource>{TrackerSource.mal},
-        );
-        expect(repeated.recoveredOperations, 0);
-        expect((await peer.loadTrackingStates()).single.progress, 7);
-      },
-    );
-
-    test(
-      'Drive checkpoint preserves a divergent equal-time local edit for review',
-      () async {
-        final UserMediaState initial = _state(progress: 2);
-        await repository.saveTrackingStates(<UserMediaState>[initial]);
-        final DriveLibrarySnapshot initialSnapshot = await repository
-            .buildDriveSnapshot();
-
-        final CanonicalLibraryDatabase peerDatabase = CanonicalLibraryDatabase(
-          NativeDatabase.memory(),
-        );
-        final CanonicalLibraryRepository peer = CanonicalLibraryRepository(
-          peerDatabase,
-        );
-        addTearDown(peerDatabase.close);
-        await peer.applyDriveSnapshot(initialSnapshot);
-
-        final UserMediaState localEdit = _state(progress: 4);
-        final UserMediaPatch localPatch = UserMediaPatch(progress: 4);
-        await peer.commitTrackingMutation(
-          operationId: 'device-b-progress',
-          states: <UserMediaState>[localEdit],
-          journal: <SyncJournalEntry>[
-            SyncJournalEntry(
-              operationId: 'device-b-progress',
-              identity: localEdit.identity,
-              patch: localPatch,
-              pendingTargets: const <TrackerSource>{TrackerSource.anilist},
-              createdAt: DateTime.utc(2026, 9, 24, 1),
-              updatedAt: DateTime.utc(2026, 9, 24, 1),
-            ),
-          ],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: localEdit.identity,
-          patch: localPatch,
-          targets: const <TrackerSource>{TrackerSource.anilist},
-          occurredAt: DateTime.utc(2026, 9, 24, 1),
-          mediaTitle: localEdit.mediaItem.title,
-        );
-
-        final UserMediaState remoteEdit = _state(progress: 7);
-        final UserMediaPatch remotePatch = UserMediaPatch(progress: 7);
-        await repository.commitTrackingMutation(
-          states: <UserMediaState>[remoteEdit],
-          journal: <SyncJournalEntry>[_journal(remoteEdit, remotePatch)],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: remoteEdit.identity,
-          patch: remotePatch,
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 24, 1),
-          mediaTitle: remoteEdit.mediaItem.title,
-        );
-
-        final DriveSnapshotApplyResult result = await peer.applyDriveSnapshot(
-          await repository.buildDriveSnapshot(),
-        );
-        expect((await peer.loadTrackingStates()).single.progress, 4);
-        expect(result.recoveredOperations, 0);
-        expect(await peer.watchConflicts().first, isNotEmpty);
-        expect(await peer.unresolvedConflictLocalOperationIds(), hasLength(1));
-
-        final CanonicalLibraryConflict conflict =
-            (await peer.watchConflicts().first).single;
-        await peer.resolveConflict(
-          conflictId: conflict.conflictId,
-          takeIncoming: true,
-          trackerTargets: const <TrackerSource>{TrackerSource.anilist},
-        );
-        final List<SyncJournalEntry> journal = await peer.loadJournal();
-        expect(
-          journal.any(
-            (SyncJournalEntry value) =>
-                value.operationId == 'device-b-progress',
-          ),
-          isFalse,
-        );
-        expect(journal.last.patch.progress, 7);
-        expect(await peer.unresolvedConflictLocalOperationIds(), isEmpty);
-        final LibraryActivityEvent staleOperation =
-            (await peer.watchActivity().first).singleWhere(
-              (LibraryActivityEvent value) =>
-                  value.operationId == 'device-b-progress',
-            );
-        expect(staleOperation.deliveryStates['anilist'], 'superseded');
-
-        final DriveReplicaSegment rebased = (await peer
-            .buildPendingDriveSegment())!;
-        expect(rebased.operations.first['operationId'], 'device-b-progress');
-        await repository.applyDriveSegment(
-          rebased,
-          trackerTargets: const <TrackerSource>{},
-        );
-        expect((await repository.loadTrackingStates()).single.progress, 7);
-        expect(await repository.watchConflicts().first, isEmpty);
-      },
-    );
-
-    test(
-      'Drive merges A progress with B score without a false conflict',
-      () async {
-        final UserMediaState initial = _state(progress: 2);
-        await repository.saveTrackingStates(<UserMediaState>[initial]);
-        final CanonicalLibraryDatabase peerDatabase = CanonicalLibraryDatabase(
-          NativeDatabase.memory(),
-        );
-        final CanonicalLibraryRepository peer = CanonicalLibraryRepository(
-          peerDatabase,
-        );
-        addTearDown(peerDatabase.close);
-        await peer.applyDriveSnapshot(await repository.buildDriveSnapshot());
-
-        final UserMediaPatch scorePatch = UserMediaPatch(score: 9);
-        final UserMediaState scoreEdit = initial.apply(
-          scorePatch,
-          DateTime.utc(2026, 9, 24, 1),
-        );
-        await peer.commitTrackingMutation(
-          operationId: 'device-b-score',
-          states: <UserMediaState>[scoreEdit],
-          journal: const <SyncJournalEntry>[],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: scoreEdit.identity,
-          patch: scorePatch,
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 24, 1),
-        );
-
-        final UserMediaPatch progressPatch = UserMediaPatch(progress: 7);
-        final UserMediaState progressEdit = initial.apply(
-          progressPatch,
-          DateTime.utc(2026, 9, 24, 2),
-        );
-        await repository.commitTrackingMutation(
-          operationId: 'device-a-progress',
-          states: <UserMediaState>[progressEdit],
-          journal: const <SyncJournalEntry>[],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: progressEdit.identity,
-          patch: progressPatch,
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 24, 2),
-        );
-        final DriveReplicaSegment segment = (await repository
-            .buildPendingDriveSegment())!;
-        await peer.applyDriveSegment(
-          segment,
-          trackerTargets: const <TrackerSource>{},
-        );
-
-        final UserMediaState merged = (await peer.loadTrackingStates()).single;
-        expect(merged.progress, 7);
-        expect(merged.score, 9);
-        expect(merged.updatedAt, DateTime.utc(2026, 9, 24, 2));
-        expect(await peer.watchConflicts().first, isEmpty);
-        expect(await peer.pendingDriveDeliveryCount(), 1);
-      },
-    );
-
-    test(
-      'Drive checkpoint recovery applies a missed removal to an existing device',
-      () async {
-        final UserMediaState initial = _state(progress: 2);
-        await repository.saveTrackingStates(<UserMediaState>[initial]);
-
-        final CanonicalLibraryDatabase peerDatabase = CanonicalLibraryDatabase(
-          NativeDatabase.memory(),
-        );
-        final CanonicalLibraryRepository peer = CanonicalLibraryRepository(
-          peerDatabase,
-        );
-        addTearDown(peerDatabase.close);
-        await peer.applyDriveSnapshot(await repository.buildDriveSnapshot());
-
-        final UserMediaPatch removal = UserMediaPatch(delete: true);
-        await repository.commitTrackingMutation(
-          states: const <UserMediaState>[],
-          journal: <SyncJournalEntry>[_journal(initial, removal)],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: initial.identity,
-          patch: removal,
-          targets: const <TrackerSource>{TrackerSource.anilist},
-          occurredAt: DateTime.utc(2026, 9, 24),
-          mediaTitle: initial.mediaItem.title,
-        );
-
-        final DriveSnapshotApplyResult result = await peer.applyDriveSnapshot(
-          await repository.buildDriveSnapshot(),
-        );
-        expect(await peer.loadTrackingStates(), isEmpty);
-        expect(result.recoveredOperations, 1);
-        expect(result.localEntryCount, 0);
-      },
-    );
 
     test(
       'commits canonical state, operation and deliveries atomically',
@@ -1091,7 +546,6 @@ void main() {
             (await repository.watchActivity().first).single;
         expect(event.fields, containsAll(<String>['progress', 'status']));
         expect(event.deliveryStates, <String, String>{
-          'drive': 'pending',
           'anilist': 'pending',
           'mal': 'pending',
         });
@@ -1273,126 +727,6 @@ void main() {
       },
     );
 
-    test(
-      'add, edit, and remove create Drive work and update snapshot count',
-      () async {
-        expect(await repository.watchPendingDriveDeliveryCount().first, 0);
-        final UserMediaState state = _state(progress: 5);
-        await repository.commitTrackingMutation(
-          states: <UserMediaState>[state],
-          journal: const <SyncJournalEntry>[],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: state.identity,
-          patch: UserMediaPatch(progress: 5),
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 24),
-        );
-
-        expect(await repository.watchPendingDriveDeliveryCount().first, 1);
-        expect(await repository.pendingDriveDeliveryCount(), 1);
-        expect(await repository.activeLibraryEntryCount(), 1);
-        expect((await repository.buildDriveSnapshot()).entryCount, 1);
-        DriveReplicaSegment segment = (await repository
-            .buildPendingDriveSegment())!;
-        await repository.markDriveSegmentDelivered(
-          segment,
-          remoteFileId: 'drive-file-1',
-        );
-        expect(await repository.watchPendingDriveDeliveryCount().first, 0);
-        expect(await repository.pendingDriveDeliveryCount(), 0);
-
-        final UserMediaState edited = _state(progress: 7);
-        await repository.commitTrackingMutation(
-          states: <UserMediaState>[edited],
-          journal: const <SyncJournalEntry>[],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: edited.identity,
-          patch: UserMediaPatch(progress: 7),
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 24, 0, 1),
-        );
-        expect(await repository.watchPendingDriveDeliveryCount().first, 1);
-        expect((await repository.buildDriveSnapshot()).entryCount, 1);
-        segment = (await repository.buildPendingDriveSegment())!;
-        expect(segment.operations.single['intent'], 'progress');
-        await repository.markDriveSegmentDelivered(
-          segment,
-          remoteFileId: 'drive-file-2',
-        );
-        expect(await repository.watchPendingDriveDeliveryCount().first, 0);
-
-        await repository.commitTrackingMutation(
-          states: const <UserMediaState>[],
-          journal: const <SyncJournalEntry>[],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: edited.identity,
-          patch: UserMediaPatch(delete: true),
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 24, 0, 2),
-        );
-        expect(await repository.watchPendingDriveDeliveryCount().first, 1);
-        expect(await repository.activeLibraryEntryCount(), 0);
-        expect((await repository.buildDriveSnapshot()).entryCount, 0);
-        segment = (await repository.buildPendingDriveSegment())!;
-        expect(segment.operations.single['intent'], 'remove');
-      },
-    );
-
-    test(
-      'Drive checkpoint watermark survives later segment deliveries',
-      () async {
-        expect(await repository.pushedDriveSegmentCount(), 0);
-        expect(await repository.checkpointedDriveSegmentCount(), 0);
-
-        final UserMediaState original = _state(progress: 2);
-        await repository.commitTrackingMutation(
-          states: <UserMediaState>[original],
-          journal: const <SyncJournalEntry>[],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: original.identity,
-          patch: UserMediaPatch(progress: 2),
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 24),
-        );
-        final DriveReplicaSegment first = (await repository
-            .buildPendingDriveSegment())!;
-        await repository.markDriveSegmentDelivered(
-          first,
-          remoteFileId: 'first',
-        );
-        expect(await repository.pushedDriveSegmentCount(), 1);
-        expect(await repository.checkpointedDriveSegmentCount(), 0);
-
-        // A full sync captures this watermark before building its backup.
-        final int captured = await repository.pushedDriveSegmentCount();
-        final UserMediaState edited = _state(progress: 3);
-        await repository.commitTrackingMutation(
-          states: <UserMediaState>[edited],
-          journal: const <SyncJournalEntry>[],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: edited.identity,
-          patch: UserMediaPatch(progress: 3),
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 24, 0, 1),
-        );
-        final DriveReplicaSegment second = (await repository
-            .buildPendingDriveSegment())!;
-        await repository.markDriveSegmentDelivered(
-          second,
-          remoteFileId: 'second',
-        );
-        await repository.markDriveSnapshotPublished(captured);
-        expect(await repository.pushedDriveSegmentCount(), 2);
-        expect(await repository.checkpointedDriveSegmentCount(), 1);
-
-        final CanonicalLibraryRepository reopened = CanonicalLibraryRepository(
-          database,
-        );
-        expect(await reopened.pushedDriveSegmentCount(), 2);
-        expect(await reopened.checkpointedDriveSegmentCount(), 1);
-      },
-    );
-
     test('undo is append-only and restores unchanged fields safely', () async {
       final UserMediaState before = _state(progress: 3);
       await repository.commitTrackingMutation(
@@ -1528,52 +862,6 @@ void main() {
           throwsStateError,
         );
         expect((await repository.loadTrackingStates()).single.progress, 9);
-      },
-    );
-
-    test(
-      'Drive segments are idempotent and keep MiruShin UUID mapping',
-      () async {
-        final UserMediaState state = _state(progress: 5);
-        final UserMediaPatch patch = UserMediaPatch(progress: 5);
-        await repository.commitTrackingMutation(
-          states: <UserMediaState>[state],
-          journal: <SyncJournalEntry>[_journal(state, patch)],
-          favorites: const <LocalMediaFavoriteState>[],
-          identity: state.identity,
-          patch: patch,
-          targets: const <TrackerSource>{},
-          occurredAt: DateTime.utc(2026, 9, 23),
-        );
-        final segment = (await repository.buildPendingDriveSegment())!;
-
-        final CanonicalLibraryDatabase peerDatabase = CanonicalLibraryDatabase(
-          NativeDatabase.memory(),
-        );
-        addTearDown(peerDatabase.close);
-        final CanonicalLibraryRepository peer = CanonicalLibraryRepository(
-          peerDatabase,
-        );
-
-        expect(
-          await peer.applyDriveSegment(
-            segment,
-            trackerTargets: const <TrackerSource>{},
-          ),
-          1,
-        );
-        expect(
-          await peer.applyDriveSegment(
-            segment,
-            trackerTargets: const <TrackerSource>{},
-          ),
-          0,
-        );
-        final UserMediaState imported =
-            (await peer.loadTrackingStates()).single;
-        expect(imported.progress, 5);
-        expect(imported.identity.anilistId, 10);
-        expect(imported.identity.localId, isNotEmpty);
       },
     );
 
@@ -1976,42 +1264,6 @@ void main() {
         final LibraryActivityEvent event = activityAfterRemoval.first;
         expect(event.intent, LibraryMutationIntent.remove);
         expect(event.originKind, LibraryOriginKind.user);
-      },
-    );
-
-    test(
-      'playback checkpoints are replicated without spamming the log',
-      () async {
-        final UserMediaState state = _state(progress: 1);
-
-        await repository.saveEpisodeProgress(
-          mediaId: state.mediaItem.id,
-          season: 1,
-          episode: 2,
-          positionSeconds: 95,
-          durationSeconds: 1440,
-          mediaItem: state.mediaItem,
-        );
-
-        final segment = (await repository.buildPendingDriveSegment())!;
-        expect(segment.operations, hasLength(1));
-        expect(segment.episodeStates, hasLength(1));
-        expect(segment.episodeStates.single['positionSeconds'], 95);
-        expect(await repository.watchActivity().first, isEmpty);
-
-        await repository.saveEpisodeProgress(
-          mediaId: state.mediaItem.id,
-          season: 1,
-          episode: 2,
-          positionSeconds: 1440,
-          durationSeconds: 1440,
-          completed: true,
-          mediaItem: state.mediaItem,
-        );
-        final LibraryActivityEvent completed =
-            (await repository.watchActivity().first).single;
-        expect(completed.intent, LibraryMutationIntent.episodeCompleted);
-        expect(completed.deliveryStates['drive'], 'pending');
       },
     );
   });

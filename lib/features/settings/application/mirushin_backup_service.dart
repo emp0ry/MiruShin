@@ -10,6 +10,7 @@ import '../../../core/platform/legacy_js_files_stub.dart'
     if (dart.library.js_interop) '../../../core/platform/legacy_js_files_web.dart'
     as web_files;
 import '../../../core/platform/legacy_js_names.dart';
+import '../../../core/platform/retired_drive_sync.dart';
 import '../../../core/security/app_secure_storage.dart';
 
 class MiruShinBackupException implements Exception {
@@ -52,11 +53,7 @@ class MiruShinBackupService {
   static bool _deviceOnly(String key) =>
       key.startsWith('localAddonChoice.') ||
       key.startsWith('mirushinId.') ||
-      key.startsWith('drive.') ||
-      key.startsWith('downloads.inventory.') ||
-      key.startsWith('google.drive.') ||
-      key.contains('.drive.') ||
-      key == 'settings.googleDriveLibrarySyncEnabled' ||
+      RetiredDriveSync.ownsPreference(key) ||
       key == LegacyJsNames.workerUrlKey ||
       key == LegacyJsNames.moduleSourcesKey ||
       key.startsWith('network_addon') ||

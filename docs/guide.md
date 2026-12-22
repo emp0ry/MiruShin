@@ -14,14 +14,12 @@ excluded; skipped entries are reported. MAL XML preserves fuzzy start/finish dat
 and manga volume progress. Shikimori JSON uses the actual Shikimori ID, never an
 assumed MAL ID, and only fields supported by its importer (which has no date fields).
 
-## Library sync and Google Drive
+## Library sync
 
-- **Choose Library sync source** in Settings → Data and storage. AniList is the default; only the selected catalog imports tracking changes. Local edits are sent to all connected catalogs, and an outage never silently changes the source. With full-library Drive sync off, changes from that catalog apply automatically; a newer pending local edit is preserved. Pull down in Library or use its refresh button to fetch the current list.
+- **Choose Library sync source** in Settings → Data and storage. AniList is the default; only the selected catalog imports tracking changes. Local edits are sent to all connected catalogs, and an outage never silently changes the source. Changes from that catalog apply automatically; a newer pending local edit is preserved. Pull down in Library or use its refresh button to fetch the current list.
 - 🔐 **Per-account workspaces** so switching AniList accounts also switches that account's Local Library and MAL/Shikimori connections.
-- **Connect Google Drive Sync** to sync playback, source choices and portable settings. Starting with 3.2.0, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
-- **Sync full library** in Settings → Connections → Google Drive Sync is off by default, including after an update. This switch applies only to this device and is never synced through Drive. Enable it to restore or sync the complete Local Library. Existing backups and pending full-library changes are retained while it is off. Old cloud-only watch positions require temporarily enabling this switch; updated devices publish their existing local positions into the compact format automatically. A new device with no local library uses the selected catalog when it becomes available.
-- Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. Treat those files as sensitive. Revoke exposed credentials with their issuer. Disconnecting leaves these backups in place. The private 3.2.0 reader ignores stored tracker credentials and cookies on import. It also filters legacy Drive segments before applying them. The portable download inventory includes only catalog references and episode or chapter numbers. Download the media again on the receiving device.
-- **Disconnect** signs Drive Sync out only on this device and leaves the private backup intact. **Delete account** removes MiruShin's private Drive records and then disconnects the device; it never deletes the user's Google account or local library.
+- **Move to another device** by signing in to MiruShin ID and your catalogs there. MiruShin ID carries over settings, recent watching and reading positions and, if you choose, encrypted sign-ins. Use a file from **Settings → Data and storage** for a library kept only on the device.
+- **Google Drive Sync** was removed in version 3.3.16. Backups made by earlier versions stay in your Google account until you [delete them](../PRIVACY_POLICY.md#former-google-drive-sync).
 
 ## Notifications
 
@@ -37,7 +35,7 @@ On Windows, Android and Linux, you can enable alerts in a browser that supports 
 
 ## MiruShin ID
 
-MiruShin ID is an optional account for a small set of portable preferences. Guest mode, tracker connections and Google Drive sync remain available. The hosted preview uses Supabase Auth, Cloudflare Turnstile and Resend for account emails. Open **Settings → Connections → MiruShin ID → Sign in**. Choose **Create account** to register by email or **Continue with Google** on supported builds. New accounts are subject to server availability and signup limits. Google sign-in uses a separate permission request from Drive. Compatible servers can synchronize up to 100 current watching and reading positions. You can also save individual public addon references for review on another device. Contact [support@emp0ry.com](mailto:support@emp0ry.com) for help or follow the [account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html).
+MiruShin ID is an optional account for a small set of portable preferences. Guest mode and tracker connections remain available. The hosted preview uses Supabase Auth, Cloudflare Turnstile and Resend for account emails. Open **Settings → Connections → MiruShin ID → Sign in**. Choose **Create account** to register by email or **Continue with Google** on supported builds. New accounts are subject to server availability and signup limits. Compatible servers can synchronize up to 100 current watching and reading positions. You can also save individual public addon references for review on another device. Contact [support@emp0ry.com](mailto:support@emp0ry.com) for help or follow the [account deletion instructions](https://mirushin.emp0ry.com/account-deletion.html).
 
 Enable **Sync search and library** to carry over search languages, tab filters and sorting, AniList title language, default library page, airing preferences and automatic progress tracking. Searches and browser permissions stay on this device.
 
@@ -55,8 +53,8 @@ Use **Save diagnostic report** in Player Settings to save/share the report manua
 Diagnostics are at the end of Player Settings, away from routine playback controls.
 The memory-only journal is bounded to the last ten minutes and includes the actual
 MPV/FVP engine and route, playback/buffer transitions, commands, proxy timings,
-local checkpoints, Drive activity and Flutter frame timings. Stream URLs, tokens,
-cookies and credentials are omitted. Reports are not automatically saved to Drive.
+local checkpoints and Flutter frame timings. Stream URLs, tokens,
+cookies and credentials are omitted. Reports stay on the device.
 Disable the mode to detach its additional observers. Diagnostics do not change
 decoder, synchronization, seek preview or recovery settings; a recording is needed
 before attributing micro-pauses to a specific cause.
@@ -73,7 +71,7 @@ Install and open the app to browse the available metadata catalogs. If your buil
 - 🖥️ **Full-display fullscreen on macOS**, including the space beside the camera housing, with an optional switch in Player settings. [Behavior and validation](macos-fullscreen.md).
 - 🖼️ **Picture-in-Picture** and native player handoff where the platform supports it.
 - 🔐 **Host-controlled watch-party permissions** for guest play/pause, seek, and speed changes.
-- 🎮 **Discord Rich Presence** on supported desktops.
+- 🎮 **Discord Rich Presence** on supported desktops. Android and iOS builds [with the Discord Social SDK](discord-mobile.md) support it too.
 
 ## Linux
 

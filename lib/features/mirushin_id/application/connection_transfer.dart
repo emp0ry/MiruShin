@@ -1,16 +1,10 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/platform/tv_platform.dart';
-import '../../../core/security/app_secure_storage.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../addons/data/legacy_js_bridge.dart';
-import '../../library/application/google_drive_sync_controller.dart';
-import '../../library/data/google_drive_native_auth.dart';
-import '../../library/data/google_drive_oauth_service.dart';
 import '../../notifications/web_airing.dart';
+import '../../player/application/discord_connection.dart';
 import '../../settings/application/settings_state.dart';
 import '../../watch_party/application/watch_party_connection_settings.dart';
 import '../../watch_party/domain/watch_party_models.dart';
@@ -20,20 +14,9 @@ import '../data/sealed_connections.dart';
 
 final connectionTransferProvider = Provider(ConnectionTransfer.new);
 
-class DriveLoginRequired implements Exception {
-  const DriveLoginRequired();
-}
-
 class ConnectionTransfer {
   ConnectionTransfer(this.ref);
   final Ref ref;
-  final _store = const AppSecureStorage();
-
-  String get _driveClient => kIsWeb
-      ? 'browser'
-      : TvPlatform.isAndroidTv || GoogleDriveNativeAuthService.isSupported
-      ? 'tv'
-      : 'desktop';
 
   Future<ConnectionData?> capture(ConnectionGroup group) async {
     final settings = ref.read(settingsProvider.notifier);
@@ -41,7 +24,7 @@ class ConnectionTransfer {
     final s = ref.read(settingsProvider);
     switch (group) {
       case ConnectionGroup.trackers:
-        final accounts = settings.driveAniListAccounts();
+        final accounts = settings.connectedAniListAccounts();
         final mal = settings.malSnapshot, shiki = settings.shikimoriSnapshot;
         if (accounts.isEmpty &&
             !mal.hasSession &&
@@ -81,28 +64,16 @@ class ConnectionTransfer {
         return readLegacyJsPairing();
       case ConnectionGroup.webPush:
         return readWebPushPairing();
-      case ConnectionGroup.drive:
-        final raw = await _store.readGoogleDriveAccountProfile();
-        if (raw == null || raw.isEmpty) return null;
-        final profile = jsonDecode(raw) as ConnectionData;
-        final access = await _store.readGoogleDriveAccessToken();
-        final expires = await _store.readGoogleDriveExpiresAt();
-        final refresh = kIsWeb
-            ? null
-            : await _store.readGoogleDriveRefreshToken();
-        if (profile['id'] is! String ||
-            (profile['id'] as String).isEmpty ||
-            ((access ?? '').isEmpty && (refresh ?? '').isEmpty)) {
-          return null;
+      case ConnectionGroup.discord:
+        await ref.read(discordConnectionProvider.notifier).ready;
+        final discord = ref.read(discordConnectionProvider);
+        // An unreadable store must not look like a sign-out.
+        if (discord.session == null && discord.failed) {
+          throw StateError('Discord sign-in unavailable');
         }
-        return {
-          'id': profile['id'],
-          'email': profile['email'],
-          'client': _driveClient,
-          'access': access ?? '',
-          'expires': expires?.toUtc().toIso8601String(),
-          if (refresh != null && refresh.isNotEmpty) 'refresh': refresh,
-        };
+        final session = discord.session;
+        if (session == null) return null;
+        return {...session.toJson(), 'enabled': s.discordRpcEnabled};
     }
   }
 
@@ -185,43 +156,12 @@ class ConnectionTransfer {
           data['key'] as String,
           current,
         );
-      case ConnectionGroup.drive:
-        final account = data['id'] as String;
-        final local = await ref.read(googleDriveSyncControllerProvider.future);
-        if (!current() || account.isEmpty) throw StateError('Account changed');
-        if (local.connected) {
-          if (local.account?.id != account) {
-            throw StateError('Drive account mismatch');
-          }
-          return;
-        }
-        // A browser session cannot use a refresh token from another client.
-        final refresh = !kIsWeb && data['client'] == _driveClient
-            ? data['refresh'] as String? ?? ''
-            : '';
-        final expires = DateTime.tryParse(data['expires'] as String? ?? '');
-        final access = data['access'] as String;
-        GoogleDriveTokenBundle tokens;
-        if (access.isNotEmpty &&
-            expires != null &&
-            expires.isAfter(DateTime.now().add(const Duration(minutes: 1)))) {
-          tokens = GoogleDriveTokenBundle(
-            accessToken: access,
-            refreshToken: refresh,
-            expiresAt: expires,
-          );
-        } else if (refresh.isNotEmpty) {
-          tokens = await GoogleDriveOAuthService().refresh(
-            refreshToken: refresh,
-            television: _driveClient == 'tv',
-          );
-        } else {
-          throw const DriveLoginRequired();
-        }
+      case ConnectionGroup.discord:
+        final session = DiscordSession.fromJson(data);
+        final enabled = data['enabled'] as bool;
+        await ref.read(discordConnectionProvider.notifier).restore(session);
         if (!current()) throw StateError('Account changed');
-        await ref
-            .read(googleDriveSyncControllerProvider.notifier)
-            .connect(tokens, expectedOwner: account);
+        settings.setDiscordRpcEnabled(enabled);
     }
   }
 }

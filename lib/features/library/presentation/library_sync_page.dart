@@ -31,7 +31,6 @@ class LibrarySyncPage extends ConsumerStatefulWidget {
 class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
   LibraryOriginKind? _origin;
   bool _busy = false;
-  bool _librarySyncEnabled = false;
   final Set<String> _resolvingConflicts = <String>{};
 
   @override
@@ -81,9 +80,6 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
         ),
       );
     }
-    _librarySyncEnabled = ref.watch(
-      settingsProvider.select((s) => s.googleDriveLibrarySyncEnabled),
-    );
     final AsyncValue<List<LibraryActivityEvent>> activity = ref.watch(
       libraryActivityProvider,
     );
@@ -319,9 +315,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
           LibraryMutationIntent.remoteImport,
         }.contains(event.intent);
     final List<_LibraryChangeLine> changes = _changeLines(event);
-    final deliveryDetails = event.deliveryDetails.entries
-        .where((entry) => entry.key != 'drive' || _librarySyncEnabled)
-        .toList();
+    final deliveryDetails = event.deliveryDetails.entries.toList();
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: GlassCard(
@@ -448,7 +442,6 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
       ...event.targets,
       ...event.deliveryStates.keys,
     }..remove(sourceTarget);
-    if (!_librarySyncEnabled) targets.remove('drive');
     final List<String> orderedTargets = targets.toList()
       ..sort(
         (String first, String second) =>
@@ -1129,7 +1122,6 @@ String _originLabel(LibraryOriginKind value) => switch (value) {
   LibraryOriginKind.user => 'MiruShin',
   LibraryOriginKind.player => 'Player',
   LibraryOriginKind.provider => 'Tracker',
-  LibraryOriginKind.drive => 'Google Drive',
   LibraryOriginKind.migration => 'Migration',
   LibraryOriginKind.undo => 'Undo',
   LibraryOriginKind.system => 'System',
@@ -1164,7 +1156,6 @@ String libraryChangeSummary(
 
 @visibleForTesting
 String? libraryEventSourceTarget(LibraryActivityEvent event) {
-  if (event.originKind == LibraryOriginKind.drive) return 'drive';
   if (event.originKind != LibraryOriginKind.provider) return null;
   final String provider = (event.originId ?? '')
       .split(':')
@@ -1472,8 +1463,6 @@ String _formatDate(DateTime value) {
 }
 
 String _targetLabel(String target) => switch (target.toLowerCase()) {
-  'drive' => 'Google Drive',
-  'drive.playback' => 'Google Drive · Watch progress',
   'anilist' => 'AniList',
   'mal' || 'myanimelist' => 'MyAnimeList',
   'shiki' || 'shikimori' => 'Shikimori',
@@ -1481,7 +1470,6 @@ String _targetLabel(String target) => switch (target.toLowerCase()) {
 };
 
 int _targetOrder(String target) => switch (target.toLowerCase()) {
-  'drive' || 'drive.playback' => 0,
   'anilist' => 1,
   'mal' || 'myanimelist' => 2,
   'shiki' || 'shikimori' => 3,
@@ -1598,13 +1586,11 @@ IconData _smileyScoreIcon(double score) {
 
 IconData _sourceIcon(LibraryActivityEvent event) {
   final String? provider = libraryEventSourceTarget(event);
-  if (provider == 'drive') return Icons.cloud_download_outlined;
   if (provider != null) return Icons.sync_alt_rounded;
   return switch (event.originKind) {
     LibraryOriginKind.user => Icons.touch_app_outlined,
     LibraryOriginKind.player => Icons.play_circle_outline_rounded,
     LibraryOriginKind.provider => Icons.cloud_download_outlined,
-    LibraryOriginKind.drive => Icons.cloud_download_outlined,
     LibraryOriginKind.migration => Icons.move_to_inbox_outlined,
     LibraryOriginKind.undo => Icons.undo_rounded,
     LibraryOriginKind.system => Icons.settings_outlined,

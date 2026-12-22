@@ -53,7 +53,6 @@ import '../../tracking/domain/tracker_models.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 import '../application/canonical_library_repository.dart';
-import '../application/google_drive_sync_controller.dart';
 import '../application/library_refresh_controller.dart';
 import '../application/local_library_provider.dart';
 import 'library_collection.dart';
@@ -205,8 +204,7 @@ class LibraryPage extends ConsumerStatefulWidget {
 }
 
 class _LibraryPageState extends ConsumerState<LibraryPage> {
-  Timer? _drivePoll;
-  late final AppLifecycleListener _driveLifecycle;
+  late final AppLifecycleListener _lifecycle;
   bool _foreground = true;
   final _manualRefreshes = <String, LibraryRefreshRequest>{};
   LibraryRefreshController? _openedWorkspace;
@@ -214,7 +212,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   // A restored browser session can finish signing in after the initial
   // reconciliation ran. Join any running refresh and re-read each tab as
-  // soon as it finishes, without waiting for the other trackers or Drive.
+  // soon as it finishes, without waiting for the other trackers.
   void _refreshOnFirstOpen(LibraryRefreshController controller) {
     if (identical(controller, _openedWorkspace)) return;
     _openedWorkspace = controller;
@@ -249,17 +247,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   @override
   void initState() {
     super.initState();
-    _driveLifecycle = AppLifecycleListener(
-      onResume: () {
-        _foreground = true;
-        _pullDriveChanges();
-      },
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _foreground = true,
       onPause: () => _foreground = false,
-    );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _pullDriveChanges());
-    _drivePoll = Timer.periodic(
-      const Duration(seconds: 12),
-      (_) => _pullDriveChanges(),
     );
   }
 
@@ -321,8 +311,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         'Could not update the library from the catalog.',
       TrackerLibraryRefreshIssue.noSource =>
         'Connect a catalog to refresh your library.',
-      TrackerLibraryRefreshIssue.waitingForDrive =>
-        'Library refresh is paused until Google Drive is ready.',
     };
     final action = switch (issue) {
       TrackerLibraryRefreshIssue.accountApproval => (
@@ -354,21 +342,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     child: child,
   );
 
-  void _pullDriveChanges() {
-    if (!mounted || !_foreground || ModalRoute.of(context)?.isCurrent != true) {
-      return;
-    }
-    unawaited(
-      ref
-          .read(googleDriveSyncControllerProvider.notifier)
-          .syncNow(background: true, remoteChangesOnly: true),
-    );
-  }
-
   @override
   void dispose() {
-    _drivePoll?.cancel();
-    _driveLifecycle.dispose();
+    _lifecycle.dispose();
     super.dispose();
   }
 
@@ -1325,7 +1301,7 @@ Future<void> _showUnavailableDetails(
           children: <Widget>[
             Text(
               dialogContext.t(
-                'These entries are saved locally, but their titles are missing or only contain placeholder text. They stay in your library and continue syncing. This notice does not block Google Drive Sync.',
+                'These entries are saved locally, but their titles are missing or only contain placeholder text. They stay in your library and continue syncing.',
               ),
             ),
             const SizedBox(height: AppSpacing.md),
@@ -1823,8 +1799,8 @@ class _FolderViewState extends ConsumerState<_FolderView>
 
   Future<void> _savePreferences() async {
     final String prefix = _preferencesPrefix;
-    final DrivePreferencesRevision revision = ref.read(
-      drivePreferencesRevisionProvider.notifier,
+    final WorkspacePreferencesRevision revision = ref.read(
+      workspacePreferencesRevisionProvider.notifier,
     );
     final Map<String, Object?> snapshot = <String, Object?>{
       '$prefix.sort': _sort.name,
@@ -1997,7 +1973,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    ref.listen<int>(drivePreferencesRevisionProvider, (
+    ref.listen<int>(workspacePreferencesRevisionProvider, (
       int? previous,
       int next,
     ) {
@@ -3637,8 +3613,8 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
 
   Future<void> _savePreferences() async {
     final String prefix = _preferencesPrefix;
-    final DrivePreferencesRevision revision = ref.read(
-      drivePreferencesRevisionProvider.notifier,
+    final WorkspacePreferencesRevision revision = ref.read(
+      workspacePreferencesRevisionProvider.notifier,
     );
     final Map<String, Object?> snapshot = <String, Object?>{
       '$prefix.sort': _sort.name,
@@ -4146,7 +4122,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<int>(drivePreferencesRevisionProvider, (
+    ref.listen<int>(workspacePreferencesRevisionProvider, (
       int? previous,
       int next,
     ) {

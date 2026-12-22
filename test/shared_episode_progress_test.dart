@@ -236,57 +236,6 @@ void main() {
     );
   });
 
-  test(
-    'Drive restore updates UI without any source/compatibility bucket',
-    () async {
-      final a = repository();
-      final b = repository();
-      await seed(a);
-      await a.saveEpisodeProgress(
-        mediaId: media.id,
-        season: 1,
-        episode: 4,
-        positionSeconds: 95,
-        completed: true,
-      );
-      final c = ProviderContainer(
-        overrides: [canonicalLibraryRepositoryProvider.overrideWithValue(b)],
-      );
-      addTearDown(c.dispose);
-      final received = Completer<void>();
-      final sub = c.listen(mediaEpisodeProgressProvider(media.id), (_, next) {
-        if (next.value?[(1, 4.0)]?.positionSeconds == 95 &&
-            !received.isCompleted) {
-          received.complete();
-        }
-      });
-      addTearDown(sub.close);
-      expect(
-        await c.read(mediaEpisodeProgressProvider(media.id).future),
-        isEmpty,
-      );
-      await b.applyDriveSnapshot(await a.buildDriveSnapshot());
-      await received.future.timeout(const Duration(seconds: 3));
-      expect(await b.loadLocalEpisodeProgress(), isEmpty);
-      final entry = (await b.loadTrackingStates()).single;
-      expect(entry.status, AniListListStatus.current);
-      expect(
-        entry.progress,
-        3,
-        reason:
-            'A playback-only checkpoint must not advance the aggregate library progress',
-      );
-      expect(entry.completedAt, isNull);
-      expect(
-        c
-            .read(mediaEpisodeProgressProvider(media.id))
-            .requireValue[(1, 4.0)]
-            ?.isWatched,
-        isTrue,
-      );
-    },
-  );
-
   test('one account playback is not visible in another workspace', () async {
     final a = repository();
     final b = repository();

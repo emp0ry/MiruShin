@@ -30,7 +30,7 @@ QueryExecutor openCanonicalLibraryDatabase({
   }),
 );
 
-/// Reads stay responsive while a Drive restore or provider reconciliation
+/// Reads stay responsive while a restore or provider reconciliation
 /// holds the writer transaction. WAL readers see the last committed library.
 DatabaseConnection canonicalLibraryNativeConnection(File file) =>
     NativeDatabase.createBackgroundConnection(

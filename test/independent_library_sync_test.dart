@@ -1314,13 +1314,6 @@ void main() {
         expect(deliveries, hasLength(1));
         expect(deliveries.single.deliveryId, original.deliveryId);
         expect(deliveries.single.state, 'pending');
-        await repo.applyRemoteDeliveryLedger({
-          original.deliveryId: {
-            'state': 'confirmed',
-            'accountId': source.name,
-            'confirmedAt': epoch.toIso8601String(),
-          },
-        });
         expect((await repo.loadJournal()).single.tracks(source), isTrue);
         await engine.flush();
         expect(adapter.applied, hasLength(2));
@@ -1328,88 +1321,82 @@ void main() {
       },
     );
 
-    test(
-      '$source account binding and Drive confirmation tolerate an old unbound alias',
-      () async {
-        final repo = memory();
-        await approve(repo, source);
-        await ingest(repo, source, [sample(source: source)]);
-        await edit(repo, UserMediaPatch(progress: 8), 3, targets: {source});
-        final original =
-            (await repo.database
-                    .select(repo.database.outboxDeliveryRecords)
-                    .get())
-                .singleWhere((row) => row.target == source.name);
-        await repo.database
-            .into(repo.database.outboxDeliveryRecords)
-            .insert(
-              OutboxDeliveryRecordsCompanion.insert(
-                deliveryId: 'old-unbound-alias',
-                operationId: original.operationId,
-                target: source.name,
-                state: 'pending',
-              ),
-            );
-        await repo.database
-            .into(repo.database.outboxDeliveryRecords)
-            .insert(
-              OutboxDeliveryRecordsCompanion.insert(
-                deliveryId: 'other-account',
-                operationId: original.operationId,
-                target: source.name,
-                accountId: const Value('other-account'),
-                state: 'pending',
-              ),
-            );
-        await repo.updateTrackerDelivery(
-          operationId: original.operationId,
-          identity: (await repo.loadTrackingStates()).single.identity,
-          target: source,
-          accountId: source.name,
-          state: 'sending',
-        );
-        var rows = await repo.database
-            .select(repo.database.outboxDeliveryRecords)
-            .get();
-        expect(
-          rows
-              .singleWhere((row) => row.deliveryId == original.deliveryId)
-              .attempts,
-          1,
-        );
-        expect(
-          rows
-              .singleWhere((row) => row.deliveryId == 'old-unbound-alias')
-              .state,
-          'superseded',
-        );
-        final ledger = {
-          'old-unbound-alias': {'state': 'confirmed', 'accountId': source.name},
-        };
-        await repo.applyRemoteDeliveryLedger(ledger);
-        await repo.applyRemoteDeliveryLedger(ledger);
-        rows = await repo.database
-            .select(repo.database.outboxDeliveryRecords)
-            .get();
-        expect(
-          rows
-              .singleWhere((row) => row.deliveryId == original.deliveryId)
-              .state,
-          'confirmed',
-        );
-        expect(
-          rows
-              .singleWhere((row) => row.deliveryId == 'old-unbound-alias')
-              .accountId,
-          isNull,
-        );
-        expect(
-          rows.singleWhere((row) => row.deliveryId == 'other-account').state,
-          'pending',
-        );
-        expect(await repo.loadJournal(), isEmpty);
-      },
-    );
+    test('$source account binding tolerates an old unbound alias', () async {
+      final repo = memory();
+      await approve(repo, source);
+      await ingest(repo, source, [sample(source: source)]);
+      await edit(repo, UserMediaPatch(progress: 8), 3, targets: {source});
+      final original =
+          (await repo.database
+                  .select(repo.database.outboxDeliveryRecords)
+                  .get())
+              .singleWhere((row) => row.target == source.name);
+      await repo.database
+          .into(repo.database.outboxDeliveryRecords)
+          .insert(
+            OutboxDeliveryRecordsCompanion.insert(
+              deliveryId: 'old-unbound-alias',
+              operationId: original.operationId,
+              target: source.name,
+              state: 'pending',
+            ),
+          );
+      await repo.database
+          .into(repo.database.outboxDeliveryRecords)
+          .insert(
+            OutboxDeliveryRecordsCompanion.insert(
+              deliveryId: 'other-account',
+              operationId: original.operationId,
+              target: source.name,
+              accountId: const Value('other-account'),
+              state: 'pending',
+            ),
+          );
+      await repo.updateTrackerDelivery(
+        operationId: original.operationId,
+        identity: (await repo.loadTrackingStates()).single.identity,
+        target: source,
+        accountId: source.name,
+        state: 'sending',
+      );
+      var rows = await repo.database
+          .select(repo.database.outboxDeliveryRecords)
+          .get();
+      expect(
+        rows
+            .singleWhere((row) => row.deliveryId == original.deliveryId)
+            .attempts,
+        1,
+      );
+      expect(
+        rows.singleWhere((row) => row.deliveryId == 'old-unbound-alias').state,
+        'superseded',
+      );
+      await repo.updateTrackerDelivery(
+        operationId: original.operationId,
+        identity: (await repo.loadTrackingStates()).single.identity,
+        target: source,
+        accountId: source.name,
+        state: 'confirmed',
+      );
+      rows = await repo.database
+          .select(repo.database.outboxDeliveryRecords)
+          .get();
+      expect(
+        rows.singleWhere((row) => row.deliveryId == original.deliveryId).state,
+        'confirmed',
+      );
+      expect(
+        rows
+            .singleWhere((row) => row.deliveryId == 'old-unbound-alias')
+            .accountId,
+        isNull,
+      );
+      expect(
+        rows.singleWhere((row) => row.deliveryId == 'other-account').state,
+        'pending',
+      );
+    });
   }
 
   test(
@@ -1585,19 +1572,6 @@ void main() {
           .getSingle();
       expect(after.fieldRevisionsJson, before.fieldRevisionsJson);
       expect(after.updatedAtMs, before.updatedAtMs);
-      final drive = await repo.buildPendingDriveSegment();
-      expect(
-        drive!.operations.any(
-          (operation) => operation['operationId'] == pending.operationId,
-        ),
-        isFalse,
-      );
-      expect(
-        (await repo.buildDriveSnapshot()).operations.any(
-          (operation) => operation['operationId'] == pending.operationId,
-        ),
-        isFalse,
-      );
     },
   );
 
@@ -2375,28 +2349,6 @@ void main() {
     },
   );
 
-  for (final remoteWins in [true, false]) {
-    test(
-      'independent Drive edits choose actual newest time (remote wins: $remoteWins)',
-      () async {
-        final a = memory(), b = memory();
-        await a.saveTrackingStates([sample()]);
-        await b.applyDriveSnapshot(await a.buildDriveSnapshot());
-        await edit(a, UserMediaPatch(progress: 4), remoteWins ? 3 : 1);
-        await edit(b, UserMediaPatch(progress: 7), 2);
-        await b.applyDriveSegment(
-          (await a.buildPendingDriveSegment())!,
-          trackerTargets: const {},
-        );
-        expect(
-          (await b.loadTrackingStates()).single.progress,
-          remoteWins ? 4 : 7,
-        );
-        expect(await b.watchConflicts().first, isEmpty);
-      },
-    );
-  }
-
   test(
     'undated proposal survives snapshot storage, deduplicates, and resolves on newer evidence',
     () async {
@@ -2583,7 +2535,7 @@ void main() {
   );
 
   test(
-    'exact duplicate identity repair retains history, episodes, and old Drive alias',
+    'exact duplicate identity repair retains history, episodes, and the old alias',
     () async {
       final repo = memory();
       final root = sample().withIdentity(

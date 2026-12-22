@@ -54,11 +54,9 @@ Use of those services is subject to their own terms, policies, and availability.
 
 ## Optional Cloud Sync and Account Credentials
 
-Google Drive Sync is optional. The private `appDataFolder` can hold progress, source choices, library checkpoints, provider metadata and workspace data. In version 3.2, new Drive preference and account uploads omit private credentials. They can include the selected profile ID, appearance, language, filters, reading direction and portable player settings. Eligible public root addon links can transfer without offline code. Sign in separately and configure private sources on each device. Each local sync journal stays linked to one Google account.
+MiruShin ID can store selected settings and an encrypted copy of the connections you choose. Google Drive Sync was removed in version 3.3.16. Backups made by earlier versions stay in your Google account until you [delete them](PRIVACY_POLICY.md#former-google-drive-sync) and can contain tracker sessions and other credentials.
 
-Versions through 3.1.1 can back up tracker sessions, custom client secrets, provider credentials, relay preferences and offline addon files. Existing Drive records can still contain these values. A restore may reinstate a saved session. Disconnecting leaves these backups in place.
-
-You are responsible for choosing and securing the Google account and devices used for synchronization. Restored third-party sessions remain subject to the provider's terms and can expire, be revoked, or stop working. MiruShin does not guarantee uninterrupted synchronization or continued validity of third-party credentials. Google Drive OAuth credentials, MiruShin-operated OAuth client secrets, and temporary Watch with Friends room credentials are not included in the synced records.
+You are responsible for securing your accounts, devices and recovery key. Restored third-party sessions remain subject to the provider's terms and can expire, be revoked, or stop working. MiruShin does not guarantee uninterrupted synchronization or continued validity of third-party credentials.
 
 ## TMDB Notice
 

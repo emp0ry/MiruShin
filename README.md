@@ -125,7 +125,7 @@ Tap the logo at the top left, or **More** on a phone, to switch between AniList 
 ### Need more?
 
 - [Import and export](docs/guide.md#import-and-export)
-- [Library sync and Google Drive](docs/guide.md#library-sync-and-google-drive)
+- [Library sync](docs/guide.md#library-sync)
 - [Notifications](docs/guide.md#notifications)
 - [MiruShin ID](docs/guide.md#mirushin-id)
 - [Legacy JS modules in the browser](legacy-web-worker/README.md)
@@ -150,6 +150,12 @@ Love MiruShin? Fuel its development with a coffee! ☕
 - This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Read the full [Legal Notice](LEGAL.md), [Privacy Policy](PRIVACY_POLICY.md) and [Content Policy](CONTENT_POLICY.md).
+
+## Visitors
+
+<p align="center">
+  <img alt="Visitors" src="https://count.getloli.com/get/@mirushin?theme=moebooru">
+</p>
 
 ## For developers
 

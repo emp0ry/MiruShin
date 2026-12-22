@@ -65,7 +65,7 @@ abstract class AtomicTrackingSyncStore {
 }
 
 /// Network passes commit only changes to the journal they actually read.
-/// Concurrent local/Drive operations must not disappear during a delivery.
+/// Concurrent local operations must not disappear during a delivery.
 abstract class ConcurrentJournalTrackingSyncStore {
   Future<void> saveJournalChanges(
     List<SyncJournalEntry> before,

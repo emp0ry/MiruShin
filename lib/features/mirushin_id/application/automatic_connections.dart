@@ -5,11 +5,13 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/platform/retired_drive_sync.dart';
+import '../../player/data/discord_mobile_presence.dart';
 import '../data/mirushin_id_client.dart';
 import '../data/sealed_connections.dart';
 import 'connection_transfer.dart';
 
-enum ConnectionIssue { conflict, disconnected, driveLogin, unavailable }
+enum ConnectionIssue { conflict, disconnected, unavailable }
 
 // A stable digest detects local changes even across restarts. Keep separate
 // local and remote baselines: a restore can merge trackers or renew tokens.
@@ -30,7 +32,7 @@ String? _digest(ConnectionData? data) {
 
 // Each new group unknown to older clients has its own cloud record, key
 // context and consent. Keep the original main and party identifiers stable.
-enum ConnectionScope { main, party, webPush }
+enum ConnectionScope { main, party, webPush, discord }
 
 class AutomaticConnections extends ChangeNotifier {
   AutomaticConnections(
@@ -51,6 +53,7 @@ class AutomaticConnections extends ChangeNotifier {
     ConnectionScope.main => owner,
     ConnectionScope.party => 'watch-party/$owner',
     ConnectionScope.webPush => 'web-push/$owner',
+    ConnectionScope.discord => 'discord/$owner',
   };
 
   bool owns(ConnectionGroup group) =>
@@ -58,14 +61,18 @@ class AutomaticConnections extends ChangeNotifier {
       switch (group) {
         ConnectionGroup.watchParty => ConnectionScope.party,
         ConnectionGroup.webPush => ConnectionScope.webPush,
+        ConnectionGroup.discord => ConnectionScope.discord,
         _ => ConnectionScope.main,
       };
 
   bool accepts(ConnectionGroup group) =>
       owns(group) &&
-      (kIsWeb ||
-          (group != ConnectionGroup.legacyWeb &&
-              group != ConnectionGroup.webPush));
+      switch (group) {
+        ConnectionGroup.legacyWeb || ConnectionGroup.webPush => kIsWeb,
+        // Computers reach Discord through its desktop app, without a sign-in.
+        ConnectionGroup.discord => DiscordMobilePresence.isSupported,
+        _ => true,
+      };
 
   Future<Map<String, dynamic>> snapshotFor(
     String owner, {
@@ -77,6 +84,7 @@ class AutomaticConnections extends ChangeNotifier {
       ConnectionScope.main => client.connections,
       ConnectionScope.party => client.partyConnections,
       ConnectionScope.webPush => client.webPushConnections,
+      ConnectionScope.discord => client.discordConnections,
     };
     return request(owner, expected: expected, sealed: sealed, erase: erase);
   }
@@ -153,7 +161,13 @@ class AutomaticConnections extends ChangeNotifier {
       if (binding == null || epoch != _epoch || !_current) return;
       final raw = await client.readConnectionRecord(binding);
       if (epoch != _epoch || !_current || raw == null) return;
-      _activate(jsonDecode(raw) as ConnectionData);
+      final record = jsonDecode(raw) as ConnectionData;
+      if (_groupsOf(record).isEmpty) {
+        // Only the removed Google Drive group was selected.
+        await _forget(binding);
+        return;
+      }
+      _activate(record);
       await sync();
     } on Object {
       if (epoch == _epoch) {
@@ -163,11 +177,15 @@ class AutomaticConnections extends ChangeNotifier {
     }
   }
 
+  static Set<ConnectionGroup> _groupsOf(ConnectionData record) =>
+      (record['groups'] as List)
+          .cast<String>()
+          .where((name) => name != RetiredDriveSync.connectionGroup)
+          .map(ConnectionGroup.fromStoredName)
+          .toSet();
+
   void _activate(ConnectionData record) {
-    final groups = (record['groups'] as List)
-        .cast<String>()
-        .map(ConnectionGroup.fromStoredName)
-        .toSet();
+    final groups = _groupsOf(record);
     if (groups.isEmpty || !groups.every(accepts)) {
       throw const FormatException();
     }
@@ -390,8 +408,6 @@ class AutomaticConnections extends ChangeNotifier {
           }
         }
         next[group.storedName] = {'local': l, 'cloud': r};
-      } on DriveLoginRequired {
-        pending[group] = ConnectionIssue.driveLogin;
       } on Object {
         pending[group] = ConnectionIssue.unavailable;
       }

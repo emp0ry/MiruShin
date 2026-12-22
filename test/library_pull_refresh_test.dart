@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
-import 'package:mirushin/features/library/application/google_drive_sync_controller.dart';
 import 'package:mirushin/features/library/application/library_refresh_controller.dart';
 import 'package:mirushin/features/library/presentation/library_page.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
@@ -71,7 +70,6 @@ void main() {
           ProviderScope(
             overrides: [
               settingsProvider.overrideWith(_Settings.new),
-              googleDriveSyncControllerProvider.overrideWith(_IdleDrive.new),
               libraryRefreshControllerProvider.overrideWithValue(controller),
               trackerLocalAnimeLibraryProvider.overrideWith(
                 (ref) async => library(MediaType.anime),
@@ -191,19 +189,6 @@ void main() {
 class _Settings extends SettingsController {
   @override
   SettingsState build() => const SettingsState();
-}
-
-class _IdleDrive extends GoogleDriveSyncController {
-  @override
-  Future<GoogleDriveSyncState> build() async =>
-      const GoogleDriveSyncState(configured: false, connected: false);
-  @override
-  Future<void> syncNow({
-    bool background = false,
-    bool localChangesOnly = false,
-    bool remoteChangesOnly = false,
-    bool automaticRetry = false,
-  }) async {}
 }
 
 AniListAnimeListFolder _folder(MediaType type) {

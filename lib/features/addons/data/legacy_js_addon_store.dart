@@ -579,42 +579,6 @@ class LegacyJsAddonStore {
     );
   }
 
-  /// Makes the installed registry match a portable MiruShin addon document.
-  /// Missing addons are removed only after every desired addon was restored,
-  /// so a temporary network failure can never turn into destructive deletion.
-  Future<LegacyJsAddonImportResult> reconcileInstalledJson(String raw) async {
-    final List<_LegacyJsAddonImportCandidate> candidates =
-        _importCandidatesFromJson(raw);
-    final Object? decoded = jsonDecode(raw);
-    final bool explicitlyEmpty =
-        decoded is Map &&
-        decoded['addons'] is List &&
-        (decoded['addons'] as List<dynamic>).isEmpty;
-    if (candidates.isEmpty && !explicitlyEmpty) {
-      throw const LegacyJsAddonException('Sync data does not contain addons.');
-    }
-
-    final LegacyJsAddonImportResult result = candidates.isEmpty
-        ? const LegacyJsAddonImportResult(
-            installed: 0,
-            failed: 0,
-            failures: <String>[],
-          )
-        : await importInstalledJson(raw);
-    if (result.hasFailures) return result;
-
-    // A portable document may have been exported by an older client that
-    // generated different local identifiers. Keep the actual installed IDs.
-    final desiredIds = result.addonIds.toSet();
-    final List<LegacyJsInstalledAddon> current = await loadInstalled();
-    for (final LegacyJsInstalledAddon addon in current) {
-      if (!desiredIds.contains(addon.id)) {
-        await remove(addon.id);
-      }
-    }
-    return result;
-  }
-
   Future<LegacyJsInstalledAddon> _require(String id) async {
     final LegacyJsInstalledAddon? addon = _find(await loadInstalled(), id);
     if (addon == null) {

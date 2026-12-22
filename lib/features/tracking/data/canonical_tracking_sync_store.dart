@@ -43,7 +43,7 @@ class CanonicalTrackingSyncStore
       await _repository.configureLibrarySource(authoritativeSource!);
       // Only saves space. The library does not wait for it, and a failed or
       // interrupted run starts again next time.
-      _repository.compactMetadataQueue().ignore();
+      _repository.removeDriveQueue().ignore();
     }
   }();
 

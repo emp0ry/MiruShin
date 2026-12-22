@@ -4,18 +4,19 @@ import 'dart:math';
 import 'package:cryptography/cryptography.dart';
 
 import '../../../core/platform/legacy_js_names.dart';
+import '../../../core/platform/retired_drive_sync.dart';
 
 /// These are independent of settings sync. No preferences, ID session, bundled
 /// keys, provider cookies or addon scripts are part of this projection.
 enum ConnectionGroup {
   trackers,
-  drive,
   legacyWeb,
   fanart,
   tmdb,
   tvdb,
   watchParty,
-  webPush;
+  webPush,
+  discord;
 
   /// The name inside encrypted copies and saved sync choices.
   String get storedName =>
@@ -111,7 +112,8 @@ abstract final class SealedConnections {
     final data = jsonDecode(utf8.decode(plain)) as ConnectionData;
     return {
       for (final e in data.entries)
-        ConnectionGroup.fromStoredName(e.key): e.value as ConnectionData,
+        if (e.key != RetiredDriveSync.connectionGroup)
+          ConnectionGroup.fromStoredName(e.key): e.value as ConnectionData,
     };
   }
 }

@@ -3761,7 +3761,7 @@ class AniListApiClient {
   // Keep the canonical library independently renderable when AniList is down.
   // Relations stay detail-only because that graph grows quickly, while every
   // field used by the title header, overview and Details panel is persisted in
-  // SQLite and replicated to Drive with the library entry.
+  // SQLite with the library entry.
   static const String _collectionMediaFields = '''
     id
     idMal

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/app_constants.dart';
@@ -10,23 +11,21 @@ class SettingsPreferences {
 
   final SharedPreferences _preferences;
 
-  // Device-local: deliberately excluded from Drive's preference allowlist.
-  static const String googleDriveLibrarySyncEnabledKey =
-      'settings.googleDriveLibrarySyncEnabled';
-
-  bool readGoogleDriveLibrarySyncEnabled() =>
-      _preferences.getBool(googleDriveLibrarySyncEnabledKey) ?? false;
-
-  Future<void> saveGoogleDriveLibrarySyncEnabled(bool value) =>
-      _preferences.setBool(googleDriveLibrarySyncEnabledKey, value);
-
   static const String themeModeKey = 'settings.themeMode';
   static const String appLanguageKey = 'settings.appLanguage';
   static const String metadataLanguageKey = 'settings.metadataLanguage';
   static const String accentColorKey = 'settings.accentColor';
   static const String compactModeKey = 'settings.compactMode';
   static const String compactCardsKey = 'settings.compactCards';
-  static const String discordRpcEnabledKey = 'settings.discordRpcEnabled';
+  // Sharing is on by default only on computers, where it always was. A phone
+  // starts to share after the user turns it on, so its choice has its own key.
+  static bool get _phone =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+  static String get discordRpcEnabledKey =>
+      _phone ? 'settings.discordMobileEnabled' : 'settings.discordRpcEnabled';
+  static bool get discordRpcDefault => !_phone;
   static const String tmdbUseCustomKeyKey = 'settings.tmdbUseCustomKey';
   static const String tvdbEnabledKey = 'settings.tvdbEnabled';
   static const String tmdbLanguageKey = 'settings.tmdbLanguage';
@@ -92,7 +91,7 @@ class SettingsPreferences {
   bool readCompactCards() => _preferences.getBool(compactCardsKey) ?? true;
 
   bool readDiscordRpcEnabled() =>
-      _preferences.getBool(discordRpcEnabledKey) ?? true;
+      _preferences.getBool(discordRpcEnabledKey) ?? discordRpcDefault;
 
   bool readTmdbUseCustomKey() =>
       _preferences.getBool(tmdbUseCustomKeyKey) ?? false;

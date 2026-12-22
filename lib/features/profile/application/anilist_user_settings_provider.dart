@@ -122,7 +122,7 @@ final aniListEffectiveScoreFormatProvider = Provider<String>((Ref ref) {
 class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
   @override
   Future<AniListUserSettings> build() async {
-    ref.watch(drivePreferencesRevisionProvider);
+    ref.watch(workspacePreferencesRevisionProvider);
     ref.watch(
       settingsProvider.select(
         (settings) => (
@@ -211,7 +211,7 @@ class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
     );
     if (!_isCurrentAccount(settings)) return;
     ref.read(settingsProvider.notifier).setAniListTitleLanguage(language);
-    ref.read(drivePreferencesRevisionProvider.notifier).changed();
+    ref.read(workspacePreferencesRevisionProvider.notifier).changed();
   }
 
   Future<AniListUserSettings> save(AniListUserSettings draft) async {
@@ -334,7 +334,7 @@ class AniListUserSettingsController extends AsyncNotifier<AniListUserSettings> {
       changed = true;
     }
     if (changed && ref.mounted) {
-      ref.read(drivePreferencesRevisionProvider.notifier).changed();
+      ref.read(workspacePreferencesRevisionProvider.notifier).changed();
     }
   }
 

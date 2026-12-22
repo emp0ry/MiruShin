@@ -271,7 +271,6 @@ void main() {
       );
       expect(() => snapshot.entries.clear(), throwsUnsupportedError);
       expect((await b.buildExportSnapshot()).entries.single.progress, 1);
-      expect(await a.pendingDriveDeliveryCount(), greaterThan(0));
     },
   );
 }

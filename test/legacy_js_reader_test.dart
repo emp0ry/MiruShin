@@ -298,12 +298,9 @@ void main() {
       expect((await store.loadInstalled()).length, 3);
       expect(await store.readScript(installed.first), '// manga');
       expect(await store.readScript(original), '// existing');
-      final sync = await store.reconcileInstalledJson(bundle);
-      expect(sync.failures, isEmpty);
-      expect((await store.loadInstalled()).length, 2);
       expect(
         (jsonDecode(await store.exportInstalledJson())['addons'] as List),
-        hasLength(2),
+        hasLength(3),
       );
     },
     skip: !kIsWeb,

@@ -7,13 +7,13 @@
 - [О приложении и установке](translations/README.ru.md)
 - [Руководство пользователя](guide.ru.md)
 - [Сборка из исходного кода](development.ru.md)
+- [Discord на Android и iOS](discord-mobile.ru.md)
 - [Чтение манги и романов](reader.ru.md)
 - [Legacy Web и личный Cloudflare Worker](../legacy-web-worker/README.ru.md)
 - [Web Push и личный Cloudflare Worker](../airing-push/README.ru.md)
 - [Ретранслятор MiruShin для совместного просмотра](../watch-party-relay/README.ru.md)
 - [Полноэкранный режим плеера в macOS](macos-fullscreen.ru.md)
 - [Синхронизация с трекерами с приоритетом локальных данных](tracking-sync.ru.md)
-- [Настройка OAuth для Google Диска](google-drive-oauth.ru.md)
 
 ## Аккаунты, конфиденциальность и контент
 

@@ -5,10 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../core/widgets/compact_switch.dart';
-import '../../library/presentation/google_drive_login_flow.dart';
 import '../application/automatic_connections.dart';
 import '../application/connection_copy.dart';
-import '../application/connection_transfer.dart';
 import '../data/mirushin_id_client.dart';
 import '../data/sealed_connections.dart';
 
@@ -21,10 +19,11 @@ class ConnectionSync extends ConsumerStatefulWidget {
     required this.automatic,
     this.partyAutomatic,
     this.pushAutomatic,
+    this.discordAutomatic,
   });
   final MirushinIdClient client;
   final AutomaticConnections automatic;
-  final AutomaticConnections? partyAutomatic, pushAutomatic;
+  final AutomaticConnections? partyAutomatic, pushAutomatic, discordAutomatic;
   final String owner;
   @override
   ConsumerState<ConnectionSync> createState() => _ConnectionSyncState();
@@ -38,7 +37,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
   final _copies = <AutomaticConnections, ConnectionCopy>{};
   bool _expanded = false;
   late final _binding = widget.client.connectionBinding;
-  bool _saved = false, _visible = false, _busy = false, _login = false;
+  bool _saved = false, _visible = false, _busy = false;
   bool get _current =>
       mounted &&
       widget.client.user?.id == widget.owner &&
@@ -48,6 +47,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     widget.automatic,
     ?widget.partyAutomatic,
     if (kIsWeb) ?widget.pushAutomatic,
+    ?widget.discordAutomatic,
   ];
   bool get _automatic => _sources.any((a) => a.enabled);
   Set<ConnectionGroup> get _active => {
@@ -89,10 +89,10 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
 
   String _title(ConnectionGroup group) => switch (group) {
     ConnectionGroup.trackers => 'AniList · MyAnimeList · Shikimori',
-    ConnectionGroup.drive => 'Google Drive',
     ConnectionGroup.watchParty => context.t('Watch with Friends'),
     ConnectionGroup.legacyWeb => 'Legacy Web',
     ConnectionGroup.webPush => 'Web Push',
+    ConnectionGroup.discord => 'Discord',
     ConnectionGroup.fanart => 'Fanart.tv',
     ConnectionGroup.tmdb => 'TMDB',
     ConnectionGroup.tvdb => 'TVDB',
@@ -103,7 +103,6 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
     setState(() {
       _busy = true;
       _messages.clear();
-      _login = false;
     });
     try {
       await action();
@@ -164,6 +163,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
         ConnectionScope.main => 'Other connections',
         ConnectionScope.party => 'Watch with Friends',
         ConnectionScope.webPush => 'Web Push',
+        ConnectionScope.discord => 'Discord',
       });
 
   Future<List<OpenConnectionCopy>> _prepare() async {
@@ -210,11 +210,7 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
             item.data[g]!['relayUrl'] as String,
           if (g == ConnectionGroup.legacyWeb || g == ConnectionGroup.webPush)
             item.data[g]!['origin'] as String,
-          if (g == ConnectionGroup.drive)
-            item.data[g]!['email'] as String? ?? '',
         ],
-        if (restore && g == ConnectionGroup.drive)
-          contextIfActive('Connecting Drive can start library sync.'),
       ],
   ];
 
@@ -311,6 +307,8 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
           'Remove the Watch with Friends connection from MiruShin ID?',
         ConnectionScope.webPush =>
           'Remove the Web Push connection from MiruShin ID? This keeps alerts on your devices.',
+        ConnectionScope.discord =>
+          'Remove the Discord sign-in from MiruShin ID? Devices stay signed in.',
       }),
       'Delete cloud copy',
     )) {
@@ -388,9 +386,6 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
           try {
             await source.transfer.restore(g, item.data[g]!, () => _current);
             status = 'Restored';
-          } on DriveLoginRequired {
-            status = 'Sign in again to renew access.';
-            _login = true;
           } on Object {
             status = 'Could not restore. Check the account or reconnect.';
           }
@@ -471,7 +466,6 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
           _clear();
           _messages.clear();
           _visible = false;
-          _login = false;
         }
       },
       children: [
@@ -506,8 +500,6 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                         'Both copies changed. Choose Save or Restore below.',
                       ConnectionIssue.disconnected =>
                         'Disconnected locally. Reconnect or restore to resume.',
-                      ConnectionIssue.driveLogin =>
-                        'Sign in again to renew access.',
                       ConnectionIssue.unavailable =>
                         'Could not restore. Check the account or reconnect.',
                     }),
@@ -600,11 +592,6 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
                     ConnectionGroup.trackers => Text(
                       context.t(
                         'All saved tracker accounts, tokens and custom OAuth settings',
-                      ),
-                    ),
-                    ConnectionGroup.drive => Text(
-                      context.t(
-                        'Drive login only. Google may ask you to sign in again.',
                       ),
                     ),
                     ConnectionGroup.watchParty => Text(
@@ -705,16 +692,6 @@ class _ConnectionSyncState extends ConsumerState<ConnectionSync> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Semantics(liveRegion: true, child: Text(msg)),
-              ),
-            if (_login ||
-                _sources.any(
-                  (a) => a.issues.containsValue(ConnectionIssue.driveLogin),
-                ))
-              OutlinedButton(
-                onPressed: _busy
-                    ? null
-                    : () => _run(() => loginGoogleDrive(context, ref)),
-                child: Text(context.t('Connect Google Drive')),
               ),
           ],
         ),

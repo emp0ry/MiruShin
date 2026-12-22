@@ -10,16 +10,16 @@ const String workspacePreferencePrefix = 'mirushin.workspace.v1.';
 String workspacePreferenceKey(String workspaceId, String key) =>
     '$workspacePreferencePrefix${Uri.encodeComponent(workspaceId)}.${Uri.encodeComponent(key)}';
 
-class DrivePreferencesRevision extends Notifier<int> {
+class WorkspacePreferencesRevision extends Notifier<int> {
   @override
   int build() => 0;
 
   void changed() => state++;
 }
 
-final drivePreferencesRevisionProvider =
-    NotifierProvider<DrivePreferencesRevision, int>(
-      DrivePreferencesRevision.new,
+final workspacePreferencesRevisionProvider =
+    NotifierProvider<WorkspacePreferencesRevision, int>(
+      WorkspacePreferencesRevision.new,
     );
 
 class WorkspacePreferencesStore {

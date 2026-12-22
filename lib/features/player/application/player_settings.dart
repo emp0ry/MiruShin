@@ -18,7 +18,7 @@ class PlayerSettingsController extends AsyncNotifier<PlayerSettings> {
 
   @override
   Future<PlayerSettings> build() async {
-    ref.watch(drivePreferencesRevisionProvider);
+    ref.watch(workspacePreferencesRevisionProvider);
     final int? viewerId = ref.watch(
       settingsProvider.select((SettingsState value) => value.anilistViewerId),
     );
@@ -209,6 +209,6 @@ class PlayerSettingsController extends AsyncNotifier<PlayerSettings> {
       WorkspacePreferencesStore.playerAutoTrackKey,
       value,
     );
-    ref.read(drivePreferencesRevisionProvider.notifier).changed();
+    ref.read(workspacePreferencesRevisionProvider.notifier).changed();
   }
 }

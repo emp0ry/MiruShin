@@ -474,7 +474,7 @@ void main() {
 
   group('offline journal', () {
     test(
-      'Drive conflict blocks a stale operation and later tracker edits',
+      'a conflict blocks a stale operation and later tracker edits',
       () async {
         final UserMediaState local = _state(
           source: TrackerSource.anilist,

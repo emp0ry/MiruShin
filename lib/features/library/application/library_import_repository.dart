@@ -132,7 +132,7 @@ extension LibraryFileImport on CanonicalLibraryRepository {
             },
             before: const {},
             after: {'state': stored.toJson()},
-            targets: const {'drive'},
+            targets: const {},
             occurredAt: stored.updatedAt,
             title: stored.mediaItem.title,
           ),

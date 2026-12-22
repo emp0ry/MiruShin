@@ -7,12 +7,12 @@
 - [アプリの概要とインストール](translations/README.ja.md)
 - [利用ガイド](guide.ja.md)
 - [ソースからのビルド](development.ja.md)
+- [Android と iOS の Discord](discord-mobile.ja.md)
 - [Legacy Web と個人用 Cloudflare Worker](../legacy-web-worker/README.ja.md)
 - [Web Push と個人用 Cloudflare Worker](../airing-push/README.ja.md)
 - [MiruShin の Watch with Friends リレー](../watch-party-relay/README.ja.md)
 - [macOS プレーヤーのフルスクリーン表示](macos-fullscreen.ja.md)
 - [ローカル優先のトラッカー同期](tracking-sync.ja.md)
-- [Google ドライブの OAuth 設定](google-drive-oauth.ja.md)
 
 ## アカウント、プライバシー、コンテンツ
 

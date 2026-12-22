@@ -4,8 +4,6 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../library/application/canonical_library_repository.dart';
-import '../../library/application/google_drive_sync_controller.dart';
 import '../../library/application/library_refresh_controller.dart';
 import '../../settings/application/settings_state.dart';
 import 'tracker_library_provider.dart';
@@ -38,21 +36,6 @@ final trackerReconciliationLifecycleProvider = Provider<Future<void> Function()>
       final Future<void> operation = () async {
         await ref.read(settingsProvider.notifier).ready;
         if (disposed) return;
-        final GoogleDriveSyncState? drive =
-            ref.read(settingsProvider).googleDriveLibrarySyncEnabled
-            ? await ref.read(googleDriveSyncControllerProvider.future)
-            : null;
-        if (disposed) return;
-        if (drive?.connected == true) {
-          // Restore the current account's Drive operations before a provider
-          // snapshot can be interpreted as a new local mutation on this device.
-          final bool driveReady = await ref
-              .read(googleDriveSyncControllerProvider.notifier)
-              .ensureWorkspaceReadyForTrackerDelivery(
-                ref.read(canonicalLibraryRepositoryProvider).replicaNamespace,
-              );
-          if (disposed || !driveReady) return;
-        }
         final SettingsState settings = ref.read(settingsProvider);
         if (!settings.hasAniListSession &&
             !settings.hasMalSession &&
@@ -130,7 +113,6 @@ final trackerReconciliationLifecycleProvider = Provider<Future<void> Function()>
           settings.shikimoriAccessToken,
           settings.hasShikimoriSession,
           settings.primaryTrackerSource,
-          settings.googleDriveLibrarySyncEnabled,
         ),
       ),
       (previous, next) {

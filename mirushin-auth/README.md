@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md) · [日本語](README.ja.md) · [Documentation](../docs/README.md)
 
-Cloudflare Worker used by MiruShin for Google Drive, MyAnimeList, and Shikimori OAuth.
+Cloudflare Worker used by MiruShin for AniList, MyAnimeList and Shikimori OAuth.
 
 The Worker keeps shared OAuth app credentials out of the Flutter repository,
 GitHub Actions, and release binaries. It builds provider authorization URLs,
@@ -16,8 +16,6 @@ handles token exchange/refresh, and serves the shared Shikimori callback page at
 - `GET /shikimori/authorize`
 - `POST /token`
 - `GET /callback`
-- `POST /token` with `provider=google` — desktop/TV token exchange, refresh,
-  and Android TV limited-input device authorization
 
 ### Watch with Friends signaling
 
@@ -51,8 +49,8 @@ npm ci
 cp wrangler.jsonc wrangler.local.jsonc
 ```
 
-Set your Worker name and bind your domain in Cloudflare. Configure the callback URL,
-Google client IDs and KV namespace in the local file. Use that same configuration
+Set your Worker name and bind your domain in Cloudflare. Configure the callback URL
+and KV namespace in the local file. Use that same configuration
 for the secret commands below. Replace `auth.example.org` with your own host when
 registering redirects. Update the matching host constants in the app, `src/index.ts`
 and `src/tracker-login-page.ts` together. Review allowed routes and rate limits
@@ -112,8 +110,6 @@ npx wrangler secret put MAL_CLIENT_ID_DESKTOP --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_ID_MOBILE --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_ID_WEB --config wrangler.local.jsonc
 npx wrangler secret put MAL_CLIENT_SECRET_WEB --config wrangler.local.jsonc
-npx wrangler secret put GOOGLE_DESKTOP_CLIENT_SECRET --config wrangler.local.jsonc
-npx wrangler secret put GOOGLE_WEB_CLIENT_SECRET --config wrangler.local.jsonc
 ```
 
 If your MAL apps have client secrets, set those too:
@@ -130,20 +126,12 @@ npx wrangler secret put MAL_CLIENT_SECRET_MOBILE --config wrangler.local.jsonc
 ```jsonc
 "vars": {
   "SHIKIMORI_REDIRECT_URI": "https://auth.example.org/callback",
-  "SHIKIMORI_USER_AGENT": "MiruShin",
-  "GOOGLE_DESKTOP_CLIENT_ID": "<public desktop client id>",
-  "GOOGLE_WEB_CLIENT_ID": "<public Web client id>"
+  "SHIKIMORI_USER_AGENT": "MiruShin"
 }
 ```
 
-Google Desktop and Web secrets are stored only in Cloudflare. The Worker ignores
-client ids/secrets sent by callers, fixes Drive access to `drive.appdata`, and
-accepts only the exact grants and redirects used by MiruShin. Android TV starts
-an ephemeral Web-client authorization session and displays its Google URL as a
-QR code. `/callback` stores the authorization code in KV for at most five
-minutes; the TV must prove possession of the original PKCE verifier before the
-Worker exchanges it. Refresh/access tokens pass through TLS but are not logged
-or persisted by the Worker.
+Refresh and access tokens pass through TLS but are not logged or persisted by
+the Worker.
 
 ## KV namespace (watch-party)
 
@@ -164,7 +152,6 @@ Configure OAuth apps with these redirect URLs:
 
 - Shikimori: `https://auth.example.org/callback`
 - AniList browser client: `https://auth.example.org/anilist/callback`
-- Google Web client (web browser and Android TV QR handoff): `https://auth.example.org/callback`
 - MAL desktop app: `http://localhost:28373/token`
 - MAL mobile app: `app://mirushin/auth`
 - MAL web app (also used by browser builds on localhost): `https://auth.example.org/callback`. Register it as a Web client in MyAnimeList.

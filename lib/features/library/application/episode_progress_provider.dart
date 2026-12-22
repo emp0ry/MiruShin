@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../watch/domain/normalized_models.dart';
 import 'canonical_library_repository.dart';
 
-/// Workspace-scoped, source-independent checkpoints. Includes Drive restores
+/// Workspace-scoped, source-independent checkpoints. Includes restores
 /// immediately without loading or copying the entire compatibility history.
 final mediaEpisodeProgressProvider = StreamProvider.autoDispose
     .family<Map<(int, double), EpisodeProgress>, String>((ref, mediaId) {

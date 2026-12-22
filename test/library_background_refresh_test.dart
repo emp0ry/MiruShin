@@ -10,7 +10,6 @@ import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
-import 'package:mirushin/features/library/application/google_drive_sync_controller.dart';
 import 'package:mirushin/features/library/application/library_refresh_controller.dart';
 import 'package:mirushin/features/library/presentation/library_page.dart';
 import 'package:mirushin/features/profile/application/anilist_user_settings_provider.dart';
@@ -40,19 +39,6 @@ class AuditSettings extends SettingsController {
 class AuditUserSettings extends AniListUserSettingsController {
   @override
   Future<AniListUserSettings> build() async => const AniListUserSettings();
-}
-
-class IdleDrive extends GoogleDriveSyncController {
-  @override
-  Future<GoogleDriveSyncState> build() async =>
-      const GoogleDriveSyncState(configured: false, connected: false);
-  @override
-  Future<void> syncNow({
-    bool background = false,
-    bool localChangesOnly = false,
-    bool remoteChangesOnly = false,
-    bool automaticRetry = false,
-  }) async {}
 }
 
 class EmptyDownloads extends DownloadController {
@@ -88,7 +74,6 @@ void main() {
               (ref) async => [],
             ),
             aniListUserSettingsProvider.overrideWith(AuditUserSettings.new),
-            googleDriveSyncControllerProvider.overrideWith(IdleDrive.new),
             downloadsProvider.overrideWith(EmptyDownloads.new),
             trackerLocalAnimeLibraryProvider.overrideWith((ref) async => empty),
             trackerLocalMangaLibraryProvider.overrideWith((ref) async => empty),
@@ -184,7 +169,6 @@ void main() {
         settingsProvider.overrideWith(AuditSettings.new),
         pendingProviderAccountPreviewsProvider.overrideWith((ref) async => []),
         aniListUserSettingsProvider.overrideWith(AuditUserSettings.new),
-        googleDriveSyncControllerProvider.overrideWith(IdleDrive.new),
         downloadsProvider.overrideWith(EmptyDownloads.new),
         trackerLocalAnimeLibraryProvider.overrideWith((ref) async {
           final value = ref.watch(revision);

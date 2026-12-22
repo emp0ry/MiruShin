@@ -249,7 +249,7 @@ void main() {
               .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
               .where((w) => w.value == true)
               .length,
-          kIsWeb ? 8 : 6,
+          kIsWeb ? 7 : 5,
         );
         expect(cloud.sealed, isNull);
         expect(a.party.sealed, isNull);

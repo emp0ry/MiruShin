@@ -1,6 +1,16 @@
 # Uncomment this line to define a global platform for your project
 # platform :ios, '13.0'
 
+# The Discord Social SDK is optional and needs iOS 15.1. See docs/discord-mobile.md.
+def discord_sdk?
+  config = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  return false unless File.exist?(config)
+
+  defines = File.foreach(config).grep(/\ADART_DEFINES=/).last.to_s.split('=', 2).last.to_s
+  defines.strip.split(',').any? { |define| define.unpack1('m') == 'MIRUSHIN_DISCORD_SDK=true' }
+end
+platform :ios, '15.1' if discord_sdk?
+
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
 
@@ -31,6 +41,7 @@ target 'Runner' do
   use_frameworks!
 
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  pod 'MiruDiscordPresence', :path => '../native/discord_presence' if discord_sdk?
   target 'RunnerTests' do
     inherit! :search_paths
   end

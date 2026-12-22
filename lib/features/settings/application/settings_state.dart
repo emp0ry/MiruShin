@@ -124,7 +124,6 @@ extension AppThemeModeLabel on AppThemeMode {
 
 class SettingsState {
   const SettingsState({
-    this.googleDriveLibrarySyncEnabled = false,
     this.themeMode = AppThemeMode.system,
     this.appLocale,
     this.metadataLocale,
@@ -182,7 +181,6 @@ class SettingsState {
   });
 
   final AppThemeMode themeMode;
-  final bool googleDriveLibrarySyncEnabled;
   final Locale? appLocale;
   final Locale? metadataLocale;
   final Color accentColor;
@@ -346,7 +344,6 @@ class SettingsState {
   }
 
   SettingsState copyWith({
-    bool? googleDriveLibrarySyncEnabled,
     AppThemeMode? themeMode,
     Locale? appLocale,
     Locale? metadataLocale,
@@ -461,8 +458,6 @@ class SettingsState {
       anilistScoreFormat: anilistScoreFormat ?? this.anilistScoreFormat,
       legacyWebProxyUrl: legacyWebProxyUrl ?? this.legacyWebProxyUrl,
       startupPage: startupPage ?? this.startupPage,
-      googleDriveLibrarySyncEnabled:
-          googleDriveLibrarySyncEnabled ?? this.googleDriveLibrarySyncEnabled,
       primaryTrackerSource: primaryTrackerSource ?? this.primaryTrackerSource,
       malAccessToken: clearMalSession
           ? ''
@@ -762,8 +757,6 @@ class SettingsController extends Notifier<SettingsState> {
 
       state = state.copyWith(
         themeMode: _themeModeFromName(themeModeName),
-        googleDriveLibrarySyncEnabled: preferences
-            .readGoogleDriveLibrarySyncEnabled(),
         appLocale: appLocale,
         accentColor: accentColor == null ? null : Color(accentColor),
         compactMode: preferences.readCompactMode(),
@@ -1193,7 +1186,7 @@ class SettingsController extends Notifier<SettingsState> {
     await preferences.saveShikimoriCustomClientId('');
   }
 
-  List<AniListSavedAccount> driveAniListAccounts() {
+  List<AniListSavedAccount> connectedAniListAccounts() {
     final Map<int, AniListSavedAccount> accounts = <int, AniListSavedAccount>{
       for (final AniListSavedAccount account in state.anilistSavedAccounts)
         account.viewerId: account,
@@ -1208,13 +1201,14 @@ class SettingsController extends Notifier<SettingsState> {
     );
   }
 
-  Future<void> applyDriveAniListAccounts({
+  Future<void> _applyAniListAccounts({
     required List<AniListSavedAccount> accounts,
     required int? preferredActiveViewerId,
   }) async {
     await ready;
     final localAccounts = {
-      for (final account in driveAniListAccounts()) account.viewerId: account,
+      for (final account in connectedAniListAccounts())
+        account.viewerId: account,
     };
     final Map<int, AniListSavedAccount> byId = <int, AniListSavedAccount>{
       for (final AniListSavedAccount account in accounts)
@@ -1243,7 +1237,7 @@ class SettingsController extends Notifier<SettingsState> {
       if (active != null && active.isValid) activeId = active.viewerId;
     }
     if (active != null && activeId == active.viewerId) {
-      await _activateAniListAccount(active, fromDrive: true);
+      await _activateAniListAccount(active, restored: true);
     }
     final List<AniListSavedAccount> saved =
         byId.values
@@ -1315,11 +1309,11 @@ class SettingsController extends Notifier<SettingsState> {
       anilistDesktopClientId: desktop,
     );
     final merged = {
-      for (final a in driveAniListAccounts()) a.viewerId: a,
+      for (final a in connectedAniListAccounts()) a.viewerId: a,
       for (final a in incoming) a.viewerId: a,
     };
     if (!standalone) {
-      await applyDriveAniListAccounts(
+      await _applyAniListAccounts(
         accounts: merged.values.toList(),
         preferredActiveViewerId: active,
       );
@@ -1395,7 +1389,7 @@ class SettingsController extends Notifier<SettingsState> {
 
   Future<void> _activateAniListAccount(
     AniListSavedAccount account, {
-    bool fromDrive = false,
+    bool restored = false,
   }) async {
     final TrackerConnectionSnapshot mal = account.malConnection;
     final TrackerConnectionSnapshot shikimori = account.shikimoriConnection;
@@ -1409,8 +1403,8 @@ class SettingsController extends Notifier<SettingsState> {
       await preferences.saveCanonicalLibraryOwnerAniListId(ownerId);
     }
     await preferences.saveSelectedLibraryAniListId(account.viewerId);
-    // A browser sign-in can finish while the Drive restore is awaiting I/O.
-    final session = fromDrive && state.anilistViewerId == account.viewerId
+    // A browser sign-in can finish while a restore is awaiting I/O.
+    final session = restored && state.anilistViewerId == account.viewerId
         ? account.withPreferredLocalSession(_activeAniListAccount())
         : account;
     state = state.copyWith(
@@ -1492,11 +1486,6 @@ class SettingsController extends Notifier<SettingsState> {
             prefs.savePrimaryTrackerSource(value.name),
       ),
     );
-  }
-
-  void setGoogleDriveLibrarySyncEnabled(bool value) {
-    state = state.copyWith(googleDriveLibrarySyncEnabled: value);
-    unawaited(_save((prefs) => prefs.saveGoogleDriveLibrarySyncEnabled(value)));
   }
 
   void setMalUseCustomCredentials(bool value) {
@@ -1727,7 +1716,7 @@ class SettingsController extends Notifier<SettingsState> {
       raw,
     ).write(_workspaceIdFor(state.anilistViewerId), key, value);
     if (ref.mounted) {
-      ref.read(drivePreferencesRevisionProvider.notifier).changed();
+      ref.read(workspacePreferencesRevisionProvider.notifier).changed();
     }
   }
 
@@ -1750,7 +1739,7 @@ class SettingsController extends Notifier<SettingsState> {
     final bool discord =
         store.read(workspaceId, SettingsPreferences.discordRpcEnabledKey)
             as bool? ??
-        true;
+        SettingsPreferences.discordRpcDefault;
     final String titleLanguage =
         store.read(workspaceId, SettingsPreferences.anilistTitleLanguageKey)
             as String? ??
@@ -1786,38 +1775,8 @@ class SettingsController extends Notifier<SettingsState> {
       defaultPage.name,
     );
     if (ref.mounted) {
-      ref.read(drivePreferencesRevisionProvider.notifier).changed();
+      ref.read(workspacePreferencesRevisionProvider.notifier).changed();
     }
-  }
-
-  Future<void> reloadDrivePreferences() async {
-    await ready;
-    final SettingsPreferences preferences = await _prefs();
-    final accent = preferences.readAccentColor();
-    state = state.copyWith(
-      themeMode: _themeModeFromName(preferences.readThemeMode()),
-      accentColor: accent == null
-          ? const SettingsState().accentColor
-          : Color(accent),
-      startupPage: AppStartupPage.fromName(preferences.readStartupPage()),
-      compactMode: preferences.readCompactMode(),
-      compactCards: preferences.readCompactCards(),
-      tmdbUseCustomKey: preferences.readTmdbUseCustomKey(),
-      tmdbReadAccessToken:
-          (await _secureStorage.readTmdbReadAccessToken()) ?? '',
-      fanartTvApiKey: (await _secureStorage.readFanartTvApiKey()) ?? '',
-      tmdbLanguage: preferences.readTmdbLanguage(),
-      tmdbRegion: preferences.readTmdbRegion(),
-      tmdbShowAdultContent: preferences.readTmdbShowAdultContent(),
-      tvdbEnabled: preferences.readTvdbEnabled(),
-      tvdbApiKey: (await _secureStorage.readTvdbApiKey()) ?? '',
-      tvdbSubscriberPin: (await _secureStorage.readTvdbSubscriberPin()) ?? '',
-      legacyWebProxyUrl: preferences.readLegacyWebProxyUrl(),
-      anilistMobileClientId: preferences.readAniListMobileClientId(),
-      anilistDesktopClientId: preferences.readAniListDesktopClientId(),
-      anilistDesktopPort: preferences.readAniListDesktopPort(),
-    );
-    await _applyWorkspaceProfile(_workspaceIdFor(state.anilistViewerId));
   }
 
   AppThemeMode _themeModeFromName(String? name) {

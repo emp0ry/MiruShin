@@ -727,6 +727,18 @@ class MirushinIdClient {
     if (erase) 'erase': true,
   });
 
+  Future<Map<String, dynamic>> discordConnections(
+    String owner, {
+    int? expected,
+    String? sealed,
+    bool erase = false,
+  }) => _object('mirushin_discord_connections_v1', {
+    'subject': owner,
+    'expected': ?expected,
+    'sealed': ?sealed,
+    if (erase) 'erase': true,
+  });
+
   Future<Map<String, dynamic>> updateSettings(
     String owner,
     int revision,
