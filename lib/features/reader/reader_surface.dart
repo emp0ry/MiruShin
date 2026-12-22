@@ -343,6 +343,7 @@ extension _ReadingSurface on _ReaderState {
       Localizations.localeOf(context),
       theme.brightness,
       search,
+      fonts,
     );
     if (geometry != key) {
       _anchor();

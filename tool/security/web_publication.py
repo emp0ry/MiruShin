@@ -17,11 +17,11 @@ REQUIRED = {
     'app-links.js', 'app-viewport.js', 'drift_worker.js', 'favicon.png', 'flutter.js',
     'flutter_bootstrap.js', 'id-callback.css', 'id-callback.html', 'id-callback.js',
     'index.html', 'main.dart.js', 'manifest.json', 'player.js', 'reader-tile.js',
-    'sora-client.js', 'sqlite3.wasm', 'version.json', 'assets/NOTICES',
+    'sora-client.js', 'sqlite3.wasm', 'version.json', 'assets/NOTICES', 'assets/DeferredFonts.json',
     'canvaskit/canvaskit.wasm', 'sora/LICENSE.txt', 'sora/quickjs.wasm', 'sora/sandbox.js',
 }
 ASSET = re.compile(
-    r'(?:assets/(?:AssetManifest\.bin(?:\.json)?|FontManifest\.json|'
+    r'(?:assets/(?:AssetManifest\.bin(?:\.json)?|FontManifest\.json|DeferredFonts\.json|'
     r'lib/l10n/app_(?:en|ru|ja)\.arb|(?:assets|packages|shaders|fonts)/[\w./+ -]+'
     r'\.(?:js|html|css|txt|otf|ttf|woff2|frag|png|webp))|'
     r'canvaskit/(?:chromium/)?[\w-]+\.(?:js|wasm)|'

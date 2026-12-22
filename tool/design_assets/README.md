@@ -39,3 +39,8 @@ across regional faces.
 
 The upright Rubik variable font (Latin and Cyrillic) and its SIL OFL come from
 MiruShin 3a418ef4f789722a7b08dea513cca21c9b58d68c.
+
+The web build loads only the primary face before the first screen. After
+`flutter build web`, run `python3 tool/web_fonts.py build/web`. The other faces
+then load in the background. `build_web_start.py` rebuilds the small subset with
+the signs of the first screen.

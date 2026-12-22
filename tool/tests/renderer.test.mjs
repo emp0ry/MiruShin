@@ -24,6 +24,7 @@ for (const [vendor, userAgent, expected] of [
           loads++;
           assert.equal(config.canvasKitForceCpuOnly, expected);
           assert.equal(config.canvasKitBaseUrl, 'https://example.org/app/canvaskit/');
+          assert.equal(config.fontFallbackBaseUrl, 'data:,');
         }}},
       };
       vm.runInNewContext(script, context);

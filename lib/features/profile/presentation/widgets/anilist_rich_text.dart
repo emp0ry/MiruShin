@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../app/app_routes.dart';
 import '../../../../app/localization/app_localizations.dart';
+import '../../../../app/theme/deferred_fonts.dart';
 import '../../../../core/widgets/app_text.dart';
 import '../../../../shared/utils/anilist_markup.dart';
 import '../../application/anilist_profile_provider.dart';
@@ -35,7 +36,8 @@ class ExpandableAniListText extends StatefulWidget {
   State<ExpandableAniListText> createState() => _ExpandableAniListTextState();
 }
 
-class _ExpandableAniListTextState extends State<ExpandableAniListText> {
+class _ExpandableAniListTextState extends State<ExpandableAniListText>
+    with RebuildOnFonts {
   bool _expanded = false;
   AniListMarkup? _parsedMarkup;
 

@@ -25,3 +25,7 @@ python3 tool/design_assets/build_typefaces.py /path/to/resources assets/fonts
 ローカルのTwemojiフォントはCOLR/CPALベクターを使用しています。Unicode cmap、GSUB、バリエーションシーケンスはソース文字を保持します。2つのプレゼンテーションサブセットは、フォントフォールバック時にセレクターを無視した場合に、単一文字スタイルを一貫して提供します。複合CJKフォールバックは、地域ごとの顔で同じ輪郭を共有しています。
 
 直立Rubik変量フォント（ラテン語とキリル文字）とそのSIL OFLはMiruShin 3a418ef4f789722a7b08dea513cca21c9b58d68cから来ています。
+
+Webビルドは最初の画面の前に主要フォントだけを読み込みます。`flutter build web` の後に
+`python3 tool/web_fonts.py build/web` を実行してください。ほかのフォントはバックグラウンドで
+読み込まれます。`build_web_start.py` は最初の画面用の小さな文字セットを再作成します。

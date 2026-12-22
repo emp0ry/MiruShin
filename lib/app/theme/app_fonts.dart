@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 
 import '../../shared/models/media_item.dart';
+import 'deferred_fonts.dart';
 
 /// Local font cascade. Regional CJK faces contain only the differences from
 /// the next face in the cascade. Prioritizing their outlines resolves shared
@@ -20,6 +22,9 @@ abstract final class AppFonts {
     'Noto Sans Bengali',
     'Noto Sans',
     'Noto Sans Symbols 2',
+    // A few signs for the first web screen, until the faces above arrive.
+    // See tool/web_fonts.py.
+    if (kIsWeb) 'MiruShin Start',
   ];
 
   static List<String> forLocale(Locale? locale) {
@@ -90,6 +95,7 @@ abstract final class AppFonts {
       countryCode: parts.skip(1).where((p) => p.length == 2).firstOrNull,
     );
     final faces = forLocale(locale);
+    DeferredFonts.instance.want(faces);
     return (style ?? const TextStyle()).copyWith(
       fontFamily: faces.first,
       fontFamilyFallback: faces.sublist(1),

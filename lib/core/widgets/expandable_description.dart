@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_animations.dart';
+import '../../app/theme/deferred_fonts.dart';
 import 'app_text.dart';
 
 class ExpandableDescription extends StatefulWidget {
@@ -13,7 +14,8 @@ class ExpandableDescription extends StatefulWidget {
   State<ExpandableDescription> createState() => _ExpandableDescriptionState();
 }
 
-class _ExpandableDescriptionState extends State<ExpandableDescription> {
+class _ExpandableDescriptionState extends State<ExpandableDescription>
+    with RebuildOnFonts {
   bool _expanded = false;
 
   @override

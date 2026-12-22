@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
 import 'app/app_routes.dart';
 import 'app/deep_links/mirushin_deep_link_service.dart';
+import 'app/theme/deferred_fonts.dart';
 import 'bootstrap/mirushin_fvp_bootstrap.dart';
 import 'bootstrap/mirushin_media_kit_bootstrap.dart';
 import 'core/cache/artwork_cache_manager.dart';
@@ -66,6 +67,9 @@ Future<void> main() async {
   final soraReady = initializeSoraPairing();
   final SharedPreferences prefs = await MiruShinPreferences.initialize();
   await soraReady;
+  final fonts = kIsWeb
+      ? DeferredFonts.instance.start(japanese: _startsInJapanese(prefs))
+      : null;
   final String initialRoute = await _loadInitialRoute(prefs);
   final defaultFlutterError = FlutterError.onError;
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -99,6 +103,10 @@ Future<void> main() async {
   configureMiruShinMediaKit();
   configureMiruShinFvp();
   configureMiruShinArtworkCache();
+  if (fonts != null && _startsInJapanese(prefs)) {
+    // The Japanese interface is unreadable without its primary face.
+    await fonts.timeout(const Duration(seconds: 20), onTimeout: () {});
+  }
   runApp(
     ProviderScope(
       overrides: [contentPreferencesStoreProvider.overrideWithValue(prefs)],
@@ -113,6 +121,16 @@ bool _isRecoverableEmbeddedBrowserStartupError(Object error) {
       .toLowerCase();
   return message.contains('cannot create the inappwebview instance') ||
       message.contains('coinitialize has not been called');
+}
+
+bool _startsInJapanese(SharedPreferences preferences) {
+  final stored = preferences.get(SettingsPreferences.appLanguageKey);
+  if (stored is String && stored.isNotEmpty) return stored.startsWith('ja');
+  return PlatformDispatcher.instance.locales
+          .map((locale) => locale.languageCode)
+          .where(const {'en', 'ru', 'ja'}.contains)
+          .firstOrNull ==
+      'ja';
 }
 
 Future<String> _loadInitialRoute(SharedPreferences preferences) async {

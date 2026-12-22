@@ -52,6 +52,9 @@ _flutter.loader.load({
   config: {
     canvasKitForceCpuOnly: cpuOnly,
     canvasKitBaseUrl: new URL('canvaskit/', appBase).href,
-    fontFallbackBaseUrl: new URL('assets/fonts/', appBase).href,
+    // Every script the app supports has a bundled font. Flutter would keep
+    // asking for its own fallback files, and lay out all text again each time,
+    // for as long as a glyph is missing. An empty answer ends that at once.
+    fontFallbackBaseUrl: 'data:,',
   },
 });

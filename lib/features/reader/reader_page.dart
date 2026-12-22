@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/localization/app_localizations.dart';
+import '../../app/theme/deferred_fonts.dart';
 import '../../core/utils/app_wakelock.dart';
 import '../../core/utils/serial_async_executor.dart';
 import '../player/data/browser_display.dart';
@@ -65,7 +66,10 @@ class AddonPageReader extends StatefulWidget {
 }
 
 class _ReaderState extends State<AddonPageReader>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        RebuildOnFonts {
   final prefs = ReaderPreferences();
   final actions = ReaderBindings();
   final _focus = FocusNode(debugLabel: 'Reader');
@@ -101,6 +105,7 @@ class _ReaderState extends State<AddonPageReader>
   ReaderPosition? restore, undo, checkpoint, awaitingSize;
   NovelLayout? layout;
   Object? geometry;
+  int fonts = 0;
   bool loaded = false, visible = true;
   bool moving = false,
       finishing = false,
@@ -150,6 +155,13 @@ class _ReaderState extends State<AddonPageReader>
   bool get autoHide => prefs.panelMode == ReaderPanelMode.autoHide;
   int opt(ReaderOption k) => prefs[k];
   bool yes(ReaderOption k) => prefs.has(k);
+
+  /// A novel is measured in advance, so its pages follow the new fonts.
+  @override
+  void fontsChanged() {
+    if (mounted && novel) setState(() => fonts++);
+  }
+
   @override
   void initState() {
     super.initState();
