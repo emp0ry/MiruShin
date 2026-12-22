@@ -5,6 +5,8 @@
 ## Начало работы
 
 - [О приложении и установке](../README.ru.md)
+- [Руководство пользователя](guide.ru.md)
+- [Сборка из исходного кода](development.ru.md)
 - [Чтение манги и романов](reader.ru.md)
 - [Sora Web и личный Cloudflare Worker](../sora-web-worker/README.ru.md)
 - [Web Push и личный Cloudflare Worker](../airing-push/README.ru.md)

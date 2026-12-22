@@ -58,7 +58,6 @@ import '../application/library_refresh_controller.dart';
 import '../application/local_library_provider.dart';
 import 'library_collection.dart';
 import 'library_collection_controls.dart';
-import 'library_import_flow.dart';
 import 'local_library_editor.dart';
 
 // Constants
@@ -471,10 +470,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       key: const ValueKey<String>('library-page-scroll-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _LibraryHeading(
-          fromProfile: widget.initialManga != null,
-          showImport: true,
-        ),
+        _LibraryHeading(fromProfile: widget.initialManga != null),
         CatalogOfflineBanner(
           horizontalInset: AppSpacing.lg,
           noticeProvider: libraryOfflineNoticeProvider,
@@ -557,24 +553,13 @@ class _LibraryAccountReviewBanner extends ConsumerWidget {
 }
 
 class _LibraryHeading extends StatelessWidget {
-  const _LibraryHeading({this.fromProfile = false, this.showImport = false});
-
-  final bool showImport;
+  const _LibraryHeading({this.fromProfile = false});
 
   final bool fromProfile;
 
   @override
   Widget build(BuildContext context) {
-    final heading = PageHeading(
-      context.t('Library'),
-      action: showImport
-          ? IconButton(
-              tooltip: context.t('Import list from file'),
-              icon: const Icon(Icons.file_upload_outlined),
-              onPressed: () => showLibraryImportDialog(context),
-            )
-          : null,
-    );
+    final heading = PageHeading(context.t('Library'));
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
       child: fromProfile
@@ -2657,12 +2642,14 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
     // TextRail items
     final Map<String, bool> railItems = <String, bool>{};
     final String? format = widget.entry.format;
-    if (format != null) railItems[format] = false;
+    if (format != null) {
+      railItems[context.t(mediaFormatLabel(format))] = false;
+    }
     final String statusLabel = media.statusLabel;
     if (statusLabel.isNotEmpty &&
         statusLabel != 'AniList' &&
         statusLabel != 'FINISHED') {
-      railItems[_humanizeMediaStatus(statusLabel)] = false;
+      railItems[context.t(_humanizeMediaStatus(statusLabel))] = false;
     }
     if (media.genres.isNotEmpty) {
       railItems[context.t(media.genres.first)] = false;

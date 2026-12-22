@@ -5,6 +5,8 @@
 ## Get started
 
 - [MiruShin overview and installation](../README.md)
+- [User guide](guide.md)
+- [Build from source](development.md)
 - [Sora Web and your own Cloudflare Worker](../sora-web-worker/README.md)
 - [Web Push and your personal Cloudflare Worker](../airing-push/README.md)
 - [MiruShin Watch with Friends relay](../watch-party-relay/README.md)

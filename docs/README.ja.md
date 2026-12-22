@@ -5,6 +5,8 @@
 ## はじめに
 
 - [アプリの概要とインストール](../README.ja.md)
+- [利用ガイド](guide.ja.md)
+- [ソースからのビルド](development.ja.md)
 - [Sora Web と個人用 Cloudflare Worker](../sora-web-worker/README.ja.md)
 - [Web Push と個人用 Cloudflare Worker](../airing-push/README.ja.md)
 - [MiruShin の Watch with Friends リレー](../watch-party-relay/README.ja.md)
