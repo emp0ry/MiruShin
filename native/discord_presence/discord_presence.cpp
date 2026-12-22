@@ -13,9 +13,9 @@ namespace {
 // Discord closes the socket with this code when it refuses the token.
 constexpr int32_t kAuthenticationFailed = 4004;
 
-std::optional<std::string_view> Optional(const std::string& value) {
+std::optional<std::string> Optional(const std::string& value) {
   if (value.empty()) return std::nullopt;
-  return std::string_view(value);
+  return value;
 }
 
 DiscordFailure Failure(const discordpp::ClientResult& result) {
