@@ -2501,5 +2501,19 @@
   "Preview contacts this domain. Check that you trust it before continuing.": "Preview contacts this domain. Check that you trust it before continuing.",
   "Could not update or restore this reference. Check the addon and try again.": "Could not update or restore this reference. Check the addon and try again.",
   "Install addon": "Install addon",
-  "Install": "Install"
+  "Install": "Install",
+  "Continue as guest": "Continue as guest",
+  "What do you watch?": "What do you watch?",
+  "Anime and manga": "Anime and manga",
+  "Movies and TV shows": "Movies and TV shows",
+  "You can change this later in Settings.": "You can change this later in Settings.",
+  "History": "History",
+  "View all": "View all",
+  "Could not load the library": "Could not load the library",
+  "Add a title to your library and your statistics and history will appear here.": "Add a title to your library and your statistics and history will appear here.",
+  "Want the full profile?": "Want the full profile?",
+  "This page is based on your MiruShin library. Connect AniList for detailed statistics, favourites, activity and friends.": "This page is based on your MiruShin library. Connect AniList for detailed statistics, favourites, activity and friends.",
+  "Catalogs are made by third parties. Add only the ones you trust.": "Catalogs are made by third parties. Add only the ones you trust.",
+  "Use a secure https:// address for the catalog.": "Use a secure https:// address for the catalog.",
+  "Get started": "Get started"
 }

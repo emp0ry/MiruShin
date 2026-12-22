@@ -2536,5 +2536,19 @@
   "Preview contacts this domain. Check that you trust it before continuing.": "確認時にこのドメインへ接続します。信頼できる場合のみ続行してください。",
   "Could not update or restore this reference. Check the addon and try again.": "参照先の更新または復元ができませんでした。アドオンを確認して再試行してください。",
   "Install addon": "アドオンをインストール",
-  "Install": "インストール"
+  "Install": "インストール",
+  "Continue as guest": "ゲストとして続ける",
+  "What do you watch?": "何を見ますか？",
+  "Anime and manga": "アニメとマンガ",
+  "Movies and TV shows": "映画とドラマ",
+  "You can change this later in Settings.": "あとから設定で変更できます。",
+  "History": "履歴",
+  "View all": "すべて表示",
+  "Could not load the library": "ライブラリを読み込めませんでした",
+  "Add a title to your library and your statistics and history will appear here.": "作品をライブラリに追加すると、ここに統計と履歴が表示されます。",
+  "Want the full profile?": "プロフィールをすべて使うには",
+  "This page is based on your MiruShin library. Connect AniList for detailed statistics, favourites, activity and friends.": "このページは MiruShin のライブラリをもとにしています。AniList を連携すると、詳しい統計、お気に入り、アクティビティ、フレンドが表示されます。",
+  "Catalogs are made by third parties. Add only the ones you trust.": "カタログは第三者が作成しています。信頼できるものだけを追加してください。",
+  "Use a secure https:// address for the catalog.": "カタログには安全な https:// のアドレスを使用してください。",
+  "Get started": "はじめる"
 }
