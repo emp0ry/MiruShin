@@ -1,8 +1,8 @@
 # プライバシーポリシー
 
-[English](PRIVACY_POLICY.md) · [Русский](PRIVACY_POLICY.ru.md) · **日本語** · [ドキュメント](docs/README.ja.md)
+[English](../../PRIVACY_POLICY.md) · [Русский](PRIVACY_POLICY.ru.md) · **日本語** · [ドキュメント](../README.ja.md)
 
-> 機械翻訳を併用しています。[英語の原文](PRIVACY_POLICY.md)
+> 機械翻訳を併用しています。[英語の原文](../../PRIVACY_POLICY.md)
 
 2026 年 9 月 24 日施行
 

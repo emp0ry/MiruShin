@@ -39,7 +39,7 @@ MiruShin ID は一部の設定を引き継ぐための任意のアカウント�
 
 サイトのストレージが利用できる場合、Web 版はこのブラウザに MiruShin ID のログイン状態を保存します。共有端末では利用後に **設定 → 連携 → MiruShin ID → アカウント管理 → サインアウト** を選んでください。プライベートウィンドウやサイトデータの消去によりログイン状態が失われる場合があります。
 
-[プレビュー版利用規約](../TERMS_OF_SERVICE.ja.md) · [プライバシー](../PRIVACY_POLICY.ja.md) · [コンテンツポリシー](../CONTENT_POLICY.ja.md) · [脆弱性の報告](../SECURITY.ja.md) · [サードパーティーに関する表記](../THIRD_PARTY_NOTICES.ja.md)
+[プレビュー版利用規約](translations/TERMS_OF_SERVICE.ja.md) · [プライバシー](translations/PRIVACY_POLICY.ja.md) · [コンテンツポリシー](translations/CONTENT_POLICY.ja.md) · [脆弱性の報告](translations/SECURITY.ja.md) · [サードパーティーに関する表記](translations/THIRD_PARTY_NOTICES.ja.md)
 
 ## 再生の診断
 

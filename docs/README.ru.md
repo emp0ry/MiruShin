@@ -4,7 +4,7 @@
 
 ## Начало работы
 
-- [О приложении и установке](../README.ru.md)
+- [О приложении и установке](translations/README.ru.md)
 - [Руководство пользователя](guide.ru.md)
 - [Сборка из исходного кода](development.ru.md)
 - [Чтение манги и романов](reader.ru.md)
@@ -17,12 +17,12 @@
 
 ## Аккаунты, конфиденциальность и контент
 
-- [Политика конфиденциальности](../PRIVACY_POLICY.ru.md)
-- [Условия использования предварительной версии MiruShin ID](../TERMS_OF_SERVICE.ru.md)
-- [Правила в отношении контента](../CONTENT_POLICY.ru.md)
-- [Правовая информация](../LEGAL.ru.md)
-- [Как сообщить об уязвимости](../SECURITY.ru.md)
-- [Уведомления о сторонних компонентах](../THIRD_PARTY_NOTICES.ru.md)
+- [Политика конфиденциальности](translations/PRIVACY_POLICY.ru.md)
+- [Условия использования предварительной версии MiruShin ID](translations/TERMS_OF_SERVICE.ru.md)
+- [Правила в отношении контента](translations/CONTENT_POLICY.ru.md)
+- [Правовая информация](translations/LEGAL.ru.md)
+- [Как сообщить об уязвимости](translations/SECURITY.ru.md)
+- [Уведомления о сторонних компонентах](translations/THIRD_PARTY_NOTICES.ru.md)
 
 ## Аддоны
 
@@ -53,5 +53,5 @@
 
 ## Дизайн
 
-- [Обновление интерфейса MiruShin](../REDESIGN.ru.md)
+- [Обновление интерфейса MiruShin](translations/REDESIGN.ru.md)
 - [Повторное создание графических ресурсов](../tool/design_assets/README.ru.md)

@@ -4,7 +4,7 @@
 
 ## はじめに
 
-- [アプリの概要とインストール](../README.ja.md)
+- [アプリの概要とインストール](translations/README.ja.md)
 - [利用ガイド](guide.ja.md)
 - [ソースからのビルド](development.ja.md)
 - [Sora Web と個人用 Cloudflare Worker](../sora-web-worker/README.ja.md)
@@ -16,12 +16,12 @@
 
 ## アカウント、プライバシー、コンテンツ
 
-- [プライバシーポリシー](../PRIVACY_POLICY.ja.md)
-- [MiruShin ID プレビュー版の利用規約](../TERMS_OF_SERVICE.ja.md)
-- [コンテンツポリシー](../CONTENT_POLICY.ja.md)
-- [法的事項](../LEGAL.ja.md)
-- [脆弱性の報告](../SECURITY.ja.md)
-- [サードパーティーに関する表記](../THIRD_PARTY_NOTICES.ja.md)
+- [プライバシーポリシー](translations/PRIVACY_POLICY.ja.md)
+- [MiruShin ID プレビュー版の利用規約](translations/TERMS_OF_SERVICE.ja.md)
+- [コンテンツポリシー](translations/CONTENT_POLICY.ja.md)
+- [法的事項](translations/LEGAL.ja.md)
+- [脆弱性の報告](translations/SECURITY.ja.md)
+- [サードパーティーに関する表記](translations/THIRD_PARTY_NOTICES.ja.md)
 
 ## アドオン
 
@@ -52,5 +52,5 @@
 
 ## デザイン
 
-- [MiruShin のデザイン改修](../REDESIGN.ja.md)
+- [MiruShin のデザイン改修](translations/REDESIGN.ja.md)
 - [デザイン素材の再生成](../tool/design_assets/README.ja.md)

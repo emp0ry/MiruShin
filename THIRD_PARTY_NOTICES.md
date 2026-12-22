@@ -1,6 +1,6 @@
 # Third-party notices
 
-**English** · [Русский](THIRD_PARTY_NOTICES.ru.md) · [日本語](THIRD_PARTY_NOTICES.ja.md) · [Documentation](docs/README.md)
+**English** · [Русский](docs/translations/THIRD_PARTY_NOTICES.ru.md) · [日本語](docs/translations/THIRD_PARTY_NOTICES.ja.md) · [Documentation](docs/README.md)
 
 MiruShin is licensed under [GPL-3.0](LICENSE). Its Flutter dependencies are listed in [pubspec.lock](pubspec.lock), and Worker dependencies are listed in their npm lockfiles. Preserve dependency notices and bundled asset licenses when distributing an application build.
 

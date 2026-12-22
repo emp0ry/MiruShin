@@ -1,6 +1,6 @@
 # Content policy
 
-**English** · [Русский](CONTENT_POLICY.ru.md) · [日本語](CONTENT_POLICY.ja.md) · [Documentation](docs/README.md)
+**English** · [Русский](docs/translations/CONTENT_POLICY.ru.md) · [日本語](docs/translations/CONTENT_POLICY.ja.md) · [Documentation](docs/README.md)
 
 MiruShin plays or discovers media from user-selected services and independent addons. The Universal Addon Engine can receive metadata and rating claims from Stremio-compatible and MiruShin Extended servers. Native Full builds also support opt-in Legacy Sora modules. Users must access content lawfully and with appropriate permissions.
 

@@ -1,6 +1,6 @@
 # MiruShin ID preview terms
 
-**English** · [Русский](TERMS_OF_SERVICE.ru.md) · [日本語](TERMS_OF_SERVICE.ja.md) · [Documentation](docs/README.md)
+**English** · [Русский](docs/translations/TERMS_OF_SERVICE.ru.md) · [日本語](docs/translations/TERMS_OF_SERVICE.ja.md) · [Documentation](docs/README.md)
 
 These terms describe the optional MiruShin ID preview operated by the MiruShin project maintainer, emp0ry. Registration by verified email or Google is subject to service availability and capacity limits. The application source remains available under GPL-3.0.
 

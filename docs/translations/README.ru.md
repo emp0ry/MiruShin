@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/icons/logo.png" alt="Логотип MiruShin" width="180">
+  <img src="../../assets/icons/logo.png" alt="Логотип MiruShin" width="180">
 </p>
 
 <h1 align="center">MiruShin</h1>
 <p align="center"><strong>A New Way to Watch.</strong></p>
 
-<p align="center"><a href="README.md">English</a> · <strong>Русский</strong> · <a href="README.ja.md">日本語</a> · <a href="docs/README.ru.md">Документация</a></p>
+<p align="center"><a href="../../README.md">English</a> · <strong>Русский</strong> · <a href="README.ja.md">日本語</a> · <a href="../README.ru.md">Документация</a></p>
 
 <p align="center">
   <b>Находите аниме, фильмы и сериалы. Ведите библиотеку и продолжайте с того места, где остановились.</b>
@@ -28,7 +28,7 @@
   <br>
   <img alt="Платформы" src="https://shieldcn.dev/badge/Platforms-Android_%7C_Android_TV_%7C_iOS_%7C_Windows_%7C_macOS_%7C_Linux_%7C_Web-111827.svg?size=xs">
   <img alt="Трекеры" src="https://shieldcn.dev/badge/Trackers-AniList_%7C_MAL_%7C_Shikimori-16A34A.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
-  <a href="LICENSE">
+  <a href="../../LICENSE">
     <img alt="Лицензия GPL-3.0" src="https://shieldcn.dev/badge/License-GPL--3.0-8b5cf6.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
   </a>
 </p>
@@ -126,12 +126,12 @@ https://mirushin.emp0ry.com/source.json
 
 ### Подробнее
 
-- [Импорт и экспорт](docs/guide.ru.md#импорт-и-экспорт)
-- [Синхронизация библиотеки и Google Диск](docs/guide.ru.md#синхронизация-библиотеки-и-google-диск)
-- [Уведомления](docs/guide.ru.md#уведомления)
-- [MiruShin ID](docs/guide.ru.md#mirushin-id)
-- [Модули Sora в браузере](sora-web-worker/README.ru.md)
-- [Полное руководство](docs/guide.ru.md) · [Вся документация](docs/README.ru.md)
+- [Импорт и экспорт](../guide.ru.md#импорт-и-экспорт)
+- [Синхронизация библиотеки и Google Диск](../guide.ru.md#синхронизация-библиотеки-и-google-диск)
+- [Уведомления](../guide.ru.md#уведомления)
+- [MiruShin ID](../guide.ru.md#mirushin-id)
+- [Модули Sora в браузере](../../sora-web-worker/README.ru.md)
+- [Полное руководство](../guide.ru.md) · [Вся документация](../README.ru.md)
 
 ## Поддержать проект
 
@@ -155,13 +155,13 @@ https://mirushin.emp0ry.com/source.json
 
 ## Разработчикам
 
-- [Сборка из исходного кода и структура проекта](docs/development.ru.md)
-- [Как создать аддон](docs/addon-engine/README.ru.md)
+- [Сборка из исходного кода и структура проекта](../development.ru.md)
+- [Как создать аддон](../addon-engine/README.ru.md)
 - [Как сообщить об уязвимости](SECURITY.ru.md)
 
 ## Лицензия
 
-Copyright (C) 2026 emp0ry. MiruShin — свободная программа под лицензией [GNU General Public License версии 3](LICENSE). Распространяется без каких-либо гарантий.
+Copyright (C) 2026 emp0ry. MiruShin — свободная программа под лицензией [GNU General Public License версии 3](../../LICENSE). Распространяется без каких-либо гарантий.
 
 ## Благодарности
 

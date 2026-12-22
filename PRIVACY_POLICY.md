@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**English** · [Русский](PRIVACY_POLICY.ru.md) · [日本語](PRIVACY_POLICY.ja.md) · [Documentation](docs/README.md)
+**English** · [Русский](docs/translations/PRIVACY_POLICY.ru.md) · [日本語](docs/translations/PRIVACY_POLICY.ja.md) · [Documentation](docs/README.md)
 
 Effective date: September 24, 2026
 

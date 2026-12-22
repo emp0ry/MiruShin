@@ -1,10 +1,10 @@
 # Уведомления о сторонних компонентах
 
-[English](THIRD_PARTY_NOTICES.md) · **Русский** · [日本語](THIRD_PARTY_NOTICES.ja.md) · [Документация](docs/README.ru.md)
+[English](../../THIRD_PARTY_NOTICES.md) · **Русский** · [日本語](THIRD_PARTY_NOTICES.ja.md) · [Документация](../README.ru.md)
 
-> Перевод с английского подготовлен с помощью автоматических средств. [Свериться с оригиналом](THIRD_PARTY_NOTICES.md)
+> Перевод с английского подготовлен с помощью автоматических средств. [Свериться с оригиналом](../../THIRD_PARTY_NOTICES.md)
 
-MiruShin распространяется по лицензии [GPL-3.0](LICENSE). Зависимости Flutter перечислены в [pubspec.lock](pubspec.lock), а зависимости Workers — в соответствующих файлах фиксации версий npm. При распространении сборки сохраняйте уведомления о зависимостях и лицензии на включённые ресурсы.
+MiruShin распространяется по лицензии [GPL-3.0](../../LICENSE). Зависимости Flutter перечислены в [pubspec.lock](../../pubspec.lock), а зависимости Workers — в соответствующих файлах фиксации версий npm. При распространении сборки сохраняйте уведомления о зависимостях и лицензии на включённые ресурсы.
 
 Клиент MiruShin ID использует [Supabase Dart SDK](https://github.com/supabase/supabase-flutter) под лицензией MIT. Облачный сервис работает отдельно в соответствии с [условиями Supabase](https://supabase.com/terms). Опциональное испытание для браузера использует [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/), когда оператор его настроивает. Вход в систему с помощью Google и Apple подлежит условиям своего поставщика услуг.
 
@@ -14,7 +14,7 @@ MiruShin распространяется по лицензии [GPL-3.0](LICENS
 
 ## Шрифты и элементы управления
 
-Приложение упаковывает пакет [Rubik](assets/fonts/licenses/Rubik-OFL.txt) под лицензией SIL Open Font License. Региональные, японские и эмодзи-лица сохраняют свои собственные уведомления в [assets/fonts/licenses](assets/fonts/licenses).
+Приложение упаковывает пакет [Rubik](../../assets/fonts/licenses/Rubik-OFL.txt) под лицензией SIL Open Font License. Региональные, японские и эмодзи-лица сохраняют свои собственные уведомления в [assets/fonts/licenses](../../assets/fonts/licenses).
 
 ## Sora Web
 

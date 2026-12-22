@@ -1,6 +1,6 @@
 # Security reporting
 
-**English** · [Русский](SECURITY.ru.md) · [日本語](SECURITY.ja.md) · [Documentation](docs/README.md)
+**English** · [Русский](docs/translations/SECURITY.ru.md) · [日本語](docs/translations/SECURITY.ja.md) · [Documentation](docs/README.md)
 
 Use [GitHub private vulnerability reporting](https://github.com/emp0ry/MiruShin/security/advisories/new) if available. If that page is unavailable, email [support@emp0ry.com](mailto:support@emp0ry.com) to request a private reporting channel. Include the affected version, component and impact. Use synthetic account data in reports and omit credentials, personal records and signed URLs.
 

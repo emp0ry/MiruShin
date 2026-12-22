@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/icons/logo.png" alt="MiruShin ロゴ" width="180">
+  <img src="../../assets/icons/logo.png" alt="MiruShin ロゴ" width="180">
 </p>
 
 <h1 align="center">MiruShin</h1>
 <p align="center"><strong>A New Way to Watch.</strong></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <strong>日本語</strong> · <a href="docs/README.ja.md">ドキュメント</a></p>
+<p align="center"><a href="../../README.md">English</a> · <a href="README.ru.md">Русский</a> · <strong>日本語</strong> · <a href="../README.ja.md">ドキュメント</a></p>
 
 <p align="center">
   <b>アニメ、映画、ドラマを探して、ライブラリと視聴記録をひとつに。</b>
@@ -28,7 +28,7 @@
   <br>
   <img alt="対応プラットフォーム" src="https://shieldcn.dev/badge/Platforms-Android_%7C_Android_TV_%7C_iOS_%7C_Windows_%7C_macOS_%7C_Linux_%7C_Web-111827.svg?size=xs">
   <img alt="トラッカー" src="https://shieldcn.dev/badge/Trackers-AniList_%7C_MAL_%7C_Shikimori-16A34A.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
-  <a href="LICENSE">
+  <a href="../../LICENSE">
     <img alt="ライセンス GPL-3.0" src="https://shieldcn.dev/badge/License-GPL--3.0-8b5cf6.svg?size=xs&amp;split=true&amp;labelColor=1f2937">
   </a>
 </p>
@@ -126,12 +126,12 @@ AniList と TMDB を切り替えるには、左上のロゴを押します。ス
 
 ### 詳しい使い方
 
-- [読み込みとエクスポート](docs/guide.ja.md#読み込みとエクスポート)
-- [ライブラリ同期と Google ドライブ](docs/guide.ja.md#ライブラリ同期と-google-ドライブ)
-- [通知](docs/guide.ja.md#通知)
-- [MiruShin ID](docs/guide.ja.md#mirushin-id)
-- [ブラウザで Sora モジュールを使う](sora-web-worker/README.ja.md)
-- [利用ガイド](docs/guide.ja.md) · [すべてのドキュメント](docs/README.ja.md)
+- [読み込みとエクスポート](../guide.ja.md#読み込みとエクスポート)
+- [ライブラリ同期と Google ドライブ](../guide.ja.md#ライブラリ同期と-google-ドライブ)
+- [通知](../guide.ja.md#通知)
+- [MiruShin ID](../guide.ja.md#mirushin-id)
+- [ブラウザで Sora モジュールを使う](../../sora-web-worker/README.ja.md)
+- [利用ガイド](../guide.ja.md) · [すべてのドキュメント](../README.ja.md)
 
 ## プロジェクトを支援する
 
@@ -155,13 +155,13 @@ MiruShin を気に入っていただけたら、コーヒー 1 杯分の支援�
 
 ## 開発者向け情報
 
-- [ソースからのビルドとプロジェクトの構成](docs/development.ja.md)
-- [アドオンを作る](docs/addon-engine/README.ja.md)
+- [ソースからのビルドとプロジェクトの構成](../development.ja.md)
+- [アドオンを作る](../addon-engine/README.ja.md)
 - [脆弱性を報告する](SECURITY.ja.md)
 
 ## ライセンス
 
-Copyright (C) 2026 emp0ry. MiruShin は [GNU General Public License バージョン 3](LICENSE) で公開するフリーソフトウェアです。一切の保証はありません。
+Copyright (C) 2026 emp0ry. MiruShin は [GNU General Public License バージョン 3](../../LICENSE) で公開するフリーソフトウェアです。一切の保証はありません。
 
 ## 謝辞
 

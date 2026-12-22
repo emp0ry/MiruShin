@@ -1,6 +1,6 @@
 # MiruShin ID プレビュー版の利用規約
 
-[English](TERMS_OF_SERVICE.md) · [Русский](TERMS_OF_SERVICE.ru.md) · **日本語** · [ドキュメント](docs/README.ja.md)
+[English](../../TERMS_OF_SERVICE.md) · [Русский](TERMS_OF_SERVICE.ru.md) · **日本語** · [ドキュメント](../README.ja.md)
 
 本規約は MiruShin の保守担当者 emp0ry が運営する任意の MiruShin ID プレビュー版に適用されます。確認済みメールアドレスまたは Google による登録は、サービスの稼働状況と利用上限に左右されます。アプリのソースコードは引き続き GPL-3.0 で公開されています。
 
