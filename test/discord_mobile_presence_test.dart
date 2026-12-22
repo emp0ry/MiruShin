@@ -218,6 +218,25 @@ void main() {
     expect(c.read(discordConnectionProvider).failed, isTrue);
   });
 
+  test(
+    'cancelling iOS sign-in leaves sharing off and permits a retry',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final c = await container();
+      final controller = c.read(discordConnectionProvider.notifier);
+      answer = (_) => throw PlatformException(code: 'cancelled');
+      await controller.signIn();
+      expect(c.read(settingsProvider).discordRpcEnabled, isFalse);
+      expect(c.read(discordConnectionProvider).session, isNull);
+      expect(await const AppSecureStorage().readDiscordSession(), isNull);
+
+      answer = (call) => call.method == 'signIn' ? tokens('retry') : null;
+      await controller.signIn();
+      expect(c.read(discordConnectionProvider).session!.access, 'access-retry');
+      expect(c.read(settingsProvider).discordRpcEnabled, isTrue);
+    },
+  );
+
   test('an old token is refreshed once and a refused one is kept', () async {
     final c = await container();
     final notifier = c.read(discordConnectionProvider.notifier);

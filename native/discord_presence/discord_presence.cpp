@@ -123,6 +123,16 @@ void DiscordPresence::SignIn(TokensCallback done) {
                                auto redirect_uri) {
     if (attempt != sign_in_) return;
     if (!result.Successful()) {
+#if defined(__APPLE__)
+      // On iOS, cancelling the system sheet in SDK 1.11.25943 returns
+      // AuthorizationFailed with no code. Terminate this attempt without
+      // exchanging anything or changing the previously connected account.
+      if (code.empty() && result.Type() == discordpp::ErrorType::AuthorizationFailed &&
+          result.Error() == "invalid state") {
+        finish(DiscordFailure::kCancelled, {});
+        return;
+      }
+#endif
       finish(Failure(result), {});
       return;
     }
