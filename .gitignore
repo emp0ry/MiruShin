@@ -248,6 +248,8 @@ GoogleService-Info.plist
 
 # Generated from the pinned tool/legacy-web dependencies.
 /web/legacy-web/
+# Bundled playback libraries built by tool/web-player.
+/web/player-libs/
 
 # Local deployment settings and desktop captures
 wrangler.local.*

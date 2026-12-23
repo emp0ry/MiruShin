@@ -1,0 +1,13 @@
+{
+  "name": "mirushin-web-player",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "hls.js": "1.7.5",
+    "mp4box": "2.6.0"
+  }
+}

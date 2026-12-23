@@ -9,22 +9,31 @@ import 'package:web/web.dart' as web;
 external JSPromise<JSBoolean> _prepareHls();
 
 @JS('miruPlayer.attachHls')
-external _Hls _attachHls(
+external _Session _attachHls(
   web.HTMLVideoElement element,
   String url,
   JSFunction failed,
 );
 
-extension type _Hls(JSObject _) implements JSObject {
+@JS('miruPlayer.prepareMp4')
+external JSPromise<JSBoolean> _prepareMp4();
+
+@JS('miruPlayer.attachMp4')
+external _Session _attachMp4(web.HTMLVideoElement element, String url);
+
+extension type _Session(JSObject _) implements JSObject {
   external void destroy();
 }
 
-/// A single MSE playback owns its video element and HLS buffers. The Flutter
+/// A single MSE playback owns its video element and media buffers. The Flutter
 /// surface may be rebuilt on zoom or fullscreen without reloading the source.
-class WebHlsSession {
-  WebHlsSession(this.onValue);
+class WebMediaSourceSession {
+  WebMediaSourceSession(this.onValue, {required this.hls});
 
-  static Future<bool> supported() async => (await _prepareHls().toDart).toDart;
+  static Future<bool> supported({required bool hls}) async =>
+      (await (hls ? _prepareHls() : _prepareMp4()).toDart).toDart;
+
+  final bool hls;
 
   final ValueChanged<VideoPlayerValue> onValue;
   final video = web.HTMLVideoElement()
@@ -33,13 +42,14 @@ class WebHlsSession {
     ..style.height = '100%'
     ..style.pointerEvents = 'none';
   final _ready = Completer<void>();
-  _Hls? _hls;
+  _Session? _session;
   bool _disposed = false;
   bool _failed = false;
   bool _buffering = true;
   late final JSFunction _listener = _event.toJS;
   static const _events = [
     'loadedmetadata',
+    'ratechange',
     'canplay',
     'playing',
     'pause',
@@ -55,7 +65,14 @@ class WebHlsSession {
   ];
 
   /// False once the stream has moved to the native player of the browser.
-  bool get usesMediaSource => video.src.startsWith('blob:');
+  bool get usesMediaSource =>
+      video.src.startsWith('blob:') || video.currentSrc.startsWith('blob:');
+
+  void setRate(double speed) {
+    video.defaultPlaybackRate = speed;
+    video.playbackRate = speed;
+    refresh();
+  }
 
   Widget surface() => IgnorePointer(
     child: HtmlElementView.fromTagName(
@@ -78,11 +95,13 @@ class WebHlsSession {
       video.addEventListener(type, _listener);
     }
     video.volume = volume;
-    video.playbackRate = speed;
-    _hls = _attachHls(video, url, _fail.toJS);
+    setRate(speed);
+    _session = hls
+        ? _attachHls(video, url, _fail.toJS)
+        : _attachMp4(video, url);
     await _ready.future.timeout(const Duration(seconds: 20), onTimeout: _fail);
     if (_disposed) return;
-    if (_failed) throw StateError('HLS playback unavailable');
+    if (_failed) throw StateError('Browser playback unavailable');
     if (startAt != null && startAt > Duration.zero) {
       video.currentTime = startAt.inMilliseconds / 1000;
     }
@@ -99,7 +118,7 @@ class WebHlsSession {
     if (!_ready.isCompleted) _ready.complete();
     onValue(
       const VideoPlayerValue.erroneous(
-        'This HLS stream could not be played. Try another quality or source.',
+        'This video could not be played. Try another quality or source.',
       ),
     );
   }
@@ -164,7 +183,7 @@ class WebHlsSession {
       video.removeEventListener(type, _listener);
     }
     video.pause();
-    _hls?.destroy();
+    _session?.destroy();
     video.removeAttribute('src');
     video.load();
     video.remove();

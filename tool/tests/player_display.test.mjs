@@ -150,7 +150,7 @@ test('picture in picture can only toggle a ready and eligible video', async () =
   assert.equal(document.pictureInPictureElement, null);
 });
 
-function hlsFixture(vendor,{mse=true}={}) {
+function hlsFixture(vendor,{mse=true,managed=false}={}) {
   const scripts=[];
   const document=Object.assign(new EventTarget(),{
     baseURI:'https://mirushin.emp0ry.com/app/',
@@ -166,20 +166,26 @@ function hlsFixture(vendor,{mse=true}={}) {
     loadSource(url){this.url=url;}
     destroy(){this.destroyed=true;}
   }
-  const window={MediaSource:mse?class {}:undefined,Hls};
+  const window={MediaSource:mse?class {}:undefined,Hls,
+    ManagedMediaSource:managed?class {}:undefined,
+    MiruMp4:{attach(video,url,fallback){return {video,url,fallback};}},
+  };
   vm.runInNewContext(script,{window,document,navigator:{vendor},URL,setTimeout,clearTimeout});
   return {scripts,player:window.miruPlayer};
 }
 
-test('browsers with MSE lazy-load one local script, iPhone keeps native HLS',async()=>{
+test('browsers without MSE or MMS use native video, others load one local script',async()=>{
   const iphone=hlsFixture('Apple Computer, Inc.',{mse:false});
   assert.equal(await iphone.player.prepareHls(),false);
+  assert.equal(await iphone.player.prepareMp4(),false);
   assert.equal(iphone.scripts.length,0);
   const mac=hlsFixture('Apple Computer, Inc.');
   const ready=mac.player.prepareHls();
+  assert.equal(mac.scripts[0].src,'https://mirushin.emp0ry.com/app/player-libs/hls.js');
   mac.scripts[0].onload();
   assert.equal(await ready,true);
   const {player,scripts}=hlsFixture('Google Inc.');
+  assert.equal(await player.prepareMp4(),false);
   const first=player.prepareHls();
   const second=player.prepareHls();
   assert.equal(scripts.length,1);
@@ -187,6 +193,30 @@ test('browsers with MSE lazy-load one local script, iPhone keeps native HLS',asy
   scripts[0].onload();
   assert.equal(await first,true);
   assert.equal(await second,true);
+});
+
+test('iPhone with ManagedMediaSource uses both local players, preserving rate on fallback',async()=>{
+  const {player,scripts}=hlsFixture('Apple Computer, Inc.',{mse:false,managed:true});
+  const hls=player.prepareHls();
+  const mp4=player.prepareMp4();
+  assert.deepEqual(scripts.map(s=>new URL(s.src).pathname),
+    ['/app/player-libs/hls.js','/app/player-libs/mp4.js']);
+  scripts.forEach(s=>s.onload());
+  assert.equal(await hls,true);
+  assert.equal(await mp4,true);
+  const url='https://media.example.org/file.mp4';
+  const video=Object.assign(new EventTarget(),{
+    currentTime:17,paused:true,playbackRate:3,disableRemotePlayback:true,
+  });
+  const session=player.attachMp4(video,url);
+  let destroyed=false;
+  session.fallback({destroy(){destroyed=true;}});
+  assert.equal(destroyed,true);
+  assert.equal(video.src,url);
+  assert.equal(video.disableRemotePlayback,false);
+  video.playbackRate=1;
+  video.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(video.playbackRate,3);
 });
 
 test('only a failed manifest network read can fall back to native HLS',()=>{
@@ -236,7 +266,15 @@ test('WebKit continues a stream that MSE cannot play in its native player',()=>{
   assert.equal(video.src,url);
   Object.assign(video,{currentTime:0,playbackRate:1});
   video.dispatchEvent(new Event('loadedmetadata'));
-  assert.deepEqual([video.currentTime,video.playbackRate,video.plays],[61,2,1]);
+  assert.deepEqual([video.currentTime,video.playbackRate,video.plays],[61,2.5,1]);
+
+  const release=start();
+  release.video.playbackRate=2.5;
+  release.hls.listeners.error(null,blocked);
+  // Key-up arrived between changing source and decoding its metadata.
+  release.video.defaultPlaybackRate=release.video.playbackRate=1.5;
+  release.video.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(release.video.playbackRate,1.5);
 });
 
 test('seek preview cancels stale work, scales a detached frame and releases the decoder', async () => {

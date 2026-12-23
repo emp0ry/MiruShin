@@ -34,6 +34,7 @@ void main() {
         nativeUrl = Uri.parse(args['url'] as String);
         session = args['sessionId'] as int;
         expect(args['headers'], isEmpty);
+        expect(args['playbackRate'], 2.5);
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -54,7 +55,7 @@ void main() {
         url: manifest.uri.toString(),
         headers: const {'referer': 'https://example.invalid'},
         positionMs: 0,
-        playbackRate: 1,
+        playbackRate: 2.5,
         volume: 1,
         wasPlaying: true,
         title: 'Downloaded episode',

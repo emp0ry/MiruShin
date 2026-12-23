@@ -18,6 +18,7 @@ REQUIRED = {
     'flutter_bootstrap.js', 'id-callback.css', 'id-callback.html', 'id-callback.js',
     'index.html', 'main.dart.js', 'manifest.json', 'player.js', 'reader-tile.js',
     'legacy-web-client.js', 'sqlite3.wasm', 'version.json', 'assets/NOTICES', 'assets/DeferredFonts.json',
+    'player-libs/hls.js', 'player-libs/mp4.js', 'player-libs/LICENSE.txt',
     'canvaskit/canvaskit.wasm', 'legacy-web/LICENSE.txt', 'legacy-web/quickjs.wasm', 'legacy-web/sandbox.js',
 }
 ASSET = re.compile(

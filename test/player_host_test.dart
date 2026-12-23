@@ -225,7 +225,7 @@ void main() {
     }
 
     await hold(2.5);
-    // Safari's native player cannot show more than 2x.
+    // A backend can still advertise a lower maximum.
     engine.maxPlaybackSpeed = 2;
     await hold(2.0);
     expect(app.playback.log.where((line) => !line.startsWith('load')), isEmpty);

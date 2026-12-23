@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/foundation.dart';
@@ -8,7 +7,7 @@ import 'package:web/web.dart' as web;
 
 import '../domain/player_models.dart';
 import 'player_engine.dart';
-import 'web_hls_session.dart';
+import 'web_media_source_session.dart';
 
 class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   VideoPlayerEngine({double? initialAspectRatio})
@@ -22,7 +21,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   final double? _initialAspectRatio;
   final ValueNotifier<PlayerEngineState> _state;
   VideoPlayerController? _controller;
-  WebHlsSession? _hls;
+  WebMediaSourceSession? _mediaSource;
   int _generation = 0;
   VoidCallback? _controllerListener;
   double _volume = 1;
@@ -33,17 +32,6 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   // even with a full buffer. This affects both native video and MSE.
   @override
   bool get supportsSeamlessRateChanges => !ui_web.browser.isSafari;
-
-  // Above 2x the native player of WebKit shows about one frame a second and
-  // jumps back in HLS. Media Source playback has no such limit.
-  @override
-  double get maxPlaybackSpeed =>
-      web.window.navigator.vendor.startsWith('Apple') &&
-          !(_hls?.usesMediaSource ?? false)
-      ? 2
-      : super.maxPlaybackSpeed;
-
-  double get _rate => math.min(_playbackSpeed, maxPlaybackSpeed);
 
   @override
   ValueListenable<PlayerEngineState> get state => _state;
@@ -56,8 +44,8 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
 
   @override
   Widget buildVideoSurface(BuildContext context) {
-    final hls = _hls;
-    if (hls != null) return hls.surface();
+    final session = _mediaSource;
+    if (session != null) return session.surface();
     final VideoPlayerController? controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
       return const SizedBox.shrink();
@@ -89,25 +77,33 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
     );
 
     final Uri uri = Uri.parse(source.url);
-    if (uri.scheme == 'https' &&
-        _formatHint(source) == VideoFormat.hls &&
-        source.headers.isEmpty &&
-        await WebHlsSession.supported()) {
+    final format = _formatHint(source);
+    final hls = format == VideoFormat.hls && uri.scheme == 'https';
+    final mp4 =
+        (uri.scheme == 'https' || uri.scheme == 'blob') &&
+        (format == VideoFormat.other ||
+            (format == null && uri.path.toLowerCase().endsWith('.mp4')));
+    if (source.headers.isEmpty &&
+        (hls || mp4) &&
+        await WebMediaSourceSession.supported(hls: hls)) {
       if (_disposed || generation != _generation) return;
-      final session = _hls = WebHlsSession(_applyValue);
+      final session = _mediaSource = WebMediaSourceSession(
+        _applyValue,
+        hls: hls,
+      );
       await session.open(
         source.url,
         startAt: startAt,
         autoplay: autoplay,
         volume: _volume,
-        speed: _rate,
+        speed: _playbackSpeed,
       );
       return;
     }
     if (_disposed || generation != _generation) return;
     final VideoPlayerController controller = VideoPlayerController.networkUrl(
       uri,
-      formatHint: _formatHint(source),
+      formatHint: format,
       httpHeaders: source.headers,
       videoPlayerOptions: VideoPlayerOptions(
         webOptions: const VideoPlayerWebOptions(allowContextMenu: false),
@@ -120,7 +116,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
     try {
       await controller.initialize();
       await controller.setVolume(_volume);
-      await controller.setPlaybackSpeed(_rate);
+      await controller.setPlaybackSpeed(_playbackSpeed);
       final Duration initialPosition = startAt ?? Duration.zero;
       if (initialPosition > Duration.zero) {
         await controller.seekTo(initialPosition);
@@ -144,8 +140,8 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   @override
   Future<void> play() async {
     if (_disposed) return;
-    if (_hls != null) {
-      return _hls!.play();
+    if (_mediaSource != null) {
+      return _mediaSource!.play();
     }
     final VideoPlayerController? controller = _controller;
     if (controller == null) return;
@@ -181,9 +177,9 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
 
   @override
   Future<void> refreshBufferedRanges() async {
-    final hls = _hls;
-    if (hls != null && !_disposed) {
-      hls.refresh();
+    final session = _mediaSource;
+    if (session != null && !_disposed) {
+      session.refresh();
       return;
     }
     final controller = _controller;
@@ -191,7 +187,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
       return;
     }
     // video_player_web emits a bufferingUpdate on getPosition, including
-    // while paused. HLS publishes its own progress events.
+    // while paused. MediaSource publishes its own progress events.
     try {
       final position = await controller.position;
       if (!_disposed && controller == _controller && position != null) {
@@ -205,8 +201,8 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   @override
   Future<void> pause() async {
     if (_disposed) return;
-    if (_hls != null) {
-      _hls!.video.pause();
+    if (_mediaSource != null) {
+      _mediaSource!.video.pause();
       return;
     }
     final VideoPlayerController? controller = _controller;
@@ -218,8 +214,8 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   @override
   Future<void> seekTo(Duration position) async {
     if (_disposed) return;
-    if (_hls != null) {
-      _hls!.video.currentTime = position.inMilliseconds / 1000;
+    if (_mediaSource != null) {
+      _mediaSource!.video.currentTime = position.inMilliseconds / 1000;
       return;
     }
     final VideoPlayerController? controller = _controller;
@@ -233,10 +229,14 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   Future<void> setPlaybackSpeed(double speed) async {
     if (_disposed) return;
     _playbackSpeed = speed;
-    _hls?.video.playbackRate = _rate;
+    final session = _mediaSource;
+    if (session != null) {
+      session.setRate(speed);
+      return;
+    }
     final VideoPlayerController? controller = _controller;
     if (controller != null && controller.value.isInitialized) {
-      await controller.setPlaybackSpeed(_rate);
+      await controller.setPlaybackSpeed(_playbackSpeed);
     }
     _syncState();
   }
@@ -245,7 +245,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   Future<void> setVolume(double volume) async {
     if (_disposed) return;
     _volume = volume.clamp(0.0, 1.0).toDouble();
-    _hls?.video.volume = _volume;
+    _mediaSource?.video.volume = _volume;
     final VideoPlayerController? controller = _controller;
     if (controller != null && controller.value.isInitialized) {
       await controller.setVolume(_volume);
@@ -285,7 +285,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
         position: value.position,
         duration: value.duration,
         volume: _volume,
-        playbackSpeed: _rate,
+        playbackSpeed: _playbackSpeed,
         aspectRatio: aspectRatio,
         videoSize: videoSize,
         buffered: buffered,
@@ -306,8 +306,8 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   }
 
   Future<void> _disposeControllerOnly() async {
-    _hls?.dispose();
-    _hls = null;
+    _mediaSource?.dispose();
+    _mediaSource = null;
     final VideoPlayerController? controller = _controller;
     final VoidCallback? listener = _controllerListener;
     _controller = null;

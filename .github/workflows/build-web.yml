@@ -73,6 +73,9 @@ jobs:
           cd "$target"
           npm ci --ignore-scripts --prefix tool/legacy-web
           npm run build --prefix tool/legacy-web
+          npm ci --ignore-scripts --prefix tool/web-player
+          node --test tool/web-player/*.test.mjs
+          npm run build --prefix tool/web-player
           flutter pub get
           cp "$GITHUB_WORKSPACE/.dart_tool/mirushin-id-defines.json" .dart_tool/
           cp "$GITHUB_WORKSPACE/lib/core/env/env.g.dart" lib/core/env/

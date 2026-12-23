@@ -534,9 +534,7 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     sessionId           = (args["sessionId"] as? Int) ?? 0
 
     let posMs           = (args["positionMs"]    as? Double) ?? 0.0
-    // AVPlayer caps HTTP streaming playback to 2x; clamp explicitly so the
-    // source window and PiP controls never request an unsupported rate.
-    let playbackRate    = min(Float((args["playbackRate"] as? Double) ?? 1.0), 2.0)
+    let playbackRate    = Float((args["playbackRate"] as? Double) ?? 1.0)
     let volume          = min(max(Float((args["volume"] as? Double) ?? 1.0), 0.0), 1.0)
     let wasPlaying      = (args["wasPlaying"]    as? Bool)   ?? true
     let title           = (args["title"]         as? String) ?? "MiruShin"
