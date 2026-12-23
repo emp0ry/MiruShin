@@ -57,11 +57,7 @@ final tmdbProviderProvider = Provider<TmdbMetadataProvider?>((Ref ref) {
 
 // Shikimori
 
-bool isAniListManga(MediaItem item) {
-  return item.type == MediaType.manga ||
-      item.externalIds['anilist_type'] == 'MANGA' ||
-      item.id.toLowerCase().startsWith('anilist:manga:');
-}
+bool isAniListManga(MediaItem item) => item.isReading;
 
 // Query candidates are joined with a unit-separator so the family key stays a
 // value type (records don't give List<String> structural equality).

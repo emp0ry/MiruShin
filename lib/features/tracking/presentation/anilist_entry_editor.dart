@@ -204,11 +204,6 @@ int? entryAniListId(AniListAnimeListEntry entry) {
   return null;
 }
 
-bool _isMangaEntry(AniListAnimeListEntry entry) {
-  return entry.mediaItem.externalIds['anilist_type'] == 'MANGA' ||
-      entry.mediaItem.id.toLowerCase().startsWith('anilist:manga:');
-}
-
 Map<String, dynamic> _providerData(
   AniListAnimeListEntry entry,
   String provider,
@@ -248,7 +243,7 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
   bool allowRemove = true,
 }) async {
   final int? total = entry.mediaItem.episodeCount;
-  final bool isManga = _isMangaEntry(entry);
+  final bool isManga = entry.mediaItem.isReading;
   // Provider-only fields mean nothing to a library kept on this device.
   final bool hasTracker = ref.read(settingsProvider).hasTrackerSession;
   final AniListUserSettings? listOptions = ref
@@ -1011,7 +1006,7 @@ Future<AniListEntrySaveResult> saveAniListEntryEdit({
     trackerSyncCoordinatorProvider,
   );
   final int? mediaId = entryAniListId(entry);
-  final bool isManga = _isMangaEntry(entry);
+  final bool isManga = entry.mediaItem.isReading;
   final bool isNewEntry = entry.id <= 0;
   final Map<String, dynamic> malData = _providerData(entry, 'mal');
   final int currentMalRewatchValue =
@@ -1278,7 +1273,7 @@ Future<void> deleteAniListEntry({
     trackerSyncCoordinatorProvider,
   );
   final int? mediaId = entryAniListId(entry);
-  final bool isManga = _isMangaEntry(entry);
+  final bool isManga = entry.mediaItem.isReading;
 
   void applyLocalDelete() {
     if (isManga) {

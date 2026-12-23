@@ -133,10 +133,7 @@ int? aniListMediaIdOf(MediaItem item) {
   return null;
 }
 
-bool isAniListMangaItem(MediaItem item) {
-  return item.externalIds['anilist_type'] == 'MANGA' ||
-      item.id.toLowerCase().startsWith('anilist:manga:');
-}
+bool isAniListMangaItem(MediaItem item) => item.isReading;
 
 bool aniListItemIsFavourite(MediaItem item) {
   return item.externalIds['anilist_is_favourite'] == 'true';

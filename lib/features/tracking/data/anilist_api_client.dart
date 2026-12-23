@@ -856,11 +856,7 @@ class AniListApiClient {
     return cached;
   }
 
-  static bool _itemIsManga(MediaItem item) {
-    return item.type == MediaType.manga ||
-        item.externalIds['anilist_type'] == 'MANGA' ||
-        item.id.toLowerCase().startsWith('anilist:manga:');
-  }
+  static bool _itemIsManga(MediaItem item) => item.isReading;
 
   Future<ShikimoriRussianDetails?> _russianDetailsForItem(MediaItem item) {
     return shikimori!.getRussianDetailsForMedia(

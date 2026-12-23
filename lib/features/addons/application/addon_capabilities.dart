@@ -73,13 +73,7 @@ Set<String> legacyReadingTypes(LegacyJsAddonManifest manifest) => {
       'manga',
 };
 
-bool isReadingMedia(MediaItem item) =>
-    item.type == MediaType.manga ||
-    item.externalIds['anilist_type']?.toUpperCase() == 'MANGA' ||
-    RegExp(
-      r'^(anilist|mal|shikimori):manga:',
-      caseSensitive: false,
-    ).hasMatch(item.id);
+bool isReadingMedia(MediaItem item) => item.isReading;
 
 String addonMediaTypeLabel(String type) => switch (type) {
   'anime' => 'Anime',

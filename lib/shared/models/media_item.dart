@@ -57,6 +57,20 @@ class MediaItem {
   final String originalLanguage;
   final MediaTrailer? trailer;
 
+  static final RegExp _readingId = RegExp(
+    r'^(anilist|mal|shikimori):manga:',
+    caseSensitive: false,
+  );
+
+  static bool isReadingId(String id) => _readingId.hasMatch(id.trim());
+
+  /// Whether this title is read, not watched. Titles saved by an addon or by
+  /// an earlier version may lack the AniList type, so every sign counts.
+  bool get isReading =>
+      type == MediaType.manga ||
+      externalIds['anilist_type']?.toUpperCase() == 'MANGA' ||
+      isReadingId(id);
+
   factory MediaItem.fromJson(Map<String, dynamic> json) {
     return MediaItem(
       id: _string(json['id']),

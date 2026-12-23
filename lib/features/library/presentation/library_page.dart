@@ -1314,7 +1314,7 @@ Future<void> _showUnavailableDetails(
                       : entry.mediaItem.title,
                 ),
                 subtitle: Text(
-                  '${dialogContext.t(entry.status.label)} · '
+                  '${dialogContext.t(libraryStatusLabel(entry.status, manga: entry.mediaItem.isReading))} · '
                   '${_unavailableEntryIds(entry)}',
                 ),
               ),
@@ -1892,7 +1892,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
               humanizeAniListSource(LibraryTitle.fromEntry(e).source),
               ...LibraryTitle.fromEntry(e).tags,
               e.format ?? '',
-              e.status.label,
+              libraryStatusLabel(e.status, manga: e.mediaItem.isReading),
               _humanizeMediaStatus(e.mediaItem.statusLabel),
             ];
             return searchable.any(
@@ -2594,7 +2594,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
     final media = ref
         .watch(metadataContentPolicyProvider)
         .forDisplay(widget.entry.mediaItem);
-    final String actionLabel = _isAniListMangaItem(media) ? 'Read' : 'Watch';
+    final String actionLabel = media.isReading ? 'Read' : 'Watch';
     final int? total = _total;
     final double? score = _score;
     final bool hasScore = score != null && score > 0;
@@ -2799,11 +2799,6 @@ class _DoublePreferenceValue {
   const _DoublePreferenceValue(this.value);
 
   final double value;
-}
-
-bool _isAniListMangaItem(MediaItem item) {
-  return item.externalIds['anilist_type'] == 'MANGA' ||
-      item.externalIds['anilist_media_type'] == 'MANGA';
 }
 
 String _humanizeMediaStatus(String raw) {

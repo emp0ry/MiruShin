@@ -58,7 +58,7 @@ class MediaIdentity {
         _idFromMediaId(mediaId, 'shikimori');
     final String kind =
         externalIds['anilist_type'] == 'MANGA' ||
-            (mediaId ?? '').startsWith('anilist:manga:')
+            MediaItem.isReadingId(mediaId ?? '')
         ? 'manga'
         : 'anime';
     return MediaIdentity(
