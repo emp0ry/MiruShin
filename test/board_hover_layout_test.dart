@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,7 @@ import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
+import 'package:mirushin/shared/models/anime_airing.dart';
 import 'package:mirushin/shared/models/calendar_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -398,6 +400,88 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Test Anime 1'), findsWidgets);
     expect(find.text('Test Anime 2'), findsNothing);
+  });
+
+  testWidgets('Continue Watching returns when the next episode airs', (
+    tester,
+  ) async {
+    final next = clock.now().add(const Duration(minutes: 5));
+    await _pumpBoard(
+      tester,
+      rails: BoardRails(topAnime: [_item(99)]),
+      folders: [
+        AniListAnimeListFolder(
+          name: 'Watching',
+          status: AniListListStatus.current,
+          entries: [
+            AniListAnimeListEntry(
+              id: 1,
+              status: AniListListStatus.current,
+              progress: 5,
+              nextEpisode: 6,
+              airingAt: next,
+              mediaItem: _item(
+                1,
+              ).copyWith(statusLabel: 'RELEASING', episodeCount: 12),
+            ),
+          ],
+        ),
+      ],
+    );
+    expect(find.text('Continue Watching'), findsNothing);
+    await tester.pump(const Duration(minutes: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Continue Watching'), findsOneWidget);
+    expect(find.text('Test Anime 1'), findsWidgets);
+  });
+
+  testWidgets('caught-up titles do not use the 12 Continue Watching slots', (
+    tester,
+  ) async {
+    AniListAnimeListEntry entry(
+      int id,
+      int progress, {
+      String status = 'ONGOING',
+      int? aired,
+    }) {
+      final item = _item(id);
+      return AniListAnimeListEntry(
+        id: id,
+        status: AniListListStatus.current,
+        progress: progress,
+        updatedAt: 100 - id,
+        mediaItem: item.copyWith(
+          statusLabel: status,
+          externalIds: {
+            ...item.externalIds,
+            if (aired != null) shikimoriEpisodesAiredKey: '$aired',
+          },
+        ),
+      );
+    }
+
+    await _pumpBoard(
+      tester,
+      size: const Size(1200, 950),
+      rails: BoardRails(topAnime: [_item(99)]),
+      folders: [
+        AniListAnimeListFolder(
+          name: 'Watching',
+          status: AniListListStatus.current,
+          entries: [
+            for (int id = 1; id <= 12; id++) entry(id, 5, aired: 5),
+            entry(13, 4, aired: 5),
+            entry(14, 4),
+            entry(15, 4, status: 'FINISHED', aired: 4),
+          ],
+        ),
+      ],
+    );
+    final ids = tester
+        .widgetList<MediaPosterCard>(find.byType(MediaPosterCard))
+        .map((card) => card.item.id)
+        .where((id) => id != 'anilist:99');
+    expect(ids, ['anilist:13', 'anilist:14', 'anilist:15']);
   });
 
   testWidgets('AniList Board shows the requested sections in order', (

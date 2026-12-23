@@ -123,6 +123,43 @@ Map<String, String> mergeAiringMetadata(
   return result..addAll(incoming);
 }
 
+/// A known count of zero differs from an unknown schedule. The season total
+/// includes future episodes and cannot tell us how many are available today.
+({int aired, DateTime? nextAiringAt})? ongoingAnimeAvailability(
+  MediaItem media, {
+  required DateTime now,
+  int? nextEpisode,
+  DateTime? airingAt,
+}) {
+  if (media.type != MediaType.anime || !_isCurrentlyBroadcasting(media)) {
+    return null;
+  }
+  final schedule = AnimeAiringSchedule.forLibrary(
+    media,
+    nextEpisode: nextEpisode,
+    airingAt: airingAt,
+    now: now,
+  );
+  var aired = schedule.airedEpisodes(now);
+  if (schedule.isUpcoming(now)) {
+    return (aired: aired!, nextAiringAt: schedule.airingAt);
+  }
+  final shikiAired = int.tryParse(
+    media.externalIds[shikimoriEpisodesAiredKey] ?? '',
+  );
+  if (shikiAired != null && shikiAired >= 0) {
+    // A Shikimori snapshot reports the count before its scheduled episode.
+    final next = DateTime.tryParse(
+      media.externalIds[shikimoriNextEpisodeAtKey] ?? '',
+    );
+    final count = next != null && !next.isAfter(now)
+        ? shikiAired + 1
+        : shikiAired;
+    if (aired == null || count > aired) aired = count;
+  }
+  return aired == null ? null : (aired: aired, nextAiringAt: null);
+}
+
 int? animeEpisodesBehind(
   MediaItem media, {
   required int progress,
@@ -130,28 +167,12 @@ int? animeEpisodesBehind(
   DateTime? airingAt,
   DateTime? now,
 }) {
-  // Behind means missing episodes of an ongoing broadcast, not every
-  // unwatched episode of a finished show. Use media status, never list status.
-  if (media.type != MediaType.anime || !_isCurrentlyBroadcasting(media)) {
-    return null;
-  }
-  final at = now ?? DateTime.now();
-  final schedule = AnimeAiringSchedule.forLibrary(
+  final aired = ongoingAnimeAvailability(
     media,
     nextEpisode: nextEpisode,
     airingAt: airingAt,
-    now: at,
-  );
-  var aired = schedule.airedEpisodes(at);
-  final shikiAired = int.tryParse(
-    media.externalIds[shikimoriEpisodesAiredKey] ?? '',
-  );
-  if (!schedule.isUpcoming(at) &&
-      shikiAired != null &&
-      shikiAired >= 0 &&
-      (aired == null || shikiAired > aired)) {
-    aired = shikiAired;
-  }
+    now: now ?? DateTime.now(),
+  )?.aired;
   if (aired == null) return null;
   final behind = aired - (progress < 0 ? 0 : progress);
   return behind > 0 ? behind : null;

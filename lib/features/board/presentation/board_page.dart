@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,6 +27,7 @@ import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../shared/models/anilist_models.dart';
+import '../../../shared/models/anime_airing.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_duration_label.dart';
@@ -43,6 +45,56 @@ import '../../settings/application/settings_state.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
 
 const double _kPosterRowVerticalOverflow = AppSpacing.xxl + AppSpacing.sm;
+
+final _continueWatchingProvider =
+    Provider.autoDispose<List<AniListAnimeListEntry>>((ref) {
+      final library = ref.watch(
+        catalogLibraryProvider(CatalogLibraryScope.board),
+      );
+      final policy = ref.watch(metadataContentPolicyProvider);
+      final now = clock.now();
+      DateTime? nextChange;
+      final entries = <AniListAnimeListEntry>[];
+      for (final folder in library.anime) {
+        if (folder.status != AniListListStatus.current) continue;
+        for (final entry in folder.entries) {
+          final media = entry.mediaItem;
+          if (media.statusLabel == 'NOT_YET_RELEASED' ||
+              !policy.allowsMedia(media)) {
+            continue;
+          }
+          final availability = ongoingAnimeAvailability(
+            media,
+            nextEpisode: entry.nextEpisode,
+            airingAt: entry.airingAt,
+            now: now,
+          );
+          if (availability != null && entry.progress >= availability.aired) {
+            final next = availability.nextAiringAt;
+            if (next != null &&
+                entry.progress == availability.aired &&
+                (nextChange == null || next.isBefore(nextChange))) {
+              nextChange = next;
+            }
+            continue;
+          }
+          entries.add(entry);
+        }
+      }
+      // Recheck the list at the next airing even if the Board stays open.
+      if (nextChange != null) {
+        final delay = nextChange.difference(now);
+        // Browser timers use a signed 32-bit millisecond delay.
+        const maxDelay = Duration(days: 24);
+        final timer = Timer(
+          delay > maxDelay ? maxDelay : delay,
+          ref.invalidateSelf,
+        );
+        ref.onDispose(timer.cancel);
+      }
+      entries.sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
+      return entries.take(12).toList(growable: false);
+    });
 
 class BoardPage extends ConsumerStatefulWidget {
   const BoardPage({super.key});
@@ -82,26 +134,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
     final library = ref.watch(
       catalogLibraryProvider(CatalogLibraryScope.board),
     );
-    final anilistFolders = library.anime;
-    final List<AniListAnimeListEntry> watchingEntries =
-        (anilistFolders
-                .where(
-                  (AniListAnimeListFolder f) =>
-                      f.status == AniListListStatus.current,
-                )
-                .expand((AniListAnimeListFolder f) => f.entries)
-                .where(
-                  (AniListAnimeListEntry e) =>
-                      e.mediaItem.statusLabel != 'NOT_YET_RELEASED' &&
-                      policy.allowsMedia(e.mediaItem),
-                )
-                .toList(growable: true)
-              ..sort(
-                (AniListAnimeListEntry a, AniListAnimeListEntry b) =>
-                    (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0),
-              ))
-            .take(12)
-            .toList(growable: false);
+    final watchingEntries = ref.watch(_continueWatchingProvider);
     final List<MediaItem> continueWatching = watchingEntries
         .map((AniListAnimeListEntry e) => e.mediaItem)
         .toList(growable: false);

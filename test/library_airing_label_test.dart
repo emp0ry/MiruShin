@@ -270,6 +270,27 @@ void main() {
       expect(libraryEpisodesBehind(countOnly, now: now), 2);
       expect(libraryUpcomingEntries([countOnly], now: now), isEmpty);
     });
+    test('an elapsed Shikimori date adds exactly one available episode', () {
+      final entry = _entry(
+        progress: 6,
+        ids: {
+          shikimoriEpisodesAiredKey: '6',
+          shikimoriNextEpisodeAtKey: now.toIso8601String(),
+        },
+      );
+      expect(
+        libraryEpisodesBehind(
+          entry,
+          now: now.subtract(const Duration(seconds: 1)),
+        ),
+        isNull,
+      );
+      expect(libraryEpisodesBehind(entry, now: now), 1);
+      expect(
+        libraryEpisodesBehind(entry, now: now.add(const Duration(days: 14))),
+        1,
+      );
+    });
     test('all known future titles are sorted instead of only the legacy row', () {
       final first = _entry(
         progress: 0,
