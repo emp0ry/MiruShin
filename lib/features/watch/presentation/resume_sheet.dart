@@ -25,15 +25,16 @@ import '../../metadata/application/metadata_providers.dart';
 import '../application/episode_resume.dart';
 import '../application/resume_choice.dart';
 import '../domain/normalized_models.dart';
+import 'resume_title.dart';
 import 'watch_episode_tile.dart';
 
 /// The choice to offer when [item] is opened for watching. Null when nothing
-/// was played on this device yet, the addon is gone, or all is watched.
+/// was played yet, the addon is gone, or all is watched.
 Future<ResumeOffer?> findVideoResume(WidgetRef ref, MediaItem item) async {
-  final choice = await ref.read(resumeChoicesProvider).read(item.type, item.id);
+  final choice = await readResumeChoice(ref, item);
   if (choice == null || !ref.context.mounted) return null;
 
-  if (choice.match != null) {
+  if (choice.isLegacy) {
     await ref.read(legacyJsAddonsProvider.notifier).ensureLoaded();
     if (!ref.context.mounted) return null;
     final access = await ref.read(legacyAddonAccessProvider.future);
@@ -63,17 +64,21 @@ Future<ResumeOffer?> findVideoResume(WidgetRef ref, MediaItem item) async {
   }
 
   // A title picked by hand in a network catalog numbers its episodes itself.
-  final own = choice.title != null;
+  final own = !choice.isLegacy && (choice.title != null || choice.titleMissing);
   final tracked =
       !own &&
       item.type == MediaType.anime &&
       ref.read(catalogModeProvider) == CatalogMode.anilist;
   final progress = tracked ? await readTrackerProgress(ref, item) : 0;
   if (!ref.context.mounted) return null;
-  final checkpoints = await _checkpoints(
+  final local = await _checkpoints(
     ref,
     choice.progressId.isEmpty ? item.id : choice.progressId,
   );
+  if (!ref.context.mounted) return null;
+  final checkpoints = ref
+      .read(resumeChoicesProvider)
+      .withAccount(local, resumeTitle(item).key);
   final target = resumeEpisode(
     checkpoints: checkpoints,
     trackerProgress: progress,
@@ -154,6 +159,18 @@ String resumeChapterLabel(
       'pages': choice.pages,
     }),
 ].join(separator);
+
+/// The addon of [choice] is here, but the title from the other device is not.
+void showResumeTitleMissing(BuildContext context, ResumeChoice choice) =>
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          context.tf('Not found in {addon}. Choose a source.', {
+            'addon': choice.addonName,
+          }),
+        ),
+      ),
+    );
 
 /// Shows what [choice] would open. True only when the user accepts it: closing
 /// the sheet in any other way leaves the usual choice of a source.

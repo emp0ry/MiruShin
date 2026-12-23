@@ -68,6 +68,7 @@ import '../application/watch_session.dart';
 import '../domain/normalized_models.dart';
 import 'direct_playback_dialog.dart';
 import 'resume_sheet.dart';
+import 'resume_title.dart';
 import 'watch_episode_tile.dart';
 
 // Title-based fallback provider
@@ -232,6 +233,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
   // No source is searched until the offer to continue has been answered.
   bool _resumePending = false;
+  bool _resumeSearching = false;
   int _resumeRevision = 0;
   ({String requestKey, ResumeChoice choice})? _resumed;
 
@@ -244,6 +246,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _session = null;
     _networkSource = null;
     _resumePending = false;
+    _resumeSearching = false;
     _resumeRevision++;
     _resumed = null;
     _lastItem = null;
@@ -319,8 +322,33 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         progress: offer.progress?.fraction,
       );
       if (!mounted || _resumeRevision != revision) return;
+      if (accepted && choice.titleMissing) {
+        setState(() => _resumeSearching = true);
+        final ResumeChoice? found = await findResumeTitle(
+          ref,
+          choice,
+          choice.legacy
+              ? _seasonSearchItem(
+                  item,
+                  _session!.copyWith(seasonNumber: choice.season),
+                )
+              : item,
+        );
+        if (!mounted || _resumeRevision != revision) return;
+        if (found == null) showResumeTitleMissing(context, choice);
+        offer = found == null
+            ? null
+            : ResumeOffer(
+                found,
+                number: offer.number,
+                progress: offer.progress,
+              );
+      }
     }
-    setState(() => _resumePending = false);
+    setState(() {
+      _resumePending = false;
+      _resumeSearching = false;
+    });
     if (accepted &&
         offer != null &&
         ref.read(metadataContentPolicyProvider).allowsSources(item)) {
@@ -441,6 +469,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
             voiceover: bundle.selectedVoiceOver?.label ?? '',
             quality: qualityLabel ?? '',
           ),
+          ids: item.externalIds,
         )
         .ignore();
   }
@@ -786,6 +815,15 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         ? _resumed!.choice
         : null;
     _resumed = null;
+    if (resumed != null && resumed.stream.isEmpty) {
+      // Another device sent only a hash of the server's name.
+      _preferredServerTitle =
+          bundle.availableServers
+              .where((server) => resumed.isStream(server.title))
+              .firstOrNull
+              ?.title ??
+          _preferredServerTitle;
+    }
     final AppliedStreamSelection applied = _applyStreamPreferences(bundle);
     final NormalizedStreamBundle resolvedBundle = applied.bundle;
 
@@ -2262,7 +2300,15 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                       KeyedSubtree(
                         key: _sourceKey,
                         child: _resumePending
-                            ? const SizedBox(height: 240)
+                            ? SizedBox(
+                                height: 240,
+                                child: _resumeSearching
+                                    ? const Align(
+                                        alignment: Alignment.topCenter,
+                                        child: LinearProgressIndicator(),
+                                      )
+                                    : null,
+                              )
                             : sourceArtworkLayer(
                                 _SourceSearchSection(
                                   item: _seasonSearchItem(item, session),

@@ -929,6 +929,7 @@ extension _PlaybackOpening on PlaybackController {
           stream: server.name,
           voiceover: _state.voiceover?.label ?? '',
           quality: quality?.label ?? '',
+          ids: item.externalIds,
         )
         .ignore();
   }

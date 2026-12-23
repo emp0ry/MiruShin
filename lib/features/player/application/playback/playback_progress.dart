@@ -371,6 +371,15 @@ extension _PlaybackProgress on PlaybackController {
                   offset: savePosition,
                 ),
           sourceHint: savedSource,
+          place: (
+            season: item.seasonNumber,
+            number: item.episodeNumber,
+            progress: engineCompleted
+                ? 1
+                : durationSeconds == null || durationSeconds <= 0
+                ? 0
+                : savePosition / durationSeconds,
+          ),
         );
       }
 

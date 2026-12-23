@@ -23,6 +23,7 @@ import '../data/mirushin_id_client.dart';
 import 'automatic_connections.dart';
 import 'connection_transfer.dart';
 import 'library_view_settings.dart';
+import 'portable_choice.dart';
 import 'portable_journal.dart';
 import 'public_addon.dart';
 
@@ -240,6 +241,12 @@ class MirushinIdController extends ChangeNotifier {
   PortableJournal? _confirmedJournal;
   String? preferredSource(String? key) =>
       key != null && portableEnabled ? resumeSource(_journal!.view[key]) : null;
+  bool get choicesEnabled =>
+      portableEnabled && extendedPortable && account?['portable_choices'] == 1;
+  PortableChoice? choice(String? key) =>
+      choicesEnabled ? _journal!.choice(key) : null;
+  Map<String, PortableChoice> get choices =>
+      choicesEnabled ? _journal!.choices : const {};
   bool get portableConflict => _journal?.conflict == true;
   bool get hasPending => _journal?.dirty == true;
   bool get canShareAddons =>
@@ -556,14 +563,34 @@ class MirushinIdController extends ChangeNotifier {
     String? key,
     ResumePoint? point, {
     String? sourceHint,
-  }) async {
+    PortablePlace? place,
+  }) => _record(
+    (journal) => journal.checkpoint(
+      key,
+      point,
+      sourceHint: extendedPortable ? sourceHint : null,
+      place: choicesEnabled ? place : null,
+    ),
+  );
+
+  Future<void> recordChoice(String? key, PortableChoice choice) async {
+    if (choicesEnabled) {
+      await _record((journal) => journal.saveChoice(key, choice));
+    }
+  }
+
+  /// Removes everything the cloud knows about the place in one title.
+  Future<void> forget(String? key) async {
+    await recordPoint(key, null);
+    if (choicesEnabled) {
+      await _record((journal) => journal.saveChoice(key, null));
+    }
+  }
+
+  Future<void> _record(Future<bool> Function(PortableJournal) write) async {
     if (!portableEnabled) return;
     try {
-      if (await _journal!.checkpoint(
-        key,
-        point,
-        sourceHint: extendedPortable ? sourceHint : null,
-      )) {
+      if (await write(_journal!)) {
         portableChanged();
         _notify();
       }
@@ -603,6 +630,7 @@ class MirushinIdController extends ChangeNotifier {
     );
     if (!valid()) return;
     final extended = extendedPortable;
+    final choices = choicesEnabled;
     PortableDoc local() => {
       ...readPortableMedia(
         prefs,
@@ -638,6 +666,7 @@ class MirushinIdController extends ChangeNotifier {
     var result = await client.portable(
       owner,
       extended: extended,
+      choices: choices,
       activity: j.expanded ? const [] : null,
     );
     if (!valid()) return;
@@ -645,11 +674,13 @@ class MirushinIdController extends ChangeNotifier {
     final rev = result['revision'] as int;
     final sent = j.pending;
     final patch = j.changes(doc, rev);
+    if (!choices) patch.removeWhere((key, _) => key.startsWith('c.'));
     if (patch.isNotEmpty) {
       result = await client.portable(
         owner,
         expected: rev,
         extended: extended,
+        choices: choices,
         changes: patch,
         activity: j.expanded ? j.activityFor(patch) : null,
       );
@@ -671,6 +702,7 @@ class MirushinIdController extends ChangeNotifier {
         if (!valid()) return;
         if (k.startsWith('a.') ||
             k.startsWith('r.') ||
+            k.startsWith('c.') ||
             !before.containsKey(k) ||
             current[k] != before[k] ||
             current[k] == e.value) {

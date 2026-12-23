@@ -775,8 +775,11 @@ class MirushinIdClient {
     Map<String, Object?>? changes,
     List<String>? activity,
     bool extended = false,
+    bool choices = false,
   }) => _object(
-    extended
+    choices
+        ? 'mirushin_portable_v4'
+        : extended
         ? 'mirushin_portable_v3'
         : activity == null
         ? 'mirushin_portable_v1'

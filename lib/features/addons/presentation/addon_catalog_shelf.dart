@@ -17,6 +17,7 @@ import '../../mirushin_id/application/portable_journal.dart';
 import '../../settings/application/content_safety_preferences.dart';
 import '../../watch/application/resume_choice.dart';
 import '../../watch/presentation/resume_sheet.dart';
+import '../../watch/presentation/resume_title.dart';
 import '../../watch/presentation/watch_episode_tile.dart'
     show readTrackerProgress;
 import '../application/addon_capabilities.dart';
@@ -225,6 +226,7 @@ class _LibraryAddonReadingSourcesPageState
 
   // No source is searched until the offer to continue has been answered.
   bool _resumePending = true;
+  bool _resumeSearching = false;
   int _resumeRevision = 0;
   ResumeChoice? _resume;
 
@@ -245,6 +247,7 @@ class _LibraryAddonReadingSourcesPageState
     _tab = 0;
     _resume = null;
     _resumePending = true;
+    _resumeSearching = false;
     unawaited(_offerResume());
   }
 
@@ -259,10 +262,11 @@ class _LibraryAddonReadingSourcesPageState
     final revision = ++_resumeRevision;
     final item = widget.item;
     ResumeChoice? choice;
-    AddonCatalogResult? title;
+    NetworkAddon? addon;
     LegacyJsInstalledAddon? reader;
+    const limit = Duration(seconds: 4);
     try {
-      choice = await ref.read(resumeChoicesProvider).read(item.type, item.id);
+      choice = await readResumeChoice(ref, item).timeout(limit);
       if (!mounted || _resumeRevision != revision) return;
       if (choice != null) {
         final progress = choice.number > 0
@@ -277,11 +281,10 @@ class _LibraryAddonReadingSourcesPageState
         );
       }
       if (choice != null) {
-        const limit = Duration(seconds: 4);
-        if (choice.match != null) {
+        if (choice.isLegacy) {
           reader = await _resumedReader(choice).timeout(limit);
         } else {
-          title = await _resumedTitle(choice).timeout(limit);
+          addon = await _resumedAddon(choice).timeout(limit);
         }
       }
     } on Object {
@@ -289,7 +292,7 @@ class _LibraryAddonReadingSourcesPageState
     }
     if (!mounted || _resumeRevision != revision) return;
     var accepted = false;
-    if (choice != null && (title != null || reader != null)) {
+    if (choice != null && (addon != null || reader != null)) {
       accepted = await showResumeSheet(
         context,
         item: ref.read(metadataContentPolicyProvider).forDisplay(item),
@@ -299,13 +302,28 @@ class _LibraryAddonReadingSourcesPageState
         reading: true,
       );
       if (!mounted || _resumeRevision != revision) return;
+      if (accepted && choice.titleMissing) {
+        setState(() => _resumeSearching = true);
+        final found = await findResumeTitle(ref, choice, item);
+        if (!mounted || _resumeRevision != revision) return;
+        if (found == null) showResumeTitleMissing(context, choice);
+        choice = found;
+      }
     }
     setState(() {
       _resumePending = false;
-      if (!accepted) return;
+      _resumeSearching = false;
+      if (!accepted || choice == null) return;
+      if (reader != null) {
+        _reader = (addon: reader, match: choice.match!);
+      } else {
+        _selected = (
+          addon: addon!,
+          media: choice.title!,
+          extended: choice.extended,
+        );
+      }
       _resume = choice;
-      _selected = title;
-      _reader = reader == null ? null : (addon: reader, match: choice!.match!);
       _tab = 1;
     });
   }
@@ -317,37 +335,35 @@ class _LibraryAddonReadingSourcesPageState
     if (!mounted) return null;
     final content = ref.read(metadataContentPolicyProvider);
     final addon = ref.read(legacyJsAddonsProvider).byId(choice.addon);
+    final match = choice.match;
     return addon != null &&
             access.allows(addon.id) &&
             canBrowseLegacyJsReader(addon, content) &&
-            validReaderMatch(
-              choice.match!,
-              AddonContentPolicy.fromPolicy(content),
-            )
+            (match == null ||
+                validReaderMatch(match, AddonContentPolicy.fromPolicy(content)))
         ? addon
         : null;
   }
 
-  Future<AddonCatalogResult?> _resumedTitle(ResumeChoice choice) async {
+  Future<NetworkAddon?> _resumedAddon(ResumeChoice choice) async {
     final media = choice.title;
-    if (media == null) return null;
+    if (media == null && !choice.titleMissing) return null;
     final installed = await ref.read(universalAddonsProvider.future);
     if (!mounted) return null;
     final policy = AddonContentPolicy.fromPolicy(
       ref.read(metadataContentPolicyProvider),
     );
-    final addon = installed
+    return installed
         .where(
           (addon) =>
               addon.key == choice.addon &&
               addon.enabled &&
-              addon.canRead(media.type) &&
+              (media == null
+                  ? addon.readingTypes.any(addon.canRead)
+                  : addon.canRead(media.type)) &&
               policy.allowsTransport([addon.rating]),
         )
         .firstOrNull;
-    return addon == null
-        ? null
-        : (addon: addon, media: media, extended: choice.extended);
   }
 
   @override
@@ -529,7 +545,12 @@ class _LibraryAddonReadingSourcesPageState
                           : ResumeOffer(_resume!, number: 0),
                     )
                   : _resumePending
-                  ? const SizedBox.shrink()
+                  ? Align(
+                      alignment: Alignment.topCenter,
+                      child: _resumeSearching
+                          ? const LinearProgressIndicator()
+                          : null,
+                    )
                   : SingleChildScrollView(
                       child: readerArtworkLayer(
                         Column(

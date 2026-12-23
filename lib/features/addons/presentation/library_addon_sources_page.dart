@@ -400,7 +400,7 @@ class _LibraryAddonEpisodePickerState
         }
         final resumed = resume == null
             ? null
-            : resumedServer(item.servers, resume.stream);
+            : resumedServer(item.servers, resume);
         resume = null;
         final chosen = resumed != null
             ? item.startingWith(resumed)
@@ -485,6 +485,7 @@ class _LibraryAddonEpisodePickerState
             number: episode.number.toDouble(),
             stream: server.name,
           ),
+          ids: widget.item.externalIds,
         )
         .ignore();
   }

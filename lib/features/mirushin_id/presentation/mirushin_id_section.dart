@@ -610,7 +610,39 @@ class _AccountFormState extends State<_AccountForm> {
     ),
   );
 
+  /// Every title with a place in the cloud, by the key of its position.
+  Map<String, String> _savedPlaces() {
+    String number(double part) =>
+        part == part.roundToDouble() ? '${part.round()}' : '$part';
+    String place(String key, int season, double part, String detail) => [
+      key.contains('.manga.')
+          ? '${context.t("Chapter")} ${number(part)}'
+          : 'S$season E${number(part)}',
+      if (detail.isNotEmpty) detail,
+    ].join(' · ');
+    return {
+      for (final MapEntry(:key, :value) in model.choices.entries)
+        key: place(
+          key,
+          value.season,
+          value.number,
+          value.percent > 0 ? '${value.percent}%' : '',
+        ),
+      for (final MapEntry(:key, :value) in model.resumes.entries)
+        if (parseResume(value) case final point?)
+          key: place(
+            key,
+            point.season,
+            point.part,
+            key.contains('.manga.')
+                ? '${context.t("Page")} ${point.offset + 1}'
+                : '${Duration(seconds: point.offset)}'.split('.').first,
+          ),
+    };
+  }
+
   List<Widget> _profile(User user, Map<String, dynamic>? snapshot) {
+    final saved = _savedPlaces();
     final providers = user.identities
         ?.map(
           (identity) => switch (identity.provider) {
@@ -698,7 +730,9 @@ class _AccountFormState extends State<_AccountForm> {
           (model.portableEnabled || snapshot?['portable_enabled'] == true)) ...[
         SettingsRow(
           title: 'Resume across devices',
-          subtitle: snapshot?['portable_version'] == 2
+          subtitle: snapshot?['portable_choices'] == 1
+              ? 'Sync language, player and reader options, up to 100 positions, and the addon, voiceover and quality of the last 40 titles. Addon addresses are not sent. Install addons on each device.'
+              : snapshot?['portable_version'] == 2
               ? 'Sync language, player and reader options, up to 100 positions and 12 addon fingerprints. Configure addons on each device.'
               : 'Sync language, player and reader options, up to 16 positions and 12 addon fingerprints. Configure addons on each device.',
           trailing: CompactSwitch(
@@ -722,29 +756,22 @@ class _AccountFormState extends State<_AccountForm> {
                 'Some addons need local setup. Install and approve each one in Addons.',
               ),
             ),
-          if (model.resumes.isNotEmpty)
+          if (saved.isNotEmpty)
             ExpansionTile(
               key: PageStorageKey('saved-positions-${user.id}'),
               tilePadding: EdgeInsets.zero,
               title: Text(context.t('Saved positions')),
               children: [
-                for (final entry in model.resumes.entries)
-                  if (parseResume(entry.value) case final point?)
-                    ListTile(
-                      title: Text(
-                        entry.key.substring(2).replaceAll('.', ' · '),
-                      ),
-                      subtitle: Text(
-                        entry.key.contains('.manga.')
-                            ? '${context.t("Chapter")} ${point.part} · ${context.t("Page")} ${point.offset + 1}'
-                            : 'S${point.season} E${point.part} · ${Duration(seconds: point.offset).toString().split(".").first}',
-                      ),
-                      trailing: IconButton(
-                        tooltip: context.t('Remove cloud position'),
-                        icon: const Icon(Icons.cloud_off_outlined),
-                        onPressed: () => model.recordPoint(entry.key, null),
-                      ),
+                for (final MapEntry(:key, value: place) in saved.entries)
+                  ListTile(
+                    title: Text(key.substring(2).replaceAll('.', ' · ')),
+                    subtitle: Text(place),
+                    trailing: IconButton(
+                      tooltip: context.t('Remove cloud position'),
+                      icon: const Icon(Icons.cloud_off_outlined),
+                      onPressed: () => model.forget(key),
                     ),
+                  ),
               ],
             ),
         ],

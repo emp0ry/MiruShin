@@ -647,12 +647,22 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         if (_chapterAvailable(media, chapter)) chapter,
     ];
     var index = usable.indexWhere(
-      (chapter) => resumeEntryKey(chapter['id'] as String) == choice.entry,
+      (chapter) => choice.entry.isEmpty
+          ? _portableChapter(chapter, chapters) == choice.number
+          : choice.isEntry(resumeEntryKey(chapter['id'] as String)),
     );
     if (index < 0) return;
     if (choice.chapterFinished) index++;
     if (index >= usable.length) return;
     final id = usable[index]['id'] as String;
+    final point = choice.hint == null
+        ? null
+        : ref
+              .read(resumeChoicesProvider)
+              .point(resumeTitle(widget.libraryManga!).key);
+    final page = point != null && point.part == choice.number
+        ? point.offset
+        : choice.page;
     await _openChapter(
       media,
       id,
@@ -660,8 +670,8 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       choice.chapterFinished
           ? 0
           : saved?.length == 2 && saved!.first == id
-          ? int.tryParse(saved.last) ?? choice.page
-          : choice.page,
+          ? int.tryParse(saved.last) ?? page
+          : page,
       chapters: chapters,
     );
   }
@@ -671,6 +681,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     List<ReaderChapter> entries,
     int index,
     String chapterId,
+    double? number,
     int page,
     int pages,
     double progress,
@@ -684,6 +695,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           addonName: widget.addon.manifest.name,
           title: widget.preview,
           extended: widget.extended,
+          number: number ?? 0,
           entry: resumeEntryKey(chapterId),
           label: entries[index].title,
           page: page,
@@ -691,6 +703,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           read: progress,
           next: index + 1 < entries.length ? entries[index + 1].title : '',
         ),
+        ids: item.externalIds,
       )
       .ignore();
 
@@ -882,6 +895,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                     entries,
                     selected,
                     chapterId,
+                    part,
                     page,
                     pages,
                     progress,
@@ -974,7 +988,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         if (result.item != null) {
           final resumed = resume == null
               ? null
-              : resumedServer(result.item!.servers, resume.stream);
+              : resumedServer(result.item!.servers, resume);
           resume = null;
           final chosen = resumed != null
               ? result.item!.startingWith(resumed)
@@ -1001,6 +1015,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                     number: selectedEpisode.number.toDouble(),
                     stream: chosen.servers.first.name,
                   ),
+                  ids: item.externalIds,
                 )
                 .ignore();
           }

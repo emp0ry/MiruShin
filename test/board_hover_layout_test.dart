@@ -19,6 +19,9 @@ import 'package:mirushin/features/catalog/application/catalog_repository.dart';
 import 'package:mirushin/features/library/application/episode_progress_provider.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
+import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
+import 'package:mirushin/features/mirushin_id/application/portable_choice.dart';
+import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
@@ -524,6 +527,57 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('shows how far another device got', (tester) async {
+    final anime = _item(1).copyWith(episodeCount: 12);
+    final account = _Account();
+    void got(MediaItem item, double number, int percent, int offset) {
+      final key = resumeTitle(item).key!;
+      account.choices[key] = PortableChoice(
+        minute: 29800000,
+        addon: '0123456789ab',
+        number: number,
+        percent: percent,
+      );
+      account.points[key] = (season: 1, part: number, offset: offset);
+    }
+
+    got(anime, 4, 75, 900);
+    AniListAnimeListFolder folder(MediaItem item, int progress) =>
+        AniListAnimeListFolder(
+          name: 'Current',
+          status: AniListListStatus.current,
+          entries: [
+            AniListAnimeListEntry(
+              id: 1,
+              status: AniListListStatus.current,
+              progress: progress,
+              mediaItem: item,
+            ),
+          ],
+        );
+    await _pumpBoard(
+      tester,
+      size: const Size(390, 1600),
+      rails: BoardRails(topAnime: [_item(99)]),
+      folders: [folder(anime, 3)],
+      account: account,
+    );
+    MediaPosterCard card() => tester.widget<MediaPosterCard>(
+      find.byWidgetPredicate(
+        (w) => w is MediaPosterCard && w.item.id == anime.id,
+      ),
+    );
+    expect(card().statusBadgeLabel, 'Episode 4\n5 min left');
+    expect(card().watchProgress, .75);
+
+    // The next sync moves the card without opening the page again.
+    got(anime, 4, 100, 0);
+    account.changed();
+    await tester.pumpAndSettle();
+    expect(card().statusBadgeLabel, 'Episode 5');
+    expect(card().watchProgress, isNull);
+  });
+
   testWidgets('caught-up titles do not use the 12 Continue Watching slots', (
     tester,
   ) async {
@@ -692,6 +746,21 @@ void main() {
   });
 }
 
+class _Account extends ChangeNotifier implements MirushinIdController {
+  @override
+  final Map<String, PortableChoice> choices = {};
+  final points = <String, ResumePoint>{};
+  void changed() => notifyListeners();
+  @override
+  PortableChoice? choice(String? key) => choices[key];
+  @override
+  ResumePoint? resumePoint(String? key) => points[key];
+  @override
+  Null get user => null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Future<void> _pumpBoard(
   WidgetTester tester, {
   BoardRails? rails,
@@ -704,6 +773,7 @@ Future<void> _pumpBoard(
   bool settle = true,
   NotifierProvider<_TestEligibility, bool>? eligibility,
   Size size = const Size(390, 844),
+  MirushinIdController? account,
 }) async {
   assert((rails == null) != (railsFuture == null));
   tester.view.physicalSize = size;
@@ -714,6 +784,12 @@ Future<void> _pumpBoard(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (account != null)
+          resumeChoicesProvider.overrideWith((ref) {
+            final choices = ResumeChoices('me', account: account);
+            ref.onDispose(choices.dispose);
+            return choices;
+          }),
         if (eligibility != null)
           metadataContentPolicyProvider.overrideWith(
             (ref) => ContentSafetyPolicy(

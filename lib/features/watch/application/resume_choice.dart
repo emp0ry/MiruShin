@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,9 @@ import '../../../shared/models/media_item.dart';
 import '../../addons/domain/legacy_js_models.dart';
 import '../../addons/protocol/addon_media.dart';
 import '../../addons/protocol/addon_urls.dart';
+import '../../mirushin_id/application/mirushin_id_controller.dart';
+import '../../mirushin_id/application/portable_choice.dart';
+import '../../mirushin_id/application/portable_journal.dart';
 import '../../player/domain/player_models.dart';
 import '../../reader/reader_repository.dart';
 import '../domain/normalized_models.dart';
@@ -16,10 +20,18 @@ import '../domain/normalized_models.dart';
 String resumeEntryKey(String value) =>
     sha256.convert(utf8.encode(value)).toString().substring(0, 24);
 
+/// What another device knows only as a [choiceHint]. Each part is empty once it
+/// has been found on this one.
+typedef ResumeHint = ({String addon, String title, String stream});
+
+String legacyAddonHint(String id) => choiceHint('legacy/$id');
+String networkAddonHint(String key) => choiceHint('network/$key');
+
 /// What a title was last watched or read with.
 ///
 /// It names an addon installed on this device, so it stays on this device.
-/// Links to streams and pages expire and are never part of it.
+/// Links to streams and pages expire and are never part of it. Other devices
+/// of a MiruShin ID get a [PortableChoice] instead.
 class ResumeChoice {
   const ResumeChoice({
     required this.addon,
@@ -40,6 +52,9 @@ class ResumeChoice {
     this.stream = '',
     this.voiceover = '',
     this.quality = '',
+    this.saved = 0,
+    this.legacy = false,
+    this.hint,
   });
 
   /// Installed addon id or key.
@@ -78,6 +93,19 @@ class ResumeChoice {
   final String voiceover;
   final String quality;
 
+  /// [PortableChoice.minute] of the last change.
+  final int saved;
+
+  /// Whether [addon] is a Legacy JS addon although [match] is not known yet.
+  final bool legacy;
+  final ResumeHint? hint;
+
+  bool get isLegacy => legacy || match != null;
+
+  /// Whether the title still has to be looked up in the addon.
+  bool get titleMissing =>
+      match == null && title == null && (hint?.title.isNotEmpty ?? false);
+
   String get sourceTitle => match?.title ?? title?.title ?? '';
 
   bool get chapterFinished => read >= 1;
@@ -86,37 +114,78 @@ class ResumeChoice {
   /// has nothing else to choose from.
   bool matches(NormalizedStreamBundle bundle) =>
       (bundle.availableServers.length <= 1 ||
-          _same(bundle.selectedServer.title, stream)) &&
+          isStream(bundle.selectedServer.title)) &&
       (bundle.availableVoiceOvers.length <= 1 ||
           _same(bundle.selectedVoiceOver?.label ?? '', voiceover));
+
+  /// Whether a Legacy JS server called [name] is the remembered one.
+  bool isStream(String name) => stream.isEmpty && hint != null
+      ? hint!.stream == _streamHint(name, legacy: true)
+      : _same(name, stream);
+
+  /// Whether [key] is the remembered episode or chapter. Another device sends
+  /// only the start of it.
+  bool isEntry(String key) => entry.isNotEmpty && key.startsWith(entry);
 
   static bool _same(String left, String right) =>
       left.trim().toLowerCase() == right.trim().toLowerCase();
 
-  ResumeChoice withStream({
-    required String stream,
-    required String voiceover,
-    required String quality,
+  ResumeChoice copyWith({
+    String? addon,
+    String? addonName,
+    LegacyJsSearchResult? match,
+    AddonMedia? title,
+    bool? extended,
+    String? label,
+    double? read,
+    String? next,
+    String? stream,
+    String? voiceover,
+    String? quality,
+    int? saved,
+    bool? legacy,
   }) => ResumeChoice(
-    addon: addon,
-    addonName: addonName,
-    match: match,
-    title: title,
-    extended: extended,
+    addon: addon ?? this.addon,
+    addonName: addonName ?? this.addonName,
+    match: match ?? this.match,
+    title: title ?? this.title,
+    extended: extended ?? this.extended,
     progressId: progressId,
     season: season,
     number: number,
     entry: entry,
-    label: label,
+    label: label ?? this.label,
     page: page,
     pages: pages,
-    read: read,
+    read: read ?? this.read,
     text: text,
-    next: next,
-    stream: stream,
-    voiceover: voiceover,
-    quality: quality,
+    next: next ?? this.next,
+    stream: stream ?? this.stream,
+    voiceover: voiceover ?? this.voiceover,
+    quality: quality ?? this.quality,
+    saved: saved ?? this.saved,
+    legacy: legacy ?? this.legacy,
+    hint: hint,
   );
+
+  /// What the other devices may know of it.
+  PortableChoice get portable {
+    final href = match?.href ?? title?.id ?? '';
+    return PortableChoice(
+      minute: saved,
+      addon: isLegacy ? legacyAddonHint(addon) : networkAddonHint(addon),
+      title: href.isEmpty ? hint?.title ?? '' : choiceHint(href),
+      season: season,
+      number: number,
+      percent: (read.clamp(0, 1) * 100).floor(),
+      entry: entry.length > 12 ? entry.substring(0, 12) : entry,
+      stream: stream.isEmpty
+          ? hint?.stream ?? ''
+          : _streamHint(stream, legacy: isLegacy),
+      quality: quality,
+      voiceover: voiceover,
+    );
+  }
 
   Map<String, Object?> toJson() {
     final match = this.match;
@@ -154,6 +223,7 @@ class ResumeChoice {
       if (stream.isNotEmpty) 'stream': stream,
       if (voiceover.isNotEmpty) 'voiceover': voiceover,
       if (quality.isNotEmpty) 'quality': quality,
+      if (saved > 0) 'saved': saved,
     };
   }
 
@@ -211,6 +281,7 @@ class ResumeChoice {
         stream: text(data['stream']),
         voiceover: text(data['voiceover']),
         quality: text(data['quality']),
+        saved: count(data['saved']),
       );
     } on AddonException {
       return null;
@@ -226,9 +297,18 @@ ResumeChoice? resumeChapter(
   ResumeChoice choice, {
   required int trackerProgress,
   int? last,
-  required String Function(int number) label,
+  required String Function(num number) label,
 }) {
-  if (choice.number > 0 && trackerProgress > choice.number) {
+  final part = choice.number;
+  if (choice.hint != null && part > 0 && choice.label.isEmpty) {
+    // Names of chapters stay on the device that read them.
+    final next = part.floor() + 1;
+    choice = choice.copyWith(
+      label: label(part == part.roundToDouble() ? part.round() : part),
+      next: last != null && last > 0 && next > last ? '' : label(next),
+    );
+  }
+  if (part > 0 && trackerProgress > part) {
     final number = trackerProgress + 1;
     return last != null && last > 0 && number > last
         ? null
@@ -240,6 +320,8 @@ ResumeChoice? resumeChapter(
             extended: choice.extended,
             number: number.toDouble(),
             label: label(number),
+            legacy: choice.legacy,
+            hint: choice.hint,
           );
   }
   return choice.chapterFinished && choice.next.isEmpty ? null : choice;
@@ -260,41 +342,175 @@ class ResumeOffer {
 /// The stream of [servers] that matches the remembered one. Names of the same
 /// release differ between episodes only in numbers: the episode itself, the
 /// size, the seeds. Null when the choice is not obvious.
-MediaServer? resumedServer(List<MediaServer> servers, String stream) {
+MediaServer? resumedServer(List<MediaServer> servers, ResumeChoice choice) {
   if (servers.length == 1) return servers.single;
+  final stream = choice.stream;
   final exact = servers.where((server) => server.name == stream);
   if (exact.length == 1) return exact.single;
-  String shape(String name) => name.toLowerCase().replaceAllMapped(
-    RegExp(r'\d{3,4}p|\d+'),
-    (match) => match[0]!.endsWith('p') ? match[0]! : '#',
+  final hint = stream.isEmpty ? choice.hint?.stream : null;
+  final alike = servers.where(
+    (server) => hint != null && hint.isNotEmpty
+        ? _streamHint(server.name, legacy: false) == hint
+        : _streamShape(server.name) == _streamShape(stream),
   );
-  final alike = servers.where((server) => shape(server.name) == shape(stream));
   return alike.length == 1 ? alike.single : null;
 }
 
+String _streamShape(String name) => name.toLowerCase().replaceAllMapped(
+  RegExp(r'\d{3,4}p|\d+'),
+  (match) => match[0]!.endsWith('p') ? match[0]! : '#',
+);
+
+// Legacy JS servers of one title keep their names and may differ in a number.
+String _streamHint(String name, {required bool legacy}) => choiceHint(
+  'stream/${legacy ? name.trim().toLowerCase() : _streamShape(name)}',
+);
+
+/// The later one of what this device and the account remember.
+///
+/// Whatever both agree on keeps its full record: this device knows the title,
+/// the other one only sent its hash.
+ResumeChoice? latestChoice(ResumeChoice? local, PortableChoice? cloud) {
+  if (cloud == null || (local != null && local.saved >= cloud.minute)) {
+    return local;
+  }
+  final own = local?.portable;
+  final sameAddon = own?.addon == cloud.addon;
+  final sameTitle = sameAddon && own!.title == cloud.title;
+  final sameEntry =
+      sameTitle &&
+      own.season == cloud.season &&
+      own.number == cloud.number &&
+      own.entry == cloud.entry;
+  final sameStream = sameAddon && own!.stream == cloud.stream;
+  return ResumeChoice(
+    addon: sameAddon ? local!.addon : '',
+    addonName: sameAddon ? local!.addonName : '',
+    legacy: sameAddon && local!.isLegacy,
+    match: sameTitle ? local!.match : null,
+    title: sameTitle ? local!.title : null,
+    extended: sameTitle && local!.extended,
+    progressId: sameTitle ? local!.progressId : '',
+    season: cloud.season,
+    number: cloud.number,
+    entry: sameEntry ? local!.entry : cloud.entry,
+    label: sameEntry ? local!.label : '',
+    next: sameEntry ? local!.next : '',
+    read: cloud.percent / 100,
+    // Pages are counted differently by each reader. A share is not.
+    text: true,
+    stream: sameStream ? local!.stream : '',
+    voiceover: cloud.voiceover,
+    quality: cloud.quality,
+    saved: cloud.minute,
+    hint: (
+      addon: sameAddon ? '' : cloud.addon,
+      title: sameTitle ? '' : cloud.title,
+      stream: sameStream ? '' : cloud.stream,
+    ),
+  );
+}
+
 final resumeChoicesProvider = Provider<ResumeChoices>((ref) {
-  final choices = ResumeChoices(ref.watch(readerOwnerProvider));
-  ref.onDispose(choices._changes.close);
+  final choices = ResumeChoices(
+    ref.watch(readerOwnerProvider),
+    account: ref.watch(mirushinIdProvider),
+  );
+  ref.onDispose(choices.dispose);
   return choices;
 });
 
+typedef ResumeTitle = ({MediaType type, String id, String? key});
+
+ResumeTitle resumeTitle(MediaItem item) =>
+    (type: item.type, id: item.id, key: resumeKey(item.type, item.externalIds));
+
 /// Follows the choice of one title.
 final resumeChoiceProvider = StreamProvider.autoDispose
-    .family<ResumeChoice?, (MediaType, String)>((ref, title) async* {
+    .family<ResumeChoice?, ResumeTitle>((ref, title) async* {
       final choices = ref.watch(resumeChoicesProvider);
-      final (type, mediaId) = title;
-      yield await choices.read(type, mediaId);
-      await for (final changed in choices._changes.stream) {
-        if (changed == title) yield await choices.read(type, mediaId);
+      yield await choices.latest(title);
+      await for (final (type, id, key) in choices._changes.stream) {
+        if ((type == title.type && id == title.id) ||
+            (key != null && key == title.key)) {
+          yield await choices.latest(title);
+        }
       }
     });
 
 /// The last choice for each title of one profile, newest first.
 class ResumeChoices {
-  ResumeChoices(this.owner);
+  ResumeChoices(this.owner, {this.account}) : _user = account?.user?.id {
+    account?.addListener(_accountChanged);
+  }
 
   final String owner;
-  final _changes = StreamController<(MediaType, String)>.broadcast();
+  final MirushinIdController? account;
+  final String? _user;
+  final _changes = StreamController<(MediaType?, String?, String?)>.broadcast();
+  Map<String, String?> _cloud = const {};
+
+  void dispose() {
+    account?.removeListener(_accountChanged);
+    unawaited(_changes.close());
+  }
+
+  /// A reader can report its last page after the account was changed.
+  MirushinIdController? get _account =>
+      account?.user?.id == _user ? account : null;
+
+  void _accountChanged() {
+    if (_changes.isClosed || !_changes.hasListener) return;
+    final cloud = {
+      for (final MapEntry(:key, :value)
+          in (_account?.choices ?? const <String, PortableChoice>{}).entries)
+        key: value.value,
+    };
+    final before = _cloud;
+    _cloud = cloud;
+    for (final key in {...before.keys, ...cloud.keys}) {
+      if (before[key] != cloud[key]) _changes.add((null, null, key));
+    }
+  }
+
+  /// The choice made last on any device of the account.
+  Future<ResumeChoice?> latest(ResumeTitle title) async => latestChoice(
+    await read(title.type, title.id),
+    _account?.choice(title.key),
+  );
+
+  /// The position of a title in the account.
+  ResumePoint? point(String? key) => _account?.resumePoint(key);
+
+  /// Adds where another device stopped, unless this one was used later.
+  Map<(int, double), EpisodeProgress> withAccount(
+    Map<(int, double), EpisodeProgress> checkpoints,
+    String? key,
+  ) {
+    final choice = _account?.choice(key);
+    if (choice == null || choice.percent == 0) return checkpoints;
+    final place = (choice.season, choice.number);
+    final own = checkpoints[place];
+    if (own != null && !own.updatedAt.isBefore(choice.time)) return checkpoints;
+    final point = this.point(key);
+    final seconds =
+        point != null &&
+            point.season == choice.season &&
+            point.part == choice.number
+        ? point.offset
+        : 0;
+    final watched = choice.percent >= 85;
+    if (!watched && seconds == 0) return checkpoints;
+    return {
+      ...checkpoints,
+      place: EpisodeProgress(
+        positionSeconds: seconds,
+        durationSeconds: seconds == 0 ? null : seconds * 100 ~/ choice.percent,
+        updatedAt: choice.time,
+        completed: watched,
+      ),
+    };
+  }
 
   static const keyPrefix = 'resume.choices.v1.';
   static const _limit = 60;
@@ -326,8 +542,15 @@ class ResumeChoices {
   Future<ResumeChoice?> read(MediaType type, String mediaId) async =>
       _parse(await SharedPreferences.getInstance())[_id(type, mediaId)];
 
-  Future<void> save(MediaType type, String mediaId, ResumeChoice choice) async {
+  /// With the [ids] of the title it also reaches the other devices.
+  Future<void> save(
+    MediaType type,
+    String mediaId,
+    ResumeChoice choice, {
+    Map<String, String> ids = const {},
+  }) async {
     if (mediaId.trim().isEmpty) return;
+    choice = choice.copyWith(saved: PortableChoice.minuteOf(clock.now()));
     final preferences = await SharedPreferences.getInstance();
     final id = _id(type, mediaId);
     final entry = {'id': id, ...choice.toJson()};
@@ -341,7 +564,8 @@ class ResumeChoices {
         ].take(_limit).toList(),
       ),
     );
-    if (!_changes.isClosed) _changes.add((type, mediaId));
+    await _account?.recordChoice(resumeKey(type, ids), choice.portable);
+    if (!_changes.isClosed) _changes.add((type, mediaId, null));
   }
 
   /// Keeps up with a stream or a quality changed inside the player.
@@ -352,6 +576,7 @@ class ResumeChoices {
     required String stream,
     required String voiceover,
     required String quality,
+    Map<String, String> ids = const {},
   }) async {
     final choice = await read(type, mediaId);
     // The stream list of a network title can mix several addons.
@@ -362,7 +587,8 @@ class ResumeChoices {
     await save(
       type,
       mediaId,
-      choice.withStream(stream: stream, voiceover: voiceover, quality: quality),
+      choice.copyWith(stream: stream, voiceover: voiceover, quality: quality),
+      ids: ids,
     );
   }
 }

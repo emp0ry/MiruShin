@@ -521,7 +521,11 @@ LegacyJsEpisode? resumedLegacyJsEpisode(
 }) {
   final matches = episodes.where((episode) => episode.number == number);
   return matches
-          .where((episode) => legacyJsEntryKey(episode.href) == entry)
+          .where(
+            (episode) =>
+                entry.isNotEmpty &&
+                legacyJsEntryKey(episode.href).startsWith(entry),
+          )
           .firstOrNull ??
       matches.singleOrNull;
 }

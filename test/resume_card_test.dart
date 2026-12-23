@@ -29,6 +29,9 @@ import 'package:mirushin/features/library/application/episode_progress_provider.
 import 'package:mirushin/features/library/application/local_library_provider.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/metadata/domain/anime_episode_metadata.dart';
+import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
+import 'package:mirushin/features/mirushin_id/application/portable_choice.dart';
+import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
@@ -232,6 +235,45 @@ TrackerLocalAnimeLibrary _tracked(MediaItem item, int progress) =>
       pendingMutations: const [],
     );
 
+/// The account, with whatever the other devices wrote to it.
+class _Account extends ChangeNotifier implements MirushinIdController {
+  _Account(MediaItem item, PortableChoice choice, {ResumePoint? point}) {
+    final key = resumeTitle(item).key!;
+    choices[key] = choice;
+    if (point != null) points[key] = point;
+  }
+
+  @override
+  final Map<String, PortableChoice> choices = {};
+  final points = <String, ResumePoint>{};
+
+  @override
+  PortableChoice? choice(String? key) => choices[key];
+  @override
+  ResumePoint? resumePoint(String? key) => points[key];
+  @override
+  Future<void> recordChoice(String? key, PortableChoice choice) async {
+    choices[key!] = PortableChoice.parse(choice.value)!;
+    notifyListeners();
+  }
+
+  @override
+  Null get user => null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// What [choice] looks like after the way through the server.
+PortableChoice _sent(ResumeChoice choice, {int percent = 0, int? minute}) =>
+    PortableChoice.parse(
+      choice.portable
+          .at(
+            minute: minute ?? PortableChoice.minuteOf(DateTime.now()) + 5,
+            percent: percent,
+          )
+          .value,
+    )!;
+
 /// Counts source searches: none may start before the card is answered.
 class _Env {
   int searches = 0;
@@ -247,6 +289,7 @@ class _Env {
     String installed = 'demo',
     List<NetworkAddon> network = const [],
     AddonTransport? transport,
+    _Account? account,
   }) async {
     t.view.physicalSize = const Size(400, 900);
     t.view.devicePixelRatio = 1;
@@ -285,14 +328,30 @@ class _Env {
           ),
           legacyJsRuntimeProvider.overrideWith((ref) => _Runtime()),
           legacyJsSourceLanguagesProvider.overrideWith(_Languages.new),
-          legacyJsSourceSearchProvider.overrideWith((ref, request) async {
-            searches++;
-            return LegacyJsSourceSearchBundle(
-              variants: const [],
-              results: [_match(installed, 'title')],
-              errors: const [],
-            );
-          }),
+          if (account != null)
+            resumeChoicesProvider.overrideWith((ref) {
+              final choices = ResumeChoices(
+                ref.watch(readerOwnerProvider),
+                account: account,
+              );
+              ref.onDispose(choices.dispose);
+              return choices;
+            }),
+          for (final search in [
+            legacyJsSourceSearchProvider,
+            legacyJsReaderSearchProvider,
+          ])
+            search.overrideWith((ref, request) async {
+              searches++;
+              return LegacyJsSourceSearchBundle(
+                variants: const [],
+                results: [
+                  _match(installed, 'other'),
+                  _match(installed, 'title'),
+                ],
+                errors: const [],
+              );
+            }),
           localLibraryProvider.overrideWith(_LocalLibrary.new),
           downloadsProvider.overrideWith(_Downloads.new),
           anilistAnimeListProvider.overrideWith(_RemoteLibrary.new),
@@ -455,9 +514,18 @@ void main() {
     MediaServer server(String name) =>
         MediaServer(id: name, name: name, sourceName: '', url: '');
     final servers = [server('Ep 5 · 1080p'), server('Ep 5 · 720p')];
-    expect(resumedServer(servers, 'Ep 4 · 720p'), servers[1]);
-    expect(resumedServer(servers, 'Ep 4 · 480p'), isNull);
-    expect(resumedServer([servers[0]], 'gone'), servers[0]);
+    ResumeChoice stream(String name) =>
+        ResumeChoice(addon: 'a', addonName: 'A', stream: name);
+    expect(resumedServer(servers, stream('Ep 4 · 720p')), servers[1]);
+    expect(resumedServer(servers, stream('Ep 4 · 480p')), isNull);
+    expect(resumedServer([servers[0]], stream('gone')), servers[0]);
+    // Another device sends a hash instead of the name.
+    ResumeChoice remote(String name) =>
+        latestChoice(null, _sent(stream(name)))!;
+    expect(remote('Ep 4 · 720p').stream, isEmpty);
+    expect(resumedServer(servers, remote('Ep 4 · 720p')), servers[1]);
+    expect(resumedServer(servers, remote('Ep 4 · 480p')), isNull);
+    expect(resumedServer(servers, remote('')), isNull);
   });
 
   group('ResumeChoices', () {
@@ -468,10 +536,11 @@ void main() {
       await store.save(MediaType.anime, 'a', choice);
       await store.save(MediaType.manga, 'a', _chapterChoice());
       final read = await store.read(MediaType.anime, 'a');
-      expect(read!.toJson(), choice.toJson());
+      expect(read!.saved, greaterThan(0));
+      expect(read.toJson(), choice.copyWith(saved: read.saved).toJson());
       expect(
         (await store.read(MediaType.manga, 'a'))!.toJson(),
-        _chapterChoice().toJson(),
+        _chapterChoice().copyWith(saved: read.saved).toJson(),
       );
       expect(await ResumeChoices('other').read(MediaType.anime, 'a'), isNull);
 
@@ -522,8 +591,162 @@ void main() {
     });
   });
 
+  group('latestChoice', () {
+    final local = _episodeChoice().copyWith(saved: 29800000);
+
+    test('the device used last decides', () {
+      final later = _sent(_episodeChoice(number: 7), minute: 29800001);
+      final earlier = _sent(_episodeChoice(number: 7), minute: 29799999);
+      expect(latestChoice(null, null), isNull);
+      expect(latestChoice(local, null), local);
+      expect(latestChoice(local, earlier), local);
+      expect(latestChoice(local, later)!.number, 7);
+    });
+
+    test('keeps what this device knows about the same title', () {
+      final choice = latestChoice(
+        local,
+        _sent(_episodeChoice(number: 7, voice: 'Studio A'), minute: 29800001),
+      )!;
+      expect(choice.titleMissing, isFalse);
+      expect(choice.addon, 'demo');
+      expect(choice.match!.href, 'title');
+      expect(choice.voiceover, 'Studio A');
+      expect(choice.stream, isEmpty);
+      expect(choice.isStream('Studio A'), isTrue);
+      expect(choice.isStream('Studio B'), isFalse);
+    });
+
+    test('a choice of another addon has to be looked up', () {
+      final choice = latestChoice(
+        local,
+        _sent(_episodeChoice(addon: 'second'), minute: 29800001),
+      )!;
+      expect(
+        (choice.addon, choice.match, choice.titleMissing),
+        ('', null, true),
+      );
+    });
+
+    test('nothing sent can be read as a link or a title', () {
+      final sent = _sent(_episodeChoice()).value!;
+      expect(sent, isNot(contains('http')));
+      expect(sent, isNot(contains('title')));
+      expect(sent, isNot(contains('demo')));
+      expect(sent.split('/').last, 'Studio B');
+    });
+
+    test('a chapter gets its name from its number', () {
+      ResumeChoice? next(ResumeChoice choice, {int? last}) => resumeChapter(
+        latestChoice(
+          null,
+          _sent(choice, percent: (choice.read * 100).round()),
+        )!,
+        trackerProgress: 0,
+        last: last,
+        label: (number) => 'Chapter $number',
+      );
+      expect(next(_chapterChoice())!.label, 'Chapter 2');
+      expect(next(_chapterChoice(read: 1))!.next, 'Chapter 3');
+      expect(next(_chapterChoice(read: 1), last: 2), isNull);
+    });
+  });
+
   group('Watch', () {
     const page = WatchPage(id: 'anilist:123', initialItem: _anime);
+
+    testWidgets('goes on where another device stopped', (t) async {
+      final env = _Env();
+      final account = _Account(
+        _anime,
+        _sent(_episodeChoice(), percent: 75),
+        point: (season: 1, part: 3, offset: 900),
+      );
+      await env.pump(t, page: page, item: _anime, tracker: 2, account: account);
+      expect(find.text('Episode 3 · 5 min left'), findsOneWidget);
+      expect(find.text('Demo Source'), findsOneWidget);
+      expect(find.text('Studio B'), findsOneWidget);
+      expect(find.text('720p'), findsOneWidget);
+      expect(find.text('Stream'), findsNothing);
+      expect(env.searches, 0);
+
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      final bundle = env.played!.bundle;
+      expect(bundle.episode.href, 'title/3');
+      expect(bundle.selectedVoiceOver?.label, 'Studio B');
+      expect(bundle.selectedQuality?.streamUrl, contains('Studio B/720p'));
+      expect(env.searches, 1);
+      expect((await env.saved(_anime))!.match!.href, 'title');
+      expect(account.choices.values.single.voiceover, 'Studio B');
+    });
+
+    testWidgets('an episode finished elsewhere leads to the next one', (
+      t,
+    ) async {
+      final env = _Env();
+      await env.pump(
+        t,
+        page: page,
+        item: _anime,
+        account: _Account(_anime, _sent(_episodeChoice(), percent: 100)),
+      );
+      expect(find.text('Episode 4'), findsOneWidget);
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(env.played!.bundle.episode.number, 4);
+    });
+
+    testWidgets('a title the addon does not show is chosen by hand', (t) async {
+      final gone = ResumeChoice(
+        addon: 'demo',
+        addonName: 'Demo Source',
+        match: _match('demo', 'gone'),
+        number: 3,
+      );
+      final env = _Env();
+      await env.pump(
+        t,
+        page: page,
+        item: _anime,
+        tracker: 2,
+        account: _Account(_anime, _sent(gone)),
+      );
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(env.played, isNull);
+      expect(
+        find.text('Not found in Demo Source. Choose a source.'),
+        findsOneWidget,
+      );
+      expect(find.text('Found title'), findsWidgets);
+    });
+
+    testWidgets('without the other addon the own choice stays', (t) async {
+      final other = _sent(_episodeChoice(addon: 'elsewhere', number: 9));
+      final env = _Env();
+      await env.pump(
+        t,
+        page: page,
+        item: _anime,
+        tracker: 2,
+        account: _Account(_anime, other),
+      );
+      expect(find.byType(ResumeSheet), findsNothing);
+      expect(env.searches, greaterThan(0));
+
+      await t.pumpWidget(const SizedBox());
+      await _remember(_anime, _episodeChoice());
+      await env.pump(
+        t,
+        page: page,
+        item: _anime,
+        tracker: 2,
+        account: _Account(_anime, other),
+      );
+      expect(find.text('Episode 3'), findsOneWidget);
+      expect(find.text('Studio B'), findsOneWidget);
+    });
 
     testWidgets('continue opens the same voiceover without questions', (
       t,
@@ -573,7 +796,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(ResumeSheet), findsNothing);
       expect(env.searches, greaterThan(0));
-      expect(find.text('Found title'), findsOneWidget);
+      expect(find.text('Found title'), findsWidgets);
       expect(env.played, isNull);
     });
 
@@ -687,6 +910,24 @@ void main() {
       expect(find.byType(AddonPageReader), findsNothing);
     });
 
+    testWidgets('goes on where another device stopped', (t) async {
+      final env = _Env();
+      await env.pump(
+        t,
+        page: page,
+        item: _manga,
+        tracker: 1,
+        account: _Account(_manga, _sent(_chapterChoice(), percent: 44)),
+      );
+      expect(find.text('Chapter 2 · 44%'), findsOneWidget);
+      expect(find.byType(AddonPageReader), findsNothing);
+      expect(env.searches, 0);
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Text c2.0'), findsWidgets);
+      expect(env.searches, 1);
+    });
+
     testWidgets('a finished chapter leads to the next one', (t) async {
       await _remember(_manga, _chapterChoice(read: 1));
       await _Env().pump(t, page: page, item: _manga, tracker: 2);
@@ -754,16 +995,21 @@ void main() {
                                   {
                                     'id': 'c$i',
                                     'name': 'Chapter $i',
+                                    'number': i,
                                     'classification': 'general',
                                   },
                               ],
+                            }
+                          : path.contains('/catalog/')
+                          ? {
+                              'metas': [book],
                             }
                           : {
                               'pages': [
                                 for (var i = 1; i <= 5; i++)
                                   {'url': 'https://demo.invalid/$i.png'},
                               ],
-                              'chapterId': 'c3',
+                              'chapterId': path.contains('c2') ? 'c2' : 'c3',
                               'classification': 'general',
                             },
                     ),
@@ -829,8 +1075,39 @@ void main() {
       expect(requests, isEmpty);
       await t.tap(find.text('Continue'));
       await t.pumpAndSettle();
-      final reader = t.widget<AddonPageReader>(find.byType(AddonPageReader));
-      expect((reader.title, reader.initialPage), ('Chapter 3', 1));
+      AddonPageReader reader() =>
+          t.widget<AddonPageReader>(find.byType(AddonPageReader));
+      expect((reader().title, reader().initialPage), ('Chapter 3', 1));
+
+      // The same from another device, where only hashes and numbers arrive.
+      await t.pumpWidget(const SizedBox());
+      SharedPreferences.setMockInitialValues({'catalog.mode': 'anilist'});
+      await _Env().pump(
+        t,
+        page: page,
+        item: _manga,
+        network: [addon],
+        transport: transport,
+        account: _Account(
+          _manga,
+          _sent(
+            ResumeChoice(
+              addon: 'book',
+              addonName: '',
+              title: AddonMedia(book, expectedType: 'manga', extended: true),
+              number: 2,
+              entry: resumeEntryKey('c2'),
+            ),
+            percent: 60,
+          ),
+          point: (season: 0, part: 2, offset: 3),
+        ),
+      );
+      expect(find.text('Chapter 2 · 60%'), findsOneWidget);
+      expect(find.text('Extended books'), findsOneWidget);
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect((reader().title, reader().initialPage), ('Chapter 2', 3));
     });
   });
 }

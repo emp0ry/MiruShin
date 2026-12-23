@@ -2465,6 +2465,8 @@
   "Use the cloud settings on this device if available. Otherwise, upload this device’s theme and layout settings.": "Применить облачные настройки, если они есть. В противном случае отправить в облако тему и параметры интерфейса этого устройства.",
   "Resume across devices": "Продолжить на другом устройстве",
   "Sync language, player and reader options, up to 16 positions and 12 addon fingerprints. Configure addons on each device.": "Синхронизация языка, настроек плеера и чтения, до 16 позиций и 12 хешей аддонов. Настройте аддоны на каждом устройстве.",
+  "Not found in {addon}. Choose a source.": "Не найдено в {addon}. Выберите источник.",
+  "Sync language, player and reader options, up to 100 positions, and the addon, voiceover and quality of the last 40 titles. Addon addresses are not sent. Install addons on each device.": "Синхронизирует язык, настройки плеера и чтения, до 100 позиций, а также аддон, озвучку и качество последних 40 тайтлов. Адреса аддонов не передаются. Установите аддоны на каждом устройстве.",
   "Sync language, player and reader options, up to 100 positions and 12 addon fingerprints. Configure addons on each device.": "Синхронизация языка, настроек плеера и чтения, до 100 позиций и 12 хешей аддонов. Настройте аддоны на каждом устройстве.",
   "Use a shorter password. The limit is 72 UTF-8 bytes.": "Сократите пароль. Максимальный размер — 72 байта в UTF-8.",
   "Another device changed the same item. Its saved version was kept.": "Другой экземпляр приложения изменил те же данные. Сохранена версия с другого устройства.",

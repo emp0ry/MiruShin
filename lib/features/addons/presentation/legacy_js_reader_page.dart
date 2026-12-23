@@ -342,7 +342,7 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
               legacyJsTrackerChapter(chapters, i),
           ].indexOf(choice.number.toInt())
         : chapters.indexWhere(
-            (chapter) => resumeEntryKey(chapter.href) == choice.entry,
+            (chapter) => choice.isEntry(resumeEntryKey(chapter.href)),
           );
     if (index < 0) return;
     if (choice.chapterFinished) {
@@ -769,6 +769,7 @@ class _ReadState extends ConsumerState<_Read> {
                         text: text,
                         next: next == null ? '' : widget.chapters[next].label,
                       ),
+                      ids: item.externalIds,
                     )
                     .ignore(),
           onPage: (page) async {

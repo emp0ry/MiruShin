@@ -438,9 +438,8 @@ class LocalLibraryController extends Notifier<List<LibraryItem>> {
     if (existing != null && ref.mounted && generation == _workspaceGeneration) {
       await ref
           .read(mirushinIdProvider)
-          ?.recordPoint(
+          ?.forget(
             resumeKey(existing.mediaItem.type, existing.mediaItem.externalIds),
-            null,
           );
     }
   }

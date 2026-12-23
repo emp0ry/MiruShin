@@ -1267,10 +1267,17 @@ class _ContinueCard extends ConsumerWidget {
   }
 
   (String, double?) _episode(BuildContext context, WidgetRef ref) {
+    final title = resumeTitle(item);
+    ref.watch(resumeChoiceProvider(title));
     final target = resumeEpisode(
-      checkpoints: currentEpisodeCheckpoints(
-        ref.watch(mediaEpisodeProgressProvider(item.id)),
-      ),
+      checkpoints: ref
+          .watch(resumeChoicesProvider)
+          .withAccount(
+            currentEpisodeCheckpoints(
+              ref.watch(mediaEpisodeProgressProvider(item.id)),
+            ),
+            title.key,
+          ),
       trackerProgress: entry.progress,
       available:
           ongoingAnimeAvailability(
@@ -1294,13 +1301,12 @@ class _ContinueCard extends ConsumerWidget {
   }
 
   (String, double?) _chapter(BuildContext context, WidgetRef ref) {
-    String label(int number) => context.tf('Chapter {n}', {'n': number});
+    String label(num number) => context.tf('Chapter {n}', {'n': number});
     final last = item.episodeCount ?? 0;
-    final saved = ref.watch(resumeChoiceProvider((item.type, item.id))).value;
-    if (saved == null) {
-      final next = entry.progress + 1;
-      return (label(last > 0 && next > last ? last : next), null);
-    }
+    final saved = ref.watch(resumeChoiceProvider(resumeTitle(item))).value;
+    final next = entry.progress + 1;
+    final unread = label(last > 0 && next > last ? last : next);
+    if (saved == null) return (unread, null);
     final choice = resumeChapter(
       saved,
       trackerProgress: entry.progress,
@@ -1308,7 +1314,7 @@ class _ContinueCard extends ConsumerWidget {
       label: label,
     );
     return switch (choice) {
-      null => (saved.label, null),
+      null => (saved.label.isEmpty ? unread : saved.label, null),
       _ => (
         resumeChapterLabel(context, choice, separator: '\n'),
         choice.chapterFinished || choice.read <= 0 ? null : choice.read,

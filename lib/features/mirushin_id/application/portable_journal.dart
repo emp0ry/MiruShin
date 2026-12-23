@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../shared/models/media_item.dart';
 import '../../player/domain/player_models.dart';
+import 'portable_choice.dart';
 import 'public_addon.dart';
 
 typedef PortableDoc = Map<String, Object?>;
@@ -271,18 +273,68 @@ class PortableJournal {
     await prefs.remove(_key);
   }
 
+  static final _resumeKey = RegExp(
+    r'^r\.(mal|anilist|shikimori|tmdb)\.(anime|movie|series|manga)\.[1-9][0-9]{0,9}$',
+  );
+
+  PortableChoice? choice(String? key) =>
+      key == null ? null : PortableChoice.parse(view[choiceKey(key)]);
+
+  /// Titles with a choice, by the key of their position.
+  Map<String, PortableChoice> get choices => {
+    for (final entry in view.entries)
+      if (entry.key.startsWith('c.'))
+        'r${entry.key.substring(1)}': ?PortableChoice.parse(entry.value),
+  };
+
+  /// Null removes it. True when the server should hear about it soon: a moved
+  /// place alone can wait for the next write.
+  Future<bool> saveChoice(String? key, PortableChoice? choice) async {
+    if (key == null || !enabled || !_expanded || !_resumeKey.hasMatch(key)) {
+      return false;
+    }
+    final before = this.choice(key);
+    if (choice != null &&
+        before != null &&
+        choice.percent == 0 &&
+        before.percent < 100 &&
+        !key.contains('.manga.') &&
+        choice.season == before.season &&
+        choice.number == before.number) {
+      // Opening an episode again does not lose the place in it.
+      choice = choice.at(minute: choice.minute, percent: before.percent);
+    }
+    final value = choice?.value;
+    if (value == before?.value || (choice != null && value == null)) {
+      return false;
+    }
+    _setChoice(choiceKey(key), value);
+    await persist();
+    return choice == null ||
+        !choice.sameAs(before) ||
+        (choice.percent == 100) != (before!.percent == 100);
+  }
+
+  void _setChoice(String key, String? value) {
+    _pending[key] = value;
+    if (value == null && !_remote.containsKey(key)) _pending.remove(key);
+    final unsent = [
+      for (final entry in _pending.entries)
+        if (entry.key.startsWith('c.') && entry.value != null) entry,
+    ]..sort((a, b) => '${b.value}'.compareTo('${a.value}'));
+    for (final old in unsent.skip(PortableChoice.limit)) {
+      _pending.remove(old.key);
+    }
+  }
+
+  /// [place] keeps the choice of the title in step with its position.
   Future<bool> checkpoint(
     String? key,
     ResumePoint? point, {
     String? sourceHint,
+    PortablePlace? place,
   }) async {
-    if (key == null ||
-        !enabled ||
-        !RegExp(
-          r'^r\.(mal|anilist|shikimori|tmdb)\.(anime|movie|series|manga)\.[1-9][0-9]{0,9}$',
-        ).hasMatch(key)) {
-      return false;
-    }
+    if (key == null || !enabled || !_resumeKey.hasMatch(key)) return false;
     final suffix =
         _expanded &&
             sourceHint != null &&
@@ -292,8 +344,23 @@ class PortableJournal {
     final text = point == null
         ? null
         : '${point.season}/${point.part.toString().replaceFirst(RegExp(r"\.0$"), "")}/${point.offset}$suffix';
-    if ((text != null && parseResume(text) == null) || view[key] == text) {
-      return false;
+    if (text != null && parseResume(text) == null) return false;
+    final choice = place == null ? null : this.choice(key);
+    final moved =
+        choice != null &&
+            choice.season == place!.season &&
+            choice.number == place.number
+        ? choice
+              .at(
+                minute: PortableChoice.minuteOf(clock.now()),
+                percent: (place.progress.clamp(0, 1) * 100).floor(),
+              )
+              .value
+        : null;
+    if (moved != null) _setChoice(choiceKey(key), moved);
+    if (view[key] == text) {
+      if (moved != null) await persist();
+      return moved != null && place!.progress >= 1 && choice!.percent < 100;
     }
     _pending.remove(key);
     _pending[key] = text;
@@ -346,6 +413,18 @@ class PortableJournal {
     conflict = false;
     for (final e in _pending.entries) {
       if (server[e.key] == e.value) continue;
+      if (e.key.startsWith('c.')) {
+        // Both devices were right in turn. The later choice stands.
+        final other = PortableChoice.parse(server[e.key]);
+        final mine = PortableChoice.parse(e.value);
+        if (rev == revision ||
+            other == null ||
+            mine == null ||
+            mine.minute >= other.minute) {
+          patch[e.key] = e.value;
+        }
+        continue;
+      }
       if (rev != revision && server[e.key] != _remote[e.key]) {
         conflict = true;
         continue;
@@ -400,7 +479,7 @@ class PortableJournal {
     // A reset during the first upload may have coalesced away its local
     // insertion before the server acknowledged it. Preserve that reset.
     for (final key in sent.keys) {
-      if (key.startsWith('r.') &&
+      if ((key.startsWith('r.') || key.startsWith('c.')) &&
           sent[key] != null &&
           !_pending.containsKey(key) &&
           doc[key] == sent[key] &&

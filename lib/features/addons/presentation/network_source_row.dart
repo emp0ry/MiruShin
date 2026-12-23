@@ -77,10 +77,15 @@ class _DiscoverySlots {
 }
 
 final _slots = Provider((_) => _DiscoverySlots());
-typedef _Request = ({NetworkAddon addon, MediaItem item, String? query});
+typedef NetworkTitleRequest = ({
+  NetworkAddon addon,
+  MediaItem item,
+  String? query,
+});
 
-final _results = FutureProvider.autoDispose
-    .family<List<NetworkTitle>, _Request>((ref, req) async {
+/// What [NetworkTitleRequest.addon] finds for a title.
+final networkTitlesProvider = FutureProvider.autoDispose
+    .family<List<NetworkTitle>, NetworkTitleRequest>((ref, req) async {
       // Some embedded hosts initialize preferences asynchronously. Do not
       // send two searches, or send one before the persisted choice is known.
       if (ref.watch(
@@ -193,7 +198,13 @@ List<NetworkTitle> verifiedReadingSources(
     for (final addon in sources)
       for (final t
           in ref
-                  .watch(_results((addon: addon, item: item, query: null)))
+                  .watch(
+                    networkTitlesProvider((
+                      addon: addon,
+                      item: item,
+                      query: null,
+                    )),
+                  )
                   .value ??
               const <NetworkTitle>[])
         if (t.extended &&
@@ -254,7 +265,11 @@ class _NetworkSourceRowState extends ConsumerState<NetworkSourceRow> {
     final canSearch =
         !policy.requiresSelectedSource(item) &&
         _searchable(addon, item).isNotEmpty;
-    final provider = _results((addon: addon, item: item, query: _query));
+    final provider = networkTitlesProvider((
+      addon: addon,
+      item: item,
+      query: _query,
+    ));
     final page = canSearch
         ? ref.watch(provider)
         : const AsyncData<List<NetworkTitle>>([]);
