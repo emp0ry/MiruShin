@@ -197,6 +197,79 @@ class AddonCatalogShelf extends ConsumerWidget {
   }
 }
 
+/// What reading [item] would go on with. Null when nothing was read yet, the
+/// addon is gone, or nothing is left.
+typedef ReadingResume = ({
+  ResumeChoice choice,
+  NetworkAddon? addon,
+  LegacyJsInstalledAddon? reader,
+});
+
+Future<ReadingResume?> findReadingResume(WidgetRef ref, MediaItem item) async {
+  const limit = Duration(seconds: 4);
+  var choice = await readResumeChoice(ref, item).timeout(limit);
+  if (choice == null || !ref.context.mounted) return null;
+  final progress = choice.number > 0 ? await readTrackerProgress(ref, item) : 0;
+  if (!ref.context.mounted) return null;
+  choice = resumeChapter(
+    choice,
+    trackerProgress: progress,
+    last: item.episodeCount,
+    label: (number) => ref.context.tf('Chapter {n}', {'n': number}),
+  );
+  if (choice == null) return null;
+  final reader = choice.isLegacy
+      ? await _resumedReader(ref, choice).timeout(limit)
+      : null;
+  final addon = choice.isLegacy
+      ? null
+      : await _resumedAddon(ref, choice).timeout(limit);
+  return reader == null && addon == null
+      ? null
+      : (choice: choice, addon: addon, reader: reader);
+}
+
+Future<LegacyJsInstalledAddon?> _resumedReader(
+  WidgetRef ref,
+  ResumeChoice choice,
+) async {
+  await ref.read(legacyJsAddonsProvider.notifier).ensureLoaded();
+  if (!ref.context.mounted) return null;
+  final access = await ref.read(legacyAddonAccessProvider.future);
+  if (!ref.context.mounted) return null;
+  final content = ref.read(metadataContentPolicyProvider);
+  final addon = ref.read(legacyJsAddonsProvider).byId(choice.addon);
+  final match = choice.match;
+  return addon != null &&
+          access.allows(addon.id) &&
+          canBrowseLegacyJsReader(addon, content) &&
+          (match == null ||
+              validReaderMatch(match, AddonContentPolicy.fromPolicy(content)))
+      ? addon
+      : null;
+}
+
+Future<NetworkAddon?> _resumedAddon(WidgetRef ref, ResumeChoice choice) async {
+  final media = choice.title;
+  if (media == null && !choice.titleMissing) return null;
+  final installed = await ref.read(universalAddonsProvider.future);
+  if (!ref.context.mounted) return null;
+  final policy = AddonContentPolicy.fromPolicy(
+    ref.read(metadataContentPolicyProvider),
+  );
+  return installed
+      .where(
+        (addon) =>
+            addon.key == choice.addon &&
+            addon.enabled &&
+            (media == null
+                ? addon.readingTypes.any(addon.canRead)
+                : addon.canRead(media.type)) &&
+            policy.allowsTransport([addon.rating]),
+      )
+      .firstOrNull;
+}
+
 /// Opens the source list, like Watch does. Nothing starts until the offer to
 /// continue is accepted or a chapter is chosen.
 Future<void> openLibraryAddonReader(BuildContext context, MediaItem item) =>
@@ -207,9 +280,16 @@ Future<void> openLibraryAddonReader(BuildContext context, MediaItem item) =>
     );
 
 class LibraryAddonReadingSourcesPage extends ConsumerStatefulWidget {
-  const LibraryAddonReadingSourcesPage({super.key, required this.item});
+  const LibraryAddonReadingSourcesPage({
+    super.key,
+    required this.item,
+    this.resume = false,
+  });
 
   final MediaItem item;
+
+  /// Goes on at once. The user has already accepted that.
+  final bool resume;
 
   @override
   ConsumerState<LibraryAddonReadingSourcesPage> createState() =>
@@ -261,64 +341,44 @@ class _LibraryAddonReadingSourcesPageState
   Future<void> _offerResume() async {
     final revision = ++_resumeRevision;
     final item = widget.item;
-    ResumeChoice? choice;
-    NetworkAddon? addon;
-    LegacyJsInstalledAddon? reader;
-    const limit = Duration(seconds: 4);
+    ReadingResume? found;
     try {
-      choice = await readResumeChoice(ref, item).timeout(limit);
-      if (!mounted || _resumeRevision != revision) return;
-      if (choice != null) {
-        final progress = choice.number > 0
-            ? await readTrackerProgress(ref, item)
-            : 0;
-        if (!mounted || _resumeRevision != revision) return;
-        choice = resumeChapter(
-          choice,
-          trackerProgress: progress,
-          last: item.episodeCount,
-          label: (number) => context.tf('Chapter {n}', {'n': number}),
-        );
-      }
-      if (choice != null) {
-        if (choice.isLegacy) {
-          reader = await _resumedReader(choice).timeout(limit);
-        } else {
-          addon = await _resumedAddon(choice).timeout(limit);
-        }
-      }
+      found = await findReadingResume(ref, item);
     } on Object {
       // A damaged record or a slow addon list must not hold up the page.
     }
     if (!mounted || _resumeRevision != revision) return;
     var accepted = false;
-    if (choice != null && (addon != null || reader != null)) {
-      accepted = await showResumeSheet(
-        context,
-        item: ref.read(metadataContentPolicyProvider).forDisplay(item),
-        choice: choice,
-        label: resumeChapterLabel(context, choice),
-        progress: choice.chapterFinished ? null : choice.read,
-        reading: true,
-      );
+    ResumeChoice? choice = found?.choice;
+    if (choice != null) {
+      accepted =
+          widget.resume ||
+          await showResumeSheet(
+            context,
+            item: ref.read(metadataContentPolicyProvider).forDisplay(item),
+            choice: choice,
+            label: resumeChapterLabel(context, choice),
+            progress: choice.chapterFinished ? null : choice.read,
+            reading: true,
+          );
       if (!mounted || _resumeRevision != revision) return;
       if (accepted && choice.titleMissing) {
         setState(() => _resumeSearching = true);
-        final found = await findResumeTitle(ref, choice, item);
+        final title = await findResumeTitle(ref, choice, item);
         if (!mounted || _resumeRevision != revision) return;
-        if (found == null) showResumeTitleMissing(context, choice);
-        choice = found;
+        if (title == null) showResumeTitleMissing(context, choice);
+        choice = title;
       }
     }
     setState(() {
       _resumePending = false;
       _resumeSearching = false;
       if (!accepted || choice == null) return;
-      if (reader != null) {
+      if (found?.reader case final reader?) {
         _reader = (addon: reader, match: choice.match!);
       } else {
         _selected = (
-          addon: addon!,
+          addon: found!.addon!,
           media: choice.title!,
           extended: choice.extended,
         );
@@ -326,44 +386,6 @@ class _LibraryAddonReadingSourcesPageState
       _resume = choice;
       _tab = 1;
     });
-  }
-
-  Future<LegacyJsInstalledAddon?> _resumedReader(ResumeChoice choice) async {
-    await ref.read(legacyJsAddonsProvider.notifier).ensureLoaded();
-    if (!mounted) return null;
-    final access = await ref.read(legacyAddonAccessProvider.future);
-    if (!mounted) return null;
-    final content = ref.read(metadataContentPolicyProvider);
-    final addon = ref.read(legacyJsAddonsProvider).byId(choice.addon);
-    final match = choice.match;
-    return addon != null &&
-            access.allows(addon.id) &&
-            canBrowseLegacyJsReader(addon, content) &&
-            (match == null ||
-                validReaderMatch(match, AddonContentPolicy.fromPolicy(content)))
-        ? addon
-        : null;
-  }
-
-  Future<NetworkAddon?> _resumedAddon(ResumeChoice choice) async {
-    final media = choice.title;
-    if (media == null && !choice.titleMissing) return null;
-    final installed = await ref.read(universalAddonsProvider.future);
-    if (!mounted) return null;
-    final policy = AddonContentPolicy.fromPolicy(
-      ref.read(metadataContentPolicyProvider),
-    );
-    return installed
-        .where(
-          (addon) =>
-              addon.key == choice.addon &&
-              addon.enabled &&
-              (media == null
-                  ? addon.readingTypes.any(addon.canRead)
-                  : addon.canRead(media.type)) &&
-              policy.allowsTransport([addon.rating]),
-        )
-        .firstOrNull;
   }
 
   @override

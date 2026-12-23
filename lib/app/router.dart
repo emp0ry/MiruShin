@@ -23,6 +23,7 @@ import '../features/settings/presentation/settings_page.dart';
 import '../features/settings/presentation/startup_update_popup.dart';
 import '../features/tracking/domain/anilist_connections.dart';
 import '../features/watch/domain/normalized_models.dart';
+import '../features/watch/presentation/last_resume_popup.dart';
 import '../features/watch/presentation/watch_page.dart';
 import '../features/watch_party/domain/watch_party_qr.dart';
 import '../features/watch_party/presentation/create_room_screen.dart';
@@ -90,7 +91,14 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
           motion: AppPageMotion.destination,
           child: ResponsiveScaffold(
             currentLocation: currentLocation,
-            topOverlay: const StartupUpdatePopup(),
+            topOverlay: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const StartupUpdatePopup(),
+                LastResumePopup(location: currentLocation),
+              ],
+            ),
             onDestinationSelected: (String location) {
               if (currentLocation != location) {
                 context.go(location);
@@ -324,9 +332,12 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
               state,
               WatchPage(
                 id: id,
-                initialItem: state.extra is MediaItem
-                    ? state.extra! as MediaItem
-                    : null,
+                initialItem: switch (state.extra) {
+                  final MediaItem item => item,
+                  final ContinueRouteArgs args => args.item,
+                  _ => null,
+                },
+                resume: state.extra is ContinueRouteArgs,
               ),
             );
           },
@@ -449,6 +460,13 @@ Page<void> _appPage(
   Widget child, {
   AppPageMotion motion = AppPageMotion.drillIn,
 }) => AppPage<void>(key: state.pageKey, motion: motion, child: child);
+
+/// Opens Watch and goes on where [item] was left, without asking again.
+class ContinueRouteArgs {
+  const ContinueRouteArgs(this.item);
+
+  final MediaItem item;
+}
 
 class PlayerRouteArgs {
   const PlayerRouteArgs({

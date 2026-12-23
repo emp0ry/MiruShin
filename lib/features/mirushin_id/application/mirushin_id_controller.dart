@@ -276,6 +276,9 @@ class MirushinIdController extends ChangeNotifier {
       ? (_journal!.view..removeWhere((k, v) => !k.startsWith('r.')))
       : {};
   bool initializing = true;
+
+  /// Whether newer data of the account may arrive any moment.
+  bool get syncing => initializing || _syncRunning;
   bool syncEnabled = false;
   bool syncError = false;
   bool storageError = false;

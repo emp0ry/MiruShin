@@ -175,10 +175,18 @@ class _PreparedOnlineAdvance {
 }
 
 class WatchPage extends ConsumerStatefulWidget {
-  const WatchPage({required this.id, this.initialItem, super.key});
+  const WatchPage({
+    required this.id,
+    this.initialItem,
+    this.resume = false,
+    super.key,
+  });
 
   final String id;
   final MediaItem? initialItem;
+
+  /// Goes on at once. The user has already accepted that.
+  final bool resume;
 
   @override
   ConsumerState<WatchPage> createState() => _WatchPageState();
@@ -302,25 +310,15 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     bool accepted = false;
     if (offer != null) {
       final ResumeChoice choice = offer.choice;
-      accepted = await showResumeSheet(
-        context,
-        item: item,
-        choice: choice,
-        label: resumeEpisodeLabel(
-          context,
-          number: item.type == MediaType.movie ? 0 : offer.number,
-          name: item.type == MediaType.movie
-              ? context.t('Movie')
-              : offer.number > 0
-              ? ''
-              : choice.label,
-          season: item.type == MediaType.movie || item.type == MediaType.anime
-              ? null
-              : choice.season,
-          progress: offer.progress,
-        ),
-        progress: offer.progress?.fraction,
-      );
+      accepted =
+          widget.resume ||
+          await showResumeSheet(
+            context,
+            item: item,
+            choice: choice,
+            label: resumeOfferLabel(context, item, offer),
+            progress: offer.progress?.fraction,
+          );
       if (!mounted || _resumeRevision != revision) return;
       if (accepted && choice.titleMissing) {
         setState(() => _resumeSearching = true);
@@ -2177,7 +2175,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       );
     }
     if (item != null && isReadingMedia(item)) {
-      return LibraryAddonReadingSourcesPage(item: item);
+      return LibraryAddonReadingSourcesPage(item: item, resume: widget.resume);
     }
     final bool loading = item == null && asyncDetails.isLoading;
     final bool loadingSeasonDetails =

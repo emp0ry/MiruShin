@@ -14,3 +14,13 @@ String mediaDurationLabel(BuildContext context, MediaItem item) {
   }
   return context.t(mediaStatusOrFallback(item.statusLabel));
 }
+
+/// "9:05", or "1:09:05" from an hour on.
+String clockLabel(int seconds) {
+  String two(int value) => value.toString().padLeft(2, '0');
+  final hours = seconds ~/ 3600;
+  final minutes = seconds % 3600 ~/ 60;
+  return hours > 0
+      ? '$hours:${two(minutes)}:${two(seconds % 60)}'
+      : '$minutes:${two(seconds % 60)}';
+}

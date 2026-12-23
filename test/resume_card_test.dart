@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/app_routes.dart';
@@ -41,6 +42,7 @@ import 'package:mirushin/features/watch/application/resume_choice.dart';
 import 'package:mirushin/features/watch/application/stream_selection_preferences.dart';
 import 'package:mirushin/features/watch/application/watch_session.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
+import 'package:mirushin/features/watch/presentation/last_resume_popup.dart';
 import 'package:mirushin/features/watch/presentation/resume_sheet.dart';
 import 'package:mirushin/features/watch/presentation/watch_page.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
@@ -258,6 +260,18 @@ class _Account extends ChangeNotifier implements MirushinIdController {
   }
 
   @override
+  bool syncing = false;
+  @override
+  bool get adultEligible => false;
+  @override
+  bool get tmdbAdultOptIn => false;
+  @override
+  bool get knownMinor => false;
+  @override
+  bool get initializing => false;
+  @override
+  String? preferredSource(String? key) => null;
+  @override
   Null get user => null;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -290,6 +304,7 @@ class _Env {
     List<NetworkAddon> network = const [],
     AddonTransport? transport,
     _Account? account,
+    bool signedIn = false,
   }) async {
     t.view.physicalSize = const Size(400, 900);
     t.view.devicePixelRatio = 1;
@@ -309,13 +324,26 @@ class _Env {
             return const Scaffold(body: Text('Player'));
           },
         ),
+        GoRoute(
+          path: AppRoutes.watch,
+          builder: (_, state) => Scaffold(
+            body: WatchPage(
+              id: Uri.decodeComponent(state.pathParameters['id']!),
+              initialItem: (state.extra! as ContinueRouteArgs).item,
+              resume: true,
+            ),
+          ),
+        ),
       ],
     );
     addTearDown(router.dispose);
     await t.pumpWidget(
       ProviderScope(
         overrides: [
-          mediaDetailsProvider.overrideWith((ref, id) async => item),
+          mediaDetailsProvider.overrideWith(
+            (ref, id) async => id == _anime.id ? _anime : item,
+          ),
+          if (signedIn) mirushinIdProvider.overrideWithValue(account),
           animeEpisodeMetadataProvider.overrideWith(
             (ref, request) async => AnimeEpisodeMetadataBundle.empty,
           ),
@@ -825,6 +853,134 @@ void main() {
       await _remember(_anime, _episodeChoice());
       await env.pump(t, page: page, item: _anime, tracker: 12);
       expect(find.byType(ResumeSheet), findsNothing);
+    });
+  });
+
+  group('Last title', () {
+    const popup = LastResumePopup(location: AppRoutes.board);
+    final stopped = {(1, 3.0): _at(754)};
+    setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
+    testWidgets('its button plays the episode at once', (t) async {
+      await _remember(_anime, _episodeChoice());
+      final env = _Env();
+      await env.pump(t, page: popup, item: _anime, checkpoints: stopped);
+      expect(find.text('Continue Watching'), findsOneWidget);
+      expect(find.text('Fool Night'), findsOneWidget);
+      expect(find.text('Episode 3 · 12:34 / 20:00'), findsOneWidget);
+      expect((env.searches, env.played), (0, null));
+
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(find.byType(ResumeSheet), findsNothing);
+      expect(find.text('Player'), findsOneWidget);
+      final bundle = env.played!.bundle;
+      expect(bundle.episode.href, 'title/3');
+      expect(bundle.selectedVoiceOver?.label, 'Studio B');
+    });
+
+    testWidgets('another device was used later', (t) async {
+      await _remember(_anime, _episodeChoice());
+      final account = _Account(_manga, _sent(_chapterChoice(), percent: 44));
+      final env = _Env();
+      await env.pump(
+        t,
+        page: popup,
+        item: _manga,
+        tracker: 1,
+        account: account,
+        signedIn: true,
+      );
+      expect(find.text('Continue Reading'), findsOneWidget);
+      expect(find.text('Paper Moon'), findsOneWidget);
+      expect(find.text('Chapter 2 · 44%'), findsOneWidget);
+      expect(find.byType(AddonPageReader), findsNothing);
+
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(find.byType(ResumeSheet), findsNothing);
+      expect(find.textContaining('Text c2.0'), findsWidgets);
+    });
+
+    testWidgets('waits for the account and trusts only its place', (t) async {
+      await _remember(_anime, _episodeChoice(number: 1));
+      final account = _Account(
+        _manga,
+        _sent(_chapterChoice(), minute: 1e7 ~/ 1),
+      )..syncing = true;
+      await _Env().pump(
+        t,
+        page: popup,
+        item: _anime,
+        tracker: 2,
+        account: account,
+        signedIn: true,
+      );
+      expect(find.text('Continue'), findsNothing);
+
+      final key = resumeTitle(_anime).key!;
+      account.choices[key] = _sent(_episodeChoice(), percent: 5);
+      account.points[key] = (season: 1, part: 3, offset: 62);
+      account.syncing = false;
+      account.notifyListeners();
+      await t.pumpAndSettle();
+      // The length would only be a guess from the percent.
+      expect(find.text('Episode 3 · 1:02'), findsOneWidget);
+    });
+
+    testWidgets('stays away until the app is entered again', (t) async {
+      await _remember(_anime, _episodeChoice());
+      await _Env().pump(t, page: popup, item: _anime, checkpoints: stopped);
+      await t.tap(find.byTooltip('Close'));
+      await t.pumpAndSettle();
+      expect(find.text('Continue'), findsNothing);
+
+      Future<void> leave(Duration time) async {
+        for (final state in const [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+        ]) {
+          t.binding.handleAppLifecycleStateChanged(state);
+        }
+        await t.pump(time);
+        for (final state in const [
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          t.binding.handleAppLifecycleStateChanged(state);
+        }
+        await t.pumpAndSettle();
+      }
+
+      await leave(const Duration(minutes: 5));
+      expect(find.text('Continue'), findsNothing);
+      await leave(const Duration(minutes: 31));
+      expect(find.text('Continue'), findsOneWidget);
+    });
+
+    testWidgets('leaves with the page and needs something to offer', (t) async {
+      final place = ValueNotifier(AppRoutes.board);
+      addTearDown(place.dispose);
+      Widget page() => ValueListenableBuilder(
+        valueListenable: place,
+        builder: (_, location, _) => LastResumePopup(location: location),
+      );
+      await _Env().pump(t, page: page(), item: _anime);
+      expect(find.text('Continue'), findsNothing);
+
+      await t.pumpWidget(const SizedBox());
+      await _remember(_anime, _episodeChoice());
+      await _Env().pump(t, page: page(), item: _anime, checkpoints: stopped);
+      expect(find.text('Continue'), findsOneWidget);
+      place.value = AppRoutes.library;
+      await t.pumpAndSettle();
+      expect(find.text('Continue'), findsNothing);
+
+      // A title was opened by a link: the page has its own offer.
+      await t.pumpWidget(const SizedBox());
+      place.value = AppRoutes.mediaDetailsPath(_anime.id);
+      await _Env().pump(t, page: page(), item: _anime, checkpoints: stopped);
+      expect(find.text('Continue'), findsNothing);
     });
   });
 

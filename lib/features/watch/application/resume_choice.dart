@@ -329,11 +329,19 @@ ResumeChoice? resumeChapter(
 
 /// The saved choice together with the episode it should open now.
 class ResumeOffer {
-  const ResumeOffer(this.choice, {required this.number, this.progress});
+  const ResumeOffer(
+    this.choice, {
+    required this.number,
+    this.progress,
+    this.estimated = false,
+  });
 
   final ResumeChoice choice;
   final double number;
   final EpisodeProgress? progress;
+
+  /// Another device sends its place in the episode, but not the exact length.
+  final bool estimated;
 
   /// Empty when the offer moves on to another episode.
   String get entry => number == choice.number ? choice.entry : '';
@@ -478,6 +486,30 @@ class ResumeChoices {
     await read(title.type, title.id),
     _account?.choice(title.key),
   );
+
+  /// The title used last on this device.
+  Future<({String id, int saved})?> newestHere() async {
+    final preferences = await SharedPreferences.getInstance();
+    final newest = _parse(preferences).entries.firstOrNull;
+    return newest == null
+        ? null
+        : (
+            id: newest.key.substring(newest.key.indexOf(':') + 1),
+            saved: newest.value.saved,
+          );
+  }
+
+  /// The [resumeKey] of the title used last on any device of the account.
+  ({String key, int saved})? get newestInAccount {
+    ({String key, int saved})? newest;
+    for (final MapEntry(:key, value: choice)
+        in (_account?.choices ?? const <String, PortableChoice>{}).entries) {
+      if (newest == null || choice.minute > newest.saved) {
+        newest = (key: key, saved: choice.minute);
+      }
+    }
+    return newest;
+  }
 
   /// The position of a title in the account.
   ResumePoint? point(String? key) => _account?.resumePoint(key);

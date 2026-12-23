@@ -88,7 +88,15 @@ Future<ResumeOffer?> findVideoResume(WidgetRef ref, MediaItem item) async {
   );
   return target == null
       ? null
-      : ResumeOffer(choice, number: target.number, progress: target.progress);
+      : ResumeOffer(
+          choice,
+          number: target.number,
+          progress: target.progress,
+          estimated: !identical(
+            target.progress,
+            local[(choice.season, target.number)],
+          ),
+        );
 }
 
 Future<Map<(int, double), EpisodeProgress>> _checkpoints(
@@ -141,6 +149,28 @@ String resumeEpisodeLabel(
     if (progress != null && duration > 0 && left > 0)
       context.tf('{n} min left', {'n': (left / 60).ceil()}),
   ].join(' · ');
+}
+
+/// "Season 2 · Episode 4", or "Movie", and the time left unless [timeLeft] is
+/// false.
+String resumeOfferLabel(
+  BuildContext context,
+  MediaItem item,
+  ResumeOffer offer, {
+  bool timeLeft = true,
+}) {
+  final movie = item.type == MediaType.movie;
+  return resumeEpisodeLabel(
+    context,
+    number: movie ? 0 : offer.number,
+    name: movie
+        ? context.t('Movie')
+        : offer.number > 0
+        ? ''
+        : offer.choice.label,
+    season: movie || item.type == MediaType.anime ? null : offer.choice.season,
+    progress: timeLeft ? offer.progress : null,
+  );
 }
 
 /// "Chapter 12 · page 5 of 40", or "Chapter 12 · 30%" for text.

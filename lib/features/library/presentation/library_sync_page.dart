@@ -13,6 +13,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../../shared/utils/media_duration_label.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
 import '../../tracking/domain/tracker_models.dart';
@@ -1425,7 +1426,7 @@ String _formatEpisodeValue(String Function(String) t, Map value) {
   final seconds = (value['positionSeconds'] as num?)?.toInt();
   return [
     _episodeLabel(t, value),
-    if (seconds != null) _formatDuration(seconds.clamp(0, 0x7fffffff)),
+    if (seconds != null) clockLabel(seconds.clamp(0, 0x7fffffff)),
     if (value['completed'] == true) t('Completed'),
   ].join(' · ');
 }
@@ -1445,16 +1446,6 @@ String _truncateValue(String value) {
   return normalized.length <= 72
       ? normalized
       : '${normalized.substring(0, 69)}…';
-}
-
-String _formatDuration(int seconds) {
-  final int hours = seconds ~/ 3600;
-  final int minutes = (seconds % 3600) ~/ 60;
-  final int remainder = seconds % 60;
-  String two(int value) => value.toString().padLeft(2, '0');
-  return hours > 0
-      ? '$hours:${two(minutes)}:${two(remainder)}'
-      : '$minutes:${two(remainder)}';
 }
 
 String _formatDate(DateTime value) {
