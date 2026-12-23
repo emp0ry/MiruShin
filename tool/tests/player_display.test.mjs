@@ -150,7 +150,7 @@ test('picture in picture can only toggle a ready and eligible video', async () =
   assert.equal(document.pictureInPictureElement, null);
 });
 
-function hlsFixture(vendor) {
+function hlsFixture(vendor,{mse=true}={}) {
   const scripts=[];
   const document=Object.assign(new EventTarget(),{
     baseURI:'https://mirushin.emp0ry.com/app/',
@@ -166,15 +166,19 @@ function hlsFixture(vendor) {
     loadSource(url){this.url=url;}
     destroy(){this.destroyed=true;}
   }
-  const window={MediaSource:class {},Hls};
+  const window={MediaSource:mse?class {}:undefined,Hls};
   vm.runInNewContext(script,{window,document,navigator:{vendor},URL,setTimeout,clearTimeout});
   return {scripts,player:window.miruPlayer};
 }
 
-test('WebKit keeps native HLS, other MSE browsers lazy-load one local script',async()=>{
-  const apple=hlsFixture('Apple Computer, Inc.');
-  assert.equal(await apple.player.prepareHls(),false);
-  assert.equal(apple.scripts.length,0);
+test('browsers with MSE lazy-load one local script, iPhone keeps native HLS',async()=>{
+  const iphone=hlsFixture('Apple Computer, Inc.',{mse:false});
+  assert.equal(await iphone.player.prepareHls(),false);
+  assert.equal(iphone.scripts.length,0);
+  const mac=hlsFixture('Apple Computer, Inc.');
+  const ready=mac.player.prepareHls();
+  mac.scripts[0].onload();
+  assert.equal(await ready,true);
   const {player,scripts}=hlsFixture('Google Inc.');
   const first=player.prepareHls();
   const second=player.prepareHls();
@@ -202,6 +206,37 @@ test('only a failed manifest network read can fall back to native HLS',()=>{
     assert.equal(!!hls.destroyed,!parsed);
   }
   assert.equal(failures,1);
+});
+
+test('WebKit continues a stream that MSE cannot play in its native player',()=>{
+  const {player}=hlsFixture('Apple Computer, Inc.');
+  const url='https://media.example.org/playlist.m3u8';
+  const blocked={fatal:false,details:'fragLoadError',response:{code:0}};
+  const start=()=>{
+    const video=Object.assign(new EventTarget(),{
+      currentTime:0,paused:true,playbackRate:1,plays:0,
+      play(){this.plays++;return Promise.resolve();},
+    });
+    return {video,hls:player.attachHls(video,url,()=>assert.fail('gave up'))};
+  };
+
+  const cors=start();
+  cors.hls.listeners.error(null,{...blocked,response:{code:503}});
+  assert.equal(cors.video.src,undefined);
+  cors.hls.listeners.error(null,blocked);
+  assert.equal(cors.hls.destroyed,true);
+  assert.equal(cors.video.src,url);
+
+  const {video,hls}=start();
+  video.dispatchEvent(new Event('canplay'));
+  Object.assign(video,{currentTime:61,paused:false,playbackRate:2.5});
+  hls.listeners.error(null,blocked);
+  assert.equal(video.src,undefined);
+  hls.listeners.error(null,{fatal:true,details:'bufferAppendError'});
+  assert.equal(video.src,url);
+  Object.assign(video,{currentTime:0,playbackRate:1});
+  video.dispatchEvent(new Event('loadedmetadata'));
+  assert.deepEqual([video.currentTime,video.playbackRate,video.plays],[61,2,1]);
 });
 
 test('seek preview cancels stale work, scales a detached frame and releases the decoder', async () => {

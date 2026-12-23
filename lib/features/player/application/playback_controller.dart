@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -575,8 +576,9 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   void _broadcastSpeed(double speed, {bool temporary = false}) {
     if (_syncSink == null || _applyingRemote) return;
+    // Guests follow the rate that really plays here.
     _syncSink!.onHostSpeed(
-      speed,
+      math.min(speed, _maxPlaybackSpeed),
       currentEnginePosition,
       isEnginePlaying,
       temporary: temporary,
@@ -1450,9 +1452,15 @@ class PlaybackController extends Notifier<PlaybackState> {
     _broadcastSpeed(settings.playbackSpeed);
   }
 
+  double get _maxPlaybackSpeed =>
+      state.engine?.maxPlaybackSpeed ?? playerPlaybackSpeedOptions.last;
+
   double _effectivePlaybackSpeed(PlayerSettings settings) {
     if (_temporarySpeedHolds <= 0) return settings.playbackSpeed;
-    return settings.playbackSpeed + _temporaryPlaybackSpeedBoost;
+    return math.min(
+      settings.playbackSpeed + _temporaryPlaybackSpeedBoost,
+      _maxPlaybackSpeed,
+    );
   }
 
   Future<void> setVolume(double volume) async {

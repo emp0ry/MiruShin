@@ -200,6 +200,37 @@ void main() {
     }
   });
 
+  on(TargetPlatform.macOS, 'holding Space speeds up as far as the engine can', (
+    t,
+  ) async {
+    final app = _App();
+    await app.start(t, settings: const PlayerSettings(playbackSpeed: 1.5));
+    await app.open(t, 1);
+    final engine = app.playback.engine;
+
+    Future<void> hold(double shown) async {
+      engine.speeds.clear();
+      await t.sendKeyDownEvent(LogicalKeyboardKey.space);
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 40));
+        await t.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+      }
+      expect(engine.speeds, [shown]);
+      expect(engine.value.playbackSpeed, shown);
+      expect(find.text(shown == 2 ? 'x2' : 'x$shown'), findsOneWidget);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.space);
+      await settle(t);
+      expect(engine.speeds, [shown, 1.5]);
+      expect(app.playback.state.temporarySpeedActive, isFalse);
+    }
+
+    await hold(2.5);
+    // Safari's native player cannot show more than 2x.
+    engine.maxPlaybackSpeed = 2;
+    await hold(2.0);
+    expect(app.playback.log.where((line) => !line.startsWith('load')), isEmpty);
+  });
+
   on(TargetPlatform.macOS, 'Back leaves the same player in a small window', (
     t,
   ) async {

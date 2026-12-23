@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/app_routes.dart';
@@ -129,6 +131,11 @@ class FakePlayback extends PlaybackController {
 }
 
 class FakeEngine extends PlayerEngine {
+  final speeds = <double>[];
+
+  @override
+  double maxPlaybackSpeed = 3;
+
   @override
   final ValueNotifier<PlayerEngineState> state = ValueNotifier(
     const PlayerEngineState(
@@ -166,7 +173,12 @@ class FakeEngine extends PlayerEngine {
   Future<void> seekTo(Duration position) async {}
 
   @override
-  Future<void> setPlaybackSpeed(double speed) async {}
+  Future<void> setPlaybackSpeed(double speed) async {
+    speeds.add(speed);
+    state.value = state.value.copyWith(
+      playbackSpeed: math.min(speed, maxPlaybackSpeed),
+    );
+  }
 
   @override
   Future<void> setVolume(double volume) async {}

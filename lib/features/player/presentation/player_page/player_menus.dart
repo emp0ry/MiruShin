@@ -132,7 +132,9 @@ Future<void> _showSpeedMenu(BuildContext context, WidgetRef ref) async {
   final PlayerEngine? engine = playback.engine;
   await _showMenuSheet(context, 'Speed', <Widget>[
     for (final double speed in playerPlaybackSpeedOptions)
-      if (engine == null)
+      if (speed > (engine?.maxPlaybackSpeed ?? playerPlaybackSpeedOptions.last))
+        const SizedBox.shrink()
+      else if (engine == null)
         ListTile(
           selected: active == speed,
           leading: const Icon(Icons.speed_rounded),

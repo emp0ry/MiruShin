@@ -110,11 +110,13 @@
     } catch (_) { return false; }
   }
   // Chromium can advertise native HLS yet fail while parsing the first
-  // transport segments. Prefer MSE there. Keep native HLS on Apple devices.
+  // transport segments. WebKit plays native HLS, but above 2x it only shows
+  // about one frame a second. MSE has neither problem. iPhone has no
+  // MediaSource and stays on native HLS.
+  const apple = !!globalThis.navigator?.vendor?.startsWith('Apple');
   let library;
   async function prepareHls() {
-    const native=doc.createElement('video').canPlayType('application/vnd.apple.mpegurl');
-    if ((native && navigator.vendor.startsWith('Apple')) || !window.MediaSource) return false;
+    if (!window.MediaSource) return false;
     if (!library) {
       library=new Promise(resolve=>{
         const script=doc.createElement('script');
@@ -131,11 +133,31 @@
     if (!supported) library=null;
     return supported;
   }
+  // The native player of WebKit also takes streams without CORS and codecs
+  // that MSE lacks. Continue there from the same moment, at a speed it can show.
+  function continueNatively(hls,element,src) {
+    const {currentTime,paused,playbackRate}=element;
+    hls.destroy();
+    element.addEventListener('loadedmetadata',()=>{
+      element.playbackRate=Math.min(playbackRate,2);
+      if (currentTime>0) element.currentTime=currentTime;
+      if (!paused) element.play()?.catch(()=>{});
+    },{once:true});
+    element.src=src;
+  }
   function attachHls(element,src,failed) {
     const hls=new window.Hls({enableWorker:false,maxBufferLength:20,maxMaxBufferLength:45});
-    let ready=false;
+    let ready=false, played=false;
+    if (apple) element.addEventListener('canplay',()=>{played=true;},{once:true});
     hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{ready=true;});
     hls.on(window.Hls.Events.ERROR,(_,error)=>{
+      if (apple) {
+        // A blocked segment is retried for half a minute before it is fatal.
+        const blocked=!played && error.response?.code===0 &&
+          /LoadError$/.test(error.details);
+        if (error.fatal || blocked) continueNatively(hls,element,src);
+        return;
+      }
       if (!error.fatal) return;
       // A native video element can sometimes load a non-CORS playlist.
       if (!ready && error.details==='manifestLoadError' &&

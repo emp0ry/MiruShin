@@ -39,6 +39,7 @@ class WebHlsSession {
   bool _buffering = true;
   late final JSFunction _listener = _event.toJS;
   static const _events = [
+    'loadedmetadata',
     'canplay',
     'playing',
     'pause',
@@ -52,6 +53,9 @@ class WebHlsSession {
     'resize',
     'error',
   ];
+
+  /// False once the stream has moved to the native player of the browser.
+  bool get usesMediaSource => video.src.startsWith('blob:');
 
   Widget surface() => IgnorePointer(
     child: HtmlElementView.fromTagName(
@@ -113,6 +117,12 @@ class WebHlsSession {
     if (event.type == 'canplay' || event.type == 'playing') {
       _buffering = false;
       if (!_ready.isCompleted) _ready.complete();
+    }
+    // The native player of WebKit may wait for play() before it loads more.
+    if (event.type == 'loadedmetadata' &&
+        !usesMediaSource &&
+        !_ready.isCompleted) {
+      _ready.complete();
     }
     if (!_ready.isCompleted) return;
     if (event.type == 'waiting' || event.type == 'seeking') _buffering = true;

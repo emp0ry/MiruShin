@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/foundation.dart';
@@ -32,6 +33,17 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   // even with a full buffer. This affects both native video and MSE.
   @override
   bool get supportsSeamlessRateChanges => !ui_web.browser.isSafari;
+
+  // Above 2x the native player of WebKit shows about one frame a second and
+  // jumps back in HLS. Media Source playback has no such limit.
+  @override
+  double get maxPlaybackSpeed =>
+      web.window.navigator.vendor.startsWith('Apple') &&
+          !(_hls?.usesMediaSource ?? false)
+      ? 2
+      : super.maxPlaybackSpeed;
+
+  double get _rate => math.min(_playbackSpeed, maxPlaybackSpeed);
 
   @override
   ValueListenable<PlayerEngineState> get state => _state;
@@ -68,7 +80,6 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
     if (_disposed || generation != _generation) return;
 
     _volume = _state.value.volume;
-    _playbackSpeed = _state.value.playbackSpeed;
     _setState(
       _state.value.copyWith(
         isBuffering: true,
@@ -89,7 +100,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
         startAt: startAt,
         autoplay: autoplay,
         volume: _volume,
-        speed: _playbackSpeed,
+        speed: _rate,
       );
       return;
     }
@@ -109,7 +120,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
     try {
       await controller.initialize();
       await controller.setVolume(_volume);
-      await controller.setPlaybackSpeed(_playbackSpeed);
+      await controller.setPlaybackSpeed(_rate);
       final Duration initialPosition = startAt ?? Duration.zero;
       if (initialPosition > Duration.zero) {
         await controller.seekTo(initialPosition);
@@ -222,10 +233,10 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   Future<void> setPlaybackSpeed(double speed) async {
     if (_disposed) return;
     _playbackSpeed = speed;
-    _hls?.video.playbackRate = speed;
+    _hls?.video.playbackRate = _rate;
     final VideoPlayerController? controller = _controller;
     if (controller != null && controller.value.isInitialized) {
-      await controller.setPlaybackSpeed(speed);
+      await controller.setPlaybackSpeed(_rate);
     }
     _syncState();
   }
@@ -274,7 +285,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
         position: value.position,
         duration: value.duration,
         volume: _volume,
-        playbackSpeed: _playbackSpeed,
+        playbackSpeed: _rate,
         aspectRatio: aspectRatio,
         videoSize: videoSize,
         buffered: buffered,

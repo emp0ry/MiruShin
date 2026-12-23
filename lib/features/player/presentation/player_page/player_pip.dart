@@ -135,7 +135,8 @@ extension _PlayerPip on _PlayerPageState {
 
     final bool wasPlaying = s.desiredPlaying;
     final int posMs = engine.state.value.position.inMilliseconds;
-    final double rate = engine.state.value.playbackSpeed;
+    // AVPlayer only shows about one frame a second above 2x.
+    final double rate = math.min(engine.state.value.playbackSpeed, 2);
     final double volume = engine.state.value.volume;
 
     final MediaServer? server = s.server;

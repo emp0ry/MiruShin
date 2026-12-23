@@ -212,6 +212,10 @@ abstract class PlayerEngine implements Listenable {
   /// playback. Explicit speed commands remain available on every backend.
   bool get supportsSeamlessRateChanges => true;
 
+  /// The fastest rate that still plays as normal video. Requests above it are
+  /// played at this rate, and the speed menu leaves them out.
+  double get maxPlaybackSpeed => 3;
+
   /// Whether the backend has finished applying [open]'s `startAt` value.
   ///
   /// A backend may briefly expose frames from the beginning while its native
