@@ -20,6 +20,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/episode_ranges.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/section_header.dart';
@@ -2934,6 +2935,7 @@ class _EpisodePickerSection extends ConsumerStatefulWidget {
 class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
   String? _lastNotifiedHref;
   int _lastNotifiedNum = -1;
+  int? _page;
   bool _downloadMode = false;
   bool _downloadBusy = false;
   final Set<String> _selectedForDownload = <String>{};
@@ -2966,6 +2968,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
         oldWidget.useSourceSeasonGroups != widget.useSourceSeasonGroups ||
         oldWidget.episodesFuture != widget.episodesFuture ||
         oldWidget.sourceEpisodes != widget.sourceEpisodes) {
+      _page = null;
       _restartEpisodeLoad();
       _resetEpisodeMetadataLoad();
       if (_downloadMode) {
@@ -3392,14 +3395,31 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                 });
               }
 
+              final selected = episodes.indexWhere(
+                (episode) => watchEpisodeIsSelected(
+                  widget.selectedEpisodeHref,
+                  episode.href,
+                ),
+              );
+              final page = episodePage(
+                count: episodes.length,
+                current: selected >= 0 || continueEp == null
+                    ? selected
+                    : episodes.indexOf(continueEp),
+                chosen: _page,
+              );
+              final shown = episodes
+                  .skip(page * episodePageSize)
+                  .take(episodePageSize)
+                  .toList(growable: false);
               final Widget episodeList = ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: episodes.length,
+                itemCount: shown.length,
                 separatorBuilder: (context, index) =>
                     const SizedBox(height: AppSpacing.sm),
                 itemBuilder: (BuildContext context, int index) {
-                  final LegacyJsEpisode episode = episodes[index];
+                  final LegacyJsEpisode episode = shown[index];
                   final AnimeEpisodeMetadata? metadata = episodeMetadata
                       .forNumber(episode.number);
                   final TmdbEpisodeMetadata? tmdbMetadata = tmdbEpisodeMetadata
@@ -3457,7 +3477,18 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
               );
 
               return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
+                  if (episodes.length > episodePageSize)
+                    EpisodeRangeBar(
+                      count: episodes.length,
+                      page: page,
+                      labelAt: (index) {
+                        final number = episodes[index].displayNumber;
+                        return number.isEmpty ? '${index + 1}' : number;
+                      },
+                      onChanged: (value) => setState(() => _page = value),
+                    ),
                   episodeList,
                   if (_downloadMode)
                     _downloadActionBar(

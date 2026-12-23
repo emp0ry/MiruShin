@@ -231,3 +231,38 @@ test('reader uses only configured paths, sites and bounded raster images',async 
   upstream.mock.mockImplementation(async()=>new Response('a',{headers:{'content-type':'image/jpeg','content-length':'13000000'}}));
   assert.equal((await read('/pages/1')).status,413);
 });
+test('a long document reaches the current client in bounded chunks, an older client keeps its limit',async t=>{
+  const target='https://api.example.org/episodes';
+  const long='Я'.repeat(1.5*1024*1024);
+  let type='application/json';
+  const mock=t.mock.method(globalThis,'fetch',async()=>new Response(long,{headers:{'Content-Type':type,'Set-Cookie':'a=b'}}));
+  const raw=url=>worker.fetch(make({action:'get',url,raw:true}),env);
+  const reply=await raw(target);
+  assert.equal(reply.headers.get('content-type'),'application/octet-stream');
+  assert.equal(reply.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(reply.headers.get('set-cookie'),null);
+  assert.equal(await reply.text(),long);
+  const old=await get(target);
+  assert.equal(old.status,413);
+  assert.deepEqual(await old.json(),{error:'limit',max:2097152});
+  type='video/mp4';
+  assert.equal((await raw(target)).status,415);
+  // Without a declared length the client still sees that the limit is passed.
+  mock.mock.mockImplementation(async()=>new Response(new ReadableStream({
+    pull(controller){controller.enqueue(new Uint8Array(1024*1024));},
+  }),{headers:{'Content-Type':'text/html'}}));
+  assert.equal((await (await raw(target)).arrayBuffer()).byteLength,8*1024*1024+1);
+  mock.mock.mockImplementation(async()=>new Response('x',{headers:{'Content-Type':'text/html','Content-Length':'9000000'}}));
+  assert.deepEqual(await (await raw(target)).json(),{error:'limit',max:8388608});
+});
+test('a source that breaks off or uses another encoding is not called too large',async t=>{
+  const target='https://api.example.org/page';
+  const mock=t.mock.method(globalThis,'fetch',async()=>new Response(new ReadableStream({
+    start(controller){controller.error(new Error('reset'));},
+  }),{headers:{'Content-Type':'text/html'}}));
+  const reply=await get(target);
+  assert.equal(reply.status,502);
+  assert.deepEqual(await reply.json(),{error:'upstream'});
+  mock.mock.mockImplementation(async()=>new Response(new Uint8Array([0x61,0xcf,0x62]),{headers:{'Content-Type':'text/html'}}));
+  assert.deepEqual(await (await get(target)).json(),{body:'a\ufffdb',status:200});
+});

@@ -59,6 +59,8 @@ Future<dynamic> legacyJsRequest(
     'offline' => 'Connect your Worker in Addons → Legacy Web first.',
     'cancel' => 'Legacy JS request cancelled.',
     'limit' => 'The Legacy JS request or response is too large.',
+    'updateLimit' =>
+      'This list is too long for your Worker version. Update your Legacy Web Worker.',
     'busy' => 'The Legacy JS queue is full. Try again shortly.',
     'timeout' => 'Legacy JS timed out after 30 seconds. Try again.',
     'sandbox' || 'module' => 'This module could not run in Legacy Web.',
@@ -86,6 +88,7 @@ Future<dynamic> legacyJsRequest(
       'browserLimit',
       'post',
       'update',
+      'updateLimit',
       'offline',
       'setup',
       'pairing',

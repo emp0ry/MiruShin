@@ -16,6 +16,35 @@
     (nav?.platform === 'MacIntel' && nav.maxTouchPoints > 1);
   const maxActive = ios ? 2 : 6, maxWaiting = 64;
   const documents = new Set();
+  // A series can have over a thousand episodes, so its list may be long or
+  // split over many pages. The total stays bounded for one operation.
+  const lists = new Set(['episodes','chapters']);
+  const maxDocument = 8*1024*1024, maxDocuments = 16*1024*1024;
+  const decode = bytes => new TextDecoder().decode(bytes);
+  const isJson = bytes => /^\s*[\[{]/.test(decode(bytes.subarray(0,64)));
+  // Documents stay bytes on this side of the VM. Bytes are half the size of
+  // the text and move to the Worker without a copy, which matters on phones.
+  async function readBytes(response,limit) {
+    const reader=response.body.getReader(), chunks=[];
+    let size=0;
+    try {
+      for (;;) {
+        const {value,done}=await reader.read();
+        if(done) break;
+        size+=value.byteLength;
+        if(size>limit) failure('limit');
+        chunks.push(value);
+      }
+    } finally {await reader.cancel().catch(()=>{});}
+    const bytes=new Uint8Array(size);
+    let offset=0;
+    while(chunks.length){
+      const chunk=chunks.shift();
+      bytes.set(chunk,offset);
+      offset+=chunk.byteLength;
+    }
+    return bytes;
+  }
   // Offers and tab grants stay in memory. Only an explicit "always" choice is saved.
   const offers = new Map(), approvals = new Map();
   const episodeMedia = new Set();
@@ -205,6 +234,10 @@
   // fetch when a user selects an episode. Retain exact URLs from the paired
   // Worker's JSON only, never from the addon's opaque episode payload.
   function collectEpisodeMedia(playlist,body,source) {
+    if (typeof body!=='string') {
+      if (!isJson(body)) return;
+      body=decode(body);
+    }
     const {urls}=playlist;
     // A long series can have two files per episode. Bound both the number
     // of entries and their combined size across all documents of this job.
@@ -412,7 +445,8 @@
     const address = conf.origin+'/v1/sora';
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
     const body = JSON.stringify({time:Date.now(),nonce,...(url===null ? {action:'ping'} :
-      {action:image?'image':method==='POST'?'post':'get',url:destination,...(method==='POST'?{body:payload,title}:{})})});
+      {action:image?'image':method==='POST'?'post':'get',url:destination,
+        ...(method==='POST'?{body:payload,title}:image?{}:{raw:true})})});
     if (enc.encode(body).byteLength>8192) failure('limit');
     const signature = await sign(conf.key,address+'\n'+body);
     const response = await fetch(address,{
@@ -424,23 +458,20 @@
       const limit=12*1024*1024;
       if (!response.body || !/^image\/(?:jpeg|png|gif|webp|avif)$/.test(mime) ||
           Number(response.headers.get('content-length'))>limit) failure('type');
-      const reader=response.body.getReader(), chunks=[];
-      let size=0;
-      try {
-        for (;;) {
-          const {value,done}=await reader.read();
-          if(done) break;
-          size+=value.byteLength;
-          if(size>limit) failure('limit');
-          chunks.push(value);
-        }
-      } finally {await reader.cancel().catch(()=>{});}
+      const bytes=await readBytes(response,limit);
       const currentPair=await withRecord(current);
       if(signal.aborted || conf.key!==currentPair.key || conf.origin!==currentPair.origin) failure('cancel');
-      const bytes=new Uint8Array(size);
-      let offset=0;
-      for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
       return {bytes,mime};
+    }
+    if (method==='GET' && destination && response.ok && response.body &&
+        response.headers.get('content-type')==='application/octet-stream') {
+      const bytes=await readBytes(response,maxDocument);
+      if (!stream) return {bytes,status:200};
+      const body=decode(bytes);
+      if (isJson(bytes)) {
+        try {collectMedia(stream,JSON.parse(body));} catch { /* Not a document with media. */ }
+      }
+      return {body,status:200};
     }
     if (!response.body || !response.headers.get('content-type')?.startsWith('application/json')) failure('response');
     const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -472,6 +503,8 @@
       }
       if (title && data?.error==='browserLimit') page.form=destination;
       if (method==='POST' && data?.error==='format') failure('update');
+      // Workers deployed before long lists were supported report no maximum.
+      if (method==='GET' && url!==null && data?.error==='limit' && !data.max) failure('updateLimit');
       failure(data?.error || 'network');
     }
     if(url===null) {
@@ -588,7 +621,8 @@
           if (pendingError.directHost) offers.set(cmd.id,{host:pendingError.directHost,code:pendingError.code,conf});
           reject(pendingError);
         };
-        let calls=0, playerUrl, lookups=0, busy=false, lastFailure=0;
+        const maxCalls=lists.has(cmd.action)?40:12;
+        let calls=0, received=0, playerUrl, lookups=0, busy=false, lastFailure=0;
         worker.onmessage=async ({data})=>{
           if (abort.signal.aborted) return;
           if (data.type==='done') {
@@ -600,7 +634,7 @@
           }
           if (data.type==='error' && pendingError) return reportFailure();
           if (data.type==='error' && lastFailure===520 && data.code!=='method') return stop('upstream520');
-          if (data.type==='error') return stop(data.code==='method'?'method':'module');
+          if (data.type==='error') return stop(['method','limit'].includes(data.code)?data.code:'module');
           if (data.type!=='get' || busy || typeof data.url!=='string') return stop('module');
           // A rendered lookup consumes a Browser Run request. Don't spend
           // the account quota on extra voices during the same resolution.
@@ -615,21 +649,25 @@
           // Only repeat POSTs to an endpoint already confirmed by our
           // paired Worker qualify for the separate player budget.
           const lookup=stream && data.method==='POST' && data.url===playerUrl;
-          if (lookup ? ++lookups>12 : ++calls>12) {
+          if (lookup ? ++lookups>12 : ++calls>maxCalls) {
             worker.postMessage({body:'',status:429});
             return;
           }
           busy=true;
           try {
             const result=await request(conf,data.url,abort.signal,data.method,data.body,true,stream,page);
-            if (episodes && result.status===200) collectEpisodeMedia(episodes,result.body,data.url);
+            const {bytes}=result;
+            received+=(bytes??result.body).length;
+            if (received>maxDocuments) failure('limit');
+            if (episodes && result.status===200) collectEpisodeMedia(episodes,bytes??result.body,data.url);
             if (!playerUrl && stream && result.player===true) {
               playerUrl=data.url;
               calls--;
               lookups++;
             }
             lastFailure=result.status>=400?result.status:0;
-            worker.postMessage(result);
+            if (bytes) worker.postMessage(result,[bytes.buffer]);
+            else worker.postMessage(result);
           }
           catch (e) {
             // Let the module finish trying alternatives. A failed document
@@ -646,7 +684,8 @@
           }
           finally {busy=false;}
         };
-        worker.postMessage(cmd);
+        if (cmd.document) worker.postMessage(cmd,[cmd.document.buffer]);
+        else worker.postMessage(cmd);
       });
     } finally {
       clearTimeout(active.get(worker)?.timer);
@@ -656,7 +695,7 @@
       pump();
     }
   }
-  const errors = new Set(['endpoint','storage','host','pairing','clock','setup','offline','cancel','limit',
+  const errors = new Set(['endpoint','storage','host','pairing','clock','setup','offline','cancel','limit','updateLimit',
     'network','direct','browserLimit','upstream','upstream403','upstream520','module','method','post','update','url','busy','timeout','sandbox','redirect','type']);
   window.miruLegacyJs = Object.freeze({
     async initialize(read,write) {
@@ -719,7 +758,11 @@
             break;
           }
           case 'disconnect': cancel();await withRecord(()=>commit(null));break;
-          case 'get': value=(await documentRequest(await withRecord(current),cmd.url)).body;break;
+          case 'get': {
+            const {bytes,body}=await documentRequest(await withRecord(current),cmd.url);
+            value=bytes?decode(bytes):body;
+            break;
+          }
           case 'allowDirect': {
             await withRecord(async()=>{
               const {id,host}=cmd, offer=offers.get(id), conf=current();
@@ -743,7 +786,15 @@
             await withRecord(()=>revokeDirect(cmd.id,cmd.host));
             value=true;
             break;
-          case 'run': return JSON.stringify(await run(cmd));
+          case 'run': {
+            // An older module receives the page itself. Hand it to the VM
+            // directly, the app has no use for a copy of a long list.
+            if (cmd.document) {
+              const {bytes,body}=await documentRequest(await withRecord(current),cmd.document);
+              cmd.document=bytes??enc.encode(body);
+            }
+            return JSON.stringify(await run(cmd));
+          }
           default: failure('module');
         }
         return JSON.stringify({value});

@@ -7,6 +7,9 @@ const origin = 'https://mirushin.emp0ry.com';
 const path = '/v1/sora';
 const utf8 = new TextEncoder();
 const maxBytes = 2 * 1024 * 1024;
+// A plain document is passed on in chunks and never held here as a whole, so
+// the episode list of a very long series fits as well.
+const maxDocument = 8 * 1024 * 1024;
 const headers = {
   'Access-Control-Allow-Origin': origin,
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -35,7 +38,7 @@ async function limited(message, size) {
   }
   if (!message.body) return '';
   const reader = message.body.getReader();
-  const decoder = new TextDecoder('utf-8', {fatal: true});
+  const decoder = new TextDecoder();
   let result = '';
   try {
     for (;;) {
@@ -47,6 +50,24 @@ async function limited(message, size) {
     }
   } finally { await reader.cancel().catch(() => {}); }
 }
+
+// The client reads at most maxDocument bytes. One more tells it that the
+// document was longer, because the status has already been sent.
+function documentResponse(upstream, done) {
+  let left = maxDocument + 1;
+  const body = (upstream.body ?? new Blob([]).stream()).pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk.length > left ? chunk.subarray(0, left) : chunk);
+      left -= chunk.length;
+      if (left <= 0) {done();controller.terminate();}
+    },
+    flush: done,
+    cancel: done,
+  }));
+  return new Response(body, {headers:{...headers, 'Content-Type':'application/octet-stream'}});
+}
+// The limit lets the client tell a long document from an outdated Worker.
+const tooLarge = (max = maxDocument) => reply({error:'limit',max},413);
 
 async function renderedResponse(env, plan) {
   const options = browserOptions(plan);
@@ -68,7 +89,7 @@ async function renderedResponse(env, plan) {
   const data = JSON.parse(await limited(result, maxBytes * 2));
   const body = data.success && readRendered(plan, data.result);
   if (!body) return fail('upstream', 502);
-  if (utf8.encode(body).length > maxBytes) return fail('limit',413);
+  if (utf8.encode(body).length > maxBytes) return tooLarge(maxBytes);
   return reply({status:200, body, rendered:plan.kind});
 }
 
@@ -158,6 +179,8 @@ async function handle(request, env) {
   // to bounded UTF-8 documents. Requests for video or byte ranges are unsupported.
   const controller = new AbortController();
   const timer = setTimeout(()=>controller.abort(),15000);
+  // A document still arrives after this function returns its response.
+  let streaming = false;
   try {
     const upstream = await fetch(url.href,{
       method:post?'POST':'GET', redirect:'manual', signal:controller.signal,
@@ -179,10 +202,18 @@ async function handle(request, env) {
     if (!/^(?:text\/(?:plain|html|javascript|xml|json)|application\/(?:json|javascript|xml|[a-z0-9.-]+\+json))$/.test(type)) {
       return fail('type',415);
     }
-    try { return reply({body:await limited(upstream,maxBytes),status:upstream.status,
-      ...(post?.player ? {player:true} : {})}); }
-    catch { return fail('limit',413); }
-  } catch { return fail('upstream',502); }
-  finally { clearTimeout(timer);controller.abort(); }
+    if (data.raw===true && !post && upstream.status===200) {
+      if (Number(upstream.headers.get('content-length')) > maxDocument) return tooLarge();
+      streaming=true;
+      return documentResponse(upstream,()=>clearTimeout(timer));
+    }
+    return reply({body:await limited(upstream,maxBytes),status:upstream.status,
+      ...(post?.player ? {player:true} : {})});
+  } catch (error) {
+    // A slow or broken source is not a long document.
+    return error.message==='limit' ? tooLarge(maxBytes) : fail('upstream',502);
+  } finally {
+    if (!streaming) {clearTimeout(timer);controller.abort();}
+  }
 }
 export default {fetch:handle};

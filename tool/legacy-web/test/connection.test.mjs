@@ -750,3 +750,72 @@ test('only explicit playlist fields can confirm extensionless HTTPS media',async
   await [...running][0].onmessage({data:{type:'done',value}});
   assert.deepEqual((await result).media,[hd]);
 });
+
+// The real Worker, client and VM together. Only the browser is simulated.
+async function chain(t,upstream,workerReply=request=>worker.fetch(request,env)) {
+  t.mock.method(globalThis,'fetch',upstream);
+  const {newQuickJSWASMModuleFromVariant}=await import('quickjs-emscripten-core');
+  const {default:variant}=await import('@jitl/quickjs-wasmfile-release-sync');
+  const {run}=await import('../vm.mjs');
+  const wasm=await newQuickJSWASMModuleFromVariant(variant);
+  const moved=[];
+  class Sandbox {
+    postMessage(data,transfer=[]) {
+      moved.push(...transfer.map(buffer=>buffer.byteLength));
+      const message=structuredClone(data,{transfer});
+      if (this.reply) return this.reply(message);
+      run(wasm,message,(url,method,body)=>new Promise(resolve=>{
+        this.reply=resolve;
+        this.onmessage({data:{type:'get',url,method,body}});
+      })).then(value=>this.onmessage({data:{type:'done',value}}),
+        error=>this.onmessage({data:{type:'error',code:error.message}}));
+    }
+    terminate(){}
+  }
+  const page=browser(async(url,init)=>workerReply(new Request(url,{
+    ...init,headers:{...init.headers,Origin:'https://mirushin.emp0ry.com'}})),Sandbox)();
+  assert.ok((await page.call('connect',{origin,key})).value);
+  return {...page,moved};
+}
+const longList=JSON.stringify({episodes:Array.from({length:1200},(_,i)=>({ordinal:i+1,name:'Серия '+(i+1),
+  description:'Описание '.repeat(200),hls_720:`https://video.example.org/${i+1}.m3u8?sig=${i}`}))});
+
+test('the episode list of a very long series goes through Worker, client and VM',async t=>{
+  const {call,moved,cancel}=await chain(t,async()=>new Response(longList,{headers:{'Content-Type':'application/json'}}));
+  const listed=await call('run',{id:'one',action:'episodes',args:[target],base:'',search:'',script:
+    'async function extractEpisodes(url){const d=await (await fetchv2(url)).json();'+
+    'return JSON.stringify(d.episodes.map(e=>({number:e.ordinal,href:e.hls_720})))}'
+    +'\nfunction extractStreamUrl(href){return JSON.stringify({streams:[{url720:href}]})}'});
+  const episodes=JSON.parse(listed.value);
+  assert.equal(episodes.length,1200);
+  assert.deepEqual(moved,[Buffer.byteLength(longList)]);
+  cancel('');
+});
+test('an older module gets a long page directly in the VM',async t=>{
+  const page='<li><a href="/watch/1">Серия</a></li>'.repeat(80000);
+  const {call,moved}=await chain(t,async()=>new Response(page,{headers:{'Content-Type':'text/html'}}));
+  const listed=await call('run',{id:'one',action:'episodes',args:[target],document:target,base:'',search:'',
+    script:'function extractEpisodes(html){return html.match(/href="[^"]+"/g).length}'});
+  assert.equal(listed.value,80000);
+  assert.deepEqual(moved,[Buffer.byteLength(page)]);
+  assert.equal((await call('run',{id:'one',action:'episodes',args:['x'],document:'https://unlisted.example.org/',base:'',search:'',
+    script:''})).error,'host');
+});
+test('an outdated Worker asks for an update, a current one reports the real limit',async t=>{
+  const script='async function extractEpisodes(url){return (await fetchv2(url)).json()}';
+  const cmd={id:'one',action:'episodes',args:[target],base:'',search:'',script};
+  let max;
+  const {call}=await chain(t,undefined,async request=>{
+    const copy=request.clone();
+    if ((await copy.json()).action==='ping') return worker.fetch(request,env);
+    return Response.json({error:'limit',max},{status:413});
+  });
+  assert.equal((await call('run',cmd)).error,'updateLimit');
+  max=8388608;
+  assert.equal((await call('run',cmd)).error,'limit');
+});
+test('documents of one operation are bounded together',async t=>{
+  const {call}=await chain(t,async()=>new Response('x'.repeat(6*1024*1024),{headers:{'Content-Type':'text/plain'}}));
+  assert.equal((await call('run',{id:'one',action:'chapters',args:[target],base:'',search:'',script:
+    'async function extractChapters(url){for(let i=0;i<3;i++)await fetchv2(url+"?"+i);return []}'})).error,'limit');
+});

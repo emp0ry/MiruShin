@@ -43,6 +43,9 @@ class AddonPayload {
 
 bool get addonTransportAvailable => platform.available;
 
+/// The details of a series with over a thousand episodes take several MiB.
+const int _maxJsonBytes = 8 * 1024 * 1024;
+
 class AddonTransport {
   AddonTransport({AddonFetch? fetch}) : _fetch = fetch ?? platform.fetch;
 
@@ -88,7 +91,7 @@ class AddonTransport {
         uri,
         allowLocal: allowLocal,
         cancellation: cancellation,
-        maxBytes: 2 * 1024 * 1024,
+        maxBytes: _maxJsonBytes,
         accept: 'application/json',
       );
       final AddonJson result = _decode(payload.bytes);

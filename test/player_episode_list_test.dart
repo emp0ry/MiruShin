@@ -76,4 +76,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('S2 part 1'), findsOneWidget);
   });
+
+  testWidgets('a very long season opens at the current range only', (
+    WidgetTester tester,
+  ) async {
+    final List<String> selected = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+          LibraryTestLabels(),
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PlayerEpisodeList(
+              seasons: <Season>[
+                Season(
+                  number: 1,
+                  title: 'Episodes',
+                  episodes: <Episode>[
+                    for (int n = 1; n <= 1200; n++)
+                      Episode(id: 'e$n', number: n, title: 'Part $n'),
+                  ],
+                ),
+              ],
+              currentId: 'e1105',
+              onSelect: selected.add,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(ListTile), findsNWidgets(40));
+    expect(find.text('1081–1120'), findsOneWidget);
+    expect(find.text('Part 1105'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+    await tester.pump();
+    expect(find.text('1121–1160'), findsOneWidget);
+    await tester.tap(find.text('Part 1121'));
+    expect(selected, <String>['e1121']);
+    await tester.tap(find.text('1121–1160'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('1–40').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1–40').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Part 1'), findsOneWidget);
+    expect(find.byType(ListTile), findsNWidgets(40));
+  });
 }

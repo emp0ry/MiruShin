@@ -150,3 +150,48 @@ test('reader resolves independent chapter and page actions inside QuickJS', asyn
   assert.deepEqual(chapters,[{number:'0.5',href:'a|1'}]);
   assert.deepEqual((await read('pages',chapters[0].href)).pages,['https://images.example.org/a.jpg']);
 });
+
+const episodeDocument=(count,extra='')=>JSON.stringify({episodes:Array.from({length:count},(_,i)=>({
+  ordinal:i+1,name:'Серия '+(i+1),extra,hls:'https://video.example.org/'+(i+1)+'/'+'a'.repeat(900)+'.m3u8'}))});
+const jsonEpisodes='async function extractEpisodes(url){const d=await (await fetchv2(url)).json();'+
+  'return JSON.stringify(d.episodes.map(e=>({number:e.ordinal,href:e.hls})))}';
+
+test('a series with over a thousand episodes fits, a small job keeps the small budget',async()=>{
+  const long=episodeDocument(1200,'Описание '.repeat(300));
+  const bytes=new TextEncoder().encode(long);
+  assert.ok(bytes.length>5*1024*1024);
+  for (const reply of [{bytes,status:200},{body:long,status:200}]) {
+    const list=JSON.parse(await run(wasm,{script:jsonEpisodes,action:'episodes',args:['/one-piece'],
+      base:'https://api.example.org/',search:''},async()=>reply));
+    assert.equal(list.length,1200);
+    assert.equal(list.at(-1).number,1200);
+  }
+  // The WASM module must stay usable: growing its heap inside a job once
+  // confused the bindings and aborted it.
+  assert.equal(await invoke('function search(){return 1}'),1);
+  await assert.rejects(invoke('function search(){return "x".repeat(30*1024*1024).length}'));
+  await assert.rejects(invoke('function search(){return "x".repeat(2*1024*1024)}'),/limit/);
+});
+test('an episode list split over pages may use more requests than a search',async()=>{
+  const script=name=>`async function ${name}(){
+    const all=[];
+    for(let page=1;page<=20;page++){
+      const r=await fetchv2('/list?page='+page);
+      if(!r.ok)break;
+      all.push(...await r.json());
+    }
+    return all;
+  }`;
+  const page=async()=>({body:'[1,2]',status:200});
+  const cmd={args:[],base:'https://api.example.org/',search:''};
+  assert.equal((await run(wasm,{...cmd,action:'episodes',script:script('extractEpisodes')},page)).length,40);
+  assert.equal((await run(wasm,{...cmd,action:'search',script:script('searchResults')},page).catch(()=>[])).length,0);
+});
+test('an older module receives a page as text without evaluating it',async()=>{
+  const page='<a href="/1">"+(()=>{throw 1})()+"\u2028 Серия</a>'.repeat(40000);
+  const result=await run(wasm,{action:'episodes',args:['https://api.example.org/one-piece'],
+    document:new TextEncoder().encode(page),base:'https://api.example.org/',search:'',
+    script:'function extractEpisodes(html){return [typeof html,html.length,html.match(/href=/g).length]}'},
+    ()=>assert.fail('unexpected request'));
+  assert.deepEqual(result,['string',page.length,40000]);
+});

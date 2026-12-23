@@ -21,6 +21,7 @@ import 'package:mirushin/features/tracking/application/anilist_library_provider.
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/features/watch/application/stream_selection_preferences.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
+import 'package:mirushin/features/watch/presentation/watch_episode_tile.dart';
 import 'package:mirushin/features/watch/presentation/watch_page.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/library_item.dart';
@@ -78,8 +79,9 @@ class _InstalledAddon extends LegacyJsAddonsController {
 }
 
 class _EpisodeRuntime extends LegacyJsRuntime {
-  _EpisodeRuntime() : super(store: LegacyJsAddonStore());
+  _EpisodeRuntime({this.count = 4}) : super(store: LegacyJsAddonStore());
 
+  final int count;
   int streamCalls = 0;
 
   @override
@@ -119,7 +121,7 @@ class _EpisodeRuntime extends LegacyJsRuntime {
     required LegacyJsInstalledAddon addon,
     required LegacyJsSearchResult result,
   }) async => [
-    for (int number = 1; number <= 4; number++)
+    for (int number = 1; number <= count; number++)
       LegacyJsEpisode(
         number: number.toDouble(),
         href: '${result.href}/$number',
@@ -280,6 +282,96 @@ void main() {
     expect(runtime.loads, 3);
     expect(find.text('Source unavailable'), findsNothing);
     expect(find.textContaining('Season 2'), findsOneWidget);
+  });
+
+  testWidgets('a series with over a thousand episodes builds one range', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mediaDetailsProvider.overrideWith((ref, id) async => _item),
+          animeEpisodeMetadataProvider.overrideWith(
+            (ref, request) async => AnimeEpisodeMetadataBundle.empty,
+          ),
+          legacyJsAddonsProvider.overrideWith(_InstalledAddon.new),
+          legacyJsSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
+          localLibraryProvider.overrideWith(_LocalLibrary.new),
+          streamSelectionPreferenceStoreProvider.overrideWithValue(
+            _Preferences(),
+          ),
+          legacyJsRuntimeProvider.overrideWith(
+            (ref) => _EpisodeRuntime(count: 1200),
+          ),
+          legacyJsSourceSearchProvider.overrideWith(
+            (ref, request) async => const LegacyJsSourceSearchBundle(
+              variants: [],
+              results: [_result],
+              errors: [],
+            ),
+          ),
+          downloadsProvider.overrideWith(_Downloads.new),
+          mediaEpisodeProgressProvider.overrideWith(
+            (ref, id) => Stream.value({}),
+          ),
+          anilistAnimeListProvider.overrideWith(_RemoteLibrary.new),
+          anilistAnimePreviewListProvider.overrideWith((ref) async => []),
+          trackerLocalAnimeLibraryProvider.overrideWith(
+            (ref) async => TrackerLocalAnimeLibrary(
+              folders: [
+                AniListAnimeListFolder(
+                  name: 'Watching',
+                  status: AniListListStatus.current,
+                  entries: [
+                    AniListAnimeListEntry(
+                      id: 1,
+                      status: AniListListStatus.current,
+                      progress: 1104,
+                      mediaItem: _item,
+                    ),
+                  ],
+                ),
+              ],
+              pendingMutations: [],
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+          locale: const Locale('en'),
+          localizationsDelegates: const [AppLocalizations.delegate],
+          home: const Scaffold(
+            body: WatchPage(id: 'anilist:123', initialItem: _item),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_result.title));
+    await tester.pumpAndSettle();
+
+    // The range with the next episode opens first. Only its rows exist.
+    final tiles = find.byType(WatchEpisodeTile, skipOffstage: false);
+    expect(find.text('1081–1120'), findsOneWidget);
+    expect(find.text('Continue EP 1105'), findsOneWidget);
+    expect(tiles, findsNWidgets(40));
+    expect(find.text('Episode 1105', skipOffstage: false), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Previous'));
+    await tester.pumpAndSettle();
+    expect(find.text('1041–1080'), findsOneWidget);
+    await tester.tap(find.text('1041–1080'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('1–40').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1–40').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Episode 1'), findsOneWidget);
+    expect(tiles, findsNWidgets(40));
+    expect(tester.takeException(), isNull);
   });
 
   for (final (size, trackerProgress, localProgress) in [

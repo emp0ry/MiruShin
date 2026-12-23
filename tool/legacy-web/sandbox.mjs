@@ -20,6 +20,6 @@ self.onmessage = async ({data}) => {
     });
     self.postMessage({type:'done',value:await run(module,data,get)});
   } catch (error) {
-    self.postMessage({type:'error',code:error.message==='method'?'method':'module'});
+    self.postMessage({type:'error',code:['method','limit'].includes(error.message)?error.message:'module'});
   }
 };

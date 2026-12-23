@@ -40,10 +40,10 @@ function bootstrap(base, search) {
   let serial = 0;
   const state = {queue:[], done:false};
   globalThis.__take = () => JSON.stringify(state.done ? state : state.queue.shift() ?? null);
-  globalThis.__resolve = (id, response) => {
+  globalThis.__resolve = (id, body, status) => {
     const resolve = pending.get(id);
     pending.delete(id);
-    resolve(response);
+    resolve({body,status});
   };
   globalThis.__finish = value => { state.done=true;state.value=value ?? null; };
   globalThis.__failure = () => {state.done=true;state.failed=true;};
@@ -79,12 +79,22 @@ const actions = {
   streams:['extractStreamUrl','extractStream','getStreamUrl','streams'],
 };
 
+const MiB=1024*1024;
+// A series can have over a thousand episodes, in one document or split over
+// pages. Only these lists get more requests and a larger result.
+const lists=new Set(['episodes','chapters']);
+const baseMemory=24*MiB, maxMemory=96*MiB;
+
 export async function run(module, command, get) {
-  const {script,action,args,base,search}=command;
+  const {script,action,args,base,search,document}=command;
   if (!Object.hasOwn(actions, action) || script.length>512*1024) throw Error('module');
   const vm=module.newContext();
   const rt=vm.runtime;
-  rt.setMemoryLimit(24*1024*1024);
+  // When a job makes the WASM heap grow, quickjs-emscripten reads its result
+  // through a detached view, takes the context for a new one and later aborts.
+  // This runtime has a single context, so the answer is always the same.
+  rt.newContext=()=>vm;
+  rt.setMemoryLimit(baseMemory);
   rt.setMaxStackSize(512*1024);
   let deadline=Date.now()+1200;
   rt.setInterruptHandler(()=>Date.now()>deadline);
@@ -95,10 +105,33 @@ export async function run(module, command, get) {
       if (text) {
         if (vm.typeof(result.value)!=='string') throw Error('response');
         const json=vm.getString(result.value);
-        if(json.length>1024*1024)throw Error('limit');
+        if(json.length>(lists.has(action)?8*MiB:MiB))throw Error('limit');
         return JSON.parse(json);
       }
     } finally {result.value.dispose();}
+  }
+  // Memory and CPU time follow the size of the documents that arrived, so an
+  // ordinary module keeps the small budget. Pass text as a value: a literal
+  // in evaluated code would need several more copies of it.
+  let received=0;
+  function text({bytes,body}) {
+    const value=bytes ? new TextDecoder().decode(bytes) : body ?? '';
+    received+=value.length;
+    rt.setMemoryLimit(Math.min(maxMemory,baseMemory+received*8));
+    deadline=Date.now()+850+value.length/4096;
+    return vm.newString(value);
+  }
+  function resolve(id,result) {
+    const values=[vm.newNumber(id),text(result),vm.newNumber(result.status)];
+    const target=vm.getProp(vm.global,'__resolve');
+    try {
+      const done=vm.callFunction(target,vm.undefined,...values);
+      if (done.error) {done.error.dispose();throw Error('module');}
+      done.value.dispose();
+    } finally {
+      target.dispose();
+      for (const value of values) value.dispose();
+    }
   }
   try {
     evaluate('('+bootstrap.toString()+')('+JSON.stringify(base)+','+JSON.stringify(search)+')');
@@ -106,22 +139,28 @@ export async function run(module, command, get) {
       .replace(/\bexport\s+(?=(?:async\s+)?function\s+|const\s+|let\s+|var\s+)/g,'');
     const methods=actions[action].map(name=>
       '(typeof '+name+'==="function" ? '+name+' : module.exports.'+name+' || module.exports.default?.'+name+')');
+    if (document) {
+      const value=text({bytes:document});
+      vm.setProp(vm.global,'__document',value);
+      value.dispose();
+    }
     const absent=action==='details' ? 'null' : 'Promise.reject()';
     evaluate('(async function(){ const module={exports:{}};const exports=module.exports,global=globalThis;\n'+
       source+'\n;const fn=('+methods.join(' || ')+');return fn ? fn.apply(module.exports,'+
-      JSON.stringify(args)+') : '+absent+';})().then(__finish,__failure)');
+      (document?'[__document]':JSON.stringify(args))+') : '+absent+';})().then(__finish,__failure)');
     // Several voices can share one playlist. Reuse successful GETs only
     // inside a single stream resolution, with separate CPU and I/O bounds.
     const cache=new Map();
     let requests=0, cachedBytes=0, playerUrl, lookups=0;
     // Loops over voices also consume steps for cached and denied entries.
     // Bound those separately from network traffic and the overall deadline.
-    const steps=action==='streams'?128:12;
+    const maxRequests=lists.has(action)?40:12;
+    const steps=action==='streams'?128:maxRequests;
     const blockedReads=new Set();
     for(let i=0;i<=steps;i++){
       const jobs=rt.executePendingJobs(8192);
       if (jobs.error) {jobs.error.dispose();throw Error('module');}
-      if (rt.hasPendingJob()) throw Error('limit');
+      if (rt.hasPendingJob()) throw Error('module');
       const data=evaluate('__take()',true);
       if (data?.unsupportedMethod && (data.failed || data.value==null || data.value==='' ||
           data.value==='[]' || (Array.isArray(data.value) && !data.value.length))) throw Error('method');
@@ -138,7 +177,7 @@ export async function run(module, command, get) {
         // A stream module may still return the choices it already collected.
         // Refuse further I/O, but let its optional player loop finish.
         const playerPost=action==='streams' && data.method==='POST';
-        const limited=playerPost && url.href===playerUrl ? ++lookups>12 : ++requests>12;
+        const limited=playerPost && url.href===playerUrl ? ++lookups>12 : ++requests>maxRequests;
         result=limited ? {status:429,body:''} : await get(url.href,data.method,data.body);
         if (reuse && result.blockedRead===true) blockedReads.add(url.hostname);
         if (!playerUrl && playerPost && result.player===true) {
@@ -152,8 +191,7 @@ export async function run(module, command, get) {
           cache.set(url.href,result);
         }
       }
-      deadline=Date.now()+850;
-      evaluate('__resolve('+data.id+','+JSON.stringify({body:result.body,status:result.status})+')');
+      resolve(data.id,result);
     }
   } finally { vm.dispose(); }
 }

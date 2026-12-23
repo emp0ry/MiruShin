@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
+import '../../../core/widgets/episode_ranges.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/models/media_item.dart';
 import '../../catalog/application/catalog_mode.dart';
@@ -224,8 +225,7 @@ class LibraryAddonEpisodePicker extends ConsumerStatefulWidget {
 class _LibraryAddonEpisodePickerState
     extends ConsumerState<LibraryAddonEpisodePicker> {
   late int _season = widget.initialSeason;
-  int _page = 0;
-  static const _pageSize = 40;
+  int? _page;
   AddonCancellation? _cancellation;
   String? _error;
   bool _downloadMode = false;
@@ -615,13 +615,6 @@ class _LibraryAddonEpisodePickerState
     );
   }
 
-  String _episodeRange(List<int> episodes, int page) {
-    final start = episodes[page * _pageSize];
-    final end =
-        episodes[((page + 1) * _pageSize - 1).clamp(0, episodes.length - 1)];
-    return start == end ? '$start' : '$start–$end';
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.watch(managedTorrentEngineProvider);
@@ -696,10 +689,6 @@ class _LibraryAddonEpisodePickerState
         ? _season
         : groups.keys.firstOrNull ?? 1;
     final episodes = groups[season] ?? const <int>[];
-    final page = _page.clamp(
-      0,
-      episodes.isEmpty ? 0 : (episodes.length - 1) ~/ _pageSize,
-    );
     final checkpoints = currentEpisodeCheckpoints(
       ref.watch(mediaEpisodeProgressProvider(widget.item.id)),
     );
@@ -778,6 +767,11 @@ class _LibraryAddonEpisodePickerState
             episodes.contains(cloudPoint.part)
         ? cloudPoint.part.toInt()
         : next ?? partial.firstOrNull?.key.$2.toInt();
+    final page = episodePage(
+      count: episodes.length,
+      current: continueEpisode == null ? -1 : episodes.indexOf(continueEpisode),
+      chosen: _page,
+    );
 
     final ids = verified.videoIds(season, episodes.firstOrNull ?? 1);
     final selectedAddons = selected == null
@@ -931,56 +925,21 @@ class _LibraryAddonEpisodePickerState
                         ? null
                         : (_) => setState(() {
                             _season = number;
-                            _page = 0;
+                            _page = null;
                             _error = null;
                           }),
                   ),
               ],
             ),
-          if (episodes.length > _pageSize)
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                IconButton(
-                  tooltip: context.t('Previous'),
-                  onPressed: busy || page == 0
-                      ? null
-                      : () => setState(() => _page = page - 1),
-                  icon: const Icon(Icons.chevron_left_rounded),
-                ),
-                PopupMenuButton<int>(
-                  enabled: !busy,
-                  tooltip: context.t('Choose Episode'),
-                  initialValue: page,
-                  onSelected: (value) => setState(() => _page = value),
-                  itemBuilder: (_) => [
-                    for (
-                      var index = 0;
-                      index * _pageSize < episodes.length;
-                      index++
-                    )
-                      PopupMenuItem(
-                        value: index,
-                        child: Text(_episodeRange(episodes, index)),
-                      ),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                    ),
-                    child: Text(_episodeRange(episodes, page)),
-                  ),
-                ),
-                IconButton(
-                  tooltip: context.t('Next'),
-                  onPressed: busy || (page + 1) * _pageSize >= episodes.length
-                      ? null
-                      : () => setState(() => _page = page + 1),
-                  icon: const Icon(Icons.chevron_right_rounded),
-                ),
-              ],
+          if (episodes.length > episodePageSize)
+            EpisodeRangeBar(
+              count: episodes.length,
+              page: page,
+              labelAt: (index) => '${episodes[index]}',
+              onChanged: busy ? null : (value) => setState(() => _page = value),
             ),
-          for (final episode in episodes.skip(page * _pageSize).take(_pageSize))
+          for (final episode
+              in episodes.skip(page * episodePageSize).take(episodePageSize))
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               child: WatchEpisodeTile(

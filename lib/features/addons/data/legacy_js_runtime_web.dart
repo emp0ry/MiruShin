@@ -37,18 +37,17 @@ class LegacyJsRuntime {
     check();
     final script = await _store.readScript(addon);
     check();
-    if (action == 'episodes' &&
+    // Such a module expects the page itself. The bridge reads it straight into
+    // the sandbox, so a long episode list is never copied through Dart.
+    final readPage =
+        action == 'episodes' &&
         addon.manifest.raw['asyncJS'].toString().toLowerCase() != 'true' &&
-        Uri.tryParse(args.first)?.scheme == 'https') {
-      args = [
-        await legacyJsRequest('get', {'url': args.first}) as String,
-      ];
-      check();
-    }
+        Uri.tryParse(args.first)?.scheme == 'https';
     final result = await legacyJsRequest('run', {
       'id': addon.id,
       'action': action,
       'args': args,
+      if (readPage) 'document': args.first,
       'script': script,
       'base': addon.manifest.baseUrl,
       'search': addon.manifest.searchBaseUrl,

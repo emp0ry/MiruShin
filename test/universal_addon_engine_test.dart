@@ -59,6 +59,54 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
+    'details of a series with over a thousand episodes are accepted',
+    () async {
+      final details = {
+        'meta': {
+          'id': 'mock:long',
+          'type': 'series',
+          'name': 'Long series',
+          'classification': 'general',
+          'videos': [
+            for (var n = 1; n <= 1200; n++)
+              {
+                'id': 'mock:long:1:$n',
+                'title': 'Episode $n',
+                'overview': 'Описание ' * 200,
+              },
+          ],
+        },
+      };
+      final bytes = Uint8List.fromList(utf8.encode(jsonEncode(details)));
+      expect(bytes.length, greaterThan(3 * 1024 * 1024));
+      AddonTransport transport(Uint8List reply) => AddonTransport(
+        fetch:
+            (
+              uri, {
+              required allowLocal,
+              required cancellation,
+              required maxBytes,
+              required accept,
+            }) async => AddonPayload(reply),
+      );
+      Future<AddonJson> read(Uint8List reply) => transport(reply).json(
+        Uri.parse('https://addon.example.test/meta/series/mock.json'),
+        allowLocal: false,
+        cancellation: AddonCancellation(),
+      );
+      final media = AddonMedia(
+        (await read(bytes))['meta']! as AddonJson,
+        expectedType: 'series',
+      );
+      expect(media.videos, hasLength(1200));
+      await expectLater(
+        read(Uint8List(8 * 1024 * 1024 + 1)),
+        throwsA(isA<AddonException>()),
+      );
+    },
+  );
+
+  test(
     'stream-only sources resolve independently of empty and failed sources',
     () async {
       NetworkAddon source(String key, String resource) => NetworkAddon(
