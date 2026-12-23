@@ -57,9 +57,14 @@ class DownloadEngine {
         final client = HttpClient()..findProxy = (_) => 'DIRECT';
         client.connectionFactory = (uri, proxy, _) async {
           if (uri.origin != gateway.origin || proxy != null) {
-            throw const DownloadUnsupportedException('The addon download left its protected session.');
+            throw const DownloadUnsupportedException(
+              'The addon download left its protected session.',
+            );
           }
-          return Socket.startConnect(InternetAddress.loopbackIPv4, gateway.port);
+          return Socket.startConnect(
+            InternetAddress.loopbackIPv4,
+            gateway.port,
+          );
         };
         return client;
       },
