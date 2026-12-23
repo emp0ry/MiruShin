@@ -2351,6 +2351,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     PlaybackAttempt attempt,
     Object error,
   ) {
+    debugPrint('Playback error, ${attempt.label}: $error');
     final reason = error is DecoderStartupFailure
         ? 'initialization / ${error.name}'
         : PlaybackFailure.classify(error).name;

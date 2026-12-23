@@ -68,6 +68,7 @@ import '../application/desktop_update_controller.dart';
 import '../application/mirushin_backup_service.dart';
 import '../application/settings_state.dart';
 import '../application/update_checker_provider.dart';
+import 'app_log_page.dart';
 import 'content_safety_section.dart';
 import 'mirushin_backup_file.dart';
 import 'platform_age_section.dart';
@@ -715,6 +716,19 @@ class _LibraryDiagnosticsSection extends StatelessWidget {
           trailing: FilledButton.icon(
             onPressed: () => context.go(AppRoutes.librarySync),
             icon: const Icon(Icons.history_rounded),
+            label: Text(context.t('Open')),
+          ),
+        ),
+        SettingsRow(
+          title: context.t('App log'),
+          subtitle: context.t(
+            'See errors and events of the app. Copy them for a bug report.',
+          ),
+          trailing: FilledButton.icon(
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const AppLogPage())),
+            icon: const Icon(Icons.terminal_rounded),
             label: Text(context.t('Open')),
           ),
         ),

@@ -61,6 +61,7 @@ Depending on how you use the app, MiruShin may store the following locally on yo
 - Local library data and playback progress
 - Installed addon records and addon ordering
 - Exported files you explicitly choose to create
+- The app log of this launch and the last one, with errors and events. Links, keys and e-mail addresses are hidden in it. MiruShin does not send it anywhere, and you can copy or clear it in Settings
 - API credentials and session tokens you enter or receive through login, including TMDB, AniList, MyAnimeList, and Shikimori tokens
 
 Sensitive tokens are intended to be stored using platform-secure storage where supported.

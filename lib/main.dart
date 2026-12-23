@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -21,6 +22,7 @@ import 'bootstrap/mirushin_media_kit_bootstrap.dart';
 import 'core/cache/artwork_cache_manager.dart';
 import 'core/constants/app_constants.dart';
 import 'core/content/distribution_profile.dart';
+import 'core/diagnostics/app_log.dart';
 import 'core/persistence/indexed_preferences_stub.dart'
     if (dart.library.js_interop) 'core/persistence/indexed_preferences_web.dart';
 import 'core/persistence/shared_preferences_recovery.dart';
@@ -37,6 +39,7 @@ import 'features/welcome/application/welcome_prompt.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final log = AppLog.instance..capturePrints();
   configurePreferences();
   DistributionProfile.releaseConfiguration.validateTarget(
     web: kIsWeb,
@@ -69,6 +72,11 @@ Future<void> main() async {
     return;
   }
   await AppConstants.init();
+  log.add(
+    'MiruShin ${AppConstants.appVersion} started '
+    '(${DistributionProfile.current.name}, ${kIsWeb ? 'web' : defaultTargetPlatform.name})',
+  );
+  unawaited(log.openFile());
   await TvPlatform.ensureInitialized();
   final legacyJsReady = initializeLegacyJsPairing();
   final SharedPreferences prefs = await MiruShinPreferences.initialize();
@@ -90,11 +98,10 @@ Future<void> main() async {
       debugPrint('Suppressed duplicate hardware key-up event from macOS.');
       return;
     }
-    if (defaultFlutterError != null) {
-      defaultFlutterError(details);
-    } else {
-      FlutterError.presentError(details);
-    }
+    log.error(details.exception, details.stack);
+    log.muted(
+      () => (defaultFlutterError ?? FlutterError.presentError)(details),
+    );
   };
   final bool Function(Object, StackTrace)? previousPlatformError =
       PlatformDispatcher.instance.onError;
@@ -103,6 +110,7 @@ Future<void> main() async {
       debugPrint('Embedded browser startup failed safely: $error');
       return true;
     }
+    log.error(error, stack);
     return previousPlatformError?.call(error, stack) ?? false;
   };
 
