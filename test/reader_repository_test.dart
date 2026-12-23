@@ -4,16 +4,12 @@ library;
 import 'dart:convert';
 
 import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/core/platform/legacy_js_names.dart';
-import 'package:mirushin/features/addons/application/addon_reader_resume.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
 import 'package:mirushin/features/mirushin_id/data/mirushin_id_client.dart';
 import 'package:mirushin/features/reader/reader_document.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
-import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
 
@@ -59,50 +55,6 @@ class _Account extends Fake implements MirushinIdController {
 }
 
 void main() {
-  test(
-    'home resume preserves only the selected edition in the same workspace',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final db = CanonicalLibraryDatabase(NativeDatabase.memory());
-      final repository = ReaderRepository(db, readerId('owner'));
-      addTearDown(db.close);
-      addTearDown(repository.dispose);
-      Future<AddonReaderResume?> read(String owner) async {
-        final c = ProviderContainer(
-          overrides: [readerOwnerProvider.overrideWithValue(readerId(owner))],
-        );
-        try {
-          return await c.read(lastAddonReadingProvider.future);
-        } finally {
-          c.dispose();
-        }
-      }
-
-      final manga = MediaItem.fromJson({
-        'type': 'manga',
-        'id': 'anilist:manga:10',
-        'title': 'Book',
-        'externalIds': {'anilist': '10', 'anilist_type': 'MANGA'},
-        'episodeCount': 72,
-      });
-      Future<void> save(MediaItem? item) => rememberAddonReading((
-        addon: 'reader',
-        type: LegacyJsNames.readerType,
-        id: readerId('edition'),
-        title: 'Book',
-        rating: 'general',
-        library: item,
-      ), repository: repository);
-      await save(manga);
-      final reading = await read('owner');
-      expect(reading?.library?.id, manga.id);
-      expect(reading?.library?.episodeCount, 72);
-      expect(await read('other'), isNull);
-      await save(null);
-      expect((await read('owner'))?.library, isNull);
-    },
-  );
-
   test(
     'legacy checkpoints migrate once and are isolated after account switches',
     () async {

@@ -135,6 +135,20 @@ class _BoardPageState extends ConsumerState<BoardPage> {
       _heroSeed,
       preferRecentMovies: mode == CatalogMode.tmdb,
     );
+    // A cached or MyAnimeList board can already hold every shelf.
+    final AsyncValue<BoardRails>? shelves =
+        mode == CatalogMode.anilist &&
+            hero != null &&
+            !_moreAniListShelves.every(rails.additionalSections.containsKey)
+        ? ref.watch(boardShelvesProvider)
+        : null;
+    final BoardRails more = (shelves?.value ?? BoardRails.empty()).where(
+      policy.allowsRecommendation,
+    );
+    List<MediaItem> section(String filter) =>
+        rails.additionalSections.containsKey(filter)
+        ? rails.additionalSection(filter)
+        : more.additionalSection(filter);
     final library = ref.watch(
       catalogLibraryProvider(CatalogLibraryScope.board),
     );
@@ -182,7 +196,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
     }
     final Widget page = AdaptivePage(
       onRefresh: () async {
-        ref.invalidate(_deferredShelfProvider);
+        ref.invalidate(boardShelvesProvider);
         final updated = ref.refresh(boardRailsProvider.future);
         await updated;
       },
@@ -281,13 +295,19 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 },
               ),
             ],
-            for (final String filter in _anilistBoardFilters)
-              if (_anilistBoardItems(rails, filter).isNotEmpty) ...<Widget>[
+            for (final (String filter, List<MediaItem> items) in [
+              ('Trending', rails.recentMovies),
+              ('Popular', rails.recentSeries),
+              ('Top Rated', rails.topAnime),
+              for (final String filter in _moreAniListShelves)
+                (filter, section(filter)),
+            ])
+              if (items.isNotEmpty) ...<Widget>[
                 const SizedBox(height: AppSpacing.xxl),
                 _MediaSection(
                   library: library,
                   title: context.t(filter),
-                  items: _anilistBoardItems(rails, filter),
+                  items: items,
                   loadMoreQuery: _BoardLoadMoreQuery(
                     filter: filter,
                     anilistKind: 'anime',
@@ -295,14 +315,16 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                   enableAniListEditing: true,
                 ),
               ],
-            if (hero != null)
-              for (final filter in _anilistBoardFilters.skip(3))
-                if (!rails.additionalSections.containsKey(filter))
-                  _DeferredShelf(
-                    key: ValueKey(filter),
-                    filter: filter,
-                    library: library,
-                  ),
+            if (shelves != null &&
+                (shelves.value?.additionalSections ?? const {}).isEmpty)
+              shelves.isLoading
+                  ? const _BoardLoadingAnimation(height: 240)
+                  : Center(
+                      child: TextButton(
+                        onPressed: () => ref.invalidate(boardShelvesProvider),
+                        child: Text(context.t('Retry')),
+                      ),
+                    ),
           ] else ...<Widget>[
             if (rails.recentSeries.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.xxl),
@@ -337,7 +359,6 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               ),
             ],
           ],
-          const AddonContinueReading(),
           const AddonCatalogShelf(),
           const SizedBox(height: AppSpacing.xxl),
         ],
@@ -386,78 +407,6 @@ class _BoardScroll extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: children,
       ),
-    );
-  }
-}
-
-class _DeferredShelf extends ConsumerStatefulWidget {
-  const _DeferredShelf({
-    super.key,
-    required this.filter,
-    required this.library,
-  });
-  final String filter;
-  final CatalogLibrary library;
-  @override
-  ConsumerState<_DeferredShelf> createState() => _DeferredShelfState();
-}
-
-final _deferredShelfProvider = FutureProvider.autoDispose
-    .family<List<MediaItem>, String>((ref, filter) async {
-      final repository = ref.watch(activeCatalogRepositoryProvider);
-      if (repository == null) return [];
-      return repository.discover(
-        search: '',
-        type: null,
-        filter: filter,
-        page: 1,
-        pageSize: 24,
-        anilistKind: 'anime',
-      );
-    });
-
-class _DeferredShelfState extends ConsumerState<_DeferredShelf> {
-  bool opened = false;
-  @override
-  Widget build(BuildContext context) {
-    final request = _deferredShelfProvider(widget.filter);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: opened
-          ? ref
-                .watch(request)
-                .when(
-                  loading: () => const LinearProgressIndicator(),
-                  error: (_, _) => TextButton(
-                    onPressed: () => ref.invalidate(request),
-                    child: Text(context.t('Retry')),
-                  ),
-                  data: (items) => items.isEmpty
-                      ? ListTile(
-                          title: Text(context.t(widget.filter)),
-                          trailing: IconButton(
-                            tooltip: context.t('Retry'),
-                            icon: const Icon(Icons.refresh),
-                            onPressed: () => ref.invalidate(request),
-                          ),
-                        )
-                      : _MediaSection(
-                          title: context.t(widget.filter),
-                          items: items,
-                          library: widget.library,
-                          enableAniListEditing: true,
-                          loadMoreQuery: _BoardLoadMoreQuery(
-                            filter: widget.filter,
-                            anilistKind: 'anime',
-                          ),
-                        ),
-                )
-          : ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(context.t(widget.filter)),
-              trailing: const Icon(Icons.expand_more),
-              onTap: () => setState(() => opened = true),
-            ),
     );
   }
 }
@@ -574,10 +523,7 @@ class _BoardLoadingAnimation extends StatelessWidget {
   }
 }
 
-const List<String> _anilistBoardFilters = <String>[
-  'Trending',
-  'Popular',
-  'Top Rated',
+const List<String> _moreAniListShelves = <String>[
   'Favorites',
   'Airing',
   'Upcoming',
@@ -585,15 +531,6 @@ const List<String> _anilistBoardFilters = <String>[
   'Newest',
   'Recently Updated',
 ];
-
-List<MediaItem> _anilistBoardItems(BoardRails rails, String filter) {
-  return switch (filter) {
-    'Trending' => rails.recentMovies,
-    'Popular' => rails.recentSeries,
-    'Top Rated' => rails.topAnime,
-    _ => rails.additionalSection(filter),
-  };
-}
 
 Future<void> _openAniListEntryEditor(
   BuildContext context,
@@ -1025,7 +962,7 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
   void didUpdateWidget(covariant _MediaSection oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.loadMoreQuery != widget.loadMoreQuery ||
-        !identical(oldWidget.items, widget.items)) {
+        !listEquals(oldWidget.items, widget.items)) {
       _requestSerial += 1;
       _additionalItems.clear();
       _page = 1;

@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/section_header.dart';
@@ -22,7 +21,6 @@ import '../../watch/presentation/watch_episode_tile.dart'
     show readTrackerProgress;
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
-import '../application/addon_reader_resume.dart';
 import '../application/legacy_addon_access.dart';
 import '../application/legacy_js_addons_provider.dart';
 import '../application/legacy_js_source_providers.dart';
@@ -193,101 +191,6 @@ class AddonCatalogShelf extends ConsumerWidget {
         ),
         for (final AddonCatalogResult entry in entries.take(12))
           _CatalogTile(result: entry),
-      ],
-    );
-  }
-}
-
-LegacyJsInstalledAddon? availableReader(
-  WidgetRef ref,
-  AddonReaderResume? reading,
-) {
-  if (reading == null ||
-      reading.type != LegacyJsNames.readerType ||
-      reading.rating == null) {
-    return null;
-  }
-  final content = ref.watch(metadataContentPolicyProvider);
-  if (!AddonContentPolicy.fromPolicy(
-        content,
-      ).allows([AddonContentPolicy.rating(reading.rating)]) ||
-      ref.watch(legacyAddonAccessProvider).value?.allows(reading.addon) !=
-          true) {
-    return null;
-  }
-  final addon = ref.watch(legacyJsAddonsProvider).byId(reading.addon);
-  return addon != null && canBrowseLegacyJsReader(addon, content)
-      ? addon
-      : null;
-}
-
-class AddonContinueReading extends ConsumerWidget {
-  const AddonContinueReading({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final reading = ref.watch(lastAddonReadingProvider).value;
-    if (reading == null || reading.rating == null) {
-      return const SizedBox.shrink();
-    }
-    final policy = AddonContentPolicy.fromPolicy(
-      ref.watch(metadataContentPolicyProvider),
-    );
-    if (!policy.allows([AddonContentPolicy.rating(reading.rating)])) {
-      return const SizedBox.shrink();
-    }
-    final legacyJs = availableReader(ref, reading);
-    if (legacyJs != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SizedBox(height: AppSpacing.xl),
-          SectionHeader(title: context.t('Continue reading')),
-          ListTile(
-            title: Text(reading.title),
-            subtitle: Text(legacyJs.manifest.sourceName),
-            leading: const Icon(Icons.menu_book_outlined),
-            onTap: () => openLegacyJsReader(context, legacyJs, resume: reading),
-          ),
-        ],
-      );
-    }
-    final addons =
-        ref.watch(universalAddonsProvider).value ?? const <NetworkAddon>[];
-    final addon = addons
-        .where(
-          (entry) =>
-              entry.key == reading.addon &&
-              entry.canRead(reading.type) &&
-              policy.allowsTransport([entry.rating]),
-        )
-        .firstOrNull;
-    if (addon == null) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: AppSpacing.xl),
-        SectionHeader(title: context.t('Continue reading')),
-        ListTile(
-          title: Text(reading.title),
-          subtitle: Text(addon.manifest.name),
-          leading: const Icon(Icons.menu_book_outlined),
-          onTap: () => Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (_) => AddonTitlePage(
-                addon: addon,
-                extended: true,
-                libraryManga: reading.library,
-                preview: AddonMedia({
-                  'id': reading.id,
-                  'type': reading.type,
-                  'name': reading.title,
-                  'classification': reading.rating,
-                }, expectedType: reading.type),
-              ),
-            ),
-          ),
-        ),
       ],
     );
   }

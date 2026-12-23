@@ -324,27 +324,32 @@ class AniListApiClient {
     );
   }
 
-  Future<Map<String, List<MediaItem>>> getBoardHead({
+  Future<Map<String, List<MediaItem>>> getBoardHead({required int perPage}) =>
+      getBoardSections(const [
+        'Trending',
+        'Popular',
+        'Top Rated',
+      ], perPage: perPage);
+
+  /// Loads the first page of every filter with one aliased query.
+  Future<Map<String, List<MediaItem>>> getBoardSections(
+    List<String> filters, {
     required int perPage,
   }) async {
-    const sorts = {
-      'Trending': 'TRENDING_DESC',
-      'Popular': 'POPULARITY_DESC',
-      'Top Rated': 'SCORE_DESC',
-    };
-    final sections = sorts.entries.indexed
+    final sections = filters.indexed
         .map((entry) {
-          final visuals = entry.$2.key == 'Top Rated'
+          final (sort: sort, status: status) = _mediaFilter(entry.$2);
+          final visuals = entry.$2 == 'Top Rated'
               ? 'bannerImage description(asHtml:false)'
               : '';
-          return 's${entry.$1}: Page(page:1,perPage:\$count) { media(type:ANIME,sort:${entry.$2.value}$_isAdultClause) { $_posterFields $visuals } }';
+          return 's${entry.$1}: Page(page:1,perPage:\$count) { media(type:ANIME,sort:$sort${status == null ? '' : ',status:$status'}$_isAdultClause) { $_posterFields $visuals } }';
         })
         .join('\n');
     final data = await _post('query BoardHead(\$count:Int!) { $sections }', {
       'count': perPage,
     });
     final lists = <String, List<MediaItem>>{};
-    for (final (i, name) in sorts.keys.indexed) {
+    for (final (i, name) in filters.indexed) {
       final raw = (data['s$i'] as Map?)?['media'];
       if (raw is! List) throw const FormatException('Incomplete AniList Board');
       lists[name] = raw

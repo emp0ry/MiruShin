@@ -19,7 +19,6 @@ import '../../reader/reader_tracking.dart';
 import '../../settings/application/content_safety_preferences.dart';
 import '../../watch/application/resume_choice.dart';
 import '../application/addon_capabilities.dart';
-import '../application/addon_reader_resume.dart';
 import '../application/legacy_addon_access.dart';
 import '../application/legacy_js_addons_provider.dart';
 import '../data/addon_transport.dart';
@@ -91,10 +90,9 @@ Future<void> openLegacyJsReader(
   BuildContext context,
   LegacyJsInstalledAddon addon, {
   MediaItem? item,
-  AddonReaderResume? resume,
 }) {
   final source = _Source(addon, item);
-  return source.open(context, _Search(source, resume));
+  return source.open(context, _Search(source));
 }
 
 Widget _error(BuildContext context, Object? error, VoidCallback retry) =>
@@ -122,8 +120,7 @@ Widget _error(BuildContext context, Object? error, VoidCallback retry) =>
     );
 
 class _Search extends ConsumerStatefulWidget {
-  const _Search(this.source, this.resume);
-  final AddonReaderResume? resume;
+  const _Search(this.source);
   final _Source source;
   @override
   ConsumerState<_Search> createState() => _SearchState();
@@ -133,39 +130,10 @@ class _SearchState extends ConsumerState<_Search> {
   bool expanded = false;
   LegacyJsSearchResult? selected;
   int tab = 0;
-  late final query = TextEditingController(
-    text: widget.resume?.title ?? widget.source.item?.title,
-  );
+  late final query = TextEditingController(text: widget.source.item?.title);
   late Future<List<LegacyJsSearchResult>>? results = query.text.isEmpty
       ? null
       : search();
-
-  @override
-  void initState() {
-    super.initState();
-    final resume = widget.resume;
-    if (resume != null) {
-      final request = results;
-      request?.then((entries) {
-        if (!mounted || request != results) return;
-        final policy = AddonContentPolicy.fromPolicy(
-          ref.read(metadataContentPolicyProvider),
-        );
-        final matches = entries
-            .where(
-              (e) =>
-                  validReaderMatch(e, policy) && readerId(e.href) == resume.id,
-            )
-            .toList();
-        if (matches.length == 1) {
-          setState(() {
-            selected = matches.single;
-            tab = 1;
-          });
-        }
-      }).ignore();
-    }
-  }
 
   Future<List<LegacyJsSearchResult>> search() {
     final addon = widget.source.addon;
@@ -247,12 +215,7 @@ class _SearchState extends ConsumerState<_Search> {
               child: chapters
                   ? LegacyJsChapterPicker(
                       addon: addon,
-                      item:
-                          source.item ??
-                          (widget.resume?.id == readerId(match.href) &&
-                                  widget.resume?.addon == addon.id
-                              ? widget.resume?.library
-                              : null),
+                      item: source.item,
                       match: match,
                       onFindSources: () => setState(() => tab = 0),
                     )
@@ -619,7 +582,6 @@ class _ReadState extends ConsumerState<_Read> {
   late int initialPage = widget.page;
   late Future<Object?> raw = load();
   int? ahead;
-  bool remembered = false;
   Future<Object?>? future;
   void preload(int next) {
     if (next >= widget.chapters.length || ahead == next) return;
@@ -824,17 +786,6 @@ class _ReadState extends ConsumerState<_Read> {
               widget.prefKey,
               legacy,
             );
-            if (remembered || !mounted || token.isCancelled) return;
-            remembered = true;
-            await rememberAddonReading((
-              addon: addon.id,
-              type: LegacyJsNames.readerType,
-              id: readerId(widget.match.href),
-              title: widget.match.title,
-              rating: readerRating(widget.match.raw).name,
-              library: widget.source.item,
-            ), repository: repository);
-            if (mounted) ref.invalidate(lastAddonReadingProvider);
           },
           previousChapter: previous == null ? null : () => go(previous),
           nextChapter: next == null ? null : () => go(next),

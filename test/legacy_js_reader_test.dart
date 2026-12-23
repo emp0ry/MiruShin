@@ -27,7 +27,6 @@ import 'package:mirushin/features/addons/presentation/source_selection_widgets.d
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/player/application/player_settings.dart';
-import 'package:mirushin/features/reader/reader_document.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/settings/application/mirushin_backup_service.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -658,21 +657,6 @@ void main() {
                     onPressed: () => openLegacyJsReader(context, addon),
                     child: const Text('Browse'),
                   ),
-                  TextButton(
-                    onPressed: () => openLegacyJsReader(
-                      context,
-                      addon,
-                      resume: (
-                        addon: addon.id,
-                        type: LegacyJsNames.readerType,
-                        id: readerId('demo'),
-                        library: null,
-                        title: 'Book',
-                        rating: 'general',
-                      ),
-                    ),
-                    child: const Text('From home'),
-                  ),
                 ],
               ),
             ),
@@ -708,7 +692,11 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     // The chapter list opens first. Reading starts only when it is chosen.
-    await tap('From home');
+    await tap('Browse');
+    await tester.enterText(find.byType(TextField), 'Book');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tap('Found Book');
     expect(find.text('Text two'), findsNothing);
     expect(find.text('Continue reading'), findsOneWidget);
     await tap('Continue reading');

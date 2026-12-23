@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/core/cache/metadata_cache_store.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
@@ -169,6 +170,68 @@ void main() {
       expect((await read('skipped')).topAnime.first.title, 'new-top 0');
     },
   );
+
+  test('the lower shelves come in one cached request', () async {
+    final cache = _RecordingCacheStore();
+    AniListCatalogRepository catalog(AniListApiClient client) =>
+        AniListCatalogRepository(
+          client: client,
+          cache: cache,
+          cacheScope: 'test.shelves',
+        );
+    final client = _ImmediateAniListClient('first');
+    await catalog(client).boardRails();
+    final shelves = await catalog(client).boardShelves();
+    expect(client.sections, [
+      [
+        'Favorites',
+        'Airing',
+        'Upcoming',
+        'Finished',
+        'Newest',
+        'Recently Updated',
+      ],
+    ]);
+    expect(shelves.additionalSections.keys, client.sections.single);
+    expect(shelves.additionalSection('Airing'), hasLength(24));
+
+    final next = _ImmediateAniListClient('next');
+    final shown = await catalog(next).boardShelves();
+    expect(next.sections, isEmpty);
+    expect(shown.additionalSection('Airing').first.title, 'first-Airing 0');
+    expect((await catalog(next).boardRails()).additionalSections, isEmpty);
+  });
+
+  test('the lower shelves ask AniList with the filters of Discovery', () async {
+    late String query;
+    final dio = Dio(BaseOptions(baseUrl: 'https://anilist.invalid'))
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            query = (request.data as Map)['query'] as String;
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: {
+                  'data': {
+                    for (var i = 0; i < 2; i++) 's$i': {'media': <Object>[]},
+                  },
+                },
+              ),
+            );
+          },
+        ),
+      );
+    final client = AniListApiClient(dio: dio);
+    final result = await client.getBoardSections([
+      'Airing',
+      'Newest',
+    ], perPage: 24);
+    expect(result.keys, ['Airing', 'Newest']);
+    expect(query, contains('sort:TRENDING_DESC,status:RELEASING, isAdult'));
+    expect(query, contains('sort:START_DATE_DESC, isAdult'));
+  });
 
   test('fresh AniList Board cache does not start another nine reads', () async {
     final cache = _RecordingCacheStore();
@@ -620,6 +683,19 @@ class _ImmediateAniListClient extends AniListApiClient {
     'Popular': _items('$prefix-popular', MediaType.anime),
     'Top Rated': _items('$prefix-top', MediaType.anime),
   };
+
+  final sections = <List<String>>[];
+  @override
+  Future<Map<String, List<MediaItem>>> getBoardSections(
+    List<String> filters, {
+    required int perPage,
+  }) async {
+    sections.add(filters);
+    return {
+      for (final filter in filters)
+        filter: _items('$prefix-$filter', MediaType.anime),
+    };
+  }
 }
 
 class _BlockingAniListClient extends AniListApiClient {

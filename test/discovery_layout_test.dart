@@ -500,6 +500,9 @@ class _DiscoveryCatalogRepository implements CatalogRepository {
   Future<BoardRails> boardRails() async => BoardRails.empty();
 
   @override
+  Future<BoardRails> boardShelves() async => BoardRails.empty();
+
+  @override
   Future<List<CalendarItem>> calendar({
     required DateTime from,
     required DateTime to,

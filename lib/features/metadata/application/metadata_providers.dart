@@ -424,6 +424,23 @@ final boardRailsProvider = FutureProvider.autoDispose<BoardRails>((
   }
 });
 
+/// The shelves of the Board that [boardRailsProvider] did not bring.
+final boardShelvesProvider = FutureProvider.autoDispose<BoardRails>((
+  Ref ref,
+) async {
+  final catalog = ref.watch(activeCatalogRepositoryProvider);
+  final policy = ref.watch(metadataContentPolicyProvider);
+  if (catalog == null) return BoardRails.empty();
+  try {
+    return (await CatalogRequestContext.withRefresh(
+      kIsWeb && ref.isRefresh,
+      catalog.boardShelves,
+    )).where(policy.allowsMedia);
+  } catch (_) {
+    return BoardRails.empty();
+  }
+});
+
 final discoveryMetadataProvider =
     FutureProvider.family<List<MediaItem>, DiscoveryMetadataQuery>((
       Ref ref,

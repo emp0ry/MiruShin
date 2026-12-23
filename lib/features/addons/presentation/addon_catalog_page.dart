@@ -23,7 +23,6 @@ import '../../watch/application/resume_choice.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_chapter.dart';
 import '../application/addon_playback.dart';
-import '../application/addon_reader_resume.dart';
 import '../application/addon_shortcut.dart';
 import '../application/library_addon_identity.dart';
 import '../application/universal_addons.dart';
@@ -911,27 +910,17 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                       '$index',
                     ]);
                   }
-                  await rememberAddonReading((
-                    addon: widget.addon.key,
-                    type: media.type,
-                    id: media.id,
-                    title: media.title,
-                    rating: media.rating.name,
-                    library: matches ? canonical : null,
-                  ), repository: checkpointOwner);
-                  if (mounted) {
-                    ref.invalidate(lastAddonReadingProvider);
-                    if (matches &&
-                        part != null &&
-                        owner != null &&
-                        identity?.user?.id == owner &&
-                        identical(identity, ref.read(mirushinIdProvider))) {
-                      await identity?.recordPoint(
-                        resumeKey(canonical.type, canonical.externalIds),
-                        (season: 0, part: part, offset: index),
-                        sourceHint: widget.addon.sourceHint,
-                      );
-                    }
+                  if (mounted &&
+                      matches &&
+                      part != null &&
+                      owner != null &&
+                      identity?.user?.id == owner &&
+                      identical(identity, ref.read(mirushinIdProvider))) {
+                    await identity?.recordPoint(
+                      resumeKey(canonical.type, canonical.externalIds),
+                      (season: 0, part: part, offset: index),
+                      sourceHint: widget.addon.sourceHint,
+                    );
                   }
                 },
               );

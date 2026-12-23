@@ -30,6 +30,9 @@ abstract interface class CatalogRepository {
 
   Future<BoardRails> boardRails();
 
+  /// Shelves below the ones of [boardRails], as additional sections.
+  Future<BoardRails> boardShelves();
+
   Future<List<MediaItem>> discover({
     required String search,
     required MediaType? type,
@@ -107,6 +110,9 @@ class TmdbCatalogRepository implements CatalogRepository {
       },
     );
   }
+
+  @override
+  Future<BoardRails> boardShelves() async => BoardRails.empty();
 
   @override
   Future<List<MediaItem>> discover({
@@ -267,6 +273,33 @@ class AniListCatalogRepository implements CatalogRepository {
           ),
         );
       }, _malBoardRails),
+    );
+  }
+
+  @override
+  Future<BoardRails> boardShelves() {
+    return _cachedBoardThenRefreshForNextLaunch(
+      cache: cache,
+      key: '$cacheScope.board.shelves.${viewerId ?? 'public'}',
+      operation: 'discovery',
+      refreshInterval: boardRefreshInterval,
+      isCachedSnapshotCurrent: (Map<String, dynamic> json) =>
+          json['schemaVersion'] == _boardCacheSchemaVersion,
+      onOffline: onOffline,
+      onOnline: onOnline,
+      fetch: () => _withMalFallback<BoardRails>(
+        () async => _limitBoardRails(
+          BoardRails(
+            additionalSections: await client.getBoardSections(
+              _additionalAniListBoardFilters,
+              perPage: _boardCacheItemLimit,
+            ),
+          ),
+        ),
+        (MalApiClient mal) async => BoardRails(
+          additionalSections: (await _malBoardRails(mal)).additionalSections,
+        ),
+      ),
     );
   }
 
@@ -683,6 +716,7 @@ Future<BoardRails> _cachedBoardThenRefreshForNextLaunch({
   CatalogOfflineCallback? onOffline,
   CatalogOnlineCallback? onOnline,
   Duration refreshInterval = Duration.zero,
+  String operation = 'board',
 }) async {
   Future<BoardRails> fetchOnce() {
     final requests = _boardRequests[cache] ??= {};
@@ -700,7 +734,12 @@ Future<BoardRails> _cachedBoardThenRefreshForNextLaunch({
       final fetchedAt = DateTime.tryParse(
         '${cachedJson['fetchedAtUtc'] ?? ''}',
       );
-      final bool temporary = cached.hero?.sourceProvider == 'MyAnimeList';
+      final MediaItem? sample =
+          cached.hero ??
+          cached.additionalSections.values
+              .expand((List<MediaItem> items) => items)
+              .firstOrNull;
+      final bool temporary = sample?.sourceProvider == 'MyAnimeList';
       if (fetchedAt != null &&
           DateTime.now().toUtc().difference(fetchedAt) <
               (temporary ? _malRefreshInterval : refreshInterval)) {
@@ -710,7 +749,7 @@ Future<BoardRails> _cachedBoardThenRefreshForNextLaunch({
         return _networkFirst(
           cache: cache,
           key: key,
-          operation: 'board',
+          operation: operation,
           fallback: cached,
           onOffline: onOffline,
           onOnline: onOnline,
@@ -723,6 +762,7 @@ Future<BoardRails> _cachedBoardThenRefreshForNextLaunch({
         _refreshBoardCache(
           cache: cache,
           key: key,
+          operation: operation,
           fetch: fetchOnce,
           onOffline: onOffline,
           onOnline: onOnline,
@@ -738,7 +778,7 @@ Future<BoardRails> _cachedBoardThenRefreshForNextLaunch({
   return _networkFirst(
     cache: cache,
     key: key,
-    operation: 'board',
+    operation: operation,
     fallback: BoardRails.empty(),
     onOffline: onOffline,
     onOnline: onOnline,
@@ -754,6 +794,7 @@ final _boardRequests = Expando<Map<String, Future<BoardRails>>>();
 Future<void> _refreshBoardCache({
   required MetadataCacheStore cache,
   required String key,
+  required String operation,
   required Future<BoardRails> Function() fetch,
   CatalogOfflineCallback? onOffline,
   CatalogOnlineCallback? onOnline,
@@ -762,13 +803,13 @@ Future<void> _refreshBoardCache({
     final BoardRails fresh = _limitBoardRails(await fetch());
     await cache.write(key, _boardToJson(fresh));
     try {
-      onOnline?.call(operation: 'board');
+      onOnline?.call(operation: operation);
     } catch (_) {
       // The provider may have been disposed while this refresh was running.
     }
   } catch (error) {
     try {
-      onOffline?.call(error, operation: 'board', usingCache: true);
+      onOffline?.call(error, operation: operation, usingCache: true);
     } catch (_) {
       // Keep background refresh errors from escaping as unhandled futures.
     }

@@ -634,12 +634,69 @@ void main() {
     }
     expect(find.text('AniList Library'), findsNothing);
   });
+
+  testWidgets('the lower shelves open by themselves after the first ones', (
+    WidgetTester tester,
+  ) async {
+    const names = [
+      'Favorites',
+      'Airing',
+      'Upcoming',
+      'Finished',
+      'Newest',
+      'Recently Updated',
+    ];
+    Finder header(String name) => find.widgetWithText(SectionHeader, name);
+    var response = Completer<BoardRails>();
+    var requests = 0;
+    await _pumpBoard(
+      tester,
+      rails: BoardRails(topAnime: [_item(3)]),
+      shelves: () {
+        requests++;
+        return response.future;
+      },
+      settle: false,
+    );
+    await tester.pump();
+    expect(header('Top Rated'), findsOneWidget);
+    expect(header('Favorites'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    // A failed request leaves one button, not a dead end.
+    response.complete(BoardRails.empty());
+    await tester.pumpAndSettle();
+    response = Completer()
+      ..complete(
+        BoardRails(
+          additionalSections: {
+            for (final (i, name) in names.indexed) name: [_item(10 + i)],
+          },
+        ),
+      );
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    expect(find.text('Retry'), findsNothing);
+    for (final (i, name) in names.indexed) {
+      expect(header(name), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is MediaPosterCard && w.item.id == _item(10 + i).id,
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(find.byIcon(Icons.expand_more), findsNothing);
+  });
 }
 
 Future<void> _pumpBoard(
   WidgetTester tester, {
   BoardRails? rails,
   Future<BoardRails>? railsFuture,
+  Future<BoardRails> Function()? shelves,
   CatalogRepository? repository,
   List<AniListAnimeListFolder> folders = const <AniListAnimeListFolder>[],
   List<AniListAnimeListFolder> manga = const <AniListAnimeListFolder>[],
@@ -666,6 +723,9 @@ Future<void> _pumpBoard(
           ),
         boardRailsProvider.overrideWith(
           (Ref ref) => railsFuture ?? Future<BoardRails>.value(rails!),
+        ),
+        boardShelvesProvider.overrideWith(
+          (ref) => shelves?.call() ?? BoardRails.empty(),
         ),
         if (repository != null)
           activeCatalogRepositoryProvider.overrideWithValue(repository),
@@ -729,6 +789,9 @@ class _RecordingCatalogRepository implements CatalogRepository {
 
   @override
   Future<BoardRails> boardRails() async => BoardRails.empty();
+
+  @override
+  Future<BoardRails> boardShelves() async => BoardRails.empty();
 
   @override
   Future<List<CalendarItem>> calendar({
