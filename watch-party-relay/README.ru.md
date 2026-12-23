@@ -2,7 +2,7 @@
 
 [English](README.md) · **Русский** · [日本語](README.ja.md) · [Документация](../docs/README.ru.md)
 
-> Перевод с английского подготовлен с помощью автоматических средств. [Свериться с оригиналом](README.md)
+> Если текст расходится с [английским оригиналом](README.md), верен оригинал.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/emp0ry/MiruShin/tree/main/watch-party-relay)
 
