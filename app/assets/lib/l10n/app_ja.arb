@@ -2461,6 +2461,8 @@
   "Use the cloud settings on this device if available. Otherwise, upload this device’s theme and layout settings.": "クラウド設定があればこの端末に適用し、なければ端末のテーマとレイアウトをアップロードします。",
   "Resume across devices": "端末間で再開",
   "Sync language, player and reader options, up to 16 positions and 12 addon fingerprints. Configure addons on each device.": "言語、プレーヤーとリーダーの設定、最大16件の位置と12件のアドオン識別ハッシュを同期します。各端末でアドオンを設定してください。",
+  "Not found in {addon}. Choose a source.": "{addon}で見つかりませんでした。ソースを選んでください。",
+  "Sync language, player and reader options, up to 100 positions, and the addon, voiceover and quality of the last 40 titles. Addon addresses are not sent. Install addons on each device.": "言語、プレーヤーとリーダーの設定、最大100件の位置、直近40作品のアドオン・吹き替え・画質を同期します。アドオンのアドレスは送信されません。アドオンは各端末でインストールしてください。",
   "Sync language, player and reader options, up to 100 positions and 12 addon fingerprints. Configure addons on each device.": "言語、プレーヤーとリーダーの設定、最大100件の位置と12件のアドオン識別ハッシュを同期します。各端末でアドオンを設定してください。",
   "Use a shorter password. The limit is 72 UTF-8 bytes.": "パスワードを短くしてください。上限はUTF-8で72バイトです。",
   "Another device changed the same item. Its saved version was kept.": "別の端末で同じ項目が変更されたため、その内容を保持しました。",

@@ -2427,6 +2427,8 @@
   "Use the cloud settings on this device if available. Otherwise, upload this device’s theme and layout settings.": "Use the cloud settings on this device if available. Otherwise, upload this device’s theme and layout settings.",
   "Resume across devices": "Resume across devices",
   "Sync language, player and reader options, up to 16 positions and 12 addon fingerprints. Configure addons on each device.": "Sync language, player and reader options, up to 16 positions and 12 addon fingerprints. Configure addons on each device.",
+  "Not found in {addon}. Choose a source.": "Not found in {addon}. Choose a source.",
+  "Sync language, player and reader options, up to 100 positions, and the addon, voiceover and quality of the last 40 titles. Addon addresses are not sent. Install addons on each device.": "Sync language, player and reader options, up to 100 positions, and the addon, voiceover and quality of the last 40 titles. Addon addresses are not sent. Install addons on each device.",
   "Sync language, player and reader options, up to 100 positions and 12 addon fingerprints. Configure addons on each device.": "Sync language, player and reader options, up to 100 positions and 12 addon fingerprints. Configure addons on each device.",
   "Use a shorter password. The limit is 72 UTF-8 bytes.": "Use a shorter password. The limit is 72 UTF-8 bytes.",
   "Another device changed the same item. Its saved version was kept.": "Another device changed the same item. Its saved version was kept.",
