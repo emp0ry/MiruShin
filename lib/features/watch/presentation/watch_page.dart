@@ -33,6 +33,7 @@ import '../../addons/application/legacy_addon_access.dart';
 import '../../addons/application/legacy_js_addons_provider.dart';
 import '../../addons/application/legacy_js_source_providers.dart';
 import '../../addons/application/library_addon_identity.dart';
+import '../../addons/application/universal_addons.dart';
 import '../../addons/data/legacy_js_bridge.dart' show legacyJsRequest;
 import '../../addons/domain/legacy_js_models.dart';
 import '../../addons/domain/legacy_js_parsers.dart';
@@ -60,10 +61,13 @@ import '../../metadata/domain/anime_episode_metadata.dart';
 import '../../metadata/domain/tmdb_episode_metadata.dart';
 import '../../player/domain/player_models.dart';
 import '../../settings/application/settings_state.dart';
+import '../application/episode_resume.dart';
+import '../application/resume_choice.dart';
 import '../application/stream_selection_preferences.dart';
 import '../application/watch_session.dart';
 import '../domain/normalized_models.dart';
 import 'direct_playback_dialog.dart';
+import 'resume_sheet.dart';
 import 'watch_episode_tile.dart';
 
 // Title-based fallback provider
@@ -226,6 +230,11 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   Future<List<LegacyJsEpisode>>? _sourceEpisodesFuture;
   List<LegacyJsEpisode>? _sourceEpisodes;
 
+  // No source is searched until the offer to continue has been answered.
+  bool _resumePending = false;
+  int _resumeRevision = 0;
+  ({String requestKey, ResumeChoice choice})? _resumed;
+
   @override
   void didUpdateWidget(covariant WatchPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -234,6 +243,9 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     }
     _session = null;
     _networkSource = null;
+    _resumePending = false;
+    _resumeRevision++;
+    _resumed = null;
     _lastItem = null;
     _lastWatchDebugSignature = null;
     _sourceEpisodesFuture = null;
@@ -268,6 +280,169 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _lastItem = item;
     _session ??= WatchSession.initial(item);
     unawaited(_ensureStreamPreferenceLoaded(item));
+    unawaited(_offerResume(item));
+  }
+
+  Future<void> _offerResume(MediaItem item) async {
+    final int revision = ++_resumeRevision;
+    _resumePending = true;
+    ResumeOffer? offer;
+    try {
+      offer = await findVideoResume(
+        ref,
+        item,
+      ).timeout(const Duration(seconds: 4));
+    } on Object {
+      // A damaged record or a slow addon list must not hold up the page.
+    }
+    if (!mounted || _resumeRevision != revision) return;
+    bool accepted = false;
+    if (offer != null) {
+      final ResumeChoice choice = offer.choice;
+      accepted = await showResumeSheet(
+        context,
+        item: item,
+        choice: choice,
+        label: resumeEpisodeLabel(
+          context,
+          number: item.type == MediaType.movie ? 0 : offer.number,
+          name: item.type == MediaType.movie
+              ? context.t('Movie')
+              : offer.number > 0
+              ? ''
+              : choice.label,
+          season: item.type == MediaType.movie || item.type == MediaType.anime
+              ? null
+              : choice.season,
+          progress: offer.progress,
+        ),
+        progress: offer.progress?.fraction,
+      );
+      if (!mounted || _resumeRevision != revision) return;
+    }
+    setState(() => _resumePending = false);
+    if (accepted &&
+        offer != null &&
+        ref.read(metadataContentPolicyProvider).allowsSources(item)) {
+      await _continueWith(offer);
+    }
+  }
+
+  /// Takes the same steps as a user would. Whatever no longer works leaves the
+  /// page at that step, where the choice goes on by hand.
+  Future<void> _continueWith(ResumeOffer offer) async {
+    final ResumeChoice choice = offer.choice;
+    _session = _session!.copyWith(
+      step: WatchStep.pickSource,
+      seasonNumber: choice.season,
+      seasonPicked: true,
+    );
+    final LegacyJsSearchResult? source = choice.match;
+    if (source == null) {
+      final NetworkAddon? addon = ref
+          .read(universalAddonsProvider)
+          .value
+          ?.where((NetworkAddon addon) => addon.key == choice.addon)
+          .firstOrNull;
+      if (addon == null) return;
+      _pickNetworkSource(
+        LibraryVideoSource(
+          choice.addon,
+          match: choice.title == null
+              ? null
+              : (addon: addon, media: choice.title!, extended: choice.extended),
+          resume: offer,
+        ),
+      );
+      return;
+    }
+
+    _preferredServerId = null;
+    _preferredServerTitle = _nonEmpty(choice.stream);
+    _preferredQualityId = null;
+    _preferredQualityLabel = _nonEmpty(choice.quality);
+    _preferredVoiceOverId = null;
+    _preferredVoiceOverLabel = _nonEmpty(choice.voiceover);
+    _streamPreferenceRevision++;
+    _pickSource(source);
+    final Future<List<LegacyJsEpisode>> future = _sourceEpisodesFuture!;
+    bool current() =>
+        mounted &&
+        identical(_sourceEpisodesFuture, future) &&
+        identical(_session?.source, source) &&
+        _networkSource == null &&
+        _session?.episode == null;
+    final List<LegacyJsEpisode> episodes;
+    try {
+      episodes = await future;
+    } on Object {
+      return; // The episode picker already reports failures of this future.
+    }
+    if (!current()) return;
+    final List<LegacyJsSeasonGroup> groups = _usesSourceSeasonFlow(_lastItem)
+        ? groupLegacyJsEpisodesIntoSeasons(episodes)
+        : const <LegacyJsSeasonGroup>[];
+    final LegacyJsEpisode? episode = resumedLegacyJsEpisode(
+      groups.length > 1
+          ? groups
+                    .where(
+                      (LegacyJsSeasonGroup group) =>
+                          group.season == choice.season,
+                    )
+                    .firstOrNull
+                    ?.episodes ??
+                const <LegacyJsEpisode>[]
+          : episodes,
+      number: offer.number,
+      entry: offer.entry,
+    );
+    if (episode == null) return;
+    if (_session!.step == WatchStep.pickSourceSeason) {
+      _pickSourceSeason(choice.season);
+    }
+    final AnimeEpisodeMetadata? metadata = await _metadataForAutoNext(
+      _lastItem!,
+      episode,
+    );
+    if (!current()) return;
+    final LegacyJsEpisode selected = _episodeForPlayback(
+      episode,
+      metadata,
+      null,
+    );
+    _resumed = (
+      requestKey: _streamRequestKey(source, selected)!,
+      choice: choice,
+    );
+    _pickEpisode(selected);
+  }
+
+  void _rememberResumeChoice(
+    NormalizedStreamBundle bundle,
+    String? qualityLabel,
+  ) {
+    final MediaItem? item = _lastItem;
+    final LegacyJsSearchResult? source = _session?.source;
+    if (item == null || source == null) return;
+    ref
+        .read(resumeChoicesProvider)
+        .save(
+          item.type,
+          item.id,
+          ResumeChoice(
+            addon: source.addonId,
+            addonName: source.addonName,
+            match: source,
+            season: _session!.seasonNumber,
+            number: bundle.episode.number,
+            entry: legacyJsEntryKey(bundle.episode.href),
+            label: bundle.episode.number > 0 ? '' : bundle.episode.title,
+            stream: bundle.selectedServer.title,
+            voiceover: bundle.selectedVoiceOver?.label ?? '',
+            quality: qualityLabel ?? '',
+          ),
+        )
+        .ignore();
   }
 
   void _resetStreamPreferences() {
@@ -607,12 +782,18 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       return;
     }
 
+    final ResumeChoice? resumed = _resumed?.requestKey == requestKey
+        ? _resumed!.choice
+        : null;
+    _resumed = null;
     final AppliedStreamSelection applied = _applyStreamPreferences(bundle);
     final NormalizedStreamBundle resolvedBundle = applied.bundle;
 
     final bool canAutoPlay =
         resolvedBundle.activeUrl.trim().isNotEmpty &&
-        (isAutoNext || !_bundleRequiresManualChoice(resolvedBundle));
+        (isAutoNext ||
+            !_bundleRequiresManualChoice(resolvedBundle) ||
+            (resumed != null && resumed.matches(resolvedBundle)));
     if (isAutoNext && !canAutoPlay) {
       _failOnlineAdvance(
         claim.transitionId!,
@@ -992,6 +1173,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       _activePlayerPlaybackGeneration = playbackGeneration;
       final bool startFs = _nextEpisodeInFullscreen;
       _nextEpisodeInFullscreen = false;
+      _rememberResumeChoice(bundle, explicitQualityLabel);
       if (transitionId != null) {
         _advanceCoordinator.move(transitionId, EpisodeAdvanceState.openingNext);
         debugPrint(
@@ -2079,16 +2261,18 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                         _visibleTab == 0)
                       KeyedSubtree(
                         key: _sourceKey,
-                        child: sourceArtworkLayer(
-                          _SourceSearchSection(
-                            item: _seasonSearchItem(item, session),
-                            selectedHref: session.source?.href,
-                            onSourcePicked: _pickSource,
-                            onNetworkSourcePicked: _pickNetworkSource,
-                            networkItem: item,
-                            networkSource: _networkSource,
-                          ),
-                        ),
+                        child: _resumePending
+                            ? const SizedBox(height: 240)
+                            : sourceArtworkLayer(
+                                _SourceSearchSection(
+                                  item: _seasonSearchItem(item, session),
+                                  selectedHref: session.source?.href,
+                                  onSourcePicked: _pickSource,
+                                  onNetworkSourcePicked: _pickNetworkSource,
+                                  networkItem: item,
+                                  networkSource: _networkSource,
+                                ),
+                              ),
                       ),
 
                     // Tab 1: episode picker.

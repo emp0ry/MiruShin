@@ -1409,7 +1409,6 @@
   "Science Fiction": "Science Fiction",
   "Score ↓": "Score ↓",
   "Score ↑": "Score ↑",
-  "Search {folder}…": "Search {folder}…",
   "Search tags": "Search tags",
   "Sort": "Sort",
   "Spanish": "Spanish",
@@ -2806,5 +2805,10 @@
   "Copied": "Copied",
   "What happened?": "What happened?",
   "Paste the log here. It is already copied.": "Paste the log here. It is already copied.",
-  "The log stays on this device. Links, keys and e-mail addresses are hidden, but titles can remain. Look through it before you share it.": "The log stays on this device. Links, keys and e-mail addresses are hidden, but titles can remain. Look through it before you share it."
+  "The log stays on this device. Links, keys and e-mail addresses are hidden, but titles can remain. Look through it before you share it.": "The log stays on this device. Links, keys and e-mail addresses are hidden, but titles can remain. Look through it before you share it.",
+  "{n} min left": "{n} min left",
+  "page {page} of {pages}": "page {page} of {pages}",
+  "Voiceover": "Voiceover",
+  "Stream": "Stream",
+  "Choose manually": "Choose manually"
 }

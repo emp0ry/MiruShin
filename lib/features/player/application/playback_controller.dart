@@ -21,6 +21,7 @@ import '../../settings/application/settings_state.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
 import '../../tracking/data/tracking_sync_store.dart';
+import '../../watch/application/resume_choice.dart';
 import '../../watch/application/stream_selection_preferences.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../../watch/domain/stream_identity.dart';

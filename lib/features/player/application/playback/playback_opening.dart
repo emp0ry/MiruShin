@@ -920,6 +920,17 @@ extension _PlaybackOpening on PlaybackController {
           )
           .catchError((Object _) {}),
     );
+    _ref
+        .read(resumeChoicesProvider)
+        .updateStream(
+          item.mediaType,
+          item.id,
+          source: server.sourceName,
+          stream: server.name,
+          voiceover: _state.voiceover?.label ?? '',
+          quality: quality?.label ?? '',
+        )
+        .ignore();
   }
 
   Future<void> _autoSelectSubtitle(

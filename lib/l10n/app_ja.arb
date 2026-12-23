@@ -1409,7 +1409,6 @@
   "Science Fiction": "SF",
   "Score ↓": "スコア ↓",
   "Score ↑": "スコア ↑",
-  "Search {folder}…": "{folder}を検索…",
   "Search tags": "タグを検索",
   "Sort": "並び替え",
   "Spanish": "スペイン語",
@@ -2806,5 +2805,10 @@
   "Copied": "コピーしました",
   "What happened?": "何が起こりましたか？",
   "Paste the log here. It is already copied.": "ここにログを貼り付けてください。すでにコピーされています。",
-  "The log stays on this device. Links, keys and e-mail addresses are hidden, but titles can remain. Look through it before you share it.": "ログはこの端末にのみ保存されます。リンク、キー、メールアドレスは隠されますが、作品名が残ることがあります。共有する前に内容を確認してください。"
+  "The log stays on this device. Links, keys and e-mail addresses are hidden, but titles can remain. Look through it before you share it.": "ログはこの端末にのみ保存されます。リンク、キー、メールアドレスは隠されますが、作品名が残ることがあります。共有する前に内容を確認してください。",
+  "{n} min left": "残り{n}分",
+  "page {page} of {pages}": "{pages}ページ中{page}ページ",
+  "Voiceover": "吹き替え",
+  "Stream": "ストリーム",
+  "Choose manually": "自分で選ぶ"
 }

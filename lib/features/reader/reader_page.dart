@@ -37,6 +37,7 @@ class AddonPageReader extends StatefulWidget {
     required this.rtl,
     required this.initialPage,
     required this.onPage,
+    this.onPosition,
     this.onFinish,
     this.progressControl,
     this.asText = false,
@@ -55,6 +56,9 @@ class AddonPageReader extends StatefulWidget {
   final ReaderLoad? load;
   final bool rtl, asText, autoFinish, prefetch;
   final Future<void> Function(int) onPage;
+
+  /// The page and how much of the chapter is behind, 1 at its very end.
+  final void Function(int page, double progress)? onPosition;
   final Future<bool> Function(bool)? onFinish;
   final Widget? progressControl;
   final VoidCallback? previousChapter, nextChapter;
@@ -103,6 +107,9 @@ class _ReaderState extends State<AddonPageReader>
   Timer? hideTimer, saveTimer, turnTimer;
   Duration elapsed = Duration.zero;
   ReaderPosition? restore, undo, checkpoint, awaitingSize;
+
+  /// The page and progress that were not reported yet.
+  (int, double)? _reached;
   NovelLayout? layout;
   Object? geometry;
   int fonts = 0;
@@ -380,6 +387,7 @@ class _ReaderState extends State<AddonPageReader>
     }
     _checkAutoProgress();
     checkpoint = _position();
+    _reached = (i, _lastPageShown ? 1 : _progress());
     saveTimer?.cancel();
     saveTimer = Timer(const Duration(milliseconds: 350), _flush);
     _maxSaveDelay ??= Timer(const Duration(seconds: 5), _flush);
@@ -397,6 +405,10 @@ class _ReaderState extends State<AddonPageReader>
     saveTimer?.cancel();
     _maxSaveDelay?.cancel();
     _maxSaveDelay = null;
+    if (_reached case (final page, final progress)?) {
+      _reached = null;
+      widget.onPosition?.call(page, progress);
+    }
     final point = checkpoint;
     if (point == null || repo == null || source == null) return;
     checkpoint = null;
@@ -411,6 +423,14 @@ class _ReaderState extends State<AddonPageReader>
       if (mounted) _message('Could not save reading position.');
     });
   }
+
+  /// Whole pages do not scroll, so their end is the last page itself.
+  bool get _lastPageShown =>
+      image &&
+      !session.continuous &&
+      maximum <= 0 &&
+      session.shown.isNotEmpty &&
+      session.shown.last + 1 >= widget.count;
 
   bool get _reachedReadThreshold {
     if (!active ||

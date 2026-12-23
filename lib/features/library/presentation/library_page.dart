@@ -2030,11 +2030,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
                 onChanged: (_) => setState(() {}),
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: context.tf('Search {folder}…', <String, Object?>{
-                    'folder': context.t(
-                      widget.folder.status?.label ?? widget.folder.name,
-                    ),
-                  }),
+                  hintText: context.t('Search'),
                   prefixIcon: const Icon(Icons.search_rounded, size: 20),
                   suffixIcon: _search.text.isNotEmpty
                       ? IconButton(

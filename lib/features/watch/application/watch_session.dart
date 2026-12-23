@@ -1,5 +1,6 @@
 import '../../../shared/models/media_item.dart';
 import '../../addons/domain/legacy_js_models.dart';
+import 'resume_choice.dart';
 
 enum WatchStep {
   pickSeason,
@@ -510,6 +511,23 @@ LegacyJsEpisode? refreshedLegacyJsEpisode(
     tvdbTitle: previous.tvdbTitle,
   );
 }
+
+/// The episode a saved choice points at. A list can repeat a number, for
+/// example for several dubs, and then only the exact entry will do.
+LegacyJsEpisode? resumedLegacyJsEpisode(
+  List<LegacyJsEpisode> episodes, {
+  required double number,
+  required String entry,
+}) {
+  final matches = episodes.where((episode) => episode.number == number);
+  return matches
+          .where((episode) => legacyJsEntryKey(episode.href) == entry)
+          .firstOrNull ??
+      matches.singleOrNull;
+}
+
+String legacyJsEntryKey(String href) =>
+    resumeEntryKey(normalizeEpisodeHref(href));
 
 bool sameLegacyJsPlaybackEpisode(
   LegacyJsEpisode expected,

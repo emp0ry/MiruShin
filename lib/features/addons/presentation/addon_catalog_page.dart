@@ -19,6 +19,7 @@ import '../../player/domain/player_models.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
 import '../../reader/reader_tracking.dart';
+import '../../watch/application/resume_choice.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_chapter.dart';
 import '../application/addon_playback.dart';
@@ -545,12 +546,20 @@ class AddonTitlePage extends ConsumerStatefulWidget {
     required this.extended,
     this.libraryManga,
     this.embedded = false,
+    this.watchItem,
+    this.resume,
   });
   final NetworkAddon addon;
   final AddonMedia preview;
   final bool extended;
   final MediaItem? libraryManga;
   final bool embedded;
+
+  /// The library title this addon title was picked for.
+  final MediaItem? watchItem;
+
+  /// Accepted by the user: its episode or chapter opens once it is loaded.
+  final ResumeOffer? resume;
 
   @override
   ConsumerState<AddonTitlePage> createState() => _AddonTitlePageState();
@@ -602,6 +611,89 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       .then((response) => addonObjects(response['chapters']));
   AddonCancellation? _playback;
   bool get _busy => _playback != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.resume case final offer?) {
+      // A failed load shows its own Retry, and the list stays usable.
+      _continueWith(offer).ignore();
+    }
+  }
+
+  Future<void> _continueWith(ResumeOffer offer) async {
+    final choice = offer.choice;
+    final media = await _media;
+    if (!mounted) return;
+    if (widget.libraryManga == null) {
+      final episode = AddonEpisode.fromMedia(media)
+          .where(
+            (entry) =>
+                entry.season == choice.season && entry.number == offer.number,
+          )
+          .singleOrNull;
+      if (episode != null) await _play(media, episode, resume: choice);
+      return;
+    }
+    final chapters = await _chapters;
+    if (!mounted) return;
+    final saved = await _checkpoints(
+      media,
+      chapters,
+      ref.read(readerRepositoryProvider),
+    );
+    if (!mounted) return;
+    final usable = [
+      for (final chapter in chapters)
+        if (_chapterAvailable(media, chapter)) chapter,
+    ];
+    var index = usable.indexWhere(
+      (chapter) => resumeEntryKey(chapter['id'] as String) == choice.entry,
+    );
+    if (index < 0) return;
+    if (choice.chapterFinished) index++;
+    if (index >= usable.length) return;
+    final id = usable[index]['id'] as String;
+    await _openChapter(
+      media,
+      id,
+      addonText(usable[index]['name']) ?? id,
+      choice.chapterFinished
+          ? 0
+          : saved?.length == 2 && saved!.first == id
+          ? int.tryParse(saved.last) ?? choice.page
+          : choice.page,
+      chapters: chapters,
+    );
+  }
+
+  void _rememberReading(
+    MediaItem item,
+    List<ReaderChapter> entries,
+    int index,
+    String chapterId,
+    int page,
+    int pages,
+    double progress,
+  ) => ref
+      .read(resumeChoicesProvider)
+      .save(
+        item.type,
+        item.id,
+        ResumeChoice(
+          addon: widget.addon.key,
+          addonName: widget.addon.manifest.name,
+          title: widget.preview,
+          extended: widget.extended,
+          entry: resumeEntryKey(chapterId),
+          label: entries[index].title,
+          page: page,
+          pages: pages,
+          read: progress,
+          next: index + 1 < entries.length ? entries[index + 1].title : '',
+        ),
+      )
+      .ignore();
 
   Future<List<String>?>? _checkpoint;
   ReaderRepository? _checkpointRepo;
@@ -784,6 +876,18 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                     ? () => select(selected + 1)
                     : null,
                 trackerChapter: matches ? trackerChapter : null,
+                onPosition: (int page, int pages, double progress) {
+                  if (canonical == null || !mounted) return;
+                  _rememberReading(
+                    canonical,
+                    entries,
+                    selected,
+                    chapterId,
+                    page,
+                    pages,
+                    progress,
+                  );
+                },
                 onPage: (int index) async {
                   if (!mounted ||
                       !identical(
@@ -847,7 +951,11 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     super.dispose();
   }
 
-  Future<void> _play(AddonMedia media, AddonEpisode episode) async {
+  Future<void> _play(
+    AddonMedia media,
+    AddonEpisode episode, {
+    ResumeChoice? resume,
+  }) async {
     if (_busy) return;
     final attempt = AddonCancellation();
     setState(() => _playback = attempt);
@@ -875,12 +983,37 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             );
         if (!mounted || attempt.isCancelled) return;
         if (result.item != null) {
-          final chosen = await chooseAddonStream(context, result.item!);
+          final resumed = resume == null
+              ? null
+              : resumedServer(result.item!.servers, resume.stream);
+          resume = null;
+          final chosen = resumed != null
+              ? result.item!.startingWith(resumed)
+              : await chooseAddonStream(context, result.item!);
           if (chosen == null ||
               !mounted ||
               attempt.isCancelled ||
               !chosen.allowedBy(ref.read(metadataContentPolicyProvider))) {
             return;
+          }
+          if (widget.watchItem case final item?) {
+            ref
+                .read(resumeChoicesProvider)
+                .save(
+                  item.type,
+                  item.id,
+                  ResumeChoice(
+                    addon: widget.addon.key,
+                    addonName: widget.addon.manifest.name,
+                    title: widget.preview,
+                    extended: widget.extended,
+                    progressId: chosen.id,
+                    season: selectedEpisode.season,
+                    number: selectedEpisode.number.toDouble(),
+                    stream: chosen.servers.first.name,
+                  ),
+                )
+                .ignore();
           }
           final Object? selection = await context.push(
             AppRoutes.watchPlay,
@@ -1315,6 +1448,7 @@ class _AddonReader extends ConsumerStatefulWidget {
     required this.label,
     required this.initialPage,
     required this.onPage,
+    required this.onPosition,
     this.trackerChapter,
     this.previousChapter,
     this.nextChapter,
@@ -1329,7 +1463,8 @@ class _AddonReader extends ConsumerStatefulWidget {
   final bool verifiedLibraryTitle;
   final String label;
   final int initialPage;
-  final Future<void> Function(int) onPage;
+  final Future<void> Function(int page) onPage;
+  final void Function(int page, int pages, double progress) onPosition;
   final int? trackerChapter;
   final VoidCallback? previousChapter;
   final VoidCallback? nextChapter;
@@ -1444,6 +1579,8 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
             cancellation: _cancellation,
           ),
           onPage: widget.onPage,
+          onPosition: (page, progress) =>
+              widget.onPosition(page, urls.length, progress),
           onFinish: tracking?.finish,
           autoFinish: tracking?.enabled ?? false,
           progressControl: tracking == null

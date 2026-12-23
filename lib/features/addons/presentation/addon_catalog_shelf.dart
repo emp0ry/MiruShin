@@ -16,6 +16,10 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
 import '../../settings/application/content_safety_preferences.dart';
+import '../../watch/application/resume_choice.dart';
+import '../../watch/presentation/resume_sheet.dart';
+import '../../watch/presentation/watch_episode_tile.dart'
+    show readTrackerProgress;
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
 import '../application/addon_reader_resume.dart';
@@ -289,8 +293,8 @@ class AddonContinueReading extends ConsumerWidget {
   }
 }
 
-/// Opens the source list, like Watch does. Nothing starts until a chapter or
-/// the Continue reading row in the chapter list is chosen.
+/// Opens the source list, like Watch does. Nothing starts until the offer to
+/// continue is accepted or a chapter is chosen.
 Future<void> openLibraryAddonReader(BuildContext context, MediaItem item) =>
     Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -316,6 +320,17 @@ class _LibraryAddonReadingSourcesPageState
   final _queries = <String, String>{};
   int _tab = 0;
 
+  // No source is searched until the offer to continue has been answered.
+  bool _resumePending = true;
+  int _resumeRevision = 0;
+  ResumeChoice? _resume;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_offerResume());
+  }
+
   @override
   void didUpdateWidget(LibraryAddonReadingSourcesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -325,13 +340,112 @@ class _LibraryAddonReadingSourcesPageState
     _expanded.clear();
     _queries.clear();
     _tab = 0;
+    _resume = null;
+    _resumePending = true;
+    unawaited(_offerResume());
   }
 
   void _pick(AddonCatalogResult result) => setState(() {
     _reader = null;
     _selected = result;
+    _resume = null;
     _tab = 1;
   });
+
+  Future<void> _offerResume() async {
+    final revision = ++_resumeRevision;
+    final item = widget.item;
+    ResumeChoice? choice;
+    AddonCatalogResult? title;
+    LegacyJsInstalledAddon? reader;
+    try {
+      choice = await ref.read(resumeChoicesProvider).read(item.type, item.id);
+      if (!mounted || _resumeRevision != revision) return;
+      if (choice != null) {
+        final progress = choice.number > 0
+            ? await readTrackerProgress(ref, item)
+            : 0;
+        if (!mounted || _resumeRevision != revision) return;
+        choice = resumeChapter(
+          choice,
+          trackerProgress: progress,
+          last: item.episodeCount,
+          label: (number) => context.tf('Chapter {n}', {'n': number}),
+        );
+      }
+      if (choice != null) {
+        const limit = Duration(seconds: 4);
+        if (choice.match != null) {
+          reader = await _resumedReader(choice).timeout(limit);
+        } else {
+          title = await _resumedTitle(choice).timeout(limit);
+        }
+      }
+    } on Object {
+      // A damaged record or a slow addon list must not hold up the page.
+    }
+    if (!mounted || _resumeRevision != revision) return;
+    var accepted = false;
+    if (choice != null && (title != null || reader != null)) {
+      accepted = await showResumeSheet(
+        context,
+        item: ref.read(metadataContentPolicyProvider).forDisplay(item),
+        choice: choice,
+        label: resumeChapterLabel(context, choice),
+        progress: choice.chapterFinished ? null : choice.read,
+        reading: true,
+      );
+      if (!mounted || _resumeRevision != revision) return;
+    }
+    setState(() {
+      _resumePending = false;
+      if (!accepted) return;
+      _resume = choice;
+      _selected = title;
+      _reader = reader == null ? null : (addon: reader, match: choice!.match!);
+      _tab = 1;
+    });
+  }
+
+  Future<LegacyJsInstalledAddon?> _resumedReader(ResumeChoice choice) async {
+    await ref.read(legacyJsAddonsProvider.notifier).ensureLoaded();
+    if (!mounted) return null;
+    final access = await ref.read(legacyAddonAccessProvider.future);
+    if (!mounted) return null;
+    final content = ref.read(metadataContentPolicyProvider);
+    final addon = ref.read(legacyJsAddonsProvider).byId(choice.addon);
+    return addon != null &&
+            access.allows(addon.id) &&
+            canBrowseLegacyJsReader(addon, content) &&
+            validReaderMatch(
+              choice.match!,
+              AddonContentPolicy.fromPolicy(content),
+            )
+        ? addon
+        : null;
+  }
+
+  Future<AddonCatalogResult?> _resumedTitle(ResumeChoice choice) async {
+    final media = choice.title;
+    if (media == null) return null;
+    final installed = await ref.read(universalAddonsProvider.future);
+    if (!mounted) return null;
+    final policy = AddonContentPolicy.fromPolicy(
+      ref.read(metadataContentPolicyProvider),
+    );
+    final addon = installed
+        .where(
+          (addon) =>
+              addon.key == choice.addon &&
+              addon.enabled &&
+              addon.canRead(media.type) &&
+              policy.allowsTransport([addon.rating]),
+        )
+        .firstOrNull;
+    return addon == null
+        ? null
+        : (addon: addon, media: media, extended: choice.extended);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -380,7 +494,7 @@ class _LibraryAddonReadingSourcesPageState
             canBrowseLegacyJsReader(addon, content))
           'legacy:${addon.id}': addon,
     }, priority);
-    final matches = _tab == 0 && isReadingMedia(item)
+    final matches = _tab == 0 && !_resumePending && isReadingMedia(item)
         ? verifiedReadingSources(ref, item, sources)
         : const <NetworkTitle>[];
     final selected = _selected;
@@ -401,7 +515,7 @@ class _LibraryAddonReadingSourcesPageState
         validReaderMatch(reader.match, AddonContentPolicy.fromPolicy(content));
     final hasSelection = selectedAvailable || readerAvailable;
     final showChapters = hasSelection && _tab == 1;
-    final languages = !showChapters && readers.isNotEmpty
+    final languages = !showChapters && !_resumePending && readers.isNotEmpty
         ? ref.watch(legacyJsSourceLanguagesProvider)
         : const <String>[];
     final rows = orderAddonEntries<Widget>(
@@ -451,6 +565,7 @@ class _LibraryAddonReadingSourcesPageState
               onResultTapped: (result) => setState(() {
                 _selected = null;
                 _reader = (addon: addon, match: result);
+                _resume = null;
                 _tab = 1;
               }),
             ),
@@ -474,7 +589,11 @@ class _LibraryAddonReadingSourcesPageState
               selectedTab: showChapters ? 1 : 0,
               hasEpisodes: hasSelection,
               reading: true,
-              onTabSelected: (tab) => setState(() => _tab = tab),
+              // Coming back to the chapter list must not open the chapter again.
+              onTabSelected: (tab) => setState(() {
+                _tab = tab;
+                _resume = null;
+              }),
             ),
             const SizedBox(height: AppSpacing.lg),
             Expanded(
@@ -488,7 +607,11 @@ class _LibraryAddonReadingSourcesPageState
                       addon: reader.addon,
                       item: item,
                       match: reader.match,
-                      onFindSources: () => setState(() => _tab = 0),
+                      resume: _resume,
+                      onFindSources: () => setState(() {
+                        _tab = 0;
+                        _resume = null;
+                      }),
                     )
                   : showChapters && selectedAvailable
                   ? AddonTitlePage(
@@ -498,7 +621,12 @@ class _LibraryAddonReadingSourcesPageState
                       extended: selected.extended,
                       libraryManga: item,
                       embedded: true,
+                      resume: _resume == null
+                          ? null
+                          : ResumeOffer(_resume!, number: 0),
                     )
+                  : _resumePending
+                  ? const SizedBox.shrink()
                   : SingleChildScrollView(
                       child: readerArtworkLayer(
                         Column(

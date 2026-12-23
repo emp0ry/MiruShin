@@ -1437,7 +1437,6 @@
   "Science Fiction": "Научная фантастика",
   "Score ↓": "Оценка ↓",
   "Score ↑": "Оценка ↑",
-  "Search {folder}…": "Поиск: {folder}…",
   "Search tags": "Поиск тегов",
   "Sort": "Сортировка",
   "Spanish": "Испанский",
@@ -2806,5 +2805,10 @@
   "Copied": "Скопировано",
   "What happened?": "Что случилось?",
   "Paste the log here. It is already copied.": "Вставьте журнал сюда, он уже скопирован.",
-  "The log stays on this device. Links, keys and e-mail addresses are hidden, but titles can remain. Look through it before you share it.": "Журнал хранится только на этом устройстве. Ссылки, ключи и адреса почты скрыты, но названия тайтлов могут остаться. Просмотрите его, прежде чем кому-то отправить."
+  "The log stays on this device. Links, keys and e-mail addresses are hidden, but titles can remain. Look through it before you share it.": "Журнал хранится только на этом устройстве. Ссылки, ключи и адреса почты скрыты, но названия тайтлов могут остаться. Просмотрите его, прежде чем кому-то отправить.",
+  "{n} min left": "осталось {n} мин",
+  "page {page} of {pages}": "страница {page} из {pages}",
+  "Voiceover": "Озвучка",
+  "Stream": "Поток",
+  "Choose manually": "Выбрать самому"
 }

@@ -37,12 +37,16 @@ import '../../catalog/application/catalog_library.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
+import '../../library/application/episode_progress_provider.dart';
 import '../../library/application/local_library_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
+import '../../watch/application/episode_resume.dart';
+import '../../watch/application/resume_choice.dart';
+import '../../watch/presentation/resume_sheet.dart';
 
 const double _kPosterRowVerticalOverflow = AppSpacing.xxl + AppSpacing.sm;
 
@@ -138,14 +142,6 @@ class _BoardPageState extends ConsumerState<BoardPage> {
     final List<MediaItem> continueWatching = watchingEntries
         .map((AniListAnimeListEntry e) => e.mediaItem)
         .toList(growable: false);
-    final Map<String, double> continueWatchingProgress = <String, double>{
-      for (final AniListAnimeListEntry e in watchingEntries)
-        if (e.mediaItem.episodeCount != null && e.mediaItem.episodeCount! > 0)
-          e.mediaItem.id: (e.progress / e.mediaItem.episodeCount!).clamp(
-            0.0,
-            1.0,
-          ),
-    };
     final List<MediaItem> recentlyAdded = mode == CatalogMode.tmdb
         ? ref
               .watch(localLibraryProvider)
@@ -260,16 +256,9 @@ class _BoardPageState extends ConsumerState<BoardPage> {
               items: mode == CatalogMode.tmdb
                   ? rails.recentMovies
                   : continueWatching,
-              progressMap: mode == CatalogMode.tmdb
-                  ? const <String, double>{}
-                  : continueWatchingProgress,
-              progressLabels: {
+              continueFrom: {
                 if (mode == CatalogMode.anilist)
-                  for (final e in watchingEntries)
-                    if (e.progress > 0)
-                      e.mediaItem.id: context.tf('Episode {n}', {
-                        'n': e.progress,
-                      }),
+                  for (final e in watchingEntries) e.mediaItem.id: e,
               },
               enableAniListEditing: mode == CatalogMode.anilist,
               loadMoreQuery: mode == CatalogMode.tmdb
@@ -287,12 +276,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                 library: library,
                 title: context.t('Continue Reading'),
                 items: [for (final e in reading.take(12)) e.mediaItem],
-                progressLabels: {
-                  for (final e in reading.take(12))
-                    if (e.progress > 0)
-                      e.mediaItem.id: context.tf('Chapter {n}', {
-                        'n': e.progress,
-                      }),
+                continueFrom: {
+                  for (final e in reading.take(12)) e.mediaItem.id: e,
                 },
               ),
             ],
@@ -982,8 +967,7 @@ class _MediaSection extends ConsumerStatefulWidget {
   const _MediaSection({
     required this.title,
     required this.items,
-    this.progressMap = const <String, double>{},
-    this.progressLabels = const <String, String>{},
+    this.continueFrom = const <String, AniListAnimeListEntry>{},
     required this.library,
     this.enableAniListEditing = false,
     this.loadMoreQuery,
@@ -991,8 +975,10 @@ class _MediaSection extends ConsumerStatefulWidget {
 
   final String title;
   final List<MediaItem> items;
-  final Map<String, double> progressMap;
-  final Map<String, String> progressLabels;
+
+  /// List entries of titles that are being watched or read. Their cards show
+  /// what comes next and open it.
+  final Map<String, AniListAnimeListEntry> continueFrom;
   final CatalogLibrary library;
   final bool enableAniListEditing;
   final _BoardLoadMoreQuery? loadMoreQuery;
@@ -1137,12 +1123,12 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
             ),
           )
         : null;
+    if (widget.continueFrom[item.id] case final entry?) {
+      return _ContinueCard(item: item, entry: entry, onEdit: editAniListEntry);
+    }
     return MediaPosterCard(
       item: item,
-      watchProgress: widget.progressMap[item.id],
-      statusBadgeLabel:
-          widget.progressLabels[item.id] ??
-          (saved.status == null ? null : context.t(saved.status!)),
+      statusBadgeLabel: saved.status == null ? null : context.t(saved.status!),
       ratingStarColor: AppColors.warning,
       onTap: () =>
           context.push(AppRoutes.mediaDetailsPath(item.id), extra: item),
@@ -1311,5 +1297,85 @@ class _SectionLoadMoreButton extends StatelessWidget {
           : const Icon(Icons.expand_more_rounded),
       label: Text(context.t(loading ? 'Loading more' : 'Load more')),
     );
+  }
+}
+
+class _ContinueCard extends ConsumerWidget {
+  const _ContinueCard({
+    required this.item,
+    required this.entry,
+    required this.onEdit,
+  });
+
+  final MediaItem item;
+  final AniListAnimeListEntry entry;
+  final VoidCallback? onEdit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (label, progress) = item.type == MediaType.manga
+        ? _chapter(context, ref)
+        : _episode(context, ref);
+    return MediaPosterCard(
+      item: item,
+      watchProgress: progress,
+      statusBadgeLabel: label,
+      ratingStarColor: AppColors.warning,
+      onTap: () =>
+          context.push(AppRoutes.mediaDetailsPath(item.id), extra: item),
+      onLongPress: onEdit,
+      onSecondaryTap: onEdit,
+      onContinue: () => context.push(AppRoutes.watchPath(item.id), extra: item),
+    );
+  }
+
+  (String, double?) _episode(BuildContext context, WidgetRef ref) {
+    final target = resumeEpisode(
+      checkpoints: currentEpisodeCheckpoints(
+        ref.watch(mediaEpisodeProgressProvider(item.id)),
+      ),
+      trackerProgress: entry.progress,
+      available:
+          ongoingAnimeAvailability(
+            item,
+            nextEpisode: entry.nextEpisode,
+            airingAt: entry.airingAt,
+            now: clock.now(),
+          )?.aired ??
+          item.episodeCount,
+    );
+    return (
+      resumeEpisodeLabel(
+        context,
+        number: target?.number ?? entry.progress.toDouble(),
+        progress: target?.progress,
+        // Both parts rarely fit into one line of a poster.
+        separator: '\n',
+      ),
+      target?.progress?.fraction,
+    );
+  }
+
+  (String, double?) _chapter(BuildContext context, WidgetRef ref) {
+    String label(int number) => context.tf('Chapter {n}', {'n': number});
+    final last = item.episodeCount ?? 0;
+    final saved = ref.watch(resumeChoiceProvider((item.type, item.id))).value;
+    if (saved == null) {
+      final next = entry.progress + 1;
+      return (label(last > 0 && next > last ? last : next), null);
+    }
+    final choice = resumeChapter(
+      saved,
+      trackerProgress: entry.progress,
+      last: last,
+      label: label,
+    );
+    return switch (choice) {
+      null => (saved.label, null),
+      _ => (
+        resumeChapterLabel(context, choice, separator: '\n'),
+        choice.chapterFinished || choice.read <= 0 ? null : choice.read,
+      ),
+    };
   }
 }

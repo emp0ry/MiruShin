@@ -2487,7 +2487,8 @@ class _LanguageDropdown extends StatelessWidget {
           (SupportedLanguage language) => DropdownMenuItem<Locale?>(
             value: language.locale,
             child: Text(
-              '${context.t(language.labelKey)} · ${language.nativeName}',
+              // Both names are the same in the language itself.
+              {context.t(language.labelKey), language.nativeName}.join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

@@ -17,6 +17,7 @@ import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
 import '../../reader/reader_tracking.dart';
 import '../../settings/application/content_safety_preferences.dart';
+import '../../watch/application/resume_choice.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_reader_resume.dart';
 import '../application/legacy_addon_access.dart';
@@ -330,9 +331,13 @@ class LegacyJsChapterPicker extends ConsumerStatefulWidget {
     required this.match,
     required this.onFindSources,
     this.item,
+    this.resume,
   });
   final LegacyJsInstalledAddon addon;
   final MediaItem? item;
+
+  /// Accepted by the user: its chapter opens once the list is loaded.
+  final ResumeChoice? resume;
   final LegacyJsSearchResult match;
   final VoidCallback onFindSources;
   @override
@@ -351,6 +356,76 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
   ]);
   late final key =
       '${LegacyJsNames.readerCheckpointPrefix}${_digest(jsonEncode([widget.addon.id, widget.match.href]))}';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.resume case final choice?) {
+      // A failed load shows its own Retry, and the list stays usable.
+      continueWith(choice).ignore();
+    }
+  }
+
+  Future<void> continueWith(ResumeChoice choice) async {
+    final loaded = await data;
+    if (!mounted) return;
+    final chapters = legacyJsChapters(
+      loaded.chapters,
+      AddonContentPolicy.fromPolicy(ref.read(metadataContentPolicyProvider)),
+    );
+    var index = choice.entry.isEmpty
+        ? [
+            for (var i = 0; i < chapters.length; i++)
+              legacyJsTrackerChapter(chapters, i),
+          ].indexOf(choice.number.toInt())
+        : chapters.indexWhere(
+            (chapter) => resumeEntryKey(chapter.href) == choice.entry,
+          );
+    if (index < 0) return;
+    if (choice.chapterFinished) {
+      final next = adjacentLegacyJsChapter(chapters, index, 1);
+      if (next == null) return;
+      index = next;
+    }
+    await open(chapters, loaded.prefs, index);
+  }
+
+  Future<void> open(
+    List<LegacyJsChapter> chapters,
+    SharedPreferences prefs,
+    int index,
+  ) async {
+    final store = ref.read(readerRepositoryProvider);
+    final saved = prefs.getStringList(store?.checkpointKey(prefs, key) ?? key);
+    final source = _Source(widget.addon, widget.item);
+    final selected = chapters[index];
+    final page = saved?.length == 2 && _digest(selected.href) == saved!.first
+        ? int.tryParse(saved.last) ?? 0
+        : 0;
+    await source.open(
+      context,
+      ReaderHost(
+        child: _Read(
+          source,
+          widget.match,
+          chapters,
+          index,
+          page,
+          key,
+          prefs,
+          widget.onFindSources,
+        ),
+      ),
+      result: widget.match,
+      chapter: selected.rating,
+    );
+    if (mounted && store != null) {
+      await store.ready();
+      recent = (await store.read(book, 'position'))?['slot'] as String?;
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<_Loaded> load() async {
     final store = ref.read(readerRepositoryProvider);
     if (store != null) {
@@ -412,37 +487,6 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
             : saved?.length == 2
             ? chapters.indexWhere((c) => _digest(c.href) == saved!.first)
             : -1;
-        Future<void> open(int index) async {
-          final source = _Source(widget.addon, widget.item);
-          final selected = chapters[index];
-          final resume =
-              saved?.length == 2 && _digest(selected.href) == saved!.first
-              ? int.tryParse(saved.last) ?? 0
-              : 0;
-          await source.open(
-            context,
-            ReaderHost(
-              child: _Read(
-                source,
-                widget.match,
-                chapters,
-                index,
-                resume,
-                key,
-                value.prefs,
-                widget.onFindSources,
-              ),
-            ),
-            result: widget.match,
-            chapter: selected.rating,
-          );
-          if (mounted && store != null) {
-            await store.ready();
-            recent = (await store.read(book, 'position'))?['slot'] as String?;
-          }
-          if (mounted) setState(() {});
-        }
-
         return ListView.separated(
           padding: EdgeInsets.zero,
           itemCount: 1 + chapters.length + (last >= 0 ? 1 : 0),
@@ -498,7 +542,7 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
               label: chapter.label,
               number: chapter.number ?? (index + 1).toString(),
               resume: resume,
-              onTap: () => open(index),
+              onTap: () => open(chapters, value.prefs, index),
             );
             if (resume || index == 0) return tile;
             final gap = legacyJsChapterGap(chapters[index - 1], chapter);
@@ -676,6 +720,9 @@ class _ReadState extends ConsumerState<_Read> {
             ? sections.indexOf(initialPage).clamp(0, sections.length - 1)
             : initialPage;
         final token = cancel;
+        final item = widget.source.item;
+        // The reader reports once more while it closes.
+        final choices = ref.read(resumeChoicesProvider);
         return AddonPageReader(
           key: ValueKey((token, repository)),
           onFinish: tracking?.finish,
@@ -736,6 +783,32 @@ class _ReadState extends ConsumerState<_Read> {
           read: (page) async => text
               ? Uint8List.fromList(utf8.encode(pages[page]))
               : legacyJsReaderImage(data.images[page], token),
+          onPosition: item == null
+              ? null
+              : (page, progress) => choices
+                    .save(
+                      item.type,
+                      item.id,
+                      ResumeChoice(
+                        addon: addon.id,
+                        addonName: addon.manifest.sourceName,
+                        match: widget.match,
+                        number:
+                            legacyJsTrackerChapter(
+                              widget.chapters,
+                              index,
+                            )?.toDouble() ??
+                            0,
+                        entry: resumeEntryKey(chapter.href),
+                        label: chapter.label,
+                        page: page,
+                        pages: text ? pages.length : data.images.length,
+                        read: progress,
+                        text: text,
+                        next: next == null ? '' : widget.chapters[next].label,
+                      ),
+                    )
+                    .ignore(),
           onPage: (page) async {
             if (token.isCancelled) return;
             final legacy = [

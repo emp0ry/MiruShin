@@ -260,18 +260,10 @@ List<String> watchEpisodeImageUrls({
   int progress = 0;
   bool found = false;
   void scanFolders(List<AniListAnimeListFolder> folders) {
-    for (final AniListAnimeListFolder folder in folders) {
-      for (final AniListAnimeListEntry entry in folder.entries) {
-        final MediaIdentity entryIdentity = MediaIdentity.fromExternalIds(
-          entry.mediaItem.externalIds,
-          mediaId: entry.mediaItem.id,
-        );
-        if (entryIdentity.matches(identity)) {
-          found = true;
-          if (entry.progress > progress) progress = entry.progress;
-        }
-      }
-    }
+    final int? saved = _episodeProgressIn(folders, identity);
+    if (saved == null) return;
+    found = true;
+    if (saved > progress) progress = saved;
   }
 
   ref
@@ -286,34 +278,60 @@ List<String> watchEpisodeImageUrls({
   return (found: found, progress: progress);
 }
 
-double watchWatchedEpisodeThrough({
-  required int trackerProgress,
-  required Map<(int, double), EpisodeProgress> checkpoints,
-  required int season,
-  Iterable<double> sourceWatched = const [],
-}) {
-  double watchedThrough = trackerProgress.toDouble();
-  for (final entry in checkpoints.entries) {
-    final (checkpointSeason, number) = entry.key;
-    if (checkpointSeason == season &&
-        number >= 1 &&
-        number > watchedThrough &&
-        entry.value.isWatched) {
-      watchedThrough = number;
-    }
+/// Watched episodes or read chapters for one decision, without following
+/// later changes.
+Future<int> readTrackerProgress(WidgetRef ref, MediaItem item) async {
+  final bool manga = item.type == MediaType.manga;
+  final MediaIdentity identity = MediaIdentity.fromExternalIds(
+    item.externalIds,
+    mediaId: item.id,
+  );
+  if (!identity.hasProviderId) return 0;
+  List<AniListAnimeListFolder> local = const <AniListAnimeListFolder>[];
+  try {
+    local =
+        (await ref
+                .read(
+                  (manga
+                          ? trackerLocalMangaLibraryProvider
+                          : trackerLocalAnimeLibraryProvider)
+                      .future,
+                )
+                .timeout(const Duration(seconds: 2)))
+            .folders;
+  } on Object {
+    // The lists that are already loaded still count.
   }
-  for (final number in sourceWatched) {
-    if (number >= 1 && number > watchedThrough) watchedThrough = number;
-  }
-  return watchedThrough;
+  if (!ref.context.mounted) return 0;
+  return _episodeProgressIn(local, identity) ??
+      _episodeProgressIn(
+        ref
+                .read(
+                  manga ? anilistMangaListProvider : anilistAnimeListProvider,
+                )
+                .value ??
+            const [],
+        identity,
+      ) ??
+      0;
 }
 
-double? watchContinueEpisode(double watchedThrough, Iterable<double> episodes) {
-  final previous = watchedThrough.floor();
-  if (previous < 1) return null;
-  return episodes
-      .where(
-        (number) => number > watchedThrough && number.round() == previous + 1,
-      )
-      .firstOrNull;
+int? _episodeProgressIn(
+  List<AniListAnimeListFolder> folders,
+  MediaIdentity identity,
+) {
+  int? progress;
+  for (final AniListAnimeListFolder folder in folders) {
+    for (final AniListAnimeListEntry entry in folder.entries) {
+      final MediaIdentity entryIdentity = MediaIdentity.fromExternalIds(
+        entry.mediaItem.externalIds,
+        mediaId: entry.mediaItem.id,
+      );
+      if (entryIdentity.matches(identity) &&
+          entry.progress > (progress ?? -1)) {
+        progress = entry.progress;
+      }
+    }
+  }
+  return progress;
 }

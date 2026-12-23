@@ -16,11 +16,14 @@ import 'package:mirushin/core/widgets/section_header.dart';
 import 'package:mirushin/features/board/presentation/board_page.dart';
 import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 import 'package:mirushin/features/catalog/application/catalog_repository.dart';
+import 'package:mirushin/features/library/application/episode_progress_provider.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
+import 'package:mirushin/features/watch/application/resume_choice.dart';
+import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/anime_airing.dart';
 import 'package:mirushin/shared/models/calendar_item.dart';
@@ -435,6 +438,92 @@ void main() {
     expect(find.text('Test Anime 1'), findsWidgets);
   });
 
+  testWidgets('Continue cards name what comes next and open it', (
+    tester,
+  ) async {
+    AniListAnimeListFolder folder(MediaItem item, int progress) =>
+        AniListAnimeListFolder(
+          name: 'Current',
+          status: AniListListStatus.current,
+          entries: [
+            AniListAnimeListEntry(
+              id: 1,
+              status: AniListListStatus.current,
+              progress: progress,
+              mediaItem: item,
+            ),
+          ],
+        );
+    const manga = MediaItem(
+      id: 'anilist:manga:3',
+      title: 'Test Manga',
+      originalTitle: 'Test Manga',
+      overview: '',
+      type: MediaType.manga,
+      year: 2022,
+      posterUrl: '',
+      backdropUrl: '',
+      rating: 8,
+      genres: [],
+      sourceProvider: 'AniList Manga',
+      statusLabel: 'FINISHED',
+      externalIds: {'anilist': '3', 'anilist_is_adult': 'false'},
+      episodeCount: 40,
+    );
+    await _pumpBoard(
+      tester,
+      size: const Size(390, 1600),
+      rails: BoardRails(topAnime: [_item(99)]),
+      folders: [
+        folder(_item(1).copyWith(episodeCount: 12), 3),
+        folder(_item(2).copyWith(episodeCount: 12), 5),
+      ],
+      manga: [folder(manga, 7)],
+      checkpoints: {
+        'anilist:1': {
+          (1, 4.0): EpisodeProgress(
+            positionSeconds: 900,
+            durationSeconds: 1200,
+            updatedAt: DateTime.utc(2026),
+          ),
+        },
+      },
+    );
+    MediaPosterCard card(String id) => tester.widget<MediaPosterCard>(
+      find.byWidgetPredicate((w) => w is MediaPosterCard && w.item.id == id),
+    );
+    expect(card('anilist:1').statusBadgeLabel, 'Episode 4\n5 min left');
+    expect(card('anilist:1').watchProgress, .75);
+    expect(card('anilist:2').statusBadgeLabel, 'Episode 6');
+    expect(card('anilist:2').watchProgress, isNull);
+    expect(card(manga.id).statusBadgeLabel, 'Chapter 8');
+    expect(card(manga.id).onContinue, isNotNull);
+    expect(card('anilist:99').onContinue, isNull);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(BoardPage)),
+    );
+    await container
+        .read(resumeChoicesProvider)
+        .save(
+          manga.type,
+          manga.id,
+          const ResumeChoice(
+            addon: 'demo',
+            addonName: 'Demo',
+            number: 8,
+            label: 'Chapter 8',
+            page: 4,
+            pages: 40,
+            read: .125,
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(card(manga.id).statusBadgeLabel, 'Chapter 8\npage 5 of 40');
+    expect(card(manga.id).watchProgress, .125);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('caught-up titles do not use the 12 Continue Watching slots', (
     tester,
   ) async {
@@ -553,6 +642,8 @@ Future<void> _pumpBoard(
   Future<BoardRails>? railsFuture,
   CatalogRepository? repository,
   List<AniListAnimeListFolder> folders = const <AniListAnimeListFolder>[],
+  List<AniListAnimeListFolder> manga = const <AniListAnimeListFolder>[],
+  Map<String, Map<(int, double), EpisodeProgress>> checkpoints = const {},
   bool settle = true,
   NotifierProvider<_TestEligibility, bool>? eligibility,
   Size size = const Size(390, 844),
@@ -578,16 +669,19 @@ Future<void> _pumpBoard(
         ),
         if (repository != null)
           activeCatalogRepositoryProvider.overrideWithValue(repository),
-        for (final provider in [
-          trackerLocalAnimeLibraryProvider,
-          trackerLocalMangaLibraryProvider,
+        for (final (provider, folders) in [
+          (trackerLocalAnimeLibraryProvider, <AniListAnimeListFolder>[]),
+          (trackerLocalMangaLibraryProvider, manga),
         ])
           provider.overrideWith(
-            (_) async => const TrackerLocalAnimeLibrary(
-              folders: [],
-              pendingMutations: [],
+            (_) async => TrackerLocalAnimeLibrary(
+              folders: folders,
+              pendingMutations: const [],
             ),
           ),
+        mediaEpisodeProgressProvider.overrideWith(
+          (_, id) => Stream.value(checkpoints[id] ?? const {}),
+        ),
         anilistAnimeListProvider.overrideWith(
           () => _TestAniListLibrary(folders),
         ),

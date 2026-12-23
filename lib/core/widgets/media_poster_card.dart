@@ -35,6 +35,7 @@ class MediaPosterCard extends ConsumerStatefulWidget {
     this.onTap,
     this.onLongPress,
     this.onSecondaryTap,
+    this.onContinue,
     this.autofocus = false,
     super.key,
   });
@@ -42,6 +43,8 @@ class MediaPosterCard extends ConsumerStatefulWidget {
   final MediaItem item;
   final bool compact;
   final double? watchProgress;
+
+  /// A line break makes it two lines, otherwise it stays on one.
   final String? statusBadgeLabel;
   final Color ratingStarColor;
   final bool showMediaFacts;
@@ -49,6 +52,10 @@ class MediaPosterCard extends ConsumerStatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onSecondaryTap;
+
+  /// Adds a button that goes on from where the title was left. It takes the
+  /// corner of the rating.
+  final VoidCallback? onContinue;
   final bool autofocus;
 
   static double extentFor(BuildContext context, double width) {
@@ -119,7 +126,10 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
     final theme = Theme.of(context);
     final String locale = Localizations.localeOf(context).toString();
     final bool rated =
-        widget.showMediaFacts && item.rating > 0 && item.rating <= 10;
+        widget.showMediaFacts &&
+        widget.onContinue == null &&
+        item.rating > 0 &&
+        item.rating <= 10;
     final bool hasYear = widget.showMediaFacts && item.year > 0;
     final Color overlay = Colors.black.withValues(alpha: .66);
     final Widget art = ClipRRect(
@@ -208,6 +218,37 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
               bottom: 0,
               child: _ProgressBar(progress: widget.watchProgress!),
             ),
+          if (widget.onContinue case final onContinue?)
+            PositionedDirectional(
+              end: 0,
+              bottom: widget.watchProgress == null ? 0 : 3,
+              child: ExcludeFocus(
+                child: IconButton(
+                  tooltip: context.t('Continue'),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
+                  ),
+                  padding: EdgeInsets.zero,
+                  onPressed: onContinue,
+                  icon: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      item.type == MediaType.manga
+                          ? Icons.auto_stories_rounded
+                          : Icons.play_arrow_rounded,
+                      size: item.type == MediaType.manga ? 18 : 24,
+                      color: theme.colorScheme.onPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (widget.statusBadgeLabel?.trim().isNotEmpty == true)
             PositionedDirectional(
               start: 6,
@@ -270,14 +311,17 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
     // Touch scrolling needs neither a TV focus animation nor hover and
     // scale controllers on every tile. InkWell retains tap, focus and hold.
     if (browserTouch) {
-      return InkWell(
-        onTap: widget.onTap,
-        autofocus: widget.autofocus,
-        onLongPress: widget.onLongPress,
-        onSecondaryTap: widget.onSecondaryTap,
-        borderRadius: BorderRadius.circular(_posterCorner),
-        splashFactory: NoSplash.splashFactory,
-        child: content,
+      return Semantics(
+        button: widget.onTap != null,
+        child: InkWell(
+          onTap: widget.onTap,
+          autofocus: widget.autofocus,
+          onLongPress: widget.onLongPress,
+          onSecondaryTap: widget.onSecondaryTap,
+          borderRadius: BorderRadius.circular(_posterCorner),
+          splashFactory: NoSplash.splashFactory,
+          child: content,
+        ),
       );
     }
     return TvFocusable(
@@ -286,19 +330,22 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
       autofocus: widget.autofocus,
       borderRadius: BorderRadius.circular(_posterCorner),
       interactPointer: false,
-      child: InkWell(
-        canRequestFocus: false,
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        onSecondaryTap: widget.onSecondaryTap,
-        borderRadius: BorderRadius.circular(_posterCorner),
-        splashFactory: NoSplash.splashFactory,
-        onHover: (value) => setState(() => _hovered = value),
-        onHighlightChanged: (value) => setState(() => _pressed = value),
-        child: AnimatedScale(
-          duration: motionDuration,
-          scale: _pressed ? 0.99 : 1,
-          child: content,
+      child: Semantics(
+        button: widget.onTap != null,
+        child: InkWell(
+          canRequestFocus: false,
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          onSecondaryTap: widget.onSecondaryTap,
+          borderRadius: BorderRadius.circular(_posterCorner),
+          splashFactory: NoSplash.splashFactory,
+          onHover: (value) => setState(() => _hovered = value),
+          onHighlightChanged: (value) => setState(() => _pressed = value),
+          child: AnimatedScale(
+            duration: motionDuration,
+            scale: _pressed ? 0.99 : 1,
+            child: content,
+          ),
         ),
       ),
     );
@@ -321,7 +368,7 @@ class _PosterStatusBadge extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         child: AppText(
           label,
-          maxLines: 1,
+          maxLines: label.contains('\n') ? 2 : 1,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.labelSmall?.copyWith(
             color: Colors.white,

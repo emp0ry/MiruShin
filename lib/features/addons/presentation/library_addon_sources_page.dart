@@ -19,6 +19,8 @@ import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
 import '../../player/domain/player_models.dart';
 import '../../settings/application/settings_state.dart';
+import '../../watch/application/episode_resume.dart';
+import '../../watch/application/resume_choice.dart';
 import '../../watch/presentation/watch_episode_tile.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_display_priority.dart';
@@ -192,9 +194,12 @@ class _ClassifiedVideoSourcesState
 
 /// A null addon key selects streams from compatible sources in priority order.
 class LibraryVideoSource {
-  const LibraryVideoSource(this.addonKey, {this.match});
+  const LibraryVideoSource(this.addonKey, {this.match, this.resume});
   final NetworkTitle? match;
   final String? addonKey;
+
+  /// Accepted by the user: its episode opens as soon as the list is ready.
+  final ResumeOffer? resume;
 }
 
 class LibraryAddonEpisodePicker extends ConsumerStatefulWidget {
@@ -226,6 +231,7 @@ class _LibraryAddonEpisodePickerState
   bool _downloadMode = false;
   VoidCallback? _playContinue;
   int? _continueNumber;
+  late ResumeOffer? _resume = widget.source.resume;
 
   void _updateContinue(int? episode, VoidCallback? play) {
     _playContinue = play;
@@ -254,7 +260,9 @@ class _LibraryAddonEpisodePickerState
     Map<int, List<int>> groups,
     String Function(int season, int episode) episodeTitle, {
     bool download = false,
+    ResumeChoice? resume,
   }) async {
+    _resume = null;
     final policy = ref.read(metadataContentPolicyProvider);
     final classified =
         !policy.allowsSources(widget.item) &&
@@ -390,13 +398,20 @@ class _LibraryAddonEpisodePickerState
           await _download(item);
           return;
         }
-        final chosen = await chooseAddonStream(context, item);
+        final resumed = resume == null
+            ? null
+            : resumedServer(item.servers, resume.stream);
+        resume = null;
+        final chosen = resumed != null
+            ? item.startingWith(resumed)
+            : await chooseAddonStream(context, item);
         if (chosen == null ||
             !mounted ||
             cancellation.isCancelled ||
             !chosen.allowedBy(ref.read(metadataContentPolicyProvider))) {
           return;
         }
+        _remember(chosen.servers.first, selected, ordered);
         final Object? next = await context.push(
           AppRoutes.watchPlay,
           extra: DirectPlayerRouteArgs(
@@ -441,6 +456,37 @@ class _LibraryAddonEpisodePickerState
         setState(() => _cancellation = null);
       }
     }
+  }
+
+  void _remember(
+    MediaServer server,
+    AddonEpisode episode,
+    List<NetworkAddon> addons,
+  ) {
+    // An automatic choice has to name the addon it ended up with.
+    final addon = addons
+        .where(
+          (addon) => widget.source.addonKey == null
+              ? addon.sourceHint == server.portableSourceHint &&
+                    streamText(addon.manifest.name) == server.sourceName
+              : addon.key == widget.source.addonKey,
+        )
+        .singleOrNull;
+    if (addon == null) return;
+    ref
+        .read(resumeChoicesProvider)
+        .save(
+          widget.item.type,
+          widget.item.id,
+          ResumeChoice(
+            addon: addon.key,
+            addonName: server.sourceName,
+            season: episode.season,
+            number: episode.number.toDouble(),
+            stream: server.name,
+          ),
+        )
+        .ignore();
   }
 
   Future<void> _download(MediaPlaybackItem item) async {
@@ -534,6 +580,8 @@ class _LibraryAddonEpisodePickerState
           preview: match.media,
           extended: match.extended,
           embedded: true,
+          watchItem: widget.item,
+          resume: _resume,
         ),
       );
     }
@@ -683,6 +731,21 @@ class _LibraryAddonEpisodePickerState
       canPlay && !_downloadMode && !busy ? continueEpisode : null,
       continueEpisode == null ? null : () => play(continueEpisode),
     );
+    if (_resume case final offer?
+        when canPlay && !busy && episodeMetadata?.isLoading != true) {
+      _resume = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _play(
+          verified,
+          offer.number.round(),
+          offer.choice.season,
+          groups,
+          titleFor,
+          resume: offer.choice,
+        );
+      });
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

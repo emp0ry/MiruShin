@@ -89,6 +89,32 @@ class StreamReadySheetState extends State<StreamReadySheet> {
     return index < 0 ? 0 : index;
   }
 
+  // A server can carry one voiceover, so the two choices follow each other.
+  void _selectServer(int index) => setState(() {
+    _selectedIndex = index;
+    _selectedQualityIndex = 0;
+    final bundle = widget.bundle!;
+    final voiceover = bundle.availableVoiceOvers.indexWhere(
+      (v) => v.id == bundle.availableServers[index].voiceoverId,
+    );
+    if (voiceover >= 0) _selectedVoiceOverIndex = voiceover;
+  });
+
+  void _selectVoiceOver(int index) => setState(() {
+    _selectedVoiceOverIndex = index;
+    final servers = widget.bundle!.availableServers;
+    final id = widget.bundle!.availableVoiceOvers[index].id;
+    final current = servers[_selectedIndex];
+    if (current.voiceoverId == id) return;
+    var server = servers.indexWhere(
+      (s) => s.voiceoverId == id && s.title == current.title,
+    );
+    if (server < 0) server = servers.indexWhere((s) => s.voiceoverId == id);
+    if (server < 0) return;
+    _selectedIndex = server;
+    _selectedQualityIndex = 0;
+  });
+
   @override
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
@@ -149,10 +175,7 @@ class StreamReadySheetState extends State<StreamReadySheet> {
                         ChoiceChip(
                           label: Text(labels[i], softWrap: true),
                           selected: _selectedIndex == i,
-                          onSelected: (_) => setState(() {
-                            _selectedIndex = i;
-                            _selectedQualityIndex = 0;
-                          }),
+                          onSelected: (_) => _selectServer(i),
                         ),
                     ],
                   ),
@@ -193,8 +216,7 @@ class StreamReadySheetState extends State<StreamReadySheet> {
                         ChoiceChip(
                           label: Text(voiceovers[i].label),
                           selected: _selectedVoiceOverIndex == i,
-                          onSelected: (_) =>
-                              setState(() => _selectedVoiceOverIndex = i),
+                          onSelected: (_) => _selectVoiceOver(i),
                         ),
                     ],
                   ),

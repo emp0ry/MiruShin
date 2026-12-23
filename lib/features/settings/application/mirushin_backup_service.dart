@@ -12,6 +12,7 @@ import '../../../core/platform/legacy_js_files_stub.dart'
 import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/platform/retired_drive_sync.dart';
 import '../../../core/security/app_secure_storage.dart';
+import '../../watch/application/resume_choice.dart';
 
 class MiruShinBackupException implements Exception {
   const MiruShinBackupException(this.message);
@@ -57,6 +58,7 @@ class MiruShinBackupService {
       key == LegacyJsNames.workerUrlKey ||
       key == LegacyJsNames.moduleSourcesKey ||
       key.startsWith('network_addon') ||
+      key.startsWith(ResumeChoices.keyPrefix) ||
       RegExp(
         r'(password|accessToken|refreshToken|apiKey|clientSecret|subscriberPin)',
         caseSensitive: false,
