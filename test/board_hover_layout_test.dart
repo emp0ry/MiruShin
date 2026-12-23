@@ -495,7 +495,7 @@ void main() {
     MediaPosterCard card(String id) => tester.widget<MediaPosterCard>(
       find.byWidgetPredicate((w) => w is MediaPosterCard && w.item.id == id),
     );
-    expect(card('anilist:1').statusBadgeLabel, 'Episode 4\n5 min left');
+    expect(card('anilist:1').statusBadgeLabel, 'Episode 4');
     expect(card('anilist:1').watchProgress, .75);
     expect(card('anilist:2').statusBadgeLabel, 'Episode 6');
     expect(card('anilist:2').watchProgress, isNull);
@@ -567,7 +567,7 @@ void main() {
         (w) => w is MediaPosterCard && w.item.id == anime.id,
       ),
     );
-    expect(card().statusBadgeLabel, 'Episode 4\n5 min left');
+    expect(card().statusBadgeLabel, 'Episode 4');
     expect(card().watchProgress, .75);
 
     // The next sync moves the card without opening the page again.

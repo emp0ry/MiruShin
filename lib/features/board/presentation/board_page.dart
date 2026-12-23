@@ -1292,9 +1292,6 @@ class _ContinueCard extends ConsumerWidget {
       resumeEpisodeLabel(
         context,
         number: target?.number ?? entry.progress.toDouble(),
-        progress: target?.progress,
-        // Both parts rarely fit into one line of a poster.
-        separator: '\n',
       ),
       target?.progress?.fraction,
     );

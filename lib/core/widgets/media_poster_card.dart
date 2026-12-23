@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 
@@ -53,8 +54,8 @@ class MediaPosterCard extends ConsumerStatefulWidget {
   final VoidCallback? onLongPress;
   final VoidCallback? onSecondaryTap;
 
-  /// Adds a button that goes on from where the title was left. It takes the
-  /// corner of the rating.
+  /// Goes on from where the title was left. The button for it shows while the
+  /// mouse is over the card. Screen readers get it as an action.
   final VoidCallback? onContinue;
   final bool autofocus;
 
@@ -126,10 +127,7 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
     final theme = Theme.of(context);
     final String locale = Localizations.localeOf(context).toString();
     final bool rated =
-        widget.showMediaFacts &&
-        widget.onContinue == null &&
-        item.rating > 0 &&
-        item.rating <= 10;
+        widget.showMediaFacts && item.rating > 0 && item.rating <= 10;
     final bool hasYear = widget.showMediaFacts && item.year > 0;
     final Color overlay = Colors.black.withValues(alpha: .66);
     final Widget art = ClipRRect(
@@ -154,6 +152,12 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
                 errorWidget: (_, _, _) =>
                     _PosterFallback(icon: widget.placeholderIcon),
               ),
+            ),
+          if (widget.onContinue case final onContinue? when !browserTouch)
+            _ContinueOverlay(
+              visible: _hovered,
+              reading: item.type == MediaType.manga,
+              onPressed: onContinue,
             ),
           if (hasYear || rated)
             Positioned(
@@ -218,37 +222,6 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
               bottom: 0,
               child: _ProgressBar(progress: widget.watchProgress!),
             ),
-          if (widget.onContinue case final onContinue?)
-            PositionedDirectional(
-              end: 0,
-              bottom: widget.watchProgress == null ? 0 : 3,
-              child: ExcludeFocus(
-                child: IconButton(
-                  tooltip: context.t('Continue'),
-                  constraints: const BoxConstraints.tightFor(
-                    width: 48,
-                    height: 48,
-                  ),
-                  padding: EdgeInsets.zero,
-                  onPressed: onContinue,
-                  icon: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: accent,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      item.type == MediaType.manga
-                          ? Icons.auto_stories_rounded
-                          : Icons.play_arrow_rounded,
-                      size: item.type == MediaType.manga ? 18 : 24,
-                      color: theme.colorScheme.onPrimary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
           if (widget.statusBadgeLabel?.trim().isNotEmpty == true)
             PositionedDirectional(
               start: 6,
@@ -308,11 +281,18 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
         ),
       ],
     );
+    final actions = switch (widget.onContinue) {
+      null => null,
+      final onContinue => {
+        CustomSemanticsAction(label: context.t('Continue')): onContinue,
+      },
+    };
     // Touch scrolling needs neither a TV focus animation nor hover and
     // scale controllers on every tile. InkWell retains tap, focus and hold.
     if (browserTouch) {
       return Semantics(
         button: widget.onTap != null,
+        customSemanticsActions: actions,
         child: InkWell(
           onTap: widget.onTap,
           autofocus: widget.autofocus,
@@ -332,6 +312,7 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
       interactPointer: false,
       child: Semantics(
         button: widget.onTap != null,
+        customSemanticsActions: actions,
         child: InkWell(
           canRequestFocus: false,
           onTap: widget.onTap,
@@ -345,6 +326,93 @@ class _MediaPosterCardState extends ConsumerState<MediaPosterCard> {
             duration: motionDuration,
             scale: _pressed ? 0.99 : 1,
             child: content,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dims the artwork and offers to go on, for as long as the mouse is over it.
+class _ContinueOverlay extends StatelessWidget {
+  const _ContinueOverlay({
+    required this.visible,
+    required this.reading,
+    required this.onPressed,
+  });
+
+  final bool visible;
+  final bool reading;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = AppAnimations.duration(context, AppAnimations.medium);
+    final colors = Theme.of(context).colorScheme;
+    return ExcludeSemantics(
+      child: ExcludeFocus(
+        child: IgnorePointer(
+          ignoring: !visible,
+          child: AnimatedOpacity(
+            duration: duration,
+            curve: AppAnimations.standard,
+            opacity: visible ? 1 : 0,
+            child: ColoredBox(
+              color: Colors.black.withValues(alpha: .42),
+              child: Center(
+                child: AnimatedSlide(
+                  duration: duration,
+                  curve: AppAnimations.emphasized,
+                  offset: Offset(0, visible ? 0 : .35),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Material(
+                        color: colors.primary,
+                        elevation: 6,
+                        borderRadius: AppRadius.all(AppRadius.sm),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: onPressed,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.fromSTEB(
+                              12,
+                              9,
+                              16,
+                              9,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  reading
+                                      ? Icons.auto_stories_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: reading ? 16 : 20,
+                                  color: colors.onPrimary,
+                                ),
+                                SizedBox(width: reading ? 7 : 4),
+                                Text(
+                                  context.t(reading ? 'Read' : 'Watch'),
+                                  style: Theme.of(context).textTheme.labelLarge
+                                      ?.copyWith(
+                                        color: colors.onPrimary,
+                                        fontSize: 13,
+                                        height: 1.2,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),

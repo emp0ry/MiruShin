@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
@@ -66,9 +68,7 @@ void main() {
     },
   );
 
-  testWidgets('a poster and its continue button are read out as buttons', (
-    tester,
-  ) async {
+  testWidgets('the continue button shows only under the mouse', (tester) async {
     final semantics = tester.ensureSemantics();
     final calls = <String>[];
     await tester.pumpWidget(
@@ -93,16 +93,36 @@ void main() {
     expect(
       tester.getSemantics(find.text('Test Anime')),
       matchesSemantics(
-        label: '2026\nTest Anime',
+        label: '2026\n8.6\nTest Anime',
+        customActions: const [CustomSemanticsAction(label: 'Continue')],
         isButton: true,
         isFocusable: true,
         hasTapAction: true,
         hasFocusAction: true,
       ),
     );
-    await tester.tap(find.byTooltip('Continue'));
-    await tester.tap(find.text('Test Anime'));
-    expect(calls, ['continue', 'open']);
+    expect(find.byIcon(Icons.star_rounded), findsOneWidget);
+    double opacity() =>
+        tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity;
+
+    // Without a mouse the middle of the poster opens the title.
+    expect(opacity(), 0);
+    await tester.tap(find.text('Watch'), warnIfMissed: false);
+    expect(calls, ['open']);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(500, 500));
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.text('Test Anime')));
+    await tester.pumpAndSettle();
+    expect(opacity(), 1);
+    await tester.tap(find.text('Watch'));
+    await tester.tap(find.text('2026'), warnIfMissed: false);
+    expect(calls, ['open', 'continue', 'open']);
+
+    await mouse.moveTo(const Offset(500, 500));
+    await tester.pumpAndSettle();
+    expect(opacity(), 0);
     semantics.dispose();
   });
 }

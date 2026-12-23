@@ -126,7 +126,6 @@ String resumeEpisodeLabel(
   EpisodeProgress? progress,
   String name = '',
   int? season,
-  String separator = ' · ',
 }) {
   final duration = progress?.durationSeconds ?? 0;
   final left = duration - (progress?.positionSeconds ?? 0);
@@ -141,7 +140,7 @@ String resumeEpisodeLabel(
       }),
     if (progress != null && duration > 0 && left > 0)
       context.tf('{n} min left', {'n': (left / 60).ceil()}),
-  ].join(separator);
+  ].join(' · ');
 }
 
 /// "Chapter 12 · page 5 of 40", or "Chapter 12 · 30%" for text.
