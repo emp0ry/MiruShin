@@ -109,44 +109,58 @@
       return true;
     } catch (_) { return false; }
   }
-  // Chromium can advertise native HLS yet fail while parsing the first
-  // transport segments. WebKit plays native HLS, but above 2x it only shows
-  // about one frame a second. MSE has neither problem. iPhone has no
-  // MediaSource and stays on native HLS.
+  // On WebKit, native high-speed playback can show only keyframes. Feed
+  // compressed audio and video to MSE (or ManagedMediaSource on iPhone).
   const apple = !!globalThis.navigator?.vendor?.startsWith('Apple');
-  let library;
-  async function prepareHls() {
-    if (!window.MediaSource) return false;
-    if (!library) {
-      library=new Promise(resolve=>{
+  const libraries = new Map();
+  function loadLibrary(path,supported) {
+    if (!libraries.has(path)) {
+      const pending=new Promise(resolve=>{
         const script=doc.createElement('script');
         const timer=setTimeout(()=>resolve(false),5000);
         const finish=ok=>{clearTimeout(timer);resolve(ok);};
-        script.onload=()=>finish(!!window.Hls?.isSupported());
+        script.onload=()=>finish(supported());
         script.onerror=()=>finish(false);
-        // The pinned media_kit package ships this asset in the app bundle.
-        script.src=new URL('assets/packages/media_kit/assets/web/hls1.4.10.js',doc.baseURI).href;
+        script.src=new URL(path,doc.baseURI).href;
         doc.head.appendChild(script);
       });
+      libraries.set(path,pending);
+      pending.then(ok=>{if (!ok) libraries.delete(path);});
     }
-    const supported=await library;
-    if (!supported) library=null;
-    return supported;
+    return libraries.get(path);
   }
-  // The native player of WebKit also takes streams without CORS and codecs
-  // that MSE lacks. Continue there from the same moment, at a speed it can show.
-  function continueNatively(hls,element,src) {
+  async function prepareHls() {
+    if (!window.MediaSource && !window.ManagedMediaSource) return false;
+    const supported=()=>!!window.Hls?.isSupported();
+    // Keep the existing media_kit backend on other browsers. On Apple
+    // platforms use a version of hls.js with ManagedMediaSource support.
+    if (apple && await loadLibrary('player-libs/hls.js',supported)) return true;
+    if (!window.MediaSource) return false;
+    return loadLibrary('assets/packages/media_kit/assets/web/hls1.4.10.js',supported);
+  }
+  async function prepareMp4() {
+    if (!apple || !(window.MediaSource || window.ManagedMediaSource)) return false;
+    return loadLibrary('player-libs/mp4.js',()=>!!window.MiruMp4?.attach);
+  }
+  function attachMp4(element,src) {
+    return window.MiruMp4.attach(element,src,session=>continueNatively(session,element,src));
+  }
+  function continueNatively(session,element,src) {
     const {currentTime,paused,playbackRate}=element;
-    hls.destroy();
+    session.destroy();
+    // Source changes reset playbackRate. The user may release Space while
+    // metadata is loading, so restore the latest requested rate.
+    element.defaultPlaybackRate=playbackRate;
+    element.disableRemotePlayback=false;
     element.addEventListener('loadedmetadata',()=>{
-      element.playbackRate=Math.min(playbackRate,2);
+      element.playbackRate=element.defaultPlaybackRate;
       if (currentTime>0) element.currentTime=currentTime;
       if (!paused) element.play()?.catch(()=>{});
     },{once:true});
     element.src=src;
   }
   function attachHls(element,src,failed) {
-    const hls=new window.Hls({enableWorker:false,maxBufferLength:20,maxMaxBufferLength:45});
+    const hls=new window.Hls({enableWorker:false,maxBufferLength:20,maxMaxBufferLength:45,preferManagedMediaSource:false});
     let ready=false, played=false;
     if (apple) element.addEventListener('canplay',()=>{played=true;},{once:true});
     hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{ready=true;});
@@ -252,7 +266,7 @@
         prepareHls().then(useMse => {
           if (finished || preview!==v) return;
           if (!useMse) { v.src=url; return; }
-          hls = new window.Hls({enableWorker:false,startPosition:seconds,
+          hls = new window.Hls({enableWorker:false,preferManagedMediaSource:false,startPosition:seconds,
             startLevel:0,maxBufferLength:2,maxMaxBufferLength:8,backBufferLength:0});
           hls.on(window.Hls.Events.ERROR,(_,err)=>{
             if (err.fatal && preview===v) {
@@ -269,7 +283,7 @@
   }
   window.miruPlayer = Object.freeze({
     createPreview,
-    prepareHls, attachHls,
+    prepareHls, attachHls, prepareMp4, attachMp4,
     active, setFullscreen, supportsPip, togglePip,
     subscribe(listener) { listeners.add(listener); },
     unsubscribe(listener) { listeners.delete(listener); },
