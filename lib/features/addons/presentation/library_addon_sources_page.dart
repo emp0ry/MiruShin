@@ -1,10 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/section_header.dart';
@@ -17,7 +15,9 @@ import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/domain/tmdb_media_identity.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
+import '../../player/application/player_host.dart';
 import '../../player/domain/player_models.dart';
+import '../../player/presentation/player_host_layer.dart';
 import '../../settings/application/settings_state.dart';
 import '../../watch/application/episode_resume.dart';
 import '../../watch/application/resume_choice.dart';
@@ -263,6 +263,12 @@ class _LibraryAddonEpisodePickerState
     ResumeChoice? resume,
   }) async {
     _resume = null;
+    final MediaItem item = widget.item;
+    final LibraryVideoSource source = widget.source;
+    Object tagOf(int season, int number) =>
+        ('library', source.addonKey, item.id, season, number);
+    final PlayerHost host = ref.read(playerHostProvider.notifier);
+    if (!download && host.show(tagOf(season, episode))) return;
     final policy = ref.read(metadataContentPolicyProvider);
     final classified =
         !policy.allowsSources(widget.item) &&
@@ -307,43 +313,86 @@ class _LibraryAddonEpisodePickerState
       ),
     );
     var fullscreen = false;
+    // The page can be closed while the small player goes on to an episode.
+    final container = ProviderScope.containerOf(context, listen: false);
+    PlayerHandoff? handoff;
+    PlayerNextEpisodeResult? playing;
     try {
       Future<TorrentCompanion?>? torrent;
-      while (mounted && !cancellation.isCancelled) {
+      while ((mounted || handoff != null) && !cancellation.isCancelled) {
         final addons =
-            ref.read(universalAddonsProvider).value ?? const <NetworkAddon>[];
+            container.read(universalAddonsProvider).value ??
+            const <NetworkAddon>[];
         final ordered = orderAddonEntries({
           for (final addon in addons) 'network:${addon.key}': addon,
-        }, ref.read(addonDisplayPriorityProvider).value ?? const []);
-        final hint = widget.source.addonKey == null && !download
-            ? ref
+        }, container.read(addonDisplayPriorityProvider).value ?? const []);
+        final hint = source.addonKey == null && !download
+            ? container
                   .read(mirushinIdProvider)
-                  ?.preferredSource(
-                    resumeKey(widget.item.type, widget.item.externalIds),
-                  )
+                  ?.preferredSource(resumeKey(item.type, item.externalIds))
             : null;
         final result =
             await AddonPlayback(
               protocol,
               preferInstalledSource(ordered, hint),
               cancellation,
-              policy: ref.read(metadataContentPolicyProvider),
+              policy: container.read(metadataContentPolicyProvider),
               initializeTorrent: download
                   ? null
-                  : () => torrent ??= authorizeTorrentPlayback(context, ref),
+                  : () => torrent ??= mounted
+                        ? authorizeTorrentPlayback(context, ref)
+                        : Future.value(),
             ).resolve(
               null,
               media,
               selected,
-              libraryItem: widget.item,
+              libraryItem: item,
               videoIds: identity.videoIds(selected.season, selected.number),
               streamTypes: identity.streamTypes,
-              preferredAddonKey: widget.source.addonKey,
+              preferredAddonKey: source.addonKey,
               libraryEpisodes: episodes,
             );
+        final MediaPlaybackItem? found = result.item;
+        if (handoff != null) {
+          // Nobody is asked here: the stream most like the last one goes on.
+          final next = found?.startingWith(
+            similarServer(found.servers, playing?.serverTitle) ??
+                found.servers.first,
+          );
+          if (next == null ||
+              cancellation.isCancelled ||
+              !next.allowedBy(container.read(metadataContentPolicyProvider))) {
+            return;
+          }
+          if (host.isWaiting(handoff)) {
+            _remember(
+              container,
+              item,
+              source,
+              next.servers.first,
+              selected,
+              ordered,
+            );
+          }
+          final given = handoff;
+          final Object? wish = await host.open(
+            DirectPlayerRouteArgs(item: next, startInFullscreen: fullscreen),
+            tag: tagOf(selected.season, selected.number),
+            handoff: given,
+          );
+          handoff = playerHandoffOf(wish);
+          final AddonEpisode? following = _following(episodes, selected, wish);
+          if (following == null || handoff == null) {
+            host.abandon(handoff);
+            return;
+          }
+          selected = following;
+          fullscreen = playerStartsFullscreen(wish);
+          playing = wish is PlayerNextEpisodeResult ? wish : playing;
+          continue;
+        }
         if (!mounted || cancellation.isCancelled) return;
-        final MediaPlaybackItem? item = result.item;
-        if (item == null && !download && result.external.isNotEmpty) {
+        if (found == null && !download && result.external.isNotEmpty) {
           await showDialog<void>(
             context: context,
             builder: (dialog) => SimpleDialog(
@@ -376,7 +425,7 @@ class _LibraryAddonEpisodePickerState
           );
           return;
         }
-        if (item == null) {
+        if (found == null) {
           setState(
             () => _error = result.unsupported > 0
                 ? context.t(
@@ -395,46 +444,50 @@ class _LibraryAddonEpisodePickerState
           return;
         }
         if (download) {
-          await _download(item);
+          await _download(found);
           return;
         }
         final resumed = resume == null
             ? null
-            : resumedServer(item.servers, resume);
+            : resumedServer(found.servers, resume);
         resume = null;
         final chosen = resumed != null
-            ? item.startingWith(resumed)
-            : await chooseAddonStream(context, item);
+            ? found.startingWith(resumed)
+            : await chooseAddonStream(context, found);
         if (chosen == null ||
             !mounted ||
             cancellation.isCancelled ||
             !chosen.allowedBy(ref.read(metadataContentPolicyProvider))) {
           return;
         }
-        _remember(chosen.servers.first, selected, ordered);
-        final Object? next = await context.push(
-          AppRoutes.watchPlay,
-          extra: DirectPlayerRouteArgs(
-            item: chosen,
-            startInFullscreen: fullscreen,
-          ),
+        _remember(
+          container,
+          item,
+          source,
+          chosen.servers.first,
+          selected,
+          ordered,
         );
-        if (!mounted) return;
-        switch (next) {
-          case PlayerEpisodeSelectionResult():
-            final AddonEpisode? match = episodes
-                .where((entry) => entry.selectionId == next.episodeHref)
-                .firstOrNull;
-            if (match == null) return;
-            selected = match;
-            fullscreen = next.startInFullscreen;
-          case PlayerNextEpisodeResult():
-            final int index = episodes.indexOf(selected);
-            if (index < 0 || index + 1 >= episodes.length) return;
-            selected = episodes[index + 1];
-            fullscreen = next.startInFullscreen;
-          default:
-            return;
+        // From here the page is free: another episode can be picked while the
+        // player is small, and closing the page does not end the stream.
+        setState(() => _cancellation = null);
+        final Object? next = await openPlayer(
+          context,
+          DirectPlayerRouteArgs(item: chosen, startInFullscreen: fullscreen),
+          tag: tagOf(selected.season, selected.number),
+        );
+        handoff = playerHandoffOf(next);
+        final AddonEpisode? following = _following(episodes, selected, next);
+        if (following == null) {
+          host.abandon(handoff);
+          return;
+        }
+        selected = following;
+        fullscreen = playerStartsFullscreen(next);
+        playing = next is PlayerNextEpisodeResult ? next : null;
+        if (handoff == null) {
+          if (!mounted || _cancellation != null) return;
+          setState(() => _cancellation = cancellation);
         }
       }
     } on AddonException catch (error) {
@@ -452,13 +505,38 @@ class _LibraryAddonEpisodePickerState
         );
       }
     } finally {
+      host.abandon(handoff, failed: true);
       if (mounted && identical(_cancellation, cancellation)) {
         setState(() => _cancellation = null);
       }
     }
   }
 
+  /// The episode the player asked for, by name or as the next one.
+  AddonEpisode? _following(
+    List<AddonEpisode> episodes,
+    AddonEpisode played,
+    Object? wish,
+  ) {
+    switch (wish) {
+      case PlayerEpisodeSelectionResult():
+        return episodes
+            .where((entry) => entry.selectionId == wish.episodeHref)
+            .firstOrNull;
+      case PlayerNextEpisodeResult():
+        final int index = episodes.indexOf(played);
+        return index < 0 || index + 1 >= episodes.length
+            ? null
+            : episodes[index + 1];
+      default:
+        return null;
+    }
+  }
+
   void _remember(
+    ProviderContainer container,
+    MediaItem item,
+    LibraryVideoSource source,
     MediaServer server,
     AddonEpisode episode,
     List<NetworkAddon> addons,
@@ -466,18 +544,18 @@ class _LibraryAddonEpisodePickerState
     // An automatic choice has to name the addon it ended up with.
     final addon = addons
         .where(
-          (addon) => widget.source.addonKey == null
+          (addon) => source.addonKey == null
               ? addon.sourceHint == server.portableSourceHint &&
                     streamText(addon.manifest.name) == server.sourceName
-              : addon.key == widget.source.addonKey,
+              : addon.key == source.addonKey,
         )
         .singleOrNull;
     if (addon == null) return;
-    ref
+    container
         .read(resumeChoicesProvider)
         .save(
-          widget.item.type,
-          widget.item.id,
+          item.type,
+          item.id,
           ResumeChoice(
             addon: addon.key,
             addonName: server.sourceName,
@@ -485,7 +563,7 @@ class _LibraryAddonEpisodePickerState
             number: episode.number.toDouble(),
             stream: server.name,
           ),
-          ids: widget.item.externalIds,
+          ids: item.externalIds,
         )
         .ignore();
   }

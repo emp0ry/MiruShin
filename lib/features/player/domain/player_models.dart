@@ -359,6 +359,7 @@ class PlayerNextEpisodeResult {
     this.voiceoverId,
     this.voiceoverLabel,
     this.playbackRouteHint,
+    this.handoff,
   });
 
   final bool startInFullscreen;
@@ -370,7 +371,29 @@ class PlayerNextEpisodeResult {
   final String? voiceoverId;
   final String? voiceoverLabel;
   final PlaybackRouteHint? playbackRouteHint;
+  final PlayerHandoff? handoff;
 }
+
+/// The player's window waits for the next episode. Whoever holds this opens
+/// that episode in it, wherever the user is by then, or gives it up.
+class PlayerHandoff {
+  PlayerHandoff(this.title);
+
+  final String title;
+}
+
+/// Set in the result of a player the user has made small.
+PlayerHandoff? playerHandoffOf(Object? result) => switch (result) {
+  PlayerNextEpisodeResult(:final handoff) ||
+  PlayerEpisodeSelectionResult(:final handoff) => handoff,
+  _ => null,
+};
+
+bool playerStartsFullscreen(Object? result) => switch (result) {
+  PlayerNextEpisodeResult(:final startInFullscreen) ||
+  PlayerEpisodeSelectionResult(:final startInFullscreen) => startInFullscreen,
+  _ => false,
+};
 
 /// Returned by the player when the user picks a specific episode from the
 /// in-player Episodes sheet. The watch page resolves [episodeHref] and opens it
@@ -383,6 +406,7 @@ class PlayerEpisodeSelectionResult {
     this.serverTitle,
     this.qualityId,
     this.qualityLabel,
+    this.handoff,
   });
 
   final String episodeHref;
@@ -391,17 +415,78 @@ class PlayerEpisodeSelectionResult {
   final String? serverTitle;
   final String? qualityId;
   final String? qualityLabel;
+  final PlayerHandoff? handoff;
 }
 
 class DirectPlayerRouteArgs {
   const DirectPlayerRouteArgs({
     required this.item,
     this.startInFullscreen = false,
+    this.onPrepareNextEpisode,
+    this.preferredPlaybackRoute,
   });
 
   final MediaPlaybackItem item;
   final bool startInFullscreen;
+  final ValueChanged<PlayerNextEpisodeResult>? onPrepareNextEpisode;
+  final PlaybackRouteHint? preferredPlaybackRoute;
 }
+
+class PlayerRouteArgs {
+  const PlayerRouteArgs({
+    required this.bundle,
+    required this.item,
+    required this.seasonNumber,
+    this.startInFullscreen = false,
+    this.startPosition = Duration.zero,
+    this.startPolicy = PlaybackStartPolicy.resumeSaved,
+    this.ignoreProgress = false,
+    this.episodeSeasons = const <Season>[],
+    this.initialQualityId,
+    this.onPrepareNextEpisode,
+    this.preferredPlaybackRoute,
+  });
+
+  final NormalizedStreamBundle bundle;
+  final MediaItem item;
+  final int seasonNumber;
+  final bool startInFullscreen;
+  final Duration startPosition;
+  final PlaybackStartPolicy startPolicy;
+  final bool ignoreProgress;
+
+  /// Quality the user explicitly chose in the stream sheet, honored over the
+  /// saved global preference. Null for auto-play / auto-next.
+  final String? initialQualityId;
+  final ValueChanged<PlayerNextEpisodeResult>? onPrepareNextEpisode;
+  final PlaybackRouteHint? preferredPlaybackRoute;
+
+  /// Full episode list (grouped into seasons) for the in-player Episodes sheet,
+  /// so the user can jump to any episode without leaving the player.
+  final List<Season> episodeSeasons;
+}
+
+/// The player route takes a ready item, or a stream bundle to make one from.
+DirectPlayerRouteArgs? playerArgsFrom(Object? args) => switch (args) {
+  DirectPlayerRouteArgs() => args,
+  MediaPlaybackItem() => DirectPlayerRouteArgs(item: args),
+  PlayerRouteArgs() => DirectPlayerRouteArgs(
+    item: MediaPlaybackItem.fromBundle(
+      args.bundle,
+      args.item,
+      args.seasonNumber,
+      startPosition: args.startPosition,
+      startPolicy: args.startPolicy,
+      ignoreProgress: args.ignoreProgress,
+      seasons: args.episodeSeasons,
+      initialQualityId: args.initialQualityId,
+    ),
+    startInFullscreen: args.startInFullscreen,
+    onPrepareNextEpisode: args.onPrepareNextEpisode,
+    preferredPlaybackRoute: args.preferredPlaybackRoute,
+  ),
+  _ => null,
+};
 
 class PlayerSettings {
   const PlayerSettings({
@@ -412,6 +497,8 @@ class PlayerSettings {
     this.verticalStretch = false,
     this.macosEdgeToEdgeFullscreen = false,
     this.horizontalSwipeSeekEnabled = true,
+    this.shrinkOnBack = true,
+    this.windowWidth,
     this.preferredQuality = 'auto',
     this.preferredVoiceover = '',
     this.preferredSubtitleLanguage = '',
@@ -450,6 +537,12 @@ class PlayerSettings {
   final bool verticalStretch;
   final bool macosEdgeToEdgeFullscreen;
   final bool horizontalSwipeSeekEnabled;
+
+  /// Back turns a playing stream into a small window over the app.
+  final bool shrinkOnBack;
+
+  /// Of the small player, once the user has resized it.
+  final double? windowWidth;
   final String preferredQuality;
   final String preferredVoiceover;
   final String preferredSubtitleLanguage;
@@ -485,6 +578,8 @@ class PlayerSettings {
     bool? verticalStretch,
     bool? macosEdgeToEdgeFullscreen,
     bool? horizontalSwipeSeekEnabled,
+    bool? shrinkOnBack,
+    double? windowWidth,
     String? preferredQuality,
     String? preferredVoiceover,
     String? preferredSubtitleLanguage,
@@ -522,6 +617,8 @@ class PlayerSettings {
           macosEdgeToEdgeFullscreen ?? this.macosEdgeToEdgeFullscreen,
       horizontalSwipeSeekEnabled:
           horizontalSwipeSeekEnabled ?? this.horizontalSwipeSeekEnabled,
+      shrinkOnBack: shrinkOnBack ?? this.shrinkOnBack,
+      windowWidth: windowWidth ?? this.windowWidth,
       preferredQuality: preferredQuality ?? this.preferredQuality,
       preferredVoiceover: preferredVoiceover ?? this.preferredVoiceover,
       preferredSubtitleLanguage:
@@ -564,6 +661,8 @@ class PlayerSettings {
     'verticalStretch': verticalStretch,
     'macosEdgeToEdgeFullscreen': macosEdgeToEdgeFullscreen,
     'horizontalSwipeSeekEnabled': horizontalSwipeSeekEnabled,
+    'shrinkOnBack': shrinkOnBack,
+    'windowWidth': windowWidth,
     'preferredQuality': preferredQuality,
     'preferredVoiceover': preferredVoiceover,
     'preferredSubtitleLanguage': preferredSubtitleLanguage,
@@ -614,6 +713,8 @@ class PlayerSettings {
           json['macosEdgeToEdgeFullscreen'] as bool? ?? false,
       horizontalSwipeSeekEnabled:
           json['horizontalSwipeSeekEnabled'] as bool? ?? true,
+      shrinkOnBack: json['shrinkOnBack'] as bool? ?? true,
+      windowWidth: (json['windowWidth'] as num?)?.toDouble(),
       preferredQuality: json['preferredQuality'] as String? ?? 'auto',
       preferredVoiceover: json['preferredVoiceover'] as String? ?? '',
       preferredSubtitleLanguage:
@@ -917,6 +1018,11 @@ bool isSamePlaybackRouteItem(
 ) {
   return current != null &&
       playbackItemRouteKey(current) == playbackItemRouteKey(routeItem);
+}
+
+bool isYoutubeTrailerItem(MediaPlaybackItem item) {
+  return item.externalIds['mirushin_trailer'] == 'true' ||
+      (item.servers.length == 1 && item.servers.first.id == 'youtube-trailer');
 }
 
 int? _episodeCountForPlayback(MediaItem item, int seasonNumber) {

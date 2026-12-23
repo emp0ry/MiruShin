@@ -364,6 +364,16 @@ MediaServer? resumedServer(List<MediaServer> servers, ResumeChoice choice) {
   return alike.length == 1 ? alike.single : null;
 }
 
+/// The stream of another episode that looks most like the one named [last].
+MediaServer? similarServer(List<MediaServer> servers, String? last) =>
+    servers.where((server) => server.name == last).firstOrNull ??
+    servers
+        .where(
+          (server) =>
+              last != null && _streamShape(server.name) == _streamShape(last),
+        )
+        .firstOrNull;
+
 String _streamShape(String name) => name.toLowerCase().replaceAllMapped(
   RegExp(r'\d{3,4}p|\d+'),
   (match) => match[0]!.endsWith('p') ? match[0]! : '#',

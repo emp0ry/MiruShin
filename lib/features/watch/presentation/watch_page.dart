@@ -14,7 +14,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
-import '../../../app/router.dart' show PlayerRouteArgs;
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
@@ -59,7 +58,9 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../metadata/domain/anime_episode_metadata.dart';
 import '../../metadata/domain/tmdb_episode_metadata.dart';
+import '../../player/application/player_host.dart';
 import '../../player/domain/player_models.dart';
+import '../../player/presentation/player_host_layer.dart';
 import '../../settings/application/settings_state.dart';
 import '../application/episode_resume.dart';
 import '../application/resume_choice.dart';
@@ -70,6 +71,8 @@ import 'direct_playback_dialog.dart';
 import 'resume_sheet.dart';
 import 'resume_title.dart';
 import 'watch_episode_tile.dart';
+
+part 'watch_page/player_follower.dart';
 
 // Title-based fallback provider
 // When a stored item has a stale/wrong TVDB ID (returns 404), this searches
@@ -427,6 +430,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       _pickSourceSeason(choice.season);
     }
     final AnimeEpisodeMetadata? metadata = await _metadataForAutoNext(
+      _container,
       _lastItem!,
       episode,
     );
@@ -450,26 +454,14 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     final MediaItem? item = _lastItem;
     final LegacyJsSearchResult? source = _session?.source;
     if (item == null || source == null) return;
-    ref
-        .read(resumeChoicesProvider)
-        .save(
-          item.type,
-          item.id,
-          ResumeChoice(
-            addon: source.addonId,
-            addonName: source.addonName,
-            match: source,
-            season: _session!.seasonNumber,
-            number: bundle.episode.number,
-            entry: legacyJsEntryKey(bundle.episode.href),
-            label: bundle.episode.number > 0 ? '' : bundle.episode.title,
-            stream: bundle.selectedServer.title,
-            voiceover: bundle.selectedVoiceOver?.label ?? '',
-            quality: qualityLabel ?? '',
-          ),
-          ids: item.externalIds,
-        )
-        .ignore();
+    _saveResumeChoice(
+      _container,
+      item: item,
+      source: source,
+      season: _session!.seasonNumber,
+      bundle: bundle,
+      quality: qualityLabel,
+    );
   }
 
   void _resetStreamPreferences() {
@@ -742,6 +734,13 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     int resolutionAttempt = 1,
   }) {
     if (!isAutoNext) {
+      final LegacyJsSearchResult? source = _session?.source;
+      if (source != null &&
+          ref
+              .read(playerHostProvider.notifier)
+              .show(_legacyPlayerTag(source, episode))) {
+        return;
+      }
       _retryPendingAdvance = null;
       _pendingAdvanceTarget = null;
       _onlineNextResolutionUi.reset();
@@ -1083,44 +1082,23 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   AppliedStreamSelection _applyStreamPreferences(
     NormalizedStreamBundle bundle,
   ) {
-    final AppliedStreamSelection applied = applyStreamSelectionPreference(
+    return _preferStream(
       bundle,
-      StreamSelectionPreference(
-        serverId: _preferredServerId ?? '',
-        serverTitle: _preferredServerTitle ?? '',
-        qualityId: _preferredQualityId ?? '',
-        qualityLabel: _preferredQualityLabel ?? '',
-      ),
-    );
-    NormalizedStreamBundle result = applied.bundle;
-
-    bool matchedVoiceOverPreference = false;
-    final String? voId = _preferredVoiceOverId;
-    if (voId != null) {
-      for (final NormalizedVoiceOver vo in bundle.availableVoiceOvers) {
-        if (vo.id == voId) {
-          result = result.withVoiceOver(vo);
-          matchedVoiceOverPreference = true;
-          break;
-        }
-      }
-    }
-
-    final String? voLabel = _preferredVoiceOverLabel;
-    if (!matchedVoiceOverPreference && voLabel != null) {
-      for (final NormalizedVoiceOver vo in bundle.availableVoiceOvers) {
-        if (vo.label == voLabel) {
-          result = result.withVoiceOver(vo);
-          break;
-        }
-      }
-    }
-
-    return AppliedStreamSelection(
-      bundle: result,
-      initialQualityLabel: applied.initialQualityLabel,
+      _streamPreference,
+      voiceoverId: _preferredVoiceOverId,
+      voiceoverLabel: _preferredVoiceOverLabel,
     );
   }
+
+  StreamSelectionPreference get _streamPreference => StreamSelectionPreference(
+    serverId: _preferredServerId ?? '',
+    serverTitle: _preferredServerTitle ?? '',
+    qualityId: _preferredQualityId ?? '',
+    qualityLabel: _preferredQualityLabel ?? '',
+  );
+
+  ProviderContainer get _container =>
+      ProviderScope.containerOf(context, listen: false);
 
   Future<void> _exitFullscreen() async {
     try {
@@ -1217,12 +1195,43 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           'fullscreen=$startFs pushNext=true',
         );
       }
-      final Future<Object?> route = context.push(
-        AppRoutes.watchPlay,
-        extra: PlayerRouteArgs(
+      final WatchSession session = _session!;
+      final List<Season> seasons = _playerEpisodeSeasons();
+      final _PlayerFollower follower = _PlayerFollower(
+        container: _container,
+        source: session.source!,
+        item: _lastItem!,
+        session: session,
+        episode: bundle.episode,
+        seasons: seasons,
+        preference: _streamPreference,
+        voiceoverId: _preferredVoiceOverId,
+        voiceoverLabel: _preferredVoiceOverLabel,
+        onEpisode: (previous, episode, season) {
+          if (!mounted ||
+              !identical(_session?.source, session.source) ||
+              _session?.episode?.href != previous.href) {
+            return;
+          }
+          setState(() {
+            _session = _session?.copyWith(
+              step: WatchStep.streamReady,
+              episode: episode,
+              seasonNumber: season,
+              clearCandidate: true,
+              clearError: true,
+              isResolving: false,
+            );
+          });
+        },
+      );
+      final PlayerHost host = ref.read(playerHostProvider.notifier);
+      final Future<Object?> route = openPlayer(
+        context,
+        PlayerRouteArgs(
           bundle: bundle,
-          item: _playerRouteItem(_lastItem!, _session!),
-          seasonNumber: _session!.seasonNumber,
+          item: _playerRouteItem(_lastItem!, session),
+          seasonNumber: session.seasonNumber,
           startInFullscreen: startFs,
           startPosition: startPosition,
           startPolicy: startPolicy,
@@ -1230,8 +1239,12 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           // Auto-loaded episodes are real playback the user is watching:
           // they must track progress and be able to chain the next auto-next.
           ignoreProgress: false,
-          episodeSeasons: _playerEpisodeSeasons(),
+          episodeSeasons: seasons,
           onPrepareNextEpisode: (PlayerNextEpisodeResult preferences) {
+            if (host.outlivesPage) {
+              follower.prepare(preferences);
+              return;
+            }
             _prepareNextOnlineEpisode(
               playbackGeneration: playbackGeneration,
               preferences: preferences,
@@ -1239,6 +1252,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           },
           preferredPlaybackRoute: isAutoNext ? _preferredPlaybackRoute : null,
         ),
+        tag: _legacyPlayerTag(session.source!, bundle.episode),
       );
       if (transitionId != null) {
         _advanceCoordinator.complete(transitionId);
@@ -1253,6 +1267,8 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       }
       route.then(
         (Object? result) {
+          final bool followed = playerHandoffOf(result) != null;
+          if (followed) unawaited(follower.follow(result));
           if (!mounted ||
               _activePlayerPlaybackGeneration != playbackGeneration) {
             return;
@@ -1260,6 +1276,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           _playerRouteInFlight = false;
           _activePlayerEpisodeKey = null;
           setState(() {});
+          if (followed) return;
           if (result is PlayerEpisodeSelectionResult) {
             _rememberPlayerEpisodeSelectionPreferences(result);
             _onlineNextPreparation.clear();
@@ -1373,26 +1390,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
     final MediaItem? item = _lastItem;
     if (item == null) return;
-    unawaited(
-      ref
-          .read(streamSelectionPreferenceStoreProvider)
-          .save(
-            mediaType: item.type,
-            mediaId: item.id,
-            preference: StreamSelectionPreference(
-              serverId: cleanServerId ?? '',
-              serverTitle: cleanServerTitle ?? '',
-              qualityId: _preferredQualityId ?? '',
-              qualityLabel: _preferredQualityLabel ?? '',
-            ),
-          )
-          .catchError((Object _) {}),
-    );
-  }
-
-  String? _nonEmpty(String? value) {
-    final String clean = value?.trim() ?? '';
-    return clean.isEmpty ? null : clean;
+    _saveStreamPreference(_container, item, _streamPreference);
   }
 
   void _prepareNextOnlineEpisode({
@@ -1421,128 +1419,18 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           .begin(
             currentKey: snapshot.currentKey,
             playbackGeneration: playbackGeneration,
-            resolve: () => _resolveNextOnlineEpisodeInBackground(snapshot),
+            resolve: () => _prepareAdvance(
+              _container,
+              snapshot,
+              prefer: _applyStreamPreferences,
+              current: () =>
+                  mounted &&
+                  _activePlayerPlaybackGeneration ==
+                      snapshot.playbackGeneration,
+            ),
           )
           .then((_) {}),
     );
-  }
-
-  Future<_PreparedOnlineAdvance?> _resolveNextOnlineEpisodeInBackground(
-    _OnlineAdvanceSnapshot snapshot,
-  ) async {
-    try {
-      List<LegacyJsEpisode>? episodes;
-      for (int attempt = 1; attempt <= 3 && episodes == null; attempt++) {
-        try {
-          final LegacyJsInstalledAddon? addon = ref
-              .read(legacyJsAddonsProvider)
-              .byId(snapshot.source.addonId);
-          if (addon == null) {
-            throw const LegacyJsAddonException('Addon is no longer installed.');
-          }
-          episodes = await ref
-              .read(legacyJsRuntimeProvider)
-              .extractEpisodes(addon: addon, result: snapshot.source);
-        } on Object catch (error) {
-          debugPrint(
-            'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-            'episodeListAttempt=$attempt failed=${error.runtimeType}',
-          );
-          if (attempt < 3) {
-            await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
-          }
-        }
-      }
-      if (episodes == null ||
-          !mounted ||
-          _activePlayerPlaybackGeneration != snapshot.playbackGeneration) {
-        return null;
-      }
-
-      final LegacyJsNextEpisodeLookup lookup = findNextLegacyJsEpisode(
-        episodes: episodes,
-        currentHref: snapshot.current.href,
-        currentSeason: snapshot.currentSeason,
-        currentNumber: snapshot.current.number,
-      );
-      final LegacyJsEpisode? rawNext = lookup.episode;
-      if (rawNext == null) {
-        debugPrint(
-          'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-          'state=noNext reason=${lookup.reason} fallbackAtEnd=true',
-        );
-        return null;
-      }
-
-      final AnimeEpisodeMetadata? metadata = await _metadataForAutoNext(
-        snapshot.item,
-        rawNext,
-      );
-      if (!mounted ||
-          _activePlayerPlaybackGeneration != snapshot.playbackGeneration) {
-        return null;
-      }
-      final LegacyJsEpisode next = _episodeForPlayback(rawNext, metadata, null);
-      final LegacyJsStreamRequest request = LegacyJsStreamRequest(
-        addonId: snapshot.source.addonId,
-        episode: next,
-      );
-      NormalizedStreamBundle? resolvedBundle;
-      for (int attempt = 1; attempt <= 3 && resolvedBundle == null; attempt++) {
-        try {
-          ref.invalidate(legacyJsStreamResolveProvider(request));
-          ref.invalidate(legacyJsStreamBundleProvider(request));
-          final NormalizedStreamBundle candidate = await ref.read(
-            legacyJsStreamBundleProvider(request).future,
-          );
-          if (!sameLegacyJsPlaybackEpisode(next, candidate.episode)) {
-            throw LegacyJsAddonException(
-              'Resolved S${candidate.episode.season}'
-              'E${candidate.episode.displayNumber} while requesting '
-              'S${next.season}E${next.displayNumber}.',
-            );
-          }
-          final AppliedStreamSelection preferred = _applyStreamPreferences(
-            candidate,
-          );
-          if (preferred.bundle.activeUrl.trim().isEmpty) {
-            throw const LegacyJsAddonException(
-              'Next episode did not return a playable stream.',
-            );
-          }
-          resolvedBundle = preferred.bundle;
-        } on Object catch (error) {
-          debugPrint(
-            'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-            'resolutionAttempt=$attempt failed=${error.runtimeType}',
-          );
-          if (attempt < 3) {
-            await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
-          }
-        }
-      }
-      if (resolvedBundle == null ||
-          !mounted ||
-          _activePlayerPlaybackGeneration != snapshot.playbackGeneration) {
-        return null;
-      }
-      debugPrint(
-        'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-        'next=S${next.season > 0 ? next.season : snapshot.currentSeason}'
-        'E${next.displayNumber} state=ready',
-      );
-      return _PreparedOnlineAdvance(
-        episodes: List<LegacyJsEpisode>.unmodifiable(episodes),
-        nextEpisode: next,
-        bundle: resolvedBundle,
-      );
-    } on Object catch (error) {
-      debugPrint(
-        'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-        'state=failed reason=${error.runtimeType}',
-      );
-      return null;
-    }
   }
 
   _OnlineAdvanceSnapshot? _captureOnlineAdvanceSnapshot({
@@ -1767,6 +1655,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       'state=resolvingNext uiResolving=true resolutionAttempt=1',
     );
     final AnimeEpisodeMetadata? nextMetadata = await _metadataForAutoNext(
+      _container,
       snapshot.item,
       rawNext,
     );
@@ -1988,6 +1877,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
 
     final LegacyJsEpisode rawSelected = episodes[index];
     final AnimeEpisodeMetadata? metadata = await _metadataForAutoNext(
+      _container,
       item,
       rawSelected,
     );
@@ -2028,30 +1918,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         error: 'Episode selection failed: $reason',
       );
     });
-  }
-
-  Future<AnimeEpisodeMetadata?> _metadataForAutoNext(
-    MediaItem item,
-    LegacyJsEpisode episode,
-  ) async {
-    final int? anilistId = _animeAnilistId(item);
-    if (anilistId == null) return null;
-
-    final SettingsState settings = ref.read(settingsProvider);
-    try {
-      final AnimeEpisodeMetadataBundle bundle = await ref.read(
-        animeEpisodeMetadataProvider(
-          AnimeEpisodeMetadataRequest(
-            anilistId: anilistId,
-            languageCode: watchEpisodeMetadataLanguage(settings),
-            loadNetwork: false,
-          ),
-        ).future,
-      );
-      return bundle.forNumber(episode.number);
-    } on Object {
-      return null;
-    }
   }
 
   void _showStreamSheet(NormalizedStreamBundle bundle) {

@@ -3,11 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/media_item.dart';
@@ -15,7 +13,9 @@ import '../../downloads/application/downloads_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
+import '../../player/application/player_host.dart';
 import '../../player/domain/player_models.dart';
+import '../../player/presentation/player_host_layer.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
 import '../../reader/reader_tracking.dart';
@@ -960,6 +960,20 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     ResumeChoice? resume,
   }) async {
     if (_busy) return;
+    final NetworkAddon addon = widget.addon;
+    final MediaItem? watchItem = widget.watchItem;
+    final AddonMedia preview = widget.preview;
+    final bool extended = widget.extended;
+    final bool embedded = widget.embedded;
+    Object tagOf(AddonEpisode episode) =>
+        ('catalog', addon.key, media.id, episode.id);
+    final PlayerHost host = ref.read(playerHostProvider.notifier);
+    if (host.show(tagOf(episode))) return;
+    // The page can be closed while the small player goes on to an episode.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final protocol = _library.protocol;
+    PlayerHandoff? handoff;
+    PlayerNextEpisodeResult? playing;
     final attempt = AddonCancellation();
     setState(() => _playback = attempt);
     final List<NetworkAddon> addons =
@@ -969,47 +983,59 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       var selectedEpisode = episode;
       var fullscreen = false;
       final List<AddonEpisode> episodes = AddonEpisode.fromMedia(media);
-      while (mounted && !attempt.isCancelled) {
+      while ((mounted || handoff != null) && !attempt.isCancelled) {
         final result =
             await AddonPlayback(
-              _library.protocol,
+              protocol,
               addons,
               attempt,
-              policy: ref.read(metadataContentPolicyProvider),
-              initializeTorrent: () =>
-                  torrent ??= authorizeTorrentPlayback(context, ref),
+              policy: container.read(metadataContentPolicyProvider),
+              initializeTorrent: () => torrent ??= mounted
+                  ? authorizeTorrentPlayback(context, ref)
+                  : Future.value(),
             ).resolve(
-              widget.addon,
+              addon,
               media,
               selectedEpisode,
-              preferredAddonKey: widget.embedded ? widget.addon.key : null,
+              preferredAddonKey: embedded ? addon.key : null,
             );
-        if (!mounted || attempt.isCancelled) return;
+        if ((!mounted && handoff == null) || attempt.isCancelled) return;
         if (result.item != null) {
           final resumed = resume == null
               ? null
               : resumedServer(result.item!.servers, resume);
           resume = null;
-          final chosen = resumed != null
+          // Nobody is asked in the small player: the stream most like the last
+          // one goes on.
+          final chosen = handoff != null
+              ? result.item!.startingWith(
+                  similarServer(result.item!.servers, playing?.serverTitle) ??
+                      result.item!.servers.first,
+                )
+              : resumed != null
               ? result.item!.startingWith(resumed)
               : await chooseAddonStream(context, result.item!);
           if (chosen == null ||
-              !mounted ||
+              (!mounted && handoff == null) ||
               attempt.isCancelled ||
-              !chosen.allowedBy(ref.read(metadataContentPolicyProvider))) {
+              !chosen.allowedBy(
+                container.read(metadataContentPolicyProvider),
+              )) {
             return;
           }
-          if (widget.watchItem case final item?) {
-            ref
+          if (watchItem != null &&
+              (handoff == null || host.isWaiting(handoff))) {
+            final item = watchItem;
+            container
                 .read(resumeChoicesProvider)
                 .save(
                   item.type,
                   item.id,
                   ResumeChoice(
-                    addon: widget.addon.key,
-                    addonName: widget.addon.manifest.name,
-                    title: widget.preview,
-                    extended: widget.extended,
+                    addon: addon.key,
+                    addonName: addon.manifest.name,
+                    title: preview,
+                    extended: extended,
                     progressId: chosen.id,
                     season: selectedEpisode.season,
                     number: selectedEpisode.number.toDouble(),
@@ -1019,18 +1045,45 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                 )
                 .ignore();
           }
-          final Object? selection = await context.push(
-            AppRoutes.watchPlay,
-            extra: DirectPlayerRouteArgs(
-              item: chosen,
-              startInFullscreen: fullscreen,
-            ),
+          final args = DirectPlayerRouteArgs(
+            item: chosen,
+            startInFullscreen: fullscreen,
           );
+          final Object? selection;
+          if (handoff != null) {
+            selection = await host.open(
+              args,
+              tag: tagOf(selectedEpisode),
+              handoff: handoff,
+            );
+            handoff = playerHandoffOf(selection);
+            if (handoff == null) return;
+          } else {
+            // From here the page is free: another episode can be picked while
+            // the player is small, and closing the page leaves it playing.
+            setState(() => _playback = null);
+            if (!context.mounted) return;
+            selection = await openPlayer(
+              context,
+              args,
+              tag: tagOf(selectedEpisode),
+            );
+            handoff = playerHandoffOf(selection);
+            if (handoff == null && selection != null) {
+              if (!mounted || _busy) return;
+              setState(() => _playback = attempt);
+            }
+          }
+          playing = selection is PlayerNextEpisodeResult ? selection : playing;
           if (selection is PlayerEpisodeSelectionResult) {
+            final String href = selection.episodeHref;
             final List<AddonEpisode> matches = episodes
-                .where((entry) => entry.selectionId == selection.episodeHref)
+                .where((entry) => entry.selectionId == href)
                 .toList();
-            if (matches.length != 1) break;
+            if (matches.length != 1) {
+              host.abandon(handoff);
+              break;
+            }
             selectedEpisode = matches.single;
             fullscreen = selection.startInFullscreen;
             continue;
@@ -1041,11 +1094,16 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             final int current = index < 0
                 ? episodes.indexWhere((entry) => entry.id == selectedEpisode.id)
                 : index;
-            if (current < 0 || current + 1 >= episodes.length) break;
+            if (current < 0 || current + 1 >= episodes.length) {
+              host.abandon(handoff);
+              break;
+            }
             selectedEpisode = episodes[current + 1];
             fullscreen = selection.startInFullscreen;
             continue;
           }
+        } else if (!mounted || handoff != null) {
+          return;
         } else if (result.external.isNotEmpty) {
           await showDialog<void>(
             context: context,
@@ -1083,6 +1141,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     } on AddonException catch (error) {
       if (mounted && !attempt.isCancelled) _showError(context, error.message);
     } finally {
+      host.abandon(handoff, failed: true);
       if (mounted && identical(_playback, attempt)) {
         setState(() => _playback = null);
       }

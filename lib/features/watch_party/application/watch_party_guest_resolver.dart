@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../app/app_routes.dart';
 import '../../../app/router.dart';
 import '../../../core/platform/legacy_js_names.dart';
 import '../../../shared/models/media_item.dart';
@@ -18,7 +16,9 @@ import '../../downloads/data/download_store.dart';
 import '../../downloads/domain/download_identity.dart';
 import '../../downloads/domain/download_models.dart';
 import '../../player/application/playback_controller.dart';
+import '../../player/application/player_host.dart';
 import '../../player/domain/player_models.dart';
+import '../../player/presentation/player_host_layer.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../../watch/domain/stream_identity.dart';
 import '../domain/watch_party_models.dart';
@@ -486,12 +486,13 @@ class WatchPartyGuestResolver {
     required int generation,
   }) async {
     if (!_isCurrent(generation)) return false;
-    if (_ref.read(playbackControllerProvider).item == null) {
+    if (_ref.read(playbackControllerProvider).item == null &&
+        _ref.read(playerHostProvider).session == null) {
       final BuildContext? context = rootNavigatorKey.currentContext;
       if (context == null || !context.mounted) {
         throw const WatchPartySourceUnavailable(watchPartyPlaybackFailedError);
       }
-      unawaited(context.push(AppRoutes.watchPlay, extra: item));
+      unawaited(openPlayer(context, item));
     } else {
       await playback.load(item);
     }

@@ -2359,6 +2359,17 @@ class _PlayerEngineSection extends ConsumerWidget {
               },
             ),
           ),
+        if (!TvPlatform.isAndroidTv)
+          SettingsRow(
+            title: context.t('Shrink instead of closing'),
+            subtitle: context.t(
+              'Back keeps the video playing in a small window over MiruShin.',
+            ),
+            trailing: CompactSwitch(
+              value: settings.shrinkOnBack,
+              onChanged: controller.setShrinkOnBack,
+            ),
+          ),
         SettingsRow(
           title: context.t('Horizontal swipe seeking'),
           subtitle: context.t('Drag horizontally across the player to seek.'),

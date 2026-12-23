@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -49,6 +50,7 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../player/data/youtube_trailer_resolver.dart';
 import '../../player/domain/player_models.dart';
+import '../../player/presentation/player_host_layer.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/application/anilist_library_provider.dart';
@@ -2048,7 +2050,7 @@ Future<void> _playTrailer(
     if (!context.mounted) {
       return;
     }
-    context.push(AppRoutes.watchPlay, extra: playbackItem);
+    unawaited(openPlayer(context, playbackItem));
   } on Object {
     if (context.mounted) {
       _showSnack(context, context.t('Trailer unavailable'));
@@ -2322,7 +2324,7 @@ class _AnimeThemeDetailTile extends StatelessWidget {
       seasonNumber: 0,
       episodeNumber: 0,
     );
-    context.push(AppRoutes.watchPlay, extra: clip);
+    unawaited(openPlayer(context, clip, tag: clip.id));
   }
 
   Future<void> _openAnimeTheme(

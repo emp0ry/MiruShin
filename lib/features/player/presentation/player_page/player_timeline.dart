@@ -19,18 +19,88 @@ bool _isPositionBuffered(PlayerEngine controller, Duration position) {
   return false;
 }
 
+/// The player's timeline, and the time above it, for the small window.
+class PlayerTimeline extends ConsumerWidget {
+  const PlayerTimeline({
+    required this.engine,
+    required this.interactions,
+    required this.height,
+    required this.previewWidth,
+    required this.timeSize,
+    super.key,
+  });
+
+  final PlayerEngine engine;
+  final TimelineInteractionTracker interactions;
+  final double height;
+  final double previewWidth;
+  final double timeSize;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Stack(
+    clipBehavior: Clip.none,
+    children: <Widget>[
+      Positioned(
+        left: 10,
+        bottom: height / 2 + 8,
+        child: IgnorePointer(
+          child: AnimatedOpacity(
+            // The frame above the timeline tells its own time.
+            opacity: interactions.isActive ? 0 : 1,
+            duration: AppAnimations.duration(context, AppAnimations.quick),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.2,
+              child: _PositionLabel(
+                controller: engine,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: timeSize,
+                  height: 1,
+                  letterSpacing: 0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      _PositionBar(
+        controller: engine,
+        interactions: interactions,
+        hoverRegionKey: ObjectKey(engine),
+        height: height,
+        previewWidth: previewWidth,
+        skipMarkers: _effectiveSkipMarkers(
+          ref.watch(skipMarkersProvider).asData?.value,
+          ref.watch(
+                playbackControllerProvider.select((s) => s.item?.skipMarkers),
+              ) ??
+              const SkipMarkers(),
+        ),
+      ),
+    ],
+  );
+}
+
 class _PositionBar extends ConsumerStatefulWidget {
   const _PositionBar({
     required this.controller,
     required this.interactions,
     required this.hoverRegionKey,
     this.skipMarkers,
+    this.height = 10,
+    this.previewWidth = 240,
   });
 
   final PlayerEngine controller;
   final SkipMarkers? skipMarkers;
   final TimelineInteractionTracker interactions;
   final Key hoverRegionKey;
+
+  /// How tall the area that takes the pointer is.
+  final double height;
+
+  /// The width of the frame shown above the timeline.
+  final double previewWidth;
 
   @override
   ConsumerState<_PositionBar> createState() => _PositionBarState();
@@ -198,6 +268,7 @@ class _PositionBarState extends ConsumerState<_PositionBar> {
           context,
           bubblePosition,
           imageSurface: playback.seekPreviewImageSurface,
+          imageWidth: widget.previewWidth,
         );
         final double bubbleLeft = (previewCenterX - bubbleWidth / 2).clamp(
           0.0,
@@ -248,7 +319,7 @@ class _PositionBarState extends ConsumerState<_PositionBar> {
           onExit: _handleHoverExit,
           onPointerCancel: _cancelDrag,
           child: SizedBox(
-            height: 10,
+            height: widget.height,
             child: Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.center,
@@ -391,7 +462,7 @@ class _PositionBarState extends ConsumerState<_PositionBar> {
                   ),
                 ),
                 Positioned(
-                  bottom: 16,
+                  bottom: widget.height / 2 + 11,
                   left: bubbleLeft,
                   child: IgnorePointer(
                     child: AnimatedOpacity(
@@ -588,7 +659,6 @@ class _SeekPreviewBubble extends StatelessWidget {
   final double width;
   final double arrowX;
 
-  static const double _previewWidth = 240;
   static const EdgeInsets _timecodePadding = EdgeInsets.symmetric(
     horizontal: 8,
     vertical: 6,
@@ -605,8 +675,9 @@ class _SeekPreviewBubble extends StatelessWidget {
     BuildContext context,
     Duration position, {
     required bool imageSurface,
+    required double imageWidth,
   }) {
-    if (imageSurface) return _previewWidth;
+    if (imageSurface) return imageWidth;
     final TextPainter painter = TextPainter(
       text: TextSpan(text: _format(position), style: _timecodeStyle),
       textDirection: Directionality.of(context),
@@ -651,13 +722,16 @@ class _SeekPreviewBubble extends StatelessWidget {
         frame != null && frame.width > 0 && frame.height > 0
         ? frame.width / frame.height
         : 16 / 9;
-    final double previewHeight = (_previewWidth / aspectRatio).clamp(80, 180);
+    final double previewHeight = (width / aspectRatio).clamp(
+      width / 3,
+      width * .75,
+    );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Container(
-          width: _previewWidth,
+          width: width,
           height: previewHeight,
           clipBehavior: Clip.hardEdge,
           decoration: _decoration(),
@@ -706,11 +780,11 @@ class _SeekPreviewBubble extends StatelessWidget {
           ),
         ),
         SizedBox(
-          width: _previewWidth,
+          width: width,
           height: 5,
           child: CustomPaint(
             painter: _SeekBubbleArrowPainter(
-              arrowCenterX: arrowX.clamp(8, _previewWidth - 8),
+              arrowCenterX: arrowX.clamp(8, width - 8),
             ),
           ),
         ),

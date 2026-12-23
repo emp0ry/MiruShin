@@ -291,6 +291,20 @@ class _PlayerSettingsTiles extends ConsumerWidget {
               .read(playerSettingsProvider.notifier)
               .setAutoAnilistSync(value),
         ),
+        if (!TvPlatform.isAndroidTv)
+          CompactSwitchTile(
+            value: settings.shrinkOnBack,
+            secondary: const Icon(Icons.picture_in_picture_alt_rounded),
+            title: Text(context.t('Shrink instead of closing')),
+            subtitle: Text(
+              context.t(
+                'Back keeps the video playing in a small window over MiruShin.',
+              ),
+            ),
+            onChanged: ref
+                .read(playerSettingsProvider.notifier)
+                .setShrinkOnBack,
+          ),
         CompactSwitchTile(
           value: settings.horizontalSwipeSeekEnabled,
           secondary: const Icon(Icons.swipe_rounded),

@@ -90,7 +90,7 @@ extension _PlayerKeyboard on _PlayerPageState {
       unawaited(_setFullscreen(false));
       return;
     }
-    unawaited(_exitPlayer());
+    _goBack();
   }
 
   void _cancelSpaceHold({required bool restoreSpeed}) {

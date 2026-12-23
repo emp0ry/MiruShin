@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
-import 'package:mirushin/app/router.dart';
+import 'package:mirushin/app/router.dart' show ContinueRouteArgs;
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/platform/legacy_js_names.dart';
@@ -33,6 +33,10 @@ import 'package:mirushin/features/metadata/domain/anime_episode_metadata.dart';
 import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
 import 'package:mirushin/features/mirushin_id/application/portable_choice.dart';
 import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
+import 'package:mirushin/features/player/application/playback_controller.dart';
+import 'package:mirushin/features/player/application/player_host.dart';
+import 'package:mirushin/features/player/application/skip_markers_provider.dart';
+import 'package:mirushin/features/player/data/pip_controller.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/tracking/application/anilist_library_provider.dart';
@@ -45,10 +49,13 @@ import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/features/watch/presentation/last_resume_popup.dart';
 import 'package:mirushin/features/watch/presentation/resume_sheet.dart';
 import 'package:mirushin/features/watch/presentation/watch_page.dart';
+import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/library_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/small_player.dart';
 
 const _anime = MediaItem(
   id: 'anilist:123',
@@ -208,6 +215,13 @@ class _Preferences extends Fake implements StreamSelectionPreferenceStore {
     required MediaType mediaType,
     required String mediaId,
   }) async => null;
+
+  @override
+  Future<void> save({
+    required MediaType mediaType,
+    required String mediaId,
+    required StreamSelectionPreference preference,
+  }) async {}
 }
 
 EpisodeProgress _at(int position, {int day = 1, bool completed = false}) =>
@@ -292,6 +306,7 @@ PortableChoice _sent(ResumeChoice choice, {int percent = 0, int? minute}) =>
 class _Env {
   int searches = 0;
   PlayerRouteArgs? played;
+  late GoRouter router;
   late ProviderContainer container;
 
   Future<void> pump(
@@ -305,25 +320,33 @@ class _Env {
     AddonTransport? transport,
     _Account? account,
     bool signedIn = false,
+    FakePlayback? playback,
   }) async {
     t.view.physicalSize = const Size(400, 900);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     final manga = item.type == MediaType.manga;
     const none = TrackerLocalAnimeLibrary(folders: [], pendingMutations: []);
-    final router = GoRouter(
+    router = GoRouter(
       routes: [
         GoRoute(
           path: '/',
           builder: (_, _) => Scaffold(body: page),
         ),
         GoRoute(
-          path: AppRoutes.watchPlay,
-          builder: (_, state) {
-            played = state.extra! as PlayerRouteArgs;
-            return const Scaffold(body: Text('Player'));
-          },
+          path: '/other',
+          builder: (_, _) => const Scaffold(body: Text('Other page')),
         ),
+        if (playback != null)
+          playerRoute()
+        else
+          GoRoute(
+            path: AppRoutes.watchPlay,
+            builder: (_, state) {
+              played = state.extra! as PlayerRouteArgs;
+              return const Scaffold(body: Text('Player'));
+            },
+          ),
         GoRoute(
           path: AppRoutes.watch,
           builder: (_, state) => Scaffold(
@@ -340,6 +363,14 @@ class _Env {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
+          if (playback != null) ...[
+            playbackControllerProvider.overrideWith(() => playback),
+            watchPartyProvider.overrideWith(IdleWatchParty.new),
+            pipControllerProvider.overrideWithValue(
+              const UnsupportedPipController(),
+            ),
+            skipMarkersProvider.overrideWith((_) async => const SkipMarkers()),
+          ],
           mediaDetailsProvider.overrideWith(
             (ref, id) async => id == _anime.id ? _anime : item,
           ),
@@ -401,6 +432,7 @@ class _Env {
           locale: const Locale('en'),
           localizationsDelegates: const [AppLocalizations.delegate],
           routerConfig: router,
+          builder: playback == null ? null : playerLayer(router),
         ),
       ),
     );
@@ -708,6 +740,83 @@ void main() {
       expect((await env.saved(_anime))!.match!.href, 'title');
       expect(account.choices.values.single.voiceover, 'Studio B');
     });
+
+    for (final (leaves, prepared) in [
+      (false, true),
+      (true, true),
+      (true, false),
+    ]) {
+      testWidgets(
+        'next episodes go on in the small player: page closed=$leaves '
+        'prepared=$prepared',
+        (t) async {
+          Future<void> wait() async {
+            for (var i = 0; i < 20; i++) {
+              await t.pump(const Duration(milliseconds: 50));
+            }
+          }
+
+          await _remember(_anime, _episodeChoice());
+          final env = _Env();
+          final playback = FakePlayback();
+          await env.pump(
+            t,
+            page: page,
+            item: _anime,
+            tracker: 2,
+            playback: playback,
+          );
+          await t.tap(find.text('Continue'));
+          await wait();
+          expect(playback.loaded.single.episodeNumber, 3);
+          expect(env.container.read(playerHostProvider).small, isFalse);
+          await t.binding.handlePopRoute();
+          await wait();
+          expect(env.container.read(playerHostProvider).small, isTrue);
+          if (leaves) {
+            env.router.go('/other');
+            await wait();
+            expect(find.byType(WatchPage), findsNothing);
+          }
+
+          for (final number in [4, 5]) {
+            if (prepared) {
+              playback.prepare!();
+              await wait();
+            }
+            playback.end();
+            await wait();
+            await t.pump(const Duration(seconds: 5));
+            await wait();
+            final item = playback.loaded.last;
+            expect(item.episodeNumber, number);
+            expect(item.servers.first.url, contains('Studio B'));
+            expect(item.initialQualityId, '720p');
+            expect(env.container.read(playerHostProvider).small, isTrue);
+            final saved = (await env.saved(_anime))!;
+            expect((saved.number, saved.voiceover), (number, 'Studio B'));
+          }
+          expect(playback.loaded, hasLength(3));
+
+          // The page that opened it knows where the window has got to.
+          if (!leaves) {
+            expect(find.byType(WatchPage), findsOneWidget);
+            final row = find.text('Part 5');
+            await t.scrollUntilVisible(
+              row,
+              300,
+              scrollable: find.byType(Scrollable).first,
+            );
+            await t.tap(row.first);
+            await wait();
+            expect(env.container.read(playerHostProvider).small, isFalse);
+            expect(playback.loaded, hasLength(3));
+          }
+          await t.pumpWidget(const SizedBox());
+          await t.pump(const Duration(seconds: 10));
+        },
+      );
+    }
 
     testWidgets('an episode finished elsewhere leads to the next one', (
       t,

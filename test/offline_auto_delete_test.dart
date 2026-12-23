@@ -16,11 +16,16 @@ import 'package:mirushin/features/library/application/episode_progress_provider.
 import 'package:mirushin/features/library/application/local_library_provider.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/player/application/playback_controller.dart';
+import 'package:mirushin/features/player/application/player_host.dart';
+import 'package:mirushin/features/player/data/pip_controller.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
+import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/shared/models/library_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/small_player.dart';
 
 const _media = MediaItem(
   id: 'anilist:123',
@@ -216,6 +221,100 @@ void main() {
           await tester.pumpAndSettle();
           expect(container.read(downloadsProvider).single.id, 'download-3');
         }
+      },
+    );
+  }
+
+  for (final leaves in [false, true]) {
+    testWidgets(
+      'downloads go on in the small player and are deleted: page closed=$leaves',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          DownloadSettingsController.autoDeleteWatchedEpisodesKey: true,
+        });
+        tester.view.physicalSize = const Size(1280, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final library = _Library();
+        final playback = FakePlayback();
+        final container = ProviderContainer(
+          overrides: [
+            downloadsProvider.overrideWith(_Downloads.new),
+            localLibraryProvider.overrideWith(() => library),
+            playbackControllerProvider.overrideWith(() => playback),
+            watchPartyProvider.overrideWith(IdleWatchParty.new),
+            pipControllerProvider.overrideWithValue(
+              const UnsupportedPipController(),
+            ),
+            mediaDetailsProvider.overrideWith((ref, id) async => _media),
+            mediaEpisodeProgressProvider.overrideWith(
+              (ref, id) => Stream.value(const {}),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) =>
+                  Scaffold(body: OfflineTitlePage(mediaId: _media.id)),
+            ),
+            GoRoute(
+              path: '/other',
+              builder: (_, _) => const Scaffold(body: Text('Other page')),
+            ),
+            playerRoute(),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: const [AppLocalizations.delegate],
+              theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+              builder: playerLayer(router),
+            ),
+          ),
+        );
+        Future<void> wait() async {
+          for (var frame = 0; frame < 20; frame++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }
+
+        await wait();
+        await tester.tap(find.text('Episode 1'));
+        await wait();
+        expect(playback.loaded.single.episodeNumber, 1);
+        await tester.binding.handlePopRoute();
+        await wait();
+        expect(container.read(playerHostProvider).small, isTrue);
+        if (leaves) {
+          router.go('/other');
+          await wait();
+          expect(find.byType(OfflineTitlePage), findsNothing);
+        }
+
+        for (final number in [1, 2, 3]) {
+          expect(playback.loaded.last.episodeNumber, number);
+          library.saved[number.toDouble()] = EpisodeProgress(
+            updatedAt: DateTime.utc(2026, 2),
+            positionSeconds: 0,
+            completed: true,
+          );
+          playback.end();
+          await wait();
+          await tester.pump(const Duration(seconds: 5));
+          await wait();
+          expect(container.read(playerHostProvider).small, number < 3);
+          expect(container.read(downloadsProvider), hasLength(3 - number));
+        }
+        expect(container.read(playerHostProvider).active, isFalse);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 10));
       },
     );
   }

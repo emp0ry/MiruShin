@@ -11,7 +11,6 @@ import 'package:flutter/services.dart'
         SystemChrome,
         SystemUiMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/app_routes.dart';
@@ -35,7 +34,9 @@ import '../../library/application/local_library_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../player/application/playback_controller.dart';
+import '../../player/application/player_host.dart';
 import '../../player/domain/player_models.dart';
+import '../../player/presentation/player_host_layer.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
 import '../../reader/reader_tracking.dart';
@@ -1059,13 +1060,43 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       );
       return;
     }
+    await _playVideo(
+      ProviderScope.containerOf(context, listen: false),
+      ep,
+      moduleEpisodes,
+      startInFullscreen: startInFullscreen,
+      startPolicy: startPolicy,
+    );
+  }
+
+  /// With a [handoff] the page may be gone: the small player goes on alone.
+  Future<void> _playVideo(
+    ProviderContainer container,
+    DownloadedEpisode ep,
+    List<DownloadedEpisode> moduleEpisodes, {
+    required bool startInFullscreen,
+    required PlaybackStartPolicy startPolicy,
+    PlayerHandoff? handoff,
+  }) async {
+    final PlayerHost host = container.read(playerHostProvider.notifier);
+    final Object tag = ('offline', ep.id);
+    if (handoff == null && host.show(tag)) return;
+    final controller = container.read(downloadsProvider.notifier);
     final String? rootPath = controller.rootPath;
-    if (rootPath == null) {
+    if (rootPath == null ||
+        !container
+            .read(metadataContentPolicyProvider)
+            .allowsRecordedSource(ep.media)) {
       debugPrint('OfflineNext: pushNext=false reason=download-root-missing');
+      host.abandon(handoff, failed: true);
       return;
     }
     final intact = await controller.verifyForPlayback(ep);
-    if (!mounted) return;
+    if (!intact && handoff != null) {
+      host.abandon(handoff, failed: true);
+      return;
+    }
+    if (!mounted && handoff == null) return;
     if (!intact) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
@@ -1090,25 +1121,27 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       moduleEpisodes: transitionSnapshot,
       startPolicy: startPolicy,
     );
+    final args = DirectPlayerRouteArgs(
+      item: item,
+      startInFullscreen: startInFullscreen,
+    );
     unawaited(
-      context
-          .push(
-            AppRoutes.watchPlay,
-            extra: DirectPlayerRouteArgs(
-              item: item,
-              startInFullscreen: startInFullscreen,
-            ),
-          )
+      (handoff == null
+              ? openPlayer(context, args, tag: tag)
+              : host.open(args, tag: tag, handoff: handoff))
           .then(
             (Object? result) async {
-              if (!mounted) return;
+              final PlayerHandoff? following = playerHandoffOf(result);
               // Auto-next must see episodes that completed while this player
               // route was open. Manual episode selection remains tied to the
               // immutable list that was exposed by the opened player.
               final bool useLatestDownloads = result is PlayerNextEpisodeResult;
               final List<DownloadedEpisode> continuationSnapshot =
                   useLatestDownloads
-                  ? offlineModuleEpisodesFor(ep, ref.read(downloadsProvider))
+                  ? offlineModuleEpisodesFor(
+                      ep,
+                      container.read(downloadsProvider),
+                    )
                   : transitionSnapshot;
               // Resolve before auto-delete removes the current episode from
               // provider state and from the snapshot carried into the next
@@ -1128,8 +1161,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                 'continuationFound=${continuation != null}',
               );
               final _OfflineDeleteResult deletion =
-                  await _deleteWatchedDownloadIfEnabled(ep);
-              if (!mounted) return;
+                  await _deleteWatchedDownloadIfEnabled(container, ep);
               final List<DownloadedEpisode> nextSnapshot = deletion.deleted
                   ? List<DownloadedEpisode>.unmodifiable(
                       continuationSnapshot.where(
@@ -1144,7 +1176,30 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                 'pushNext=${continuation != null} '
                 'startFullscreen=${continuation?.startInFullscreen ?? false}',
               );
-              _handlePlayerResult(result, continuation, nextSnapshot);
+              if (following != null) {
+                if (continuation == null) {
+                  host.abandon(following);
+                } else {
+                  try {
+                    await _playVideo(
+                      container,
+                      continuation.episode,
+                      nextSnapshot,
+                      startInFullscreen: continuation.startInFullscreen,
+                      startPolicy: continuation.startPolicy,
+                      handoff: following,
+                    );
+                  } on Object {
+                    host.abandon(following, failed: true);
+                    rethrow;
+                  }
+                }
+                if (mounted) setState(() {});
+                return;
+              }
+              if (mounted) {
+                _handlePlayerResult(result, continuation, nextSnapshot);
+              }
             },
             onError: (Object error, StackTrace stackTrace) {
               debugPrint(
@@ -1157,30 +1212,26 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
   }
 
   Future<_OfflineDeleteResult> _deleteWatchedDownloadIfEnabled(
+    ProviderContainer container,
     DownloadedEpisode episode,
   ) async {
     try {
-      final bool enabled = await ref.read(downloadSettingsProvider.future);
-      if (!enabled || !mounted) {
-        return _OfflineDeleteResult(
-          enabled: enabled,
+      final bool enabled = await container.read(
+        downloadSettingsProvider.future,
+      );
+      if (!enabled) {
+        return const _OfflineDeleteResult(
+          enabled: false,
           deleted: false,
-          reason: enabled ? 'cancelled' : 'disabled',
+          reason: 'disabled',
         );
       }
       // Route teardown can time out while the final checkpoint is still being
       // saved. Query the checkpoint itself because the UI stream can lag it.
-      await ref
+      await container
           .read(playbackControllerProvider.notifier)
           .waitForFinalProgressSave();
-      if (!mounted) {
-        return const _OfflineDeleteResult(
-          enabled: true,
-          deleted: false,
-          reason: 'cancelled',
-        );
-      }
-      final LocalLibraryController library = ref.read(
+      final LocalLibraryController library = container.read(
         localLibraryProvider.notifier,
       );
       EpisodeProgress? progress = await library.loadEpisodeProgress(
@@ -1192,18 +1243,11 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
         addonId: episode.addonId,
         episodeHref: episode.episodeHref,
       );
-      if (progress == null && legacyMediaId != null && mounted) {
+      if (progress == null && legacyMediaId != null) {
         progress = await library.loadEpisodeProgress(
           legacyMediaId,
           episode.seasonNumber,
           episode.episodeNumber,
-        );
-      }
-      if (!mounted) {
-        return const _OfflineDeleteResult(
-          enabled: true,
-          deleted: false,
-          reason: 'cancelled',
         );
       }
       if (!shouldAutoDeleteWatchedEpisode(
@@ -1216,7 +1260,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
           reason: 'not-watched',
         );
       }
-      await ref.read(downloadsProvider.notifier).delete(episode.id);
+      await container.read(downloadsProvider.notifier).delete(episode.id);
       return const _OfflineDeleteResult(
         enabled: true,
         deleted: true,

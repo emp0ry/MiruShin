@@ -29,6 +29,7 @@ import '../features/metadata/application/metadata_cache_provider.dart';
 import '../features/mirushin_id/application/mirushin_id_controller.dart';
 import '../features/notifications/web_airing.dart';
 import '../features/player/application/playback_controller.dart';
+import '../features/player/presentation/player_host_layer.dart';
 import '../features/settings/application/settings_state.dart';
 import '../features/tracking/application/tracker_library_provider.dart';
 import '../features/tracking/application/tracker_reconciliation_lifecycle.dart';
@@ -65,6 +66,10 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
   late final CanonicalLibraryDatabaseRegistry _libraryDatabaseRegistry;
   late final TrackerSyncCoordinatorRegistry _trackerCoordinatorRegistry;
   late final Future<void> Function() _stopTrackerReconciliation;
+
+  /// Above every page. The player is in it, challenges go over the player.
+  final GlobalKey<OverlayState> _topOverlayKey = GlobalKey<OverlayState>();
+  late final OverlayEntry _playerEntry;
   final NativeExitHandshake _nativeExitHandshake = NativeExitHandshake();
   Future<void>? _exitCleanup;
 
@@ -94,6 +99,9 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
       trackerReconciliationLifecycleProvider,
     );
     _router = buildAppRouter(widget.initialRoute);
+    _playerEntry = OverlayEntry(
+      builder: (_) => PlayerHostLayer(router: _router),
+    );
     MiruShinDeepLinkService.instance.attachRouter(
       _router,
       setCatalogMode: (CatalogMode mode) =>
@@ -111,7 +119,12 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     );
     if (_cloudflareWebViewSupported) {
       CloudflareChallengeService.instance.registerSolver(
-        _solveCloudflareChallenge,
+        ({required Uri url, required String userAgent}) =>
+            _solveCloudflareChallenge(
+              overlay: _topOverlayKey.currentState,
+              url: url,
+              userAgent: userAgent,
+            ),
       );
     }
   }
@@ -127,6 +140,9 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     unawaited(_cleanupForExit().then((_) => _nativeExitHandshake.detach()));
     CloudflareChallengeService.instance.registerSolver(null);
     super.dispose();
+    _playerEntry
+      ..remove()
+      ..dispose();
   }
 
   Future<void> _cleanupForExit() {
@@ -249,6 +265,12 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
               child ?? const SizedBox.shrink(),
               const _AniListLibraryWarmup(),
               notificationListener(() => _router.push(AppRoutes.notifications)),
+              Positioned.fill(
+                child: Overlay(
+                  key: _topOverlayKey,
+                  initialEntries: <OverlayEntry>[_playerEntry],
+                ),
+              ),
             ],
           ),
         );
@@ -303,7 +325,7 @@ bool get _cloudflareWebViewSupported {
   }
 }
 
-/// Shows the interactive challenge page in the root overlay and returns the
+/// Shows the interactive challenge page in the top overlay and returns the
 /// captured cookies. Registered into [CloudflareChallengeService] at app start.
 ///
 /// An overlay entry (rather than a pushed route) is deliberate: an addon source
@@ -312,10 +334,10 @@ bool get _cloudflareWebViewSupported {
 /// challenge page before the user solves it. An overlay sits outside the navigation stack,
 /// so it survives until the user solves or cancels.
 Future<CloudflareSolveResult?> _solveCloudflareChallenge({
+  required OverlayState? overlay,
   required Uri url,
   required String userAgent,
 }) {
-  final OverlayState? overlay = rootNavigatorKey.currentState?.overlay;
   if (overlay == null) return Future<CloudflareSolveResult?>.value();
 
   final Completer<CloudflareSolveResult?> completer =

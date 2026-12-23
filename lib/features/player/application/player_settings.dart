@@ -105,6 +105,16 @@ class PlayerSettingsController extends AsyncNotifier<PlayerSettings> {
     await _update(current.copyWith(horizontalSwipeSeekEnabled: value));
   }
 
+  Future<void> setShrinkOnBack(bool value) async {
+    final PlayerSettings current = state.value ?? const PlayerSettings();
+    await _update(current.copyWith(shrinkOnBack: value));
+  }
+
+  Future<void> setWindowWidth(double width) async {
+    final PlayerSettings current = state.value ?? const PlayerSettings();
+    await _update(current.copyWith(windowWidth: width));
+  }
+
   Future<void> setSeekInterval(Duration interval) async {
     final PlayerSettings current = state.value ?? const PlayerSettings();
     await _update(current.copyWith(seekInterval: interval));

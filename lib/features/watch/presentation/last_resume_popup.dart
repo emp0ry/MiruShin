@@ -24,6 +24,7 @@ import '../../catalog/application/catalog_mode.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
+import '../../player/application/player_host.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../application/resume_choice.dart';
@@ -193,6 +194,7 @@ class _LastResumePopupState extends ConsumerState<LastResumePopup> {
     if (!mounted ||
         _revision != revision ||
         !_onTab ||
+        ref.read(playerHostProvider).active ||
         ModalRoute.of(context)?.isCurrent == false) {
       return;
     }

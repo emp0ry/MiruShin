@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/responsive/responsive_scaffold.dart';
@@ -14,15 +13,16 @@ import '../features/library/presentation/library_page.dart';
 import '../features/library/presentation/library_sync_page.dart';
 import '../features/media_details/presentation/anilist_connections.dart';
 import '../features/media_details/presentation/media_details_page.dart';
+import '../features/player/application/player_host.dart';
 import '../features/player/domain/player_models.dart';
+import '../features/player/presentation/playback_theme.dart';
+import '../features/player/presentation/player_host_layer.dart';
 import '../features/player/presentation/player_page.dart';
 import '../features/profile/presentation/notification_inbox.dart';
 import '../features/profile/presentation/profile_page.dart';
-import '../features/settings/application/settings_state.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/settings/presentation/startup_update_popup.dart';
 import '../features/tracking/domain/anilist_connections.dart';
-import '../features/watch/domain/normalized_models.dart';
 import '../features/watch/presentation/last_resume_popup.dart';
 import '../features/watch/presentation/watch_page.dart';
 import '../features/watch_party/domain/watch_party_qr.dart';
@@ -34,7 +34,6 @@ import '../shared/models/media_item.dart';
 import 'app_routes.dart';
 import 'navigation/app_page_transition.dart';
 import 'navigation/overlay_observer.dart';
-import 'theme/app_theme.dart';
 
 /// Root navigator key, so context-less services (e.g. the Cloudflare challenge
 /// solver) can push full-screen pages over the whole app.
@@ -365,84 +364,23 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
 );
 
 Page<void> _playerPage(GoRouterState state) {
-  if (state.extra is DirectPlayerRouteArgs) {
-    final DirectPlayerRouteArgs args = state.extra! as DirectPlayerRouteArgs;
-    return _appPage(
-      state,
-      _PlaybackTheme(
-        child: PlayerPage(
-          item: args.item,
-          startInFullscreen: args.startInFullscreen,
-        ),
-      ),
-      motion: AppPageMotion.immersive,
-    );
-  }
-  if (state.extra is MediaPlaybackItem) {
-    return _appPage(
-      state,
-      _PlaybackTheme(
-        child: PlayerPage(item: state.extra! as MediaPlaybackItem),
-      ),
-      motion: AppPageMotion.immersive,
-    );
-  }
-  final PlayerRouteArgs? args = state.extra is PlayerRouteArgs
-      ? state.extra! as PlayerRouteArgs
-      : null;
-  if (args == null) {
-    return _appPage(
-      state,
-      const SizedBox.shrink(),
-      motion: AppPageMotion.immersive,
-    );
-  }
-  final MediaPlaybackItem item = MediaPlaybackItem.fromBundle(
-    args.bundle,
-    args.item,
-    args.seasonNumber,
-    startPosition: args.startPosition,
-    startPolicy: args.startPolicy,
-    ignoreProgress: args.ignoreProgress,
-    seasons: args.episodeSeasons,
-    initialQualityId: args.initialQualityId,
-  );
+  final DirectPlayerRouteArgs? args = playerArgsFrom(state.extra);
   return _appPage(
     state,
-    _PlaybackTheme(
-      child: PlayerPage(
-        item: item,
-        startInFullscreen: args.startInFullscreen,
-        onPrepareNextEpisode: args.onPrepareNextEpisode,
-        preferredPlaybackRoute: args.preferredPlaybackRoute,
-      ),
-    ),
+    state.extra is PlayerAnchorArgs
+        ? const PlayerAnchor()
+        : args == null
+        ? const SizedBox.shrink()
+        : PlaybackTheme(
+            child: PlayerPage(
+              item: args.item,
+              startInFullscreen: args.startInFullscreen,
+              onPrepareNextEpisode: args.onPrepareNextEpisode,
+              preferredPlaybackRoute: args.preferredPlaybackRoute,
+            ),
+          ),
     motion: AppPageMotion.immersive,
   );
-}
-
-class _PlaybackTheme extends ConsumerWidget {
-  const _PlaybackTheme({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final (AppThemeMode mode, Color accent) = ref.watch(
-      settingsProvider.select(
-        (SettingsState settings) => (settings.themeMode, settings.accentColor),
-      ),
-    );
-    final locale =
-        ref.watch(settingsProvider.select((s) => s.appLocale)) ??
-        View.of(context).platformDispatcher.locale;
-    final ThemeData theme = switch ((Theme.brightnessOf(context), mode)) {
-      (Brightness.light, _) => AppTheme.light(accent: accent, locale: locale),
-      (_, AppThemeMode.oled) => AppTheme.oled(accent: accent, locale: locale),
-      _ => AppTheme.dark(accent: accent, locale: locale),
-    };
-    return Theme(data: theme, child: child);
-  }
 }
 
 MediaType? _mediaTypeFromQuery(String? value) {
@@ -466,38 +404,4 @@ class ContinueRouteArgs {
   const ContinueRouteArgs(this.item);
 
   final MediaItem item;
-}
-
-class PlayerRouteArgs {
-  const PlayerRouteArgs({
-    required this.bundle,
-    required this.item,
-    required this.seasonNumber,
-    this.startInFullscreen = false,
-    this.startPosition = Duration.zero,
-    this.startPolicy = PlaybackStartPolicy.resumeSaved,
-    this.ignoreProgress = false,
-    this.episodeSeasons = const <Season>[],
-    this.initialQualityId,
-    this.onPrepareNextEpisode,
-    this.preferredPlaybackRoute,
-  });
-
-  final NormalizedStreamBundle bundle;
-  final MediaItem item;
-  final int seasonNumber;
-  final bool startInFullscreen;
-  final Duration startPosition;
-  final PlaybackStartPolicy startPolicy;
-  final bool ignoreProgress;
-
-  /// Quality the user explicitly chose in the stream sheet, honored over the
-  /// saved global preference. Null for auto-play / auto-next.
-  final String? initialQualityId;
-  final ValueChanged<PlayerNextEpisodeResult>? onPrepareNextEpisode;
-  final PlaybackRouteHint? preferredPlaybackRoute;
-
-  /// Full episode list (grouped into seasons) for the in-player Episodes sheet,
-  /// so the user can jump to any episode without leaving the player.
-  final List<Season> episodeSeasons;
 }

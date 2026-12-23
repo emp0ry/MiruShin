@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/theme/app_animations.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/editorial_theme.dart';
 import '../../../core/platform/legacy_js_names.dart';
@@ -27,6 +29,7 @@ import '../../watch_party/application/watch_party_controller.dart';
 import '../../watch_party/domain/watch_party_models.dart';
 import '../../watch_party/presentation/party_playback_controls.dart';
 import '../application/playback_controller.dart';
+import '../application/player_host.dart';
 import '../application/player_settings.dart';
 import '../application/skip_markers_provider.dart';
 import '../data/browser_display.dart';
@@ -79,7 +82,6 @@ bool playerContinuationStartsFullscreen({
   return advancing && (isMobile || currentFullscreen);
 }
 
-@visibleForTesting
 class TimelineInteractionTracker {
   TimelineInteractionTracker(VoidCallback onActiveChanged)
     : _onActiveChanged = onActiveChanged;
@@ -188,6 +190,8 @@ class PlayerPage extends ConsumerStatefulWidget {
     this.startInFullscreen = false,
     this.onPrepareNextEpisode,
     this.preferredPlaybackRoute,
+    this.session,
+    this.small = false,
     super.key,
   });
 
@@ -195,6 +199,13 @@ class PlayerPage extends ConsumerStatefulWidget {
   final bool startInFullscreen;
   final ValueChanged<PlayerNextEpisodeResult>? onPrepareNextEpisode;
   final PlaybackRouteHint? preferredPlaybackRoute;
+
+  /// Set when the player lives in the app's layer. Otherwise it is the content
+  /// of a route and closes together with it.
+  final PlayerSession? session;
+
+  /// Drawn as the small window: the picture and subtitles only.
+  final bool small;
 
   @override
   ConsumerState<PlayerPage> createState() => _PlayerPageState();
@@ -204,7 +215,8 @@ const MethodChannel _windowChannel = MethodChannel('mirushin/window');
 Object? _windowChannelHandlerOwner;
 
 class _PlayerPageState extends ConsumerState<PlayerPage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver
+    implements PlayerHostPage {
   static const Duration _exitCleanupTimeout = Duration(seconds: 2);
   static const Duration _controlsHideDelay = Duration(seconds: 4);
 
@@ -244,6 +256,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   bool _exitingPlayer = false;
   bool _allowRoutePop = false;
   bool _contentStopped = false;
+  bool _awake = false;
   final _browserDisplay = BrowserDisplay();
   bool _isFullscreen = false;
   PlayerFullscreenLayout _fullscreenLayout = const PlayerFullscreenLayout(
@@ -277,9 +290,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   @override
   void initState() {
     super.initState();
+    widget.session?.page = this;
     WidgetsBinding.instance.addObserver(this);
     FocusManager.instance.addEarlyKeyEventHandler(_handlePlayerShortcutEvent);
-    unawaited(AppWakelock.acquire(this));
+    _keepAwake(true);
     // Refresh the wakelock every 60 seconds to guard against platform-level
     // release that the one-shot enable() might not survive (e.g. system sleep
     // assertion expiry on macOS or focus-change edge cases on Android).
@@ -364,6 +378,41 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   @override
+  void didUpdateWidget(PlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.small == widget.small) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_exitingPlayer) {
+        widget.small ? _becomeSmall() : _becomeFull();
+      }
+    });
+  }
+
+  void _becomeSmall() {
+    _cancelSpaceHold(restoreSpeed: true);
+    _timelineInteractions.clear();
+    _playbackNotifier.cancelSeekPreview();
+    _hideControls();
+    // From here on, full screen is about the app's window, not the player.
+    _configuredMacEdgePreference = null;
+    unawaited(_endMacFullscreenSession());
+    if (!kIsWeb && _isMobile) unawaited(_setFullscreen(false));
+  }
+
+  void _becomeFull() {
+    unawaited(_prepareMacFullscreen());
+    if (!kIsWeb && _isMobile) unawaited(_setFullscreen(true));
+    _showControls();
+  }
+
+  /// A paused window must not keep the screen on while the user reads on.
+  void _keepAwake(bool awake) {
+    if (_awake == awake) return;
+    _awake = awake;
+    unawaited(awake ? AppWakelock.acquire(this) : AppWakelock.release(this));
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_isMobile) {
       if (state == AppLifecycleState.resumed) {
@@ -383,6 +432,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   @override
   void dispose() {
+    if (identical(widget.session?.page, this)) widget.session?.page = null;
     WidgetsBinding.instance.removeObserver(this);
     _browserDisplay.dispose();
     if (kIsWeb && !_preserveFullscreenForNextRoute && _browserDisplay.active) {
@@ -425,7 +475,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   bool get _shouldStartFullscreen =>
-      !kIsWeb && (_isMobile || widget.startInFullscreen);
+      !kIsWeb && !widget.small && (_isMobile || widget.startInFullscreen);
 
   bool get _usesSystemVolumeOnly =>
       (kIsWeb && _isMobile) ||
@@ -436,7 +486,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       );
 
   KeyEventResult _handlePlayerShortcutEvent(KeyEvent event) {
-    if (!mounted || _nativePipActive) return KeyEventResult.ignored;
+    if (!mounted || _nativePipActive || widget.small) {
+      return KeyEventResult.ignored;
+    }
     if (event is! KeyDownEvent &&
         event is! KeyRepeatEvent &&
         event is! KeyUpEvent) {
@@ -470,6 +522,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   void _requestPlayerFocus() {
+    if (widget.small) return;
     if (ref.read(playbackControllerProvider).error != null) return;
     if (!_playerFocusNode.hasFocus && _playerFocusNode.canRequestFocus) {
       _playerFocusNode.requestFocus();
@@ -697,7 +750,55 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     setState(() => _contentStopped = true);
     _autoNextTimer?.cancel();
     _hideTimer?.cancel();
-    unawaited(Future.microtask(_stopPlayback));
+    unawaited(
+      Future.microtask(widget.small ? () => _exitPlayer() : _stopPlayback),
+    );
+  }
+
+  @override
+  bool get canShrink {
+    if (widget.session == null ||
+        _exitingPlayer ||
+        _contentStopped ||
+        _inPipMode ||
+        _nativePipActive) {
+      return false;
+    }
+    final PlayerSettings settings =
+        ref.read(playerSettingsProvider).value ?? const PlayerSettings();
+    if (!settings.shrinkOnBack) return false;
+    final PlaybackState state = ref.read(playbackControllerProvider);
+    // Back on a stream that failed, never started or is over leaves nothing
+    // to go on with. An episode about to follow is worth waiting for.
+    return state.error == null &&
+        (state.engine?.state.value.isInitialized ?? false) &&
+        (!state.confirmedEnded || _autoNextTimer != null);
+  }
+
+  @override
+  Future<void> close() => _exitPlayer();
+
+  @override
+  void playNext() => unawaited(_exitPlayer(playNext: true));
+
+  @override
+  void takeFocus() => _requestPlayerFocus();
+
+  void _goBack() {
+    if (canShrink) {
+      unawaited(_shrink());
+    } else {
+      unawaited(_exitPlayer());
+    }
+  }
+
+  Future<void> _shrink() async {
+    if (_isFullscreen && (kIsWeb || !_isMobile)) {
+      await _setFullscreen(false);
+      // The window can refuse to leave full screen. Stay as it is then.
+      if (!mounted || (_isFullscreen && !kIsWeb)) return;
+    }
+    ref.read(playerHostProvider.notifier).shrink();
   }
 
   Future<void> _exitPlayer({
@@ -724,7 +825,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       if (party.isGuest) {
         unawaited(ref.read(watchPartyProvider.notifier).leave());
         if (mounted) {
-          ScaffoldMessenger.of(context)
+          // The window has no room for a message, so the page shows it.
+          (widget.small
+                ? context.findRootAncestorStateOfType<ScaffoldMessengerState>()!
+                : ScaffoldMessenger.of(context))
             ..clearSnackBars()
             ..showSnackBar(
               SnackBar(
@@ -733,16 +837,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               ),
             );
         }
-        await Future<void>.delayed(const Duration(seconds: 2));
-        if (!mounted) return;
+        if (!widget.small) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+          if (!mounted) return;
+        }
       }
     }
-    final bool wasFullscreen = _isFullscreen || _restoreEdgeFullscreenAfterPip;
+    final bool small = widget.small;
+    final bool wasFullscreen =
+        !small && (_isFullscreen || _restoreEdgeFullscreenAfterPip);
     _restoreEdgeFullscreenAfterPip = false;
     final int playbackGeneration = _playbackNotifier.playbackGeneration;
     final bool shouldStartNextFullscreen = playerContinuationStartsFullscreen(
       advancing: advancing,
-      isMobile: !kIsWeb && _isMobile,
+      isMobile: !kIsWeb && _isMobile && !small,
       currentFullscreen: wasFullscreen,
     );
     final bool preserveFullscreenForNext =
@@ -783,7 +891,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
         );
       }
-    } else {
+    } else if (!small) {
       await _setFullscreen(false);
       if (!mounted) return;
       if (!kIsWeb &&
@@ -798,6 +906,19 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       }
     }
     final PlaybackState playbackState = ref.read(playbackControllerProvider);
+    final PlaybackRouteHint? playbackRoute =
+        _playbackNotifier.provenPlaybackRoute;
+    // Do not pop the route until the active engine session has been stopped.
+    // This applies equally to online streams: letting route disposal race the
+    // native player leaves audio/resources alive and can crash app shutdown.
+    await _stopPlayback();
+    if (!mounted) return;
+
+    final PlayerSession? session = widget.session;
+    final PlayerHost? host = session == null
+        ? null
+        : ref.read(playerHostProvider.notifier);
+    final PlayerHandoff? handoff = advancing ? host?.handOff(session!) : null;
     final Object? result = selectEpisodeHref != null
         ? PlayerEpisodeSelectionResult(
             episodeHref: selectEpisodeHref,
@@ -806,6 +927,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             serverTitle: playbackState.server?.name,
             qualityId: playbackState.quality?.id,
             qualityLabel: playbackState.quality?.label,
+            handoff: handoff,
           )
         : playNext
         ? PlayerNextEpisodeResult(
@@ -816,14 +938,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             qualityLabel: playbackState.quality?.label,
             voiceoverId: playbackState.voiceover?.id,
             voiceoverLabel: playbackState.voiceover?.label,
-            playbackRouteHint: _playbackNotifier.provenPlaybackRoute,
+            playbackRouteHint: playbackRoute,
+            handoff: handoff,
           )
         : null;
-    // Do not pop the route until the active engine session has been stopped.
-    // This applies equally to online streams: letting route disposal race the
-    // native player leaves audio/resources alive and can crash app shutdown.
-    await _stopPlayback();
-    if (!mounted) return;
 
     debugPrint(
       'PlayerExit: reason=$exitReason resultType=${result.runtimeType} '
@@ -832,6 +950,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       'currentEpisode=${widget.item.currentEpisodeId}',
     );
 
+    if (host != null) {
+      host.finish(session!, result);
+      return;
+    }
     setState(() {
       _allowRoutePop = true;
     });
@@ -880,6 +1002,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
     final PlaybackState state = ref.watch(playbackControllerProvider);
     _syncTvPlaybackObserver(state.engine);
+    _keepAwake(!widget.small || state.desiredPlaying);
     final PlayerSettings settings =
         ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
     ref.listen<bool?>(
@@ -1109,7 +1232,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               _hideControls();
               return;
             }
-            unawaited(_exitPlayer());
+            _goBack();
           },
           child: Focus(
             focusNode: _playerFocusNode,
@@ -1224,11 +1347,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                               ),
                               // Hide the remaining controls in PiP because the window is too
                               // small to interact with and controls are via PiP actions.
-                              if (!_inPipMode) ...<Widget>[
+                              if (!_inPipMode)
                                 _SubtitleOverlay(
                                   state: state,
-                                  settings: settings,
+                                  settings: widget.small
+                                      ? _smallSubtitles(
+                                          settings,
+                                          MediaQuery.sizeOf(context).width,
+                                        )
+                                      : settings,
                                 ),
+                              if (!_inPipMode && !widget.small) ...<Widget>[
                                 if (state.error == null)
                                   AnimatedOpacity(
                                     // Keep the chrome (incl. the back button)
@@ -1261,7 +1390,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                         tvSeedFocusNode: _isTv
                                             ? _tvChromeSeedFocus
                                             : null,
-                                        onExit: () => unawaited(_exitPlayer()),
+                                        onExit: _goBack,
                                         onToggleFullscreen: _toggleFullscreen,
                                         timelineInteractions:
                                             _timelineInteractions,
@@ -1435,16 +1564,23 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 }
 
-bool _isYoutubeTrailerPlayback(PlaybackState state, MediaPlaybackItem item) {
-  if (state.server?.id == 'youtube-trailer') return true;
-  if (_isYoutubeTrailerItem(item)) return true;
-  return isSamePlaybackRouteItem(state.item, item) &&
-      _isYoutubeTrailerItem(state.item!);
+/// Subtitles for a window [width] wide. They grow with it up to their own size.
+PlayerSettings _smallSubtitles(PlayerSettings settings, double width) {
+  final double size = settings.subtitleFontSize;
+  return settings.copyWith(
+    subtitleFontSize: math.max(
+      math.min(size, 11),
+      size * math.min(width / 700, 1),
+    ),
+    subtitleBottomOffset: 8,
+  );
 }
 
-bool _isYoutubeTrailerItem(MediaPlaybackItem item) {
-  return item.externalIds['mirushin_trailer'] == 'true' ||
-      (item.servers.length == 1 && item.servers.first.id == 'youtube-trailer');
+bool _isYoutubeTrailerPlayback(PlaybackState state, MediaPlaybackItem item) {
+  if (state.server?.id == 'youtube-trailer') return true;
+  if (isYoutubeTrailerItem(item)) return true;
+  return isSamePlaybackRouteItem(state.item, item) &&
+      isYoutubeTrailerItem(state.item!);
 }
 
 class _QualityIntent extends Intent {
