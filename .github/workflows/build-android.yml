@@ -136,8 +136,15 @@ jobs:
           "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest"
           grep -F "com.discord.socialsdk.AuthenticationActivity" "$RUNNER_TEMP/manifest"
           grep -F "discord-1507695411635159110" "$RUNNER_TEMP/manifest"
-          if grep -E "RECORD_AUDIO|BLUETOOTH_CONNECT|FOREGROUND_SERVICE|socialsdk\.ForegroundService" "$RUNNER_TEMP/manifest"; then
+          if grep -E "RECORD_AUDIO|BLUETOOTH_CONNECT|FOREGROUND_SERVICE_MICROPHONE|socialsdk\.ForegroundService" "$RUNNER_TEMP/manifest"; then
             echo "::error::The APK contains voice chat parts of the Discord SDK."
+            exit 1
+          fi
+          # Playing on a TV needs its own service, and nothing else may have one.
+          grep -F '"android.permission.FOREGROUND_SERVICE"' "$RUNNER_TEMP/manifest"
+          grep -F '"com.emp0ry.mirushin.TvPlaybackService"' "$RUNNER_TEMP/manifest"
+          if grep -E 'permission\.FOREGROUND_SERVICE_' "$RUNNER_TEMP/manifest" | grep -vF '"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"'; then
+            echo "::error::The APK asks for another kind of foreground service."
             exit 1
           fi
 
