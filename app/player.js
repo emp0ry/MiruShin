@@ -142,11 +142,187 @@
     if (!apple || !(window.MediaSource || window.ManagedMediaSource)) return false;
     return loadLibrary('player-libs/mp4.js',()=>!!window.MiruMp4?.attach);
   }
+  // On macOS, changing the rate of MSE video with audio can freeze the
+  // picture or skip several frames. Keep the original player in charge of
+  // sound, progress and controls. Briefly show the same buffered video
+  // without an audio track until both pictures agree again.
+  const transitions = new WeakMap();
+  function trackVideo(video) {
+    if (!apple || !window.MediaSource || !video.requestVideoFrameCallback ||
+        !/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 1) return;
+    let mime, init, size = 0;
+    const chunks = [];
+    const track = {
+      start(type, bytes) {
+        mime = type;
+        init = bytes;
+        chunks.length = size = 0;
+      },
+      append(bytes, start, end) {
+        if (!init || !bytes?.byteLength || bytes === init || !Number.isFinite(start + end)) return;
+        // Retain references to compressed video only, including enough
+        // history to decode from the preceding keyframe. No extra requests.
+        if (chunks.length && start < chunks[chunks.length - 1].start) {
+          chunks.length = size = 0;
+        }
+        chunks.push({bytes, start, end});
+        size += bytes.byteLength;
+        while (chunks.length && (size > 24 * 1024 * 1024 ||
+            chunks[0].end < video.currentTime - 10)) {
+          size -= chunks.shift().bytes.byteLength;
+        }
+      },
+      change(target) {
+        const time = video.currentTime;
+        if (!init || !video.audioTracks?.length || !video.parentElement ||
+            video.paused || video.seeking || video.readyState < 3 || doc.hidden ||
+            video.webkitPresentationMode !== 'inline' || video.duration - time < 3 ||
+            !Number.isFinite(video.duration) || !video.src.startsWith('blob:')) return false;
+        const nearby = chunks.filter(c => c.end >= time - 10 && c.start <= time + 3);
+        if (!nearby.some(c => c.start <= time + .05 && c.end >= time)) return false;
+        showTransition(video, track, target, mime, [init, ...nearby.map(c => c.bytes)]);
+        return true;
+      },
+    };
+    transitions.set(video, track);
+    return track;
+  }
+  function forgetTransition(video) {
+    transitions.get(video)?.cancel?.();
+    transitions.delete(video);
+  }
+  function setRate(video, target, temporary) {
+    const track = transitions.get(video);
+    video.defaultPlaybackRate = target;
+    if (temporary && track?.retarget) return track.retarget(target);
+    track?.cancel?.();
+    if (video.playbackRate === target) return;
+    if (temporary && track) {
+      try {
+        if (track.change(target)) return;
+      } catch { track.cancel?.(); }
+    }
+    video.playbackRate = target;
+  }
+  function showTransition(video, track, target, mime, queue) {
+    const from = video.playbackRate;
+    const view = doc.createElement('video');
+    const media = new MediaSource();
+    const url = URL.createObjectURL(media);
+    const events = new AbortController();
+    const on = (obj, name, fn) => obj.addEventListener(name, fn, {signal:events.signal});
+    let frameId, viewId, last, timeout, changed, first, previous, displayed;
+    function finish(apply = true) {
+      if (events.signal.aborted) return;
+      events.abort();
+      track.cancel = track.retarget = null;
+      clearTimeout(timeout);
+      if (frameId != null) video.cancelVideoFrameCallback(frameId);
+      if (viewId != null) view.cancelVideoFrameCallback(viewId);
+      view.remove();
+      view.pause();
+      view.removeAttribute('src');
+      view.load();
+      URL.revokeObjectURL(url);
+      if (apply && changed == null) video.playbackRate = target;
+    }
+    // A release during preparation must never apply the pending boost.
+    track.cancel = () => finish(false);
+    function watch(_, frame) {
+      if (events.signal.aborted) return;
+      // Do not leave a stalled or throttled secondary decoder on screen.
+      if (changed != null && performance.now() - displayed > 145) return finish();
+      last = frame.mediaTime;
+      frameId = video.requestVideoFrameCallback(watch);
+    }
+    function switchRate(rate) {
+      // Releasing Space while the first transition is still visible should
+      // keep that picture in place, even when the main decoder is behind.
+      const reversing = changed != null;
+      target = rate;
+      first = last ?? video.currentTime;
+      changed = performance.now();
+      // Returning to 1x rebuilds the audio pipeline. Leave room for
+      // the normal-speed picture to catch up without seeking either way.
+      view.playbackRate = target === 1 ? .62 : from;
+      video.playbackRate = target;
+      clearTimeout(timeout);
+      // Two rate changes can both be queued in WebKit after a short hold.
+      timeout = setTimeout(finish, reversing ? 1800 : 950);
+    }
+    function show(_, frame) {
+      if (events.signal.aborted) return;
+      displayed = performance.now();
+      if (changed == null) {
+        // A single decoded frame may be a poster left over from seeking.
+        if (!view.seeking && !view.paused && view.readyState >= 3) {
+          const gap = frame.mediaTime - video.currentTime;
+          // At high rates the decoder clock may already be a frame ahead.
+          const aligned = Math.abs(gap) < .045 ||
+            (Math.abs(gap) < .09 && Math.abs(frame.mediaTime - last) < .022);
+          if (frame.mediaTime > previous && aligned) {
+            track.retarget = switchRate;
+            view.style.opacity = '1';
+            switchRate(target);
+          } else if (!aligned) {
+            view.playbackRate = Math.max(.5, Math.min(5, from - gap * 24));
+          }
+        }
+        previous = frame.mediaTime;
+      } else if (displayed - changed > 90 && last > first + .08) {
+        // currentTime may be ahead of the displayed frame during a rate
+        // change. Hand back only when the presented timestamps line up.
+        const gap = frame.mediaTime - last;
+        if (gap < .012 && gap > -.05) return finish();
+        if (gap < 0 && view.playbackRate <= target) view.playbackRate = target + .8;
+        if (gap > 0 && view.playbackRate >= target) view.playbackRate = target * .62;
+      }
+      viewId = view.requestVideoFrameCallback(show);
+    }
+    for (const event of ['pause','seeking','ended','emptied','error','waiting','webkitpresentationmodechanged']) {
+      on(video, event, finish);
+    }
+    on(doc, 'visibilitychange', finish);
+    on(view, 'error', finish);
+    on(view, 'ended', finish);
+    on(media, 'sourceopen', () => {
+      try {
+        media.duration = video.duration;
+        const buffer = media.addSourceBuffer(mime);
+        on(buffer, 'error', finish);
+        function append() {
+          try {
+            if (queue.length) return buffer.appendBuffer(queue.shift());
+            media.endOfStream();
+            // Allow for decoder start-up when seeking from a keyframe.
+            const lead = video.videoHeight >= 720 ? .055 : .018;
+            view.currentTime = video.currentTime + lead * from;
+            view.playbackRate = from;
+            view.play().catch(() => finish());
+            frameId = video.requestVideoFrameCallback(watch);
+            viewId = view.requestVideoFrameCallback(show);
+          } catch { finish(); }
+        }
+        on(buffer, 'updateend', append);
+        append();
+      } catch { finish(); }
+    });
+    timeout = setTimeout(finish, 180);
+    view.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0';
+    view.muted = true;
+    view.playsInline = true;
+    view.disablePictureInPicture = true;
+    view.setAttribute('aria-hidden','true');
+    video.after(view);
+    view.src = url;
+  }
   function attachMp4(element,src) {
-    return window.MiruMp4.attach(element,src,session=>continueNatively(session,element,src));
+    return window.MiruMp4.attach(element,src,session=>continueNatively(session,element,src),trackVideo(element));
   }
   function continueNatively(session,element,src) {
-    const {currentTime,paused,playbackRate}=element;
+    const {currentTime,paused}=element;
+    const playbackRate=transitions.get(element)?.cancel ? element.defaultPlaybackRate : element.playbackRate;
+    forgetTransition(element);
     session.destroy();
     // Source changes reset playbackRate. The user may release Space while
     // metadata is loading, so restore the latest requested rate.
@@ -161,6 +337,17 @@
   }
   function attachHls(element,src,failed) {
     const hls=new window.Hls({enableWorker:false,maxBufferLength:20,maxMaxBufferLength:45,preferManagedMediaSource:false});
+    const track = trackVideo(element);
+    if (track) {
+      hls.on(window.Hls.Events.BUFFER_CODECS, (_, {video}) => {
+        if (video?.initSegment) track.start(video.container + '; codecs="' + video.codec + '"', video.initSegment);
+      });
+      hls.on(window.Hls.Events.BUFFER_APPENDING, (_, {type, data, frag}) => {
+        if (type === 'video' && frag) {
+          track.append(data, frag.start, frag.start + frag.duration);
+        }
+      });
+    }
     let ready=false, played=false;
     if (apple) element.addEventListener('canplay',()=>{played=true;},{once:true});
     hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{ready=true;});
@@ -283,7 +470,7 @@
   }
   window.miruPlayer = Object.freeze({
     createPreview,
-    prepareHls, attachHls, prepareMp4, attachMp4,
+    prepareHls, attachHls, prepareMp4, attachMp4, setRate, forgetTransition,
     active, setFullscreen, supportsPip, togglePip,
     subscribe(listener) { listeners.add(listener); },
     unsubscribe(listener) { listeners.delete(listener); },
