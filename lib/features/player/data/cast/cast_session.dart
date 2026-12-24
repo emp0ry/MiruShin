@@ -17,6 +17,7 @@ class CastMediaStatus {
     this.position = Duration.zero,
     this.duration = Duration.zero,
     this.rate = 1,
+    this.waiting = false,
     this.width = 0,
     this.height = 0,
   });
@@ -27,6 +28,9 @@ class CastMediaStatus {
   final Duration position;
   final Duration duration;
   final double rate;
+
+  /// Whether the picture stands still while the TV reads on.
+  final bool waiting;
   final int width;
   final int height;
 
@@ -54,6 +58,8 @@ class CastMediaStatus {
         CastPlayerState.loading,
       _ => CastPlayerState.idle,
     };
+    // A TV that is still reading says it plays at speed 0.
+    final double? rate = (data['playbackRate'] as num?)?.toDouble();
     int side(String name) =>
         video is Map && video[name] is num ? (video[name] as num).toInt() : 0;
     return CastMediaStatus(
@@ -66,7 +72,8 @@ class CastMediaStatus {
           seconds(media is Map ? media['duration'] : null) ??
           known?.duration ??
           Duration.zero,
-      rate: (data['playbackRate'] as num?)?.toDouble() ?? known?.rate ?? 1,
+      rate: rate != null && rate > 0 ? rate : known?.rate ?? 1,
+      waiting: rate == 0,
       width: side('width') > 0 ? side('width') : known?.width ?? 0,
       height: side('height') > 0 ? side('height') : known?.height ?? 0,
     );
@@ -128,20 +135,16 @@ class CastSession {
         device.port,
         connect: connect,
       );
-    } on Object {
+    } on RemoteFailure {
+      rethrow;
+    } on Object catch (error) {
+      debugPrint('Chromecast: no connection ($error)');
       throw RemoteFailure.unreachable;
     }
     final CastSession session = CastSession._(device, connect, channel);
     session._attach();
     try {
-      final Map<String, Object?> answer = await channel.request(
-        CastChannel.receiver,
-        CastChannel.platform,
-        const <String, Object?>{'type': 'LAUNCH', 'appId': app},
-        // A TV that was asleep needs a while.
-        timeout: const Duration(seconds: 25),
-      );
-      if (!session._adopt(answer)) throw RemoteFailure.refused;
+      session._adopt(await _launch(channel));
     } on RemoteFailure {
       session._finish();
       rethrow;
@@ -155,6 +158,47 @@ class CastSession {
     return session;
   }
 
+  /// Opens the player and waits until it runs.
+  ///
+  /// The first answer may only say that the launch is allowed, or list the
+  /// apps from before it.
+  static Future<Map<String, Object?>> _launch(CastChannel channel) async {
+    // A TV that was asleep needs a while.
+    const Duration limit = Duration(seconds: 25);
+    final Completer<Map<String, Object?>> opened =
+        Completer<Map<String, Object?>>();
+    final StreamSubscription<CastEvent> answers = channel.events.listen((
+      CastEvent event,
+    ) {
+      if (opened.isCompleted || event.namespace != CastChannel.receiver) return;
+      switch (event.data['type']) {
+        case 'RECEIVER_STATUS' when _transportOf(event.data) != null:
+          opened.complete(event.data);
+        case 'LAUNCH_ERROR' || 'INVALID_REQUEST':
+          debugPrint('Chromecast: not opened (${event.data['reason']})');
+          opened.completeError(RemoteFailure.refused);
+      }
+    });
+    unawaited(
+      channel.done.then((_) {
+        if (!opened.isCompleted) {
+          opened.completeError(const SocketException('Closed'));
+        }
+      }),
+    );
+    channel.request(
+      CastChannel.receiver,
+      CastChannel.platform,
+      const <String, Object?>{'type': 'LAUNCH', 'appId': app},
+      timeout: limit,
+    ).ignore();
+    try {
+      return await opened.future.timeout(limit);
+    } finally {
+      unawaited(answers.cancel());
+    }
+  }
+
   void _attach() {
     final CastChannel channel = _channel;
     _subscription = channel.events.listen(_received);
@@ -163,13 +207,17 @@ class CastSession {
 
   /// Takes the running player from a receiver status and joins it.
   bool _adopt(Map<String, Object?> data) {
-    final Map<String, Object?>? running = _running(data);
-    final Object? transport = running?['transportId'];
-    if (transport is! String) return false;
+    final String? transport = _transportOf(data);
+    if (transport == null) return false;
     _transport = transport;
-    _sessionId = running?['sessionId'] as String? ?? '';
+    _sessionId = _running(data)?['sessionId'] as String? ?? '';
     _channel.join(transport);
     return true;
+  }
+
+  static String? _transportOf(Map<String, Object?> data) {
+    final Object? transport = _running(data)?['transportId'];
+    return transport is String ? transport : null;
   }
 
   static Map<String, Object?>? _running(Map<String, Object?> data) {
@@ -322,7 +370,13 @@ class CastSession {
         answer['type'] == 'MEDIA_STATUS' && list is List && list.isNotEmpty
         ? CastMediaStatus.parse(list.first)
         : null;
-    if (status == null) throw RemoteFailure.format;
+    if (status == null) {
+      debugPrint(
+        'Chromecast: ${answer['type']} for ${media['contentType']} '
+        '(${answer['reason'] ?? answer['detailedErrorCode'] ?? '-'})',
+      );
+      throw RemoteFailure.format;
+    }
     return status;
   }
 

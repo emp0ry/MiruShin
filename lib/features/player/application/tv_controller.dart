@@ -150,6 +150,7 @@ class TvController extends Notifier<TvState> {
     try {
       connection = await _backend.connect(device);
     } on Object catch (error) {
+      debugPrint('TV connection failed: $error');
       if (attempt != _attempt || !ref.mounted) return;
       state = _current(
         error is RemoteFailure ? error : RemoteFailure.unreachable,

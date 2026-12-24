@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/player/data/cast/cast_session.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/player/domain/remote_playback.dart';
 import 'package:mirushin/features/player/engine/cast_player_engine.dart';
+import 'package:mirushin/features/player/engine/media_relay.dart';
 import 'package:mirushin/features/player/engine/player_engine.dart';
 
 import 'support/cast_receiver.dart';
@@ -100,6 +103,19 @@ void main() {
     expect(engine.deviceName, 'Fake TV');
   });
 
+  test('the TV reads from the address of this device, not its own', () async {
+    final InternetAddress? home = await homeNetworkAddress();
+    if (home == null) return markTestSkipped('This computer has no network.');
+    await tv.stop();
+    tv = await FakeCastReceiver.start(home);
+    final session = await connect();
+    expect(session.localAddress, InternetAddress.loopbackIPv4);
+    await play(session);
+    final media = tv.sent('LOAD').single['media']! as Map<String, Object?>;
+    expect(Uri.parse('${media['contentUrl']}').host, '127.0.0.1');
+    expect(tv.video.first, 0x47);
+  });
+
   test('commands reach the TV and its remote reaches the app', () async {
     final engine = await play(
       await connect(),
@@ -116,7 +132,7 @@ void main() {
     expect(tv.sent('SEEK').single['currentTime'], 90);
     expect(engine.value.position.inSeconds, 90);
     await engine.setPlaybackSpeed(3);
-    expect(tv.sent('SET_PLAYBACK_RATE').single['playbackRate'], 2);
+    expect(tv.sent('SET_PLAYBACK_RATE').last['playbackRate'], 2);
     expect(engine.value.playbackSpeed, 2);
 
     await engine.setVolume(.7);
@@ -159,6 +175,23 @@ void main() {
     await until(() => !engine.value.isBuffering);
     expect(tv.sent('LOAD').last['activeTrackIds'], [1]);
     expect(tv.sent('LOAD').last['currentTime'], 6);
+  });
+
+  test('the time stands still while the TV reads on', () async {
+    final engine = await play(await connect());
+    await until(() => tv.sent('SET_PLAYBACK_RATE').isNotEmpty);
+    expect(tv.sent('SET_PLAYBACK_RATE').single['playbackRate'], 1.5);
+    await engine.play();
+    tv.remote('PLAYING', position: 9, rate: 0);
+    await until(() => engine.value.position.inSeconds == 9);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(engine.value.position, const Duration(seconds: 9));
+    expect(engine.value.playbackSpeed, 1.5);
+    expect(engine.value.isPlaying, isTrue);
+    tv.remote('PLAYING', rate: 1.5);
+    await until(
+      () => engine.value.position > const Duration(milliseconds: 9300),
+    );
   });
 
   test('a finished video can play once more', () async {

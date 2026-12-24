@@ -166,6 +166,11 @@ class CastPlayerEngine extends RemotePlayerEngine {
     } finally {
       if (load == _loads) _loading = false;
     }
+    if (_speed != 1) {
+      // Not every TV takes the speed together with the video.
+      _sinceRate.reset();
+      unawaited(_session.setRate(_speed).catchError((Object _) {}));
+    }
     _timer ??= Timer.periodic(_tick, (Timer timer) {
       _publish();
       // Asks now and then in case a message was lost on the way.
@@ -177,8 +182,16 @@ class CastPlayerEngine extends RemotePlayerEngine {
   }
 
   /// A TV that never asked for the video could not reach this device.
-  RemoteFailure _refusal(MediaRelay relay) =>
-      relay.reached ? RemoteFailure.format : RemoteFailure.blocked;
+  RemoteFailure _refusal(MediaRelay relay) {
+    final RelayedMedia media = relay.media;
+    debugPrint(
+      'Chromecast: video refused ($_type, '
+      '${media.isHls ? media.codecs.join(' ') : 'file'}, '
+      'read: ${relay.reached}, site: ${relay.failedStatus ?? 'ok'}, '
+      'state: ${_status?.player.name} ${_status?.idleReason ?? ''})',
+    );
+    return relay.reached ? RemoteFailure.format : RemoteFailure.blocked;
+  }
 
   Map<String, Object?> _media(RelayedMedia media) => <String, Object?>{
     'contentId': media.url.toString(),
@@ -403,7 +416,7 @@ class CastPlayerEngine extends RemotePlayerEngine {
       // The remote of the TV can pause and play as well.
       if (status.player == CastPlayerState.playing) {
         _playing = true;
-        _since.start();
+        if (!status.waiting) _since.start();
       } else if (status.player == CastPlayerState.paused) {
         _playing = false;
       }

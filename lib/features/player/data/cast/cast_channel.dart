@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../domain/remote_playback.dart';
+import '../../engine/media_relay.dart';
+
 /// One message of the Cast protocol: JSON between two named ends.
 class CastMessage {
   const CastMessage({
@@ -117,15 +120,82 @@ class CastFrames {
   }
 }
 
-typedef CastConnector = Future<Socket> Function(String host, int port);
+/// An open socket and the address of this device at its near end.
+typedef CastLink = ({Socket socket, InternetAddress localAddress});
+
+typedef CastConnector = Future<CastLink> Function(String host, int port);
+
+const Duration _connectTime = Duration(seconds: 5);
 
 /// Cast devices sign their own certificates, so there is no name to check.
-Future<Socket> connectCastSocket(String host, int port) => SecureSocket.connect(
-  host,
-  port,
-  timeout: const Duration(seconds: 6),
-  onBadCertificate: (X509Certificate _) => true,
-);
+Future<CastLink> connectCastSocket(String host, int port) async {
+  final CastLink link = await connectFromHome(host, port);
+  try {
+    final Socket socket = await SecureSocket.secure(
+      link.socket,
+      host: host,
+      onBadCertificate: (X509Certificate _) => true,
+    ).timeout(_connectTime);
+    return (socket: socket, localAddress: link.localAddress);
+  } on Object {
+    link.socket.destroy();
+    rethrow;
+  }
+}
+
+/// Connects from an address the TV can answer to.
+///
+/// [Socket.address] is the address of the other side, and nothing tells the
+/// near one. So the connection starts from a known address, and one that
+/// reaches the TV is also one the TV can read the video from.
+Future<CastLink> connectFromHome(
+  String host,
+  int port, {
+  Future<List<InternetAddress>> Function() addresses = homeAddresses,
+}) async {
+  Object? problem;
+  for (final InternetAddress own in nearestFirst(
+    await addresses(),
+    InternetAddress(host),
+  ).take(3)) {
+    try {
+      final Socket socket = await Socket.connect(
+        host,
+        port,
+        sourceAddress: own,
+        timeout: _connectTime,
+      );
+      return (socket: socket, localAddress: own);
+    } on SocketException catch (error) {
+      problem = error;
+    }
+  }
+  throw problem ?? RemoteFailure.noNetwork;
+}
+
+/// Sorts [own] by how much of the address each shares with [other].
+List<InternetAddress> nearestFirst(
+  List<InternetAddress> own,
+  InternetAddress other,
+) {
+  int shared(InternetAddress address) {
+    final Uint8List a = address.rawAddress;
+    final Uint8List b = other.rawAddress;
+    if (a.length != b.length) return 0;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return i * 8 + 8 - (a[i] ^ b[i]).bitLength;
+    }
+    return a.length * 8;
+  }
+
+  // Equally near ones keep their order, the likeliest network first.
+  final List<(int, int, InternetAddress)> sorted =
+      <(int, int, InternetAddress)>[
+        for (final (int index, InternetAddress address) in own.indexed)
+          (shared(address), index, address),
+      ]..sort((a, b) => a.$1 == b.$1 ? a.$2 - b.$2 : b.$1 - a.$1);
+  return <InternetAddress>[for (final (_, _, address) in sorted) address];
+}
 
 typedef CastEvent = ({
   String source,
@@ -135,7 +205,9 @@ typedef CastEvent = ({
 
 /// An open connection to a Cast device.
 class CastChannel {
-  CastChannel._(this._socket) : localAddress = _socket.address;
+  CastChannel._(CastLink link)
+    : _socket = link.socket,
+      localAddress = link.localAddress;
 
   static const String connection = 'urn:x-cast:com.google.cast.tp.connection';
   static const String heartbeat = 'urn:x-cast:com.google.cast.tp.heartbeat';

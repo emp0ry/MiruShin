@@ -10,9 +10,9 @@ import 'package:mirushin/features/player/data/cast/cast_device.dart';
 class FakeCastReceiver {
   FakeCastReceiver._(this._server);
 
-  static Future<FakeCastReceiver> start() async {
+  static Future<FakeCastReceiver> start([InternetAddress? address]) async {
     final receiver = FakeCastReceiver._(
-      await ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
+      await ServerSocket.bind(address ?? InternetAddress.loopbackIPv4, 0),
     );
     receiver._server.listen(receiver._accept);
     return receiver;
@@ -44,8 +44,12 @@ class FakeCastReceiver {
     port: _server.port,
   );
 
-  static Future<Socket> connect(String host, int port) =>
-      Socket.connect(host, port);
+  /// The app is always at the loopback address, wherever the TV is.
+  static Future<CastLink> connect(String host, int port) => connectFromHome(
+    host,
+    port,
+    addresses: () async => [InternetAddress.loopbackIPv4],
+  );
 
   List<Map<String, Object?>> sent(String type) =>
       commands.where((command) => command['type'] == type).toList();
@@ -62,8 +66,9 @@ class FakeCastReceiver {
   }
 
   /// The remote of the TV.
-  void remote(String state, {double? position}) {
+  void remote(String state, {double? position, double? rate}) {
     _media?['playerState'] = state;
+    if (rate != null) _media?['playbackRate'] = rate;
     if (position != null) _media?['currentTime'] = position;
     _tellMedia();
   }
@@ -124,7 +129,15 @@ class FakeCastReceiver {
           if (!opensPlayer) {
             return answer({'type': 'LAUNCH_ERROR', 'reason': 'NOT_ALLOWED'});
           }
+          // Newer devices first allow the launch and list the app later.
+          answer({
+            'type': 'LAUNCH_STATUS',
+            'launchRequestId': data['requestId'],
+            'status': 'USER_ALLOWED',
+          });
+          answer(_receiverStatus(0));
           _running = true;
+          return _all(CastChannel.receiver, _receiverStatus(0), 'receiver-0');
         case 'STOP':
           _running = false;
         case 'SET_VOLUME':

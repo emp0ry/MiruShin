@@ -64,7 +64,40 @@ void main() {
     });
   });
 
+  test('the own address nearest to the TV comes first', () {
+    List<String> order(String tv, List<String> own) => [
+      for (final address in nearestFirst(
+        own.map(InternetAddress.new).toList(),
+        InternetAddress(tv),
+      ))
+        address.address,
+    ];
+    expect(
+      order('192.168.10.18', ['10.8.0.2', '192.168.1.4', '192.168.10.13']),
+      ['192.168.10.13', '192.168.1.4', '10.8.0.2'],
+    );
+    expect(order('10.0.0.5', ['192.168.1.4', '192.168.1.9']), [
+      '192.168.1.4',
+      '192.168.1.9',
+    ]);
+  });
+
   group('status', () {
+    test('speed 0 means that the TV is still reading', () {
+      CastMediaStatus read(double rate, [CastMediaStatus? before]) =>
+          CastMediaStatus.parse({
+            'mediaSessionId': 1,
+            'playerState': 'PLAYING',
+            'currentTime': 60,
+            'playbackRate': rate,
+          }, before)!;
+      final playing = read(1.5);
+      expect((playing.rate, playing.waiting), (1.5, false));
+      final waiting = read(0, playing);
+      expect((waiting.rate, waiting.waiting), (1.5, true));
+      expect(read(0).rate, 1);
+    });
+
     test('keeps what the TV reports only once', () {
       final first = CastMediaStatus.parse({
         'mediaSessionId': 3,
