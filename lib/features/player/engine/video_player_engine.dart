@@ -226,12 +226,19 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   }
 
   @override
-  Future<void> setPlaybackSpeed(double speed) async {
+  Future<void> setPlaybackSpeed(double speed) =>
+      _setSpeed(speed, temporary: false);
+
+  @override
+  Future<void> setTemporaryPlaybackSpeed(double speed) =>
+      _setSpeed(speed, temporary: true);
+
+  Future<void> _setSpeed(double speed, {required bool temporary}) async {
     if (_disposed) return;
     _playbackSpeed = speed;
     final session = _mediaSource;
     if (session != null) {
-      session.setRate(speed);
+      session.setRate(speed, temporary: temporary);
       return;
     }
     final VideoPlayerController? controller = _controller;

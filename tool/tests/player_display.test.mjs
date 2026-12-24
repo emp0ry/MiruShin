@@ -308,3 +308,149 @@ test('seek preview cancels stale work, scales a detached frame and releases the 
   assert.equal(decoder.released, true);
   assert.equal(decoder.src, undefined);
 });
+
+function rateFixture() {
+  let time = 0, media, view, revoked = 0;
+  class Video extends EventTarget {
+    style = {};
+    readyState = 4;
+    playbackRate = 1.5;
+    currentTime = 10;
+    duration = 60;
+    audioTracks = [{}];
+    parentElement = {};
+    webkitPresentationMode = 'inline';
+    src = 'blob:primary';
+    after(node) { view = node; }
+    setAttribute() {}
+    removeAttribute() {}
+    remove() { this.removed = true; }
+    pause() { this.paused = true; }
+    play() { return Promise.resolve(); }
+    load() {}
+    requestVideoFrameCallback(fn) { this.frame = fn; return 1; }
+    cancelVideoFrameCallback() { this.frame = null; }
+    present(seconds) { this.frame(time, {mediaTime:seconds}); }
+  }
+  class MediaSource extends EventTarget {
+    constructor() { super(); media = this; }
+    addSourceBuffer() {
+      return Object.assign(new EventTarget(), {
+        appendBuffer() { this.dispatchEvent(new Event('updateend')); },
+      });
+    }
+    endOfStream() {}
+  }
+  const document = Object.assign(new EventTarget(), {createElement:() => new Video()});
+  const window = {MediaSource, MiruMp4:{attach:(_, url, fallback, track) => ({fallback,track})}};
+  vm.runInNewContext(script, {
+    document, window, MediaSource, AbortController, setTimeout, clearTimeout,
+    performance:{now:() => time},
+    URL:{createObjectURL:() => 'blob:temporary', revokeObjectURL:() => revoked++},
+    navigator:{vendor:'Apple Computer, Inc.', userAgent:'Macintosh'},
+  });
+  const video = new Video();
+  const player = window.miruPlayer;
+  const {track, fallback} = player.attachMp4(video, 'https://media.example/video.mp4');
+  track.start('video/mp4', new Uint8Array(4));
+  track.append(new Uint8Array(16), 8, 14);
+  return {
+    video, player, fallback, track,
+    get view() { return view; },
+    get revoked() { return revoked; },
+    open() { media.dispatchEvent(new Event('sourceopen')); },
+    tick(ms) { time += ms; },
+  };
+}
+
+test('holding Space bridges WebKit frames without seeking or pausing the original video', () => {
+  const f = rateFixture();
+  const {video, player} = f;
+  player.setRate(video, 2.5, true);
+  assert.equal(video.defaultPlaybackRate, 2.5);
+  f.open();
+  assert.equal(f.view.muted, true);
+  f.view.present(9.97);
+  assert.equal(video.playbackRate, 1.5);
+  f.view.present(10);
+  assert.equal(video.playbackRate, 2.5);
+  assert.equal(f.view.style.opacity, '1');
+  f.tick(105);
+  video.present(10.1);
+  f.view.present(10.2);
+  assert.equal(f.revoked, 0);
+  video.present(10.3);
+  f.view.present(10.3);
+  assert.equal(f.revoked, 1);
+  assert.equal(f.view.removed, true);
+  assert.equal(video.currentTime, 10);
+  assert.equal(video.paused, undefined);
+  assert.equal(video.src, 'blob:primary');
+});
+
+test('a quick release cancels preparation or reuses the visible transition', () => {
+  for (const visible of [false, true]) {
+    const f = rateFixture();
+    f.player.setRate(f.video, 2.5, true);
+    const first = f.view;
+    if (visible) {
+      f.open();
+      first.present(9.97);
+      first.present(10);
+    }
+    f.player.setRate(f.video, 1.5, true);
+    if (!visible) f.open();
+    assert.equal(f.view, first);
+    assert.equal(f.video.playbackRate, 1.5);
+    assert.equal(f.video.defaultPlaybackRate, 1.5);
+    assert.equal(f.revoked, visible ? 0 : 1);
+    f.player.forgetTransition(f.video);
+    assert.equal(f.revoked, 1);
+  }
+});
+
+test('rate changes stay direct outside temporary, buffered inline playback', () => {
+  for (const patch of [{paused:true}, {seeking:true}, {audioTracks:[]},
+    {currentTime:33}, {webkitPresentationMode:'picture-in-picture'}]) {
+    const f = rateFixture();
+    Object.assign(f.video, patch);
+    f.player.setRate(f.video, 3, true);
+    assert.equal(f.video.playbackRate, 3);
+    assert.equal(f.view, undefined);
+  }
+  const f = rateFixture();
+  f.player.setRate(f.video, 2, false);
+  assert.equal(f.view, undefined);
+  f.player.setRate(f.video, 3, true);
+  f.view.dispatchEvent(new Event('error'));
+  assert.equal(f.video.playbackRate, 3);
+  assert.equal(f.revoked, 1);
+  f.player.setRate(f.video, 2, true);
+  f.fallback({destroy() {}});
+  assert.equal(f.revoked, 2);
+  f.video.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(f.video.playbackRate, 2);
+});
+
+test('the primary video takes over if the temporary decoder stops advancing', () => {
+  const f = rateFixture();
+  f.player.setRate(f.video, 2.5, true);
+  f.open();
+  f.view.present(9.97);
+  f.view.present(10);
+  f.tick(200);
+  f.video.present(10.25);
+  assert.equal(f.view.removed, true);
+  assert.equal(f.revoked, 1);
+  assert.equal(f.video.playbackRate, 2.5);
+});
+
+test('discarded fragments cannot start a transition after a seek or eviction', () => {
+  for (const [bytes, start] of [[32, 2], [25 * 1024 * 1024, 14]]) {
+    const f = rateFixture();
+    f.track.append({byteLength:bytes}, start, start + 2);
+    f.player.setRate(f.video, 2.5, true);
+    assert.equal(f.view, undefined);
+    assert.equal(f.video.playbackRate, 2.5);
+  }
+});

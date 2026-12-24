@@ -263,8 +263,8 @@ void main() {
     addTearDown(mouse.removePointer);
     await settle(t);
     expect(
-      t.getCenter(find.byTooltip('Back to player')).dx,
-      lessThan(t.getCenter(find.byTooltip('Close player')).dx),
+      t.getCenter(find.byTooltip('Close player')).dx,
+      lessThan(t.getCenter(find.byTooltip('Back to player')).dx),
     );
     await t.tap(find.byTooltip('Back to player'));
     await settle(t);

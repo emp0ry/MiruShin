@@ -1427,7 +1427,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
     final double temporarySpeed = _effectivePlaybackSpeed(settings);
     _diagnosticCommand('speed', 'user.temporarySpeed', value: temporarySpeed);
-    await engine.setPlaybackSpeed(temporarySpeed);
+    await engine.setTemporaryPlaybackSpeed(temporarySpeed);
     state = state.copyWith(temporarySpeedActive: true);
     _updateMediaSession();
     _broadcastSpeed(temporarySpeed, temporary: true);
@@ -1446,7 +1446,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       'user.restoreSpeed',
       value: settings.playbackSpeed,
     );
-    await state.engine?.setPlaybackSpeed(settings.playbackSpeed);
+    await state.engine?.setTemporaryPlaybackSpeed(settings.playbackSpeed);
     state = state.copyWith(temporarySpeedActive: false);
     _updateMediaSession();
     _broadcastSpeed(settings.playbackSpeed);

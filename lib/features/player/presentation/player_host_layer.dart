@@ -752,17 +752,17 @@ class _WindowControlsState extends ConsumerState<_WindowControls> {
                               Align(
                                 alignment: Alignment.topLeft,
                                 child: _WindowButton(
-                                  icon: Icons.open_in_full_rounded,
-                                  label: context.t('Back to player'),
-                                  onPressed: widget.onExpand,
+                                  icon: Icons.close_rounded,
+                                  label: context.t('Close player'),
+                                  onPressed: widget.onClose,
                                 ),
                               ),
                               Align(
                                 alignment: Alignment.topRight,
                                 child: _WindowButton(
-                                  icon: Icons.close_rounded,
-                                  label: context.t('Close player'),
-                                  onPressed: widget.onClose,
+                                  icon: Icons.open_in_full_rounded,
+                                  label: context.t('Back to player'),
+                                  onPressed: widget.onExpand,
                                 ),
                               ),
                               if (failed)

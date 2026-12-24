@@ -23,7 +23,7 @@ async function readRange(url, offset, signal) {
   return bytes;
 }
 
-export function attach(video, url, fallback) {
+export function attach(video, url, fallback, transition) {
   const Source = window.MediaSource || window.ManagedMediaSource;
   const media = new Source();
   const objectUrl = URL.createObjectURL(media);
@@ -62,18 +62,27 @@ export function attach(video, url, fallback) {
     for (const track of [...info.videoTracks, ...info.audioTracks]) {
       const type = (track.video ? 'video' : 'audio') + '/mp4; codecs="' + track.codec + '"';
       const buffer = media.addSourceBuffer(type);
-      const state = {buffer, queue: [], done: false};
+      const state = {buffer, type, video: track.video, queue: [], done: false};
       listen(buffer, 'updateend', pump);
       listen(buffer, 'error', fail);
       tracks.push(state);
       file.setSegmentOptions(track.id, state, {nbSamples: 32, rapAlignement: false});
     }
     for (const {user, buffer} of file.initializeSegmentation('per-track')) {
+      if (user.video) transition?.start(user.type, buffer);
       user.queue.push(buffer);
     }
     file.start();
   };
   file.onSegment = (id, track, bytes, next, last) => {
+    if (transition && track.video) {
+      const sample = file.getTrackSamplesInfo(id)[next - 1];
+      if (sample) {
+        const end = (sample.dts + sample.duration) / sample.timescale;
+        transition.append(bytes, track.end ?? 0, end);
+        track.end = end;
+      }
+    }
     track.queue.push(bytes);
     track.done = last;
     file.releaseUsedSamples(id, next);
@@ -90,6 +99,7 @@ export function attach(video, url, fallback) {
         seek = null;
         offset = file.seek(time, true).offset;
         for (const t of tracks) {
+          t.end = time;
           t.queue.length = 0;
           t.done = false;
           if (t.buffer.buffered.length) t.buffer.remove(0, Infinity);

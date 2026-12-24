@@ -238,6 +238,12 @@ abstract class PlayerEngine implements Listenable {
   Future<void> pause();
   Future<void> seekTo(Duration position);
   Future<void> setPlaybackSpeed(double speed);
+
+  /// Both edges of a hold. Backends may smooth these without changing how
+  /// preferences, start-up and watch party corrections are applied.
+  Future<void> setTemporaryPlaybackSpeed(double speed) =>
+      setPlaybackSpeed(speed);
+
   Future<void> setVolume(double volume);
   Future<void> dispose();
 }

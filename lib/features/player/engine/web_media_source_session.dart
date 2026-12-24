@@ -5,6 +5,16 @@ import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 import 'package:web/web.dart' as web;
 
+@JS('miruPlayer.setRate')
+external void _setRate(
+  web.HTMLVideoElement video,
+  double speed,
+  bool temporary,
+);
+
+@JS('miruPlayer.forgetTransition')
+external void _forgetTransition(web.HTMLVideoElement video);
+
 @JS('miruPlayer.prepareHls')
 external JSPromise<JSBoolean> _prepareHls();
 
@@ -68,9 +78,8 @@ class WebMediaSourceSession {
   bool get usesMediaSource =>
       video.src.startsWith('blob:') || video.currentSrc.startsWith('blob:');
 
-  void setRate(double speed) {
-    video.defaultPlaybackRate = speed;
-    video.playbackRate = speed;
+  void setRate(double speed, {bool temporary = false}) {
+    _setRate(video, speed, temporary);
     refresh();
   }
 
@@ -182,6 +191,7 @@ class WebMediaSourceSession {
     for (final type in _events) {
       video.removeEventListener(type, _listener);
     }
+    _forgetTransition(video);
     video.pause();
     _session?.destroy();
     video.removeAttribute('src');
