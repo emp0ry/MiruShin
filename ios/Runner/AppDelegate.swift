@@ -69,6 +69,7 @@ import DeclaredAgeRange
           if self?.googleSignIn === login { self?.googleSignIn = nil }
         }
       }
+    TvPlayback.register(messenger: msReg.messenger()) { msReg.viewController?.view }
     let imageQueue = DispatchQueue(label: "mirushin.reader.crop", qos: .userInitiated)
     FlutterMethodChannel(name: "mirushin/reader", binaryMessenger: msReg.messenger())
       .setMethodCallHandler { call, result in

@@ -16,6 +16,7 @@
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		A9F003012F00000100000001 /* TvPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F003002F00000100000001 /* TvPlayback.swift */; };
 		A9F002012F00000100000001 /* SeekThumbnailDecoder.mm in Sources */ = {isa = PBXBuildFile; fileRef = A9F002002F00000100000001 /* SeekThumbnailDecoder.mm */; };
 		C09048D36CF4305209A26F6F /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2BB49A3026F966E73F018348 /* Pods_Runner.framework */; };
 /* End PBXBuildFile section */
@@ -66,6 +67,7 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A9F003002F00000100000001 /* TvPlayback.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = TvPlayback.swift; path = ../../native/tv_playback/TvPlayback.swift; sourceTree = "<group>"; };
 		A9F002002F00000100000001 /* SeekThumbnailDecoder.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = SeekThumbnailDecoder.mm; sourceTree = "<group>"; };
 		CA5E5EE11FBB647F4309FDC1 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		D228FE1687212AAEFF934095 /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
@@ -156,6 +158,7 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				A9F002002F00000100000001 /* SeekThumbnailDecoder.mm */,
+				A9F003002F00000100000001 /* TvPlayback.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -385,6 +388,7 @@
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				A9F002012F00000100000001 /* SeekThumbnailDecoder.mm in Sources */,
+				A9F003012F00000100000001 /* TvPlayback.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);

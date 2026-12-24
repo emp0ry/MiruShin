@@ -151,10 +151,6 @@ class _PlayerChrome extends ConsumerWidget {
     final PlayerSettings settings =
         ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
     final bool pipSupported = ref.watch(pipControllerProvider).isSupported;
-    final bool castSupported =
-        ref.watch(castControllerProvider).isSupported &&
-        (state.item?.servers.every((server) => server.addonMedia == null) ??
-            true);
     final MediaPlaybackItem? item = state.item;
     final PlayerEngine? controller = state.engine;
     final SkipMarkers markers = _effectiveSkipMarkers(
@@ -285,7 +281,8 @@ class _PlayerChrome extends ConsumerWidget {
                             color: Colors.white,
                           ),
                         )
-                      else if (pipSupported)
+                      else if (pipSupported &&
+                          state.engine is! RemotePlayerEngine)
                         IconButton(
                           onPressed: () {
                             final double rawAr =
@@ -308,15 +305,7 @@ class _PlayerChrome extends ConsumerWidget {
                             color: Colors.white,
                           ),
                         ),
-                      if (castSupported)
-                        IconButton(
-                          onPressed: () =>
-                              ref.read(castControllerProvider).startSession(),
-                          icon: const Icon(
-                            Icons.cast_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
+                      const _TvButton(),
                       _WatchPartyButton(party: ref.watch(watchPartyProvider)),
                       IconButton(
                         tooltip: context.t('Settings'),
@@ -349,7 +338,12 @@ class _PlayerChrome extends ConsumerWidget {
                       PlaybackPhase.connectingTorrent =>
                         state.torrentProgress?.stage ??
                             'Connecting to peers and checking media…',
-                      PlaybackPhase.startingDecoder => 'Starting decoder…',
+                      PlaybackPhase.startingDecoder =>
+                        ref.watch(
+                              tvControllerProvider.select((tv) => tv.connected),
+                            )
+                            ? 'Opening on TV…'
+                            : 'Starting decoder…',
                       PlaybackPhase.recovering => 'Recovering playback…',
                     },
                     detail: switch (state.torrentProgress) {
@@ -486,17 +480,20 @@ class _PlayerChrome extends ConsumerWidget {
                                                 ref,
                                               ),
                                             ),
-                                            _ChromeButton(
-                                              icon: isZoomed
-                                                  ? Icons
-                                                        .fullscreen_exit_rounded
-                                                  : Icons.zoom_out_map_rounded,
-                                              label: isZoomed
-                                                  ? 'Normal'
-                                                  : 'Zoom',
-                                              showLabel: !compactZoom,
-                                              onTap: onToggleZoom,
-                                            ),
+                                            if (controller
+                                                is! RemotePlayerEngine)
+                                              _ChromeButton(
+                                                icon: isZoomed
+                                                    ? Icons
+                                                          .fullscreen_exit_rounded
+                                                    : Icons
+                                                          .zoom_out_map_rounded,
+                                                label: isZoomed
+                                                    ? 'Normal'
+                                                    : 'Zoom',
+                                                showLabel: !compactZoom,
+                                                onTap: onToggleZoom,
+                                              ),
                                             if (controller == null)
                                               speedButton(
                                                 displayedPlaybackSpeed(

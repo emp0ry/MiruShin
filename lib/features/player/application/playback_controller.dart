@@ -35,10 +35,12 @@ import '../domain/playback_end_decision.dart';
 import '../domain/playback_failure.dart';
 import '../domain/player_models.dart';
 import '../domain/player_volume_policy.dart';
+import '../domain/remote_playback.dart';
 import '../domain/seek_settle.dart';
 import '../engine/local_hls_proxy.dart';
 import '../engine/player_engine.dart';
 import '../engine/player_engine_factory.dart';
+import '../engine/remote_player_engine.dart';
 import '../engine/seek_thumbnail.dart';
 import '../engine/seek_thumbnail_extractor.dart';
 import '../engine/seek_thumbnail_source.dart';
@@ -56,6 +58,7 @@ part 'playback/playback_seek_previews.dart';
 part 'playback/playback_progress.dart';
 part 'playback/playback_ending.dart';
 part 'playback/playback_now_playing.dart';
+part 'playback/playback_tv.dart';
 
 /// Hook the watch-party host uses to broadcast its global playback changes to
 /// guests. Implemented by the watch-party controller and registered via
@@ -383,6 +386,11 @@ class PlaybackController extends Notifier<PlaybackState> {
   DateTime? _settlingSeekUntil;
   DateTime? _settlingSeekEarliestClear;
   int _temporarySpeedHolds = 0;
+
+  /// The TV that takes the videos, for as long as it stays connected.
+  RemoteTarget? _tv;
+  void Function(RemoteTarget target, RemoteFailure failure)? _tvFailed;
+
   final Set<String> _syncedTrackerProgress = <String>{};
 
   // Cache of Russian (Shikimori) titles resolved on demand for the now-playing
@@ -435,7 +443,9 @@ class PlaybackController extends Notifier<PlaybackState> {
       _driftBaseSpeed = null;
       _driftRate = null;
     }
+    // A TV changes its speed too slowly for small steps.
     if (engine == null ||
+        engine is RemotePlayerEngine ||
         state.temporarySpeedActive ||
         _temporarySpeedHolds > 0) {
       return;
@@ -669,6 +679,13 @@ class PlaybackController extends Notifier<PlaybackState> {
   @override
   PlaybackState build() {
     final activity = ref.read(playbackActivityProvider.notifier);
+    void pauseFromSystem() {
+      final PlayerEngine? e = state.engine;
+      if (e != null && (state.desiredPlaying || e.state.value.isPlaying)) {
+        unawaited(pause());
+      }
+    }
+
     MediaSessionService.init(
       onPlay: () {
         final PlayerEngine? e = state.engine;
@@ -676,11 +693,10 @@ class PlaybackController extends Notifier<PlaybackState> {
           unawaited(_setDesiredPlaying(true));
         }
       },
-      onPause: () {
-        final PlayerEngine? e = state.engine;
-        if (e != null && (state.desiredPlaying || e.state.value.isPlaying)) {
-          unawaited(pause());
-        }
+      onPause: pauseFromSystem,
+      onAudioLost: () {
+        // Headphones and calls here do not concern the sound of the TV.
+        if (state.engine is! RemotePlayerEngine) pauseFromSystem();
       },
       onTogglePlay: () => unawaited(togglePlay()),
       onNext: () {
@@ -699,6 +715,10 @@ class PlaybackController extends Notifier<PlaybackState> {
       final PlayerSettings? previousSettings = previous?.value;
       final PlayerSettings? nextSettings = next.value;
       if (nextSettings == null) return;
+      if (previousSettings?.subtitlesEnabled != nextSettings.subtitlesEnabled ||
+          previousSettings?.subtitleDelay != nextSettings.subtitleDelay) {
+        _showTvSubtitles();
+      }
       if (previousSettings?.seekPreviewsEnabled !=
           nextSettings.seekPreviewsEnabled) {
         if (nextSettings.seekPreviewsEnabled) {
@@ -1464,6 +1484,11 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> setVolume(double volume) async {
+    // The volume of the TV is its own and not a setting of this app.
+    if (state.engine case final RemotePlayerEngine tv) {
+      await tv.setVolume(volume.clamp(0, 1));
+      return;
+    }
     final double effective = effectivePlayerOutputVolume(
       configuredVolume: volume,
       systemVolumeOnly: _usesSystemVolumeOnly,
@@ -1474,6 +1499,9 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> toggleMute() async {
+    if (state.engine case final RemotePlayerEngine tv) {
+      return setVolume(tv.value.volume > 0 ? 0 : tv.audibleVolume);
+    }
     final PlayerSettings settings = await ref.read(
       playerSettingsProvider.future,
     );
@@ -1493,7 +1521,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       item: item,
       server: server,
       quality: _initialQuality(server),
-      position: current == null ? _retryPosition : _currentPositionFor(current),
+      position: _positionToKeep(current),
       autoplay: _autoplayForSourceChange(current),
       voiceover: _voiceoverById(server.voiceovers, server.voiceoverId),
       clearVoiceover: server.voiceoverId == null,
@@ -1517,7 +1545,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       item: item,
       server: server,
       quality: quality,
-      position: current == null ? _retryPosition : _currentPositionFor(current),
+      position: _positionToKeep(current),
       autoplay: _autoplayForSourceChange(current),
       voiceover: state.voiceover,
       subtitle: state.subtitle,
@@ -1531,6 +1559,51 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
     _persistCurrentStreamSelection();
   }
+
+  /// Moves playback to a TV, or back to this device with null. Without
+  /// [resume] the video waits there.
+  Future<void> playOn(RemoteTarget? target, {bool resume = true}) async {
+    if (identical(_tv, target)) return;
+    final PlayerEngine? current = state.engine;
+    await _moveTo(
+      target,
+      position: _positionToKeep(current),
+      autoplay: resume && _autoplayForSourceChange(current),
+    );
+  }
+
+  /// Where the current video comes from, for a TV that needs to see it before
+  /// it can be chosen.
+  PlayerSource? get currentSource {
+    final MediaServer? server = state.server;
+    final PlayerEngine? engine = state.engine;
+    if (server == null || engine == null || _isYoutubeTrailerServer(server)) {
+      return null;
+    }
+    final StreamQuality? quality = state.quality;
+    final Uri? opened = _addonMediaSessions[engine]?.uri;
+    if (server.addonMedia != null && opened == null) return null;
+    final String url =
+        opened?.toString() ??
+        (quality == null || quality.isAuto || quality.url.isEmpty
+            ? server.url
+            : quality.url);
+    return PlayerSource(
+      url: url,
+      headers: opened != null
+          ? const <String, String>{}
+          : quality?.headers.isNotEmpty == true
+          ? quality!.headers
+          : server.headers,
+      streamType: _streamTypeForUrl(url, server.streamType),
+      protectedAddonMedia: opened != null,
+    );
+  }
+
+  /// Calls [handler] when playback had to come back from the TV by itself.
+  void setTvFailureHandler(
+    void Function(RemoteTarget target, RemoteFailure failure)? handler,
+  ) => _tvFailed = handler;
 
   Future<void> reloadWithBackend(PlayerBackend backend) async {
     await ref.read(playerSettingsProvider.notifier).setPlayerBackend(backend);
@@ -1547,7 +1620,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       item: item,
       server: server,
       quality: quality,
-      position: current == null ? _retryPosition : _currentPositionFor(current),
+      position: _positionToKeep(current),
       autoplay: _autoplayForSourceChange(current),
       voiceover: state.voiceover,
       subtitle: state.subtitle,
@@ -1605,7 +1678,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       item: item,
       server: voiceServer,
       quality: _initialQuality(voiceServer),
-      position: current == null ? _retryPosition : _currentPositionFor(current),
+      position: _positionToKeep(current),
       autoplay: _autoplayForSourceChange(current),
       voiceover: voiceover,
       subtitle: state.subtitle,
@@ -1629,6 +1702,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       clearSubtitle: subtitle == null,
       subtitleCues: subtitle == null ? <SubtitleCue>[] : cues,
     );
+    _showTvSubtitles();
   }
 
   Future<void> retry() => _retry();

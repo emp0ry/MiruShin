@@ -47,6 +47,16 @@ extension _PlaybackSeeking on PlaybackController {
     return engine.state.value.position;
   }
 
+  /// Where another source goes on. A video that has not started counts from
+  /// where it was meant to start.
+  Duration _positionToKeep(PlayerEngine? current) {
+    final PlayerEngineState? value = current?.state.value;
+    final bool started =
+        value != null &&
+        (value.position > Duration.zero || value.duration > Duration.zero);
+    return started ? _currentPositionFor(current) : _retryPosition;
+  }
+
   Duration _clampSeekPosition(Duration position, Duration duration) {
     if (position < Duration.zero) return Duration.zero;
     if (duration > Duration.zero && position > duration) return duration;

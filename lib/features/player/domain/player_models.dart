@@ -1088,14 +1088,6 @@ SubtitleFormat _subtitleFormat(String url) {
   return SubtitleFormat.unknown;
 }
 
-class CastDevice {
-  const CastDevice({required this.id, required this.name, required this.kind});
-
-  final String id;
-  final String name;
-  final String kind;
-}
-
 class PlayerError {
   const PlayerError({
     required this.title,

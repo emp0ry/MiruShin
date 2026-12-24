@@ -18,6 +18,7 @@ import '../../../core/responsive/browser_input.dart';
 import '../../../core/utils/app_wakelock.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
+import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../shared/models/media_item.dart' show MediaType;
 import '../../addons/presentation/stream_ready_sheet.dart';
@@ -32,8 +33,8 @@ import '../application/playback_controller.dart';
 import '../application/player_host.dart';
 import '../application/player_settings.dart';
 import '../application/skip_markers_provider.dart';
+import '../application/tv_controller.dart';
 import '../data/browser_display.dart';
-import '../data/cast_controller.dart';
 import '../data/discord_rpc_service.dart';
 import '../data/native_player_service.dart';
 import '../data/pip_controller.dart';
@@ -43,8 +44,11 @@ import '../domain/playback_attempt_plan.dart';
 import '../domain/player_fullscreen_layout.dart';
 import '../domain/player_models.dart';
 import '../domain/player_volume_policy.dart';
+import '../domain/remote_playback.dart';
+import '../domain/tv_device.dart';
 import '../domain/video_segments.dart';
 import '../engine/player_engine.dart';
+import '../engine/remote_player_engine.dart';
 import '../engine/seek_thumbnail.dart';
 import 'widgets/auto_next_overlay.dart';
 import 'widgets/gesture_overlay.dart';
@@ -64,6 +68,7 @@ part 'player_page/player_skip_buttons.dart';
 part 'player_page/player_overlays.dart';
 part 'player_page/player_menus.dart';
 part 'player_page/player_settings_tiles.dart';
+part 'player_page/player_tv.dart';
 
 Future<void> _ignorePlayerTeardownErrors(Future<void> future) async {
   try {
@@ -405,6 +410,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _showControls();
   }
 
+  /// Says why the video came back from the TV. The list of TVs says it itself
+  /// while it is open.
+  void _showTvFailure(RemoteFailure? failure) {
+    if (failure == null || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    (widget.small
+          ? context.findRootAncestorStateOfType<ScaffoldMessengerState>()
+          : ScaffoldMessenger.maybeOf(context))
+      ?..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(context.t(failure.message)),
+        ),
+      );
+  }
+
   /// A paused window must not keep the screen on while the user reads on.
   void _keepAwake(bool awake) {
     if (_awake == awake) return;
@@ -582,6 +603,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     // Never auto-hide the player chrome while the pointer is over the position
     // slider or while the user is actively dragging it.
     if (_timelineInteractions.isActive) return;
+    // There is no picture to cover here while a TV plays it.
+    if (ref.read(playbackControllerProvider).engine is RemotePlayerEngine) {
+      return;
+    }
     // On Android TV keep the controls up while paused so the user can navigate
     // them with the D-pad; they only auto-hide again once playback resumes.
     if (_isTv && !(_tvObservedEngine?.state.value.isPlaying ?? true)) {
@@ -1002,7 +1027,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
     final PlaybackState state = ref.watch(playbackControllerProvider);
     _syncTvPlaybackObserver(state.engine);
-    _keepAwake(!widget.small || state.desiredPlaying);
+    final PlayerEngine? engine = state.engine;
+    final RemotePlayerEngine? tvEngine = engine is RemotePlayerEngine
+        ? engine
+        : null;
+    final bool onTv = tvEngine != null;
+    // The TV has the picture, so a phone may switch its screen off.
+    _keepAwake(!(onTv && _isMobile) && (!widget.small || state.desiredPlaying));
+    ref.listen<RemoteFailure?>(
+      tvControllerProvider.select((TvState tv) => tv.failure),
+      (_, RemoteFailure? failure) => _showTvFailure(failure),
+    );
     final PlayerSettings settings =
         ref.watch(playerSettingsProvider).value ?? const PlayerSettings();
     ref.listen<bool?>(
@@ -1039,6 +1074,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         if (previous == true && !next && mounted) {
           _scheduleHide();
         }
+      },
+    );
+
+    // The controls are all there is to see here while a TV has the picture.
+    ref.listen<bool>(
+      playbackControllerProvider.select(
+        (PlaybackState s) => s.engine is RemotePlayerEngine,
+      ),
+      (_, bool onTv) {
+        if (!mounted) return;
+        if (onTv) _playbackNotifier.setControlsVisible(true);
+        _scheduleHide();
       },
     );
 
@@ -1339,6 +1386,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                     : state.engine,
                                 stretchVertical: _videoZoomed(settings),
                               ),
+                              if (state.error == null)
+                                _TvScreen(small: widget.small || _inPipMode),
                               // Auto-skip always runs (logic widget, no UI).
                               _AutoSkipWorker(
                                 state: state,
@@ -1347,7 +1396,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                               ),
                               // Hide the remaining controls in PiP because the window is too
                               // small to interact with and controls are via PiP actions.
-                              if (!_inPipMode)
+                              if (!_inPipMode && !onTv)
                                 _SubtitleOverlay(
                                   state: state,
                                   settings: widget.small
@@ -1386,6 +1435,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                         isFullscreen: _isFullscreen,
                                         isMobile: _isMobile,
                                         volumeControlsEnabled:
+                                            tvEngine?.hasVolume ??
                                             !_usesSystemVolumeOnly,
                                         tvSeedFocusNode: _isTv
                                             ? _tvChromeSeedFocus
@@ -1401,8 +1451,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                                 selectEpisodeHref: href,
                                               ),
                                             ),
-                                        onEnterNativePip:
-                                            _browserDisplay.supportsPip
+                                        onEnterNativePip: onTv
+                                            ? null
+                                            : _browserDisplay.supportsPip
                                             ? () =>
                                                   unawaited(_toggleBrowserPip())
                                             : _nativePipSupported

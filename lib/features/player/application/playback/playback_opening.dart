@@ -1,6 +1,7 @@
 part of '../playback_controller.dart';
 
 const Duration _engineOpenTimeout = Duration(seconds: 20);
+const Duration _tvOpenTimeout = Duration(seconds: 100);
 const Duration _playbackStartupBudget = Duration(seconds: 45);
 
 /// Opens a source and moves on to the next engine or route when one fails.
@@ -126,8 +127,16 @@ extension _PlaybackOpening on PlaybackController {
     if (generation != _playbackGeneration) return;
     final AddonMediaAccess? addonMedia = server.addonMedia;
     final bool youtubeEmbed = _isYoutubeTrailerServer(server);
+    final RemoteTarget? tv = youtubeEmbed ? null : _tv;
     final List<PlaybackAttempt> routes = youtubeEmbed
         ? const <PlaybackAttempt>[]
+        : tv != null
+        // The TV has a single way to play. Only the local plan has choices.
+        ? _buildPlaybackAttemptPlan(
+            preference: settings.playerBackend,
+            url: url,
+            streamType: streamType,
+          ).take(1).toList(growable: false)
         : attemptPlan ??
               prioritizePlaybackAttempt(
                 _buildPlaybackAttemptPlan(
@@ -186,11 +195,13 @@ extension _PlaybackOpening on PlaybackController {
         '${attempt.label} for ${addonMedia?.isTorrent == true ? 'BitTorrent' : server.name}.',
       );
     }
-    final PlayerEngine engine = _ref.read(playerEngineBuilderProvider)(
-      initialAspectRatio: _safeAspectRatio(preserveAspectRatio),
-      backend: engineBackend,
-      youtubeEmbed: youtubeEmbed,
-    );
+    final PlayerEngine engine =
+        tv?.createEngine(_tvDetails(item, server)) ??
+        _ref.read(playerEngineBuilderProvider)(
+          initialAspectRatio: _safeAspectRatio(preserveAspectRatio),
+          backend: engineBackend,
+          youtubeEmbed: youtubeEmbed,
+        );
     // Own the engine from creation, not only after open(). Closing or replacing
     // a player during async initialization must still find and terminate it.
     _engineForDispose = engine;
@@ -286,6 +297,7 @@ extension _PlaybackOpening on PlaybackController {
         }
       }
       _state = _state.copyWith(phase: PlaybackPhase.startingDecoder);
+      if (tv != null) _showTvSubtitles(engine);
       await engine
           .open(
             PlayerSource(
@@ -304,11 +316,14 @@ extension _PlaybackOpening on PlaybackController {
             autoplay: false,
           )
           .timeout(
-            _remainingStartupTime(
-              _isOfflineLocalServer(server)
-                  ? const Duration(seconds: 8)
-                  : _engineOpenTimeout,
-            ),
+            // A TV reads the video itself and may have to wake up first.
+            tv != null
+                ? _tvOpenTimeout
+                : _remainingStartupTime(
+                    _isOfflineLocalServer(server)
+                        ? const Duration(seconds: 8)
+                        : _engineOpenTimeout,
+                  ),
           );
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);
@@ -324,14 +339,16 @@ extension _PlaybackOpening on PlaybackController {
         await _disposeEngineOnce(engine);
         return;
       }
-      await engine
-          .setVolume(
-            effectivePlayerOutputVolume(
-              configuredVolume: settings.volume,
-              systemVolumeOnly: _usesSystemVolumeOnly,
-            ),
-          )
-          .timeout(_engineCommandTimeout);
+      if (tv == null) {
+        await engine
+            .setVolume(
+              effectivePlayerOutputVolume(
+                configuredVolume: settings.volume,
+                systemVolumeOnly: _usesSystemVolumeOnly,
+              ),
+            )
+            .timeout(_engineCommandTimeout);
+      }
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);
         return;
@@ -341,7 +358,9 @@ extension _PlaybackOpening on PlaybackController {
       if (effectiveAutoplay) {
         _diagnosticCommand('play', 'startup.autoplay');
         await engine.play().timeout(
-          _remainingStartupTime(_engineCommandTimeout),
+          tv != null
+              ? _engineCommandTimeout
+              : _remainingStartupTime(_engineCommandTimeout),
         );
       }
       if (generation != _playbackGeneration) {
@@ -366,13 +385,14 @@ extension _PlaybackOpening on PlaybackController {
       if (!engine.managesInitialPosition) {
         _reinforceInitialSeek(engine, position, generation, _manualSeekEpoch);
       }
+      if (engine is RemotePlayerEngine) _followTv(engine, generation);
       _watchEngineErrors(
         engine,
         generation,
         attempts,
         attemptIndex,
         attemptFailures,
-        firstFrameTimeout: effectiveAutoplay && !youtubeEmbed
+        firstFrameTimeout: effectiveAutoplay && !youtubeEmbed && tv == null
             ? _remainingStartupTime(
                 _isOfflineLocalServer(server)
                     ? const Duration(seconds: 6)
@@ -381,7 +401,12 @@ extension _PlaybackOpening on PlaybackController {
             : null,
       );
       if (generation != _playbackGeneration) return;
-      _startOfflineStallWatch(item, server, engine, generation);
+      if (tv != null) {
+        // A choice made while the TV was loading.
+        _showTvSubtitles();
+      } else {
+        _startOfflineStallWatch(item, server, engine, generation);
+      }
       if (thumbnailPlan != null && _seekPreviewsEnabled()) {
         unawaited(
           _warmSeekThumbnailIndex(thumbnailPlan, thumbnailBackend, generation),
@@ -432,6 +457,15 @@ extension _PlaybackOpening on PlaybackController {
         return;
       }
       _retryPosition = fallbackPosition;
+      if (tv != null && error is! TorrentFailure) {
+        _engineForDispose = null;
+        return _leaveTv(
+          tv,
+          error,
+          position: fallbackPosition,
+          autoplay: autoplay,
+        );
+      }
       if (error is TorrentFailure) {
         _engineForDispose = null;
         _state = _state.copyWith(
@@ -774,6 +808,15 @@ extension _PlaybackOpening on PlaybackController {
     void fail(String? description) {
       _startupFrameTimer?.cancel();
       engine.removeListener(listener);
+      final RemoteTarget? tv = _tv;
+      if (tv != null && engine is RemotePlayerEngine) {
+        return _leaveTv(
+          tv,
+          engine.failure ?? RemoteFailure.lost,
+          position: _currentPositionFor(engine),
+          autoplay: _state.desiredPlaying,
+        );
+      }
       if (attempts.isEmpty) {
         _state = _state.copyWith(
           error: const PlayerError(
@@ -967,6 +1010,7 @@ extension _PlaybackOpening on PlaybackController {
       return;
     }
     _state = _state.copyWith(subtitle: best, subtitleCues: cues);
+    _showTvSubtitles();
   }
 
   Future<void> _retry({

@@ -57,7 +57,11 @@
 		<key>FlutterDeepLinkingEnabled</key>
 		<false/>
 		<key>NSLocalNetworkUsageDescription</key>
-	<string>MiruShin connects to self-hosted addons on your local network when you authorize them.</string>
+	<string>MiruShin finds TVs around you to play videos on them, and connects to self-hosted addons when you authorize them.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_googlecast._tcp</string>
+	</array>
 	<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>

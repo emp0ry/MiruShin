@@ -14,6 +14,7 @@ class MediaSessionService {
   static void Function()? _onTogglePlay;
   static void Function()? _onNext;
   static MediaSessionSeekCallback? _onSeekTo;
+  static void Function()? _onAudioLost;
 
   static void init({
     required void Function() onPlay,
@@ -21,12 +22,14 @@ class MediaSessionService {
     required void Function() onTogglePlay,
     void Function()? onNext,
     MediaSessionSeekCallback? onSeekTo,
+    void Function()? onAudioLost,
   }) {
     _onPlay = onPlay;
     _onPause = onPause;
     _onTogglePlay = onTogglePlay;
     _onNext = onNext;
     _onSeekTo = onSeekTo;
+    _onAudioLost = onAudioLost;
     if (!_listening) {
       _listening = true;
       _ch.setMethodCallHandler(_handleNativeCall);
@@ -47,9 +50,9 @@ class MediaSessionService {
         final Object? arg = call.arguments;
         if (arg is int) _onSeekTo?.call(Duration(milliseconds: arg));
       case 'audioRouteChanged':
-        if (call.arguments == true) _onPause?.call();
+        if (call.arguments == true) _onAudioLost?.call();
       case 'audioInterruption':
-        if (call.arguments == true) _onPause?.call();
+        if (call.arguments == true) _onAudioLost?.call();
     }
   }
 

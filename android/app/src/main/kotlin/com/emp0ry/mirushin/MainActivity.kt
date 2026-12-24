@@ -95,6 +95,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         bindPlatformAge(this, flutterEngine.dartExecutor.binaryMessenger)
         bindDiscord(this, flutterEngine.dartExecutor.binaryMessenger)
+        TvPlaybackService.bind(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mirushin/reader")
             .setMethodCallHandler { call, result ->
@@ -393,6 +394,7 @@ class MainActivity : FlutterActivity() {
             })
             s.isActive = true
             session = s
+            TvPlaybackService.controls = s.sessionToken
             registerNoisyReceiver()
         }
 
@@ -462,6 +464,7 @@ class MainActivity : FlutterActivity() {
         artworkJob?.cancel()
         artworkUrl    = ""
         artworkBitmap = null
+        TvPlaybackService.controls = null
         session?.isActive = false
         session?.release()
         session = null
@@ -470,6 +473,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        TvPlaybackService.stop(this)
         clearSession()
         pipActionReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         pipActionReceiver = null

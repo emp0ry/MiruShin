@@ -31,6 +31,7 @@ const _names = {
 
 /// Services and technical names that a widget shows without a translation.
 const _untranslated = {
+  'AirPlay',
   'AniList',
   'AniList Discord',
   'Image',
@@ -68,7 +69,7 @@ const _terms = {
   'WebSocket', 'JavaScript', 'DASH', 'HLS', 'OAuth', 'OLED', 'CSS', 'HTML',
   'Client', 'Read', 'Access', 'Token', 'localhost', 'client', 'app', 'auth',
   'manifest', 'workers', 'dev', 'cookie', 'Analytics',
-  'mirushin', 'TVDB',
+  'mirushin', 'TVDB', 'Apple', 'AirPlay', 'Chromecast', 'VPN',
 };
 
 final _values = {

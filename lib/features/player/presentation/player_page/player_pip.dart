@@ -211,6 +211,9 @@ extension _PlayerPip on _PlayerPageState {
 
   // Only consume P when there is a supported playback window.
   bool _enterPipIfSupported() {
+    if (ref.read(playbackControllerProvider).engine is RemotePlayerEngine) {
+      return false;
+    }
     if (_browserDisplay.supportsPip) {
       unawaited(_toggleBrowserPip());
       return true;

@@ -40,6 +40,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate, ASWebAuthenticationPresenta
     let messenger = flutterViewController.engine.binaryMessenger
     (NSApp.delegate as? AppDelegate)?.installExitHandshake(messenger: messenger)
     installAccountChallenge(messenger)
+    TvPlayback.register(messenger: messenger) { [weak self] in self?.contentView }
 
     let imageQueue = DispatchQueue(label: "mirushin.reader.crop", qos: .userInitiated)
     FlutterMethodChannel(name: "mirushin/reader", binaryMessenger: messenger)

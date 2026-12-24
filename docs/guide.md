@@ -70,6 +70,7 @@ Install and open the app to browse the available metadata catalogs. If your buil
 - 📱 **iPhone web player**. Tap Fullscreen to open the current video in the iOS player. Picture in Picture is available when the browser and video support it. Return to the page for MiruShin controls and overlay subtitles.
 - 🖥️ **Full-display fullscreen on macOS**, including the space beside the camera housing, with an optional switch in Player settings. [Behavior and validation](macos-fullscreen.md).
 - 🖼️ **Picture-in-Picture** and native player handoff where the platform supports it.
+- 📺 **Play on TV**. The TV button in the player sends the video to a Chromecast, or over AirPlay from iPhone, iPad and Mac. Your device stays the remote. Keep both on the same Wi-Fi and leave MiruShin running, because the TV reads the video through it. Speed goes up to 2x, and some streams use formats a TV cannot play. The web app does not have this button.
 - 🔐 **Host-controlled watch-party permissions** for guest play/pause, seek, and speed changes.
 - 🎮 **Discord Rich Presence** on supported desktops, Android and iOS 15.1 or later. [Phones](discord-mobile.md) use the Discord Social SDK.
 
