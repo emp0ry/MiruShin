@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../core/platform/tv_platform.dart';
+import '../../../shared/models/media_item.dart';
+import '../../catalog/application/catalog_mode.dart';
 import '../domain/player_models.dart';
 
 /// What the player reports about itself while it lives in the app's own layer.
@@ -45,6 +47,21 @@ class PlayerSession {
   bool shrunk = false;
 
   Future<Object?> get result => _result.future;
+
+  bool get hasTitlePage => args.showTitle != null || _titlePath != null;
+
+  MediaItem? get _title => args.pickedFor ?? args.item.contentMedia;
+
+  String? get _titlePath {
+    final MediaItem? media = _title;
+    if (media == null) return null;
+    if (catalogModeForMediaId(media.id) != null) {
+      return AppRoutes.mediaDetailsPath(media.id);
+    }
+    return args.item.externalIds.containsKey('mirushin_offline_download_id')
+        ? AppRoutes.offlineTitlePath(media.id)
+        : null;
+  }
 
   void _complete(Object? result) {
     if (!_result.isCompleted) _result.complete(result);
@@ -188,6 +205,33 @@ class PlayerHost extends Notifier<PlayerHostState> {
     // A route that is still there lies under another page.
     _anchor = null;
     state = state._resized(small: false);
+  }
+
+  /// Shows the page of what [session] plays, unless the user is on it.
+  void openTitle(PlayerSession session) {
+    final GoRouter? router = _router;
+    if (router == null) return;
+    final RouteMatchList shown = router.routerDelegate.currentConfiguration;
+    final RouteMatchBase? last = shown.matches.lastOrNull;
+    final NavigatorState? pages =
+        (last is ShellRouteMatch
+                ? last.navigatorKey
+                : router.routerDelegate.navigatorKey)
+            .currentState;
+    if (pages == null) return;
+    final String? path = session._titlePath;
+    if (path == null) {
+      session.args.showTitle?.call(pages);
+      return;
+    }
+    // A page without a route of its own can lie over the title's page.
+    Route<void>? top;
+    pages.popUntil((Route<void> route) {
+      top = route;
+      return true;
+    });
+    if (shown.last.matchedLocation == path && top?.settings is Page) return;
+    unawaited(router.push<void>(path, extra: session._title));
   }
 
   /// The window has grown to its full size.

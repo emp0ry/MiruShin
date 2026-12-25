@@ -967,6 +967,21 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     final bool embedded = widget.embedded;
     Object tagOf(AddonEpisode episode) =>
         ('catalog', addon.key, media.id, episode.id);
+    void showTitle(NavigatorState pages) {
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) return;
+      pages
+          .push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => AddonTitlePage(
+                addon: addon,
+                preview: preview,
+                extended: extended,
+              ),
+            ),
+          )
+          .ignore();
+    }
+
     final PlayerHost host = ref.read(playerHostProvider.notifier);
     if (host.show(tagOf(episode))) return;
     // The page can be closed while the small player goes on to an episode.
@@ -1048,6 +1063,8 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           final args = DirectPlayerRouteArgs(
             item: chosen,
             startInFullscreen: fullscreen,
+            pickedFor: watchItem,
+            showTitle: showTitle,
           );
           final Object? selection;
           if (handoff != null) {

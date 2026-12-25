@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
@@ -143,6 +144,11 @@ class _App {
         GoRoute(
           path: '/other',
           builder: (_, _) => const Scaffold(body: Text('Other page')),
+        ),
+        GoRoute(
+          path: AppRoutes.mediaDetails,
+          builder: (_, state) =>
+              Scaffold(body: Text('Page of ${state.pathParameters['id']}')),
         ),
         playerRoute(),
       ],
@@ -313,6 +319,18 @@ void main() {
       await t.pump(const Duration(seconds: 10));
     });
 
+    testWidgets('$name: the title in the player leads to its page', (t) async {
+      final app = _App();
+      await app.start(t, page);
+      await app.play(t, episode(1).first);
+      await t.tap(find.byTooltip('Open title'));
+      await _wait(t);
+      expect(app.state.small, isTrue);
+      expect(find.text('Page of anilist:123'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 10));
+    });
+
     testWidgets('$name: an unreachable next episode is reported', (t) async {
       final app = _App();
       await app.start(t, page);
@@ -329,4 +347,38 @@ void main() {
       await t.pump(const Duration(seconds: 10));
     });
   }
+
+  testWidgets('a title only the addon knows opens in the addon', (t) async {
+    final app = _App();
+    await app.start(
+      t,
+      AddonTitlePage(
+        addon: _addon,
+        preview: AddonMedia(_series, expectedType: 'series'),
+        extended: false,
+      ),
+    );
+    final pages = find.byType(AddonTitlePage);
+    await app.play(t, find.text('Part 1').first);
+
+    // The page that opened the player is right below it.
+    await t.tap(find.byTooltip('Open title'));
+    await _wait(t);
+    expect(app.state.small, isTrue);
+    expect(pages, findsOneWidget);
+    expect(app.router.canPop(), isFalse);
+
+    app.router.go('/other');
+    await _wait(t);
+    expect(pages, findsNothing);
+    app.container.read(playerHostProvider.notifier).expand();
+    await _wait(t);
+    await t.tap(find.byTooltip('Open title'));
+    await _wait(t);
+    expect(app.state.small, isTrue);
+    expect(pages, findsOneWidget);
+    expect(app.playback.loaded, hasLength(1));
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 10));
+  });
 }

@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/navigation/overlay_observer.dart';
 import 'package:mirushin/core/platform/tv_platform.dart';
@@ -24,30 +25,37 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/small_player.dart';
 
-MediaPlaybackItem _item(int number, {Map<String, String> ids = const {}}) =>
-    MediaPlaybackItem(
-      id: 'episode-$number',
-      title: 'Episode $number',
-      mediaType: MediaType.anime,
-      externalIds: ids,
-      servers: const [
-        MediaServer(
-          id: 'server',
-          name: 'Server',
-          sourceName: 'Test',
-          url: 'https://example.invalid/video.m3u8',
-          streamType: StreamType.hls,
-        ),
-      ],
-      currentEpisodeId: '1_$number',
-      seasonNumber: 1,
-      episodeNumber: number.toDouble(),
-    );
+MediaPlaybackItem _item(
+  int number, {
+  Map<String, String> ids = const {},
+  MediaItem? media,
+}) => MediaPlaybackItem(
+  id: 'episode-$number',
+  contentMedia: media,
+  title: 'Episode $number',
+  mediaType: MediaType.anime,
+  externalIds: ids,
+  servers: const [
+    MediaServer(
+      id: 'server',
+      name: 'Server',
+      sourceName: 'Test',
+      url: 'https://example.invalid/video.m3u8',
+      streamType: StreamType.hls,
+    ),
+  ],
+  currentEpisodeId: '1_$number',
+  seasonNumber: 1,
+  episodeNumber: number.toDouble(),
+);
 
 class _App {
   final playback = FakePlayback();
   final results = <Object?>[];
   final routes = <Object?>[];
+  final titles = <(String, Object?)>{};
+  MediaItem? media;
+  Map<String, String> ids = const {};
   late GoRouter router;
   late ProviderContainer container;
 
@@ -59,6 +67,7 @@ class _App {
     Size size = const Size(1280, 800),
     PlayerSettings settings = const PlayerSettings(),
     bool tv = false,
+    bool shell = false,
   }) async {
     SharedPreferences.setMockInitialValues({
       'mirushin.player.settings': jsonEncode(settings.toJson()),
@@ -67,21 +76,37 @@ class _App {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     FakeSurface.mounts = 0;
-    router = GoRouter(
-      observers: [OverlayObserver()],
-      routes: [
-        GoRoute(path: '/', builder: (_, _) => _Home(this)),
-        GoRoute(
-          path: '/other',
-          builder: (context, _) => Scaffold(
-            body: Center(
-              child: TextButton(
-                onPressed: context.pop,
-                child: const Text('Other page'),
-              ),
+    final pages = [
+      GoRoute(path: '/', builder: (_, _) => _Home(this)),
+      GoRoute(
+        path: '/other',
+        builder: (context, _) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: context.pop,
+              child: const Text('Other page'),
             ),
           ),
         ),
+      ),
+      for (final path in [AppRoutes.mediaDetails, AppRoutes.offlineTitle])
+        GoRoute(
+          path: path,
+          builder: (_, state) {
+            titles.add((state.uri.path, state.extra));
+            return Scaffold(
+              body: Text('Page of ${state.pathParameters['id']}'),
+            );
+          },
+        ),
+    ];
+    router = GoRouter(
+      observers: [OverlayObserver()],
+      routes: [
+        if (shell)
+          ShellRoute(builder: (_, _, child) => child, routes: pages)
+        else
+          ...pages,
         playerRoute(onOpen: routes.add),
       ],
     );
@@ -139,7 +164,11 @@ class _Home extends StatelessWidget {
         for (final number in [1, 2])
           TextButton(
             onPressed: () async => app.results.add(
-              await openPlayer(context, _item(number), tag: number),
+              await openPlayer(
+                context,
+                _item(number, media: app.media, ids: app.ids),
+                tag: number,
+              ),
             ),
             child: Text('Open $number'),
           ),
@@ -289,6 +318,93 @@ void main() {
     expect(app.playback.log, ['load episode-1', 'stop episode-1']);
     expect(app.results, [null]);
     expect(app.state.active, isFalse);
+  });
+
+  MediaItem media(String id, String type) => MediaItem.fromJson({
+    'id': id,
+    'title': 'Title',
+    'type': type,
+    'externalIds': {'anilist_is_adult': 'false', 'tmdb_adult': 'false'},
+  });
+
+  for (final (id, type) in [
+    ('anilist:123', 'anime'),
+    ('tmdb:movie:5', 'movie'),
+    ('tmdb:tv:7', 'series'),
+  ]) {
+    on(TargetPlatform.macOS, 'the title opens its page under the player: $id', (
+      t,
+    ) async {
+      final app = _App()..media = media(id, type);
+      // The choice is about Back only.
+      await app.start(
+        t,
+        settings: const PlayerSettings(shrinkOnBack: false),
+        shell: true,
+      );
+      await app.open(t, 1);
+      final page = t.state(find.byType(PlayerPage));
+
+      await t.tap(find.byTooltip('Open title'));
+      await settle(t);
+      expect(app.state.small, isTrue);
+      expect(find.text('Page of $id'), findsOneWidget);
+      expect(app.titles, {(AppRoutes.mediaDetailsPath(id), app.media)});
+
+      // The page is there already, so another one is not put over it.
+      app.host.expand();
+      await settle(t);
+      expect(app.state.small, isFalse);
+      expect(find.byType(PlayerAnchor), findsOneWidget);
+      await t.tap(find.byTooltip('Open title'));
+      await settle(t);
+      expect(app.state.small, isTrue);
+      expect(find.text('Page of $id'), findsOneWidget);
+      await app.back(t);
+      expect(find.text('Open 1'), findsOneWidget);
+
+      expect(t.state(find.byType(PlayerPage)), same(page));
+      expect(FakeSurface.mounts, 1);
+      expect(app.playback.log, ['load episode-1']);
+    });
+  }
+
+  on(TargetPlatform.android, 'the title of a download without a catalog', (
+    t,
+  ) async {
+    final app = _App()
+      ..media = media('addon:abc', 'series')
+      ..ids = const {'mirushin_offline_download_id': '1'};
+    await app.start(t, size: const Size(390, 844), shell: true);
+    await app.open(t, 1);
+    await t.tap(find.text('Episode 1').first);
+    await settle(t);
+    expect(app.state.small, isTrue);
+    expect(app.titles.single.$1, AppRoutes.offlineTitlePath('addon:abc'));
+  });
+
+  on(TargetPlatform.macOS, 'a title without a page is not a button', (t) async {
+    final app = _App();
+    await app.start(t);
+    await app.open(t, 1);
+    expect(find.text('Episode 1'), findsWidgets);
+    expect(find.byTooltip('Open title'), findsNothing);
+  });
+
+  on(TargetPlatform.macOS, 'the title of a finished stream closes the player', (
+    t,
+  ) async {
+    final app = _App()..media = media('anilist:123', 'anime');
+    await app.start(t, settings: const PlayerSettings(autoplayNext: false));
+    await app.open(t, 1);
+    app.playback.end();
+    await settle(t);
+    await t.tap(find.byTooltip('Open title'), warnIfMissed: false);
+    await settle(t);
+    expect(app.state.active, isFalse);
+    expect(find.byType(PlayerPage), findsNothing);
+    expect(find.text('Page of anilist:123'), findsOneWidget);
+    expect(app.playback.log, ['load episode-1', 'stop episode-1']);
   });
 
   on(TargetPlatform.macOS, 'the buttons of the window control the stream', (

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show NavigatorState;
 
 import '../../../core/content/content_safety_policy.dart';
 import '../../../core/platform/legacy_js_names.dart';
@@ -424,12 +425,20 @@ class DirectPlayerRouteArgs {
     this.startInFullscreen = false,
     this.onPrepareNextEpisode,
     this.preferredPlaybackRoute,
+    this.pickedFor,
+    this.showTitle,
   });
 
   final MediaPlaybackItem item;
   final bool startInFullscreen;
   final ValueChanged<PlayerNextEpisodeResult>? onPrepareNextEpisode;
   final PlaybackRouteHint? preferredPlaybackRoute;
+
+  /// The library title this was picked for, if [item] does not name it.
+  final MediaItem? pickedFor;
+
+  /// Shows the page of a title that only its addon knows. Others have a route.
+  final void Function(NavigatorState pages)? showTitle;
 }
 
 class PlayerRouteArgs {

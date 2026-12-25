@@ -122,6 +122,8 @@ class _PlayerChrome extends ConsumerWidget {
     required this.onToggleFullscreen,
     required this.timelineInteractions,
     required this.timelineHoverEpoch,
+    required this.opening,
+    this.onOpenTitle,
     this.onSelectEpisode,
     this.onEnterNativePip,
     this.tvSeedFocusNode,
@@ -136,6 +138,12 @@ class _PlayerChrome extends ConsumerWidget {
   final VoidCallback onToggleFullscreen;
   final TimelineInteractionTracker timelineInteractions;
   final int timelineHoverEpoch;
+
+  /// Named until its stream is there.
+  final MediaPlaybackItem opening;
+
+  /// Opens the page of what is playing. Null if it has none.
+  final VoidCallback? onOpenTitle;
 
   /// Plays the episode the user picks from the in-player Episodes sheet.
   final void Function(String href)? onSelectEpisode;
@@ -217,36 +225,10 @@ class _PlayerChrome extends ConsumerWidget {
                           color: Colors.white,
                         ),
                       ),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            AppText(
-                              item?.title ?? 'MiruShin Player',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w500,
-                                    letterSpacing: 0,
-                                    height: 1.2,
-                                  ),
-                            ),
-                            if (item != null &&
-                                (item.mediaType != MediaType.movie ||
-                                    item.subtitle.isNotEmpty))
-                              Text(
-                                _episodeLabel(context, item),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: .72),
-                                ),
-                              ),
-                          ],
+                        child: _TitleButton(
+                          item: item ?? opening,
+                          onPressed: onOpenTitle,
                         ),
                       ),
                       if (MediaQuery.sizeOf(context).width >= 480) ...<Widget>[
@@ -555,6 +537,80 @@ class _PlayerChrome extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// What is playing. Leads to the page of the title if there is one.
+class _TitleButton extends StatelessWidget {
+  const _TitleButton({required this.item, required this.onPressed});
+
+  final MediaPlaybackItem item;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget label = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: AppText(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+              if (onPressed != null)
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: Colors.white70,
+                ),
+            ],
+          ),
+          if (item.mediaType != MediaType.movie || item.subtitle.isNotEmpty)
+            Text(
+              _episodeLabel(context, item),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Colors.white.withValues(alpha: .72)),
+            ),
+        ],
+      ),
+    );
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      heightFactor: 1,
+      child: onPressed == null
+          ? label
+          : Tooltip(
+              message: context.t('Open title'),
+              child: Semantics(
+                button: true,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    hoverColor: Colors.white12,
+                    onTap: onPressed,
+                    child: label,
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }

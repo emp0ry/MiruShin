@@ -11,6 +11,7 @@ import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_animations.dart';
 import '../../../app/theme/app_fonts.dart';
+import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/editorial_theme.dart';
 import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/platform/tv_platform.dart';
@@ -782,6 +783,23 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   @override
   bool get canShrink {
+    final PlayerSettings settings =
+        ref.read(playerSettingsProvider).value ?? const PlayerSettings();
+    // Back on a stream that never started closes it.
+    return settings.shrinkOnBack &&
+        (ref
+                .read(playbackControllerProvider)
+                .engine
+                ?.state
+                .value
+                .isInitialized ??
+            false) &&
+        _canGoOn;
+  }
+
+  /// A stream that failed or is over leaves nothing to go on with in the small
+  /// window. An episode about to follow is worth waiting for.
+  bool get _canGoOn {
     if (widget.session == null ||
         _exitingPlayer ||
         _contentStopped ||
@@ -789,14 +807,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         _nativePipActive) {
       return false;
     }
-    final PlayerSettings settings =
-        ref.read(playerSettingsProvider).value ?? const PlayerSettings();
-    if (!settings.shrinkOnBack) return false;
     final PlaybackState state = ref.read(playbackControllerProvider);
-    // Back on a stream that failed, never started or is over leaves nothing
-    // to go on with. An episode about to follow is worth waiting for.
     return state.error == null &&
-        (state.engine?.state.value.isInitialized ?? false) &&
         (!state.confirmedEnded || _autoNextTimer != null);
   }
 
@@ -815,6 +827,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     } else {
       unawaited(_exitPlayer());
     }
+  }
+
+  /// Opens the page of what is playing, with the player small above it.
+  Future<void> _openTitle(PlayerSession session) async {
+    final PlayerHost host = ref.read(playerHostProvider.notifier);
+    if (_canGoOn) {
+      await _shrink();
+      if (!mounted || !ref.read(playerHostProvider).small) return;
+    } else {
+      await _exitPlayer();
+    }
+    host.openTitle(session);
   }
 
   Future<void> _shrink() async {
@@ -1441,6 +1465,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                             ? _tvChromeSeedFocus
                                             : null,
                                         onExit: _goBack,
+                                        opening: widget.item,
+                                        onOpenTitle: switch (widget.session) {
+                                          final PlayerSession session
+                                              when session.hasTitlePage =>
+                                            () =>
+                                                unawaited(_openTitle(session)),
+                                          _ => null,
+                                        },
                                         onToggleFullscreen: _toggleFullscreen,
                                         timelineInteractions:
                                             _timelineInteractions,
