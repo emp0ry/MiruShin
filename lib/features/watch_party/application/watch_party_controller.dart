@@ -124,7 +124,9 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   int _sourceRevision = 0;
   bool _supportsWaiting = false;
   bool _autoResume = false;
-  ({String id, Duration sent})? _pendingPlayback;
+  ({String id, Duration sent, bool playing})? _pendingPlayback;
+  bool? _deferredGuestPlayback;
+  bool _releaseAfterSeek = false;
   bool? _lastReport;
   bool _retrying = false;
   bool _correcting = false;
@@ -402,7 +404,6 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
 
   @override
   void onHostPlay(Duration position, double speed) {
-    if (!state.isConnected) return;
     if (state.waiting) {
       unawaited(
         ref.read(playbackControllerProvider.notifier).applyRemotePause(),
@@ -415,14 +416,21 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   @override
   void onHostPause(Duration position, double speed) {
     if (state.isHost) _autoResume = false;
-    if (!state.isConnected) return;
     _sendPlayback(false, position, speed);
   }
 
   void _sendPlayback(bool playing, Duration position, double speed) {
+    // Keep just the last tap until the host confirms the episode and rights.
+    if (state.isGuest &&
+        (state.status == WatchPartyConnectionStatus.reconnecting ||
+            _awaitingSnapshot)) {
+      _deferredGuestPlayback = playing;
+      return;
+    }
+    if (!state.isConnected) return;
     final id = state.isGuest ? const Uuid().v4() : null;
     if (id != null) {
-      _pendingPlayback = (id: id, sent: _clock.elapsed);
+      _pendingPlayback = (id: id, sent: _clock.elapsed, playing: playing);
     }
     _send(
       WatchPartyEvent(
@@ -438,9 +446,11 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
   @override
   void onHostSeek(Duration position, double speed, bool playing) {
     if (!state.isConnected) return;
+    if (state.isHost) _releaseAfterSeek = false;
     _send(
       WatchPartyEvent(
         type: WatchPartyEventType.seek,
+        waiting: state.isHost ? state.waiting : null,
         position: position,
         speed: speed,
         isPlaying: playing,
@@ -696,6 +706,13 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       }
       return;
     }
+    if (state.isGuest &&
+        update.status == WatchPartyConnectionStatus.reconnecting &&
+        _pendingPlayback?.playing == false) {
+      // A lost pause must survive the connection. Never replay an old Play
+      // over a newer room pause just because its acknowledgement was lost.
+      _deferredGuestPlayback ??= false;
+    }
     state = state.copyWith(
       status: update.status,
       peerConnected: update.status == WatchPartyConnectionStatus.connected,
@@ -805,6 +822,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     if (_awaitingSnapshot && !snapshot) return;
     final refresh = _awaitingSnapshot && snapshot;
     if (snapshot) _awaitingSnapshot = false;
+    final revokedInFlight =
+        _pendingPlayback != null &&
+        event.type == WatchPartyEventType.permissionsChanged &&
+        event.permissions?.canControlPlayback == false;
     if (_pendingPlayback != null &&
         (event.playbackRequestId == _pendingPlayback!.id ||
             event.waiting == true ||
@@ -815,6 +836,25 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     }
     if (event.permissions != null) {
       _applyPermissions(event.permissions!);
+    }
+    if (revokedInFlight) {
+      // Older hosts only send the permission flags. Undo the local optimistic
+      // change from a fresh host position even if the relay rejected the tap.
+      _requestSnapshot();
+      return;
+    }
+    if (refresh && _deferredGuestPlayback != null) {
+      final playing = _deferredGuestPlayback!;
+      _deferredGuestPlayback = null;
+      final sameSource =
+          (event.sourceRevision ?? _sourceRevision) == _sourceRevision &&
+          (_hostSource == null ||
+              event.source?.sameStreamAs(_hostSource) == true);
+      if (sameSource &&
+          state.permissions.canControlPlayback &&
+          (event.isPlaying != playing || (!playing && event.waiting == true))) {
+        _sendPlayback(playing, event.position, event.speed);
+      }
     }
     if (event.source != null) {
       final revision = event.sourceRevision;
@@ -893,6 +933,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       case WatchPartyEventType.sourceChanged:
       case WatchPartyEventType.episodeChanged:
       case WatchPartyEventType.stateSnapshot:
+        if (refresh && event.source == null && _hostSource == null) {
+          unawaited(_applyPositionSync(event, waitChanged: waitChanged));
+          break;
+        }
         if (refresh &&
             event.source != null &&
             event.source!.sameEpisodeAs(_hostSource) &&
@@ -904,8 +948,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
                             .currentEnginePosition -
                         _anchor)
                     .abs() >
-                const Duration(seconds: 2) &&
-            (event.advancing != false || !event.isPlaying)) {
+                const Duration(milliseconds: 350) &&
+            (event.advancing != false ||
+                !event.isPlaying ||
+                _pendingPlayback?.playing == false)) {
           unawaited(_applySeek(event));
         }
         unawaited(_applySource(event));
@@ -918,8 +964,11 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
 
   void _updatePermissions(WatchPartyPermissions permissions) {
     if (!state.isHost) return;
+    final revoked =
+        state.permissions.canControlPlayback && !permissions.canControlPlayback;
     state = state.copyWith(permissions: permissions);
     _sendPermissions();
+    if (revoked) _sendPosition();
   }
 
   void _sendPermissions({String? targetParticipantId}) {
@@ -1055,15 +1104,11 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     }
     // A seek changes the position only. Its original play flag may predate
     // a newer pause (or resume) from any participant.
-    _send(
-      WatchPartyEvent(
-        type: WatchPartyEventType.seek,
-        position:
-            ref.read(playbackControllerProvider).engine?.state.value.position ??
-            playback.currentEnginePosition,
-        speed: playback.currentPlaybackSpeed,
-        isPlaying: !state.waiting && playback.wantsPlayback,
-      ),
+    onHostSeek(
+      ref.read(playbackControllerProvider).engine?.state.value.position ??
+          playback.currentEnginePosition,
+      playback.currentPlaybackSpeed,
+      !state.waiting && playback.wantsPlayback,
     );
   }
 
@@ -1156,6 +1201,7 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     };
     final playing = playback.wantsPlayback;
     final seeking = playback.partySeeking;
+    if (_releaseAfterSeek && !seeking) _sendPosition();
     final stalled = _buffer.sample(
       now,
       engine,
@@ -1312,13 +1358,16 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
       _autoResume = false;
       unawaited(playback.applyRemotePlay());
     }
-    _sendPosition();
+    // The seek event carries the wait flag. If a seek is cancelled or fails
+    // there may be no such event, so flush the release on the next safe tick.
+    _releaseAfterSeek = !waiting && playback.partySeeking;
+    if (!_releaseAfterSeek) _sendPosition();
   }
 
   void _sendPosition({WatchPartyEvent? command}) {
     if (!state.isHost || !state.isConnected) return;
     final playback = ref.read(playbackControllerProvider.notifier);
-    if (command == null && playback.partySeeking && !state.waiting) return;
+    _releaseAfterSeek = false;
     _send(
       WatchPartyEvent(
         type: WatchPartyEventType.positionSync,
@@ -1499,7 +1548,10 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
         : _heartbeat;
     _heartbeatTimer = Timer.periodic(interval, (_) {
       if (!state.isHost || !state.isConnected) return;
-      if (ref.read(playbackControllerProvider).engine == null) return;
+      if (ref.read(playbackControllerProvider).engine == null ||
+          ref.read(playbackControllerProvider.notifier).partySeeking) {
+        return;
+      }
       _sendPosition();
     });
   }
@@ -1654,6 +1706,8 @@ class WatchPartyController extends Notifier<WatchPartyRoomState>
     _confirmedMovement = false;
     _awaitingSnapshot = false;
     _pendingPlayback = null;
+    _deferredGuestPlayback = null;
+    _releaseAfterSeek = false;
     _pauseMismatchSince = null;
     _nextSignalingPoll = _initialSignalingPoll;
     _hostAnswerFetches = 0;

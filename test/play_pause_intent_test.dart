@@ -1118,6 +1118,39 @@ void main() {
       await controller.stop();
     });
 
+    test('a resume during the startup pause reaches the new decoder', () async {
+      final engine = _SlowStart();
+      final c = ProviderContainer.test(
+        overrides: [
+          playerEngineBuilderProvider.overrideWithValue(
+            ({
+              double? initialAspectRatio,
+              required PlayerBackend backend,
+              required bool youtubeEmbed,
+            }) => engine,
+          ),
+        ],
+      );
+      final controller = c.read(playbackControllerProvider.notifier);
+      controller.setPlaybackSyncSink(_FakePlaybackSyncSink());
+      final load = controller.load(
+        _testPlaybackItem('opening').withIgnoreProgress(true),
+      );
+      await engine.playStarted.future;
+      await controller.applyRemotePause();
+      engine.playGate.complete();
+      await engine.pauseStarted.future;
+      await controller.applyRemotePlay();
+      expect(controller.wantsPlayback, isTrue);
+      engine.pauseGate.complete();
+      await load;
+      expect(c.read(playbackControllerProvider).engine, same(engine));
+      expect(controller.wantsPlayback, isTrue);
+      expect(engine.state.value.isPlaying, isTrue);
+      expect(engine.playCalls, 2);
+      await controller.stop();
+    });
+
     test('remote play does not rebroadcast to sync sink', () async {
       final ProviderContainer c = container();
       final PlaybackController controller = c.read(
@@ -3051,6 +3084,24 @@ class _LifecyclePlayerEngine extends PlayerEngine {
   }
 
   void disposeNotifier() => _state.dispose();
+}
+
+class _SlowStart extends _LifecyclePlayerEngine {
+  final playStarted = Completer<void>(), pauseStarted = Completer<void>();
+  final playGate = Completer<void>(), pauseGate = Completer<void>();
+  @override
+  Future<void> play() async {
+    if (!playStarted.isCompleted) playStarted.complete();
+    await playGate.future;
+    await super.play();
+  }
+
+  @override
+  Future<void> pause() async {
+    if (!pauseStarted.isCompleted) pauseStarted.complete();
+    await pauseGate.future;
+    await super.pause();
+  }
 }
 
 class _NeedsTapEngine extends _LifecyclePlayerEngine {

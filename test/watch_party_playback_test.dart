@@ -83,12 +83,16 @@ class _Peer implements WatchPartyTransport {
   final peers = <_Peer>[];
   final sent = <WatchPartyEvent>[];
   final incoming = StreamController<WatchPartyIncomingMessage>.broadcast();
+  final links = StreamController<WatchPartyTransportUpdate>.broadcast();
   Duration delay = Duration.zero;
+
+  void connection(WatchPartyConnectionStatus status) =>
+      links.add(WatchPartyTransportUpdate(status));
 
   @override
   Stream<WatchPartyIncomingMessage> get messages => incoming.stream;
   @override
-  Stream<WatchPartyTransportUpdate> get updates => const Stream.empty();
+  Stream<WatchPartyTransportUpdate> get updates => links.stream;
   @override
   Stream<List<WatchPartyParticipant>> get participants => const Stream.empty();
   @override
@@ -121,7 +125,11 @@ class _Peer implements WatchPartyTransport {
   }
 
   @override
-  Future<void> disconnect({bool closeRoom = false}) => incoming.close();
+  Future<void> disconnect({bool closeRoom = false}) async {
+    await incoming.close();
+    await links.close();
+  }
+
   @override
   Future<void> resume() async {}
 }
@@ -392,30 +400,211 @@ void main() {
       });
     }
 
+    scenario('a pause during reconnect survives the first playing snapshot', (
+      time,
+      host,
+      guest,
+    ) {
+      guest.connection(WatchPartyConnectionStatus.reconnecting);
+      time.flushMicrotasks();
+      unawaited(guest.player.pause());
+      time.flushMicrotasks();
+      expect(host.decoder.commands, isEmpty);
+      guest.connection(WatchPartyConnectionStatus.connected);
+      time.elapse(const Duration(seconds: 11));
+      expect(guest.decoder.commands, [false]);
+      expect(host.decoder.commands, [false]);
+      expect(
+        guest.sent.where((e) => e.type == WatchPartyEventType.pause),
+        hasLength(1),
+      );
+    });
+
+    scenario('only the latest tap while awaiting a snapshot is sent', (
+      time,
+      host,
+      guest,
+    ) {
+      host.delay = const Duration(milliseconds: 100);
+      guest.connection(WatchPartyConnectionStatus.reconnecting);
+      guest.connection(WatchPartyConnectionStatus.connected);
+      time.flushMicrotasks();
+      for (var i = 0; i < 3; i++) {
+        unawaited(guest.player.togglePlay());
+        time.flushMicrotasks();
+      }
+      expect(host.decoder.commands, isEmpty);
+      time.elapse(const Duration(milliseconds: 300));
+      expect(host.decoder.commands, [false]);
+      expect(guest.decoder.commands, [false, true, false]);
+      expect(
+        guest.sent.where((e) => e.type == WatchPartyEventType.pause),
+        hasLength(1),
+      );
+    });
+
+    scenario('a disconnected guest can resume a paused room', (
+      time,
+      host,
+      guest,
+    ) {
+      unawaited(host.player.pause());
+      time.flushMicrotasks();
+      guest.connection(WatchPartyConnectionStatus.reconnecting);
+      time.flushMicrotasks();
+      unawaited(guest.player.togglePlay());
+      time.flushMicrotasks();
+      guest.connection(WatchPartyConnectionStatus.connected);
+      time.flushMicrotasks();
+      expect(host.decoder.commands, [false, true]);
+      expect(guest.decoder.commands, [false, true]);
+    });
+
+    scenario('a pause lost on the broken connection is recovered once', (
+      time,
+      host,
+      guest,
+    ) {
+      guest.peers.clear();
+      unawaited(guest.player.pause());
+      time.flushMicrotasks();
+      guest.connection(WatchPartyConnectionStatus.reconnecting);
+      time.flushMicrotasks();
+      guest.peers.add(host);
+      guest.connection(WatchPartyConnectionStatus.connected);
+      time.elapse(const Duration(seconds: 11));
+      expect(host.decoder.commands, [false]);
+      expect(guest.decoder.commands, [false]);
+      expect(
+        guest.sent.where((e) => e.type == WatchPartyEventType.pause),
+        hasLength(2),
+      );
+    });
+
+    scenario('a revoked guest never resends a disconnected command', (
+      time,
+      host,
+      guest,
+    ) {
+      guest.connection(WatchPartyConnectionStatus.reconnecting);
+      time.flushMicrotasks();
+      unawaited(guest.player.pause());
+      host.room.setGuestPlaybackControlAllowed(false);
+      time.flushMicrotasks();
+      guest.connection(WatchPartyConnectionStatus.connected);
+      time.flushMicrotasks();
+      expect(
+        guest.sent.where((e) => e.type == WatchPartyEventType.pause),
+        isEmpty,
+      );
+      expect(guest.decoder.state.value.isPlaying, isTrue);
+      expect(host.decoder.commands, isEmpty);
+    });
+
+    scenario('a new episode invalidates a disconnected pause', (
+      time,
+      host,
+      guest,
+    ) {
+      guest.connection(WatchPartyConnectionStatus.reconnecting);
+      time.flushMicrotasks();
+      unawaited(guest.player.pause());
+      guest.peers.clear();
+      guest.connection(WatchPartyConnectionStatus.connected);
+      time.flushMicrotasks();
+      final last = host.sent.last;
+      guest.incoming.add(
+        WatchPartyIncomingMessage(
+          WatchPartyEvent(
+            type: WatchPartyEventType.stateSnapshot,
+            permissions: const WatchPartyPermissions(canControlPlayback: true),
+            isPlaying: true,
+          ).ordered(last.epoch!, last.sequence! + 1, 1),
+        ),
+      );
+      time.flushMicrotasks();
+      expect(
+        guest.sent.where((e) => e.type == WatchPartyEventType.pause),
+        isEmpty,
+      );
+      expect(guest.decoder.state.value.isPlaying, isTrue);
+    });
+
+    for (final playing in [true, false]) {
+      scenario('revoke control while a tap is in flight (playing=$playing)', (
+        time,
+        host,
+        guest,
+      ) {
+        if (!playing) {
+          unawaited(host.player.pause());
+          time.flushMicrotasks();
+        }
+        guest.delay = const Duration(milliseconds: 150);
+        unawaited(guest.player.togglePlay());
+        time.flushMicrotasks();
+        expect(guest.decoder.state.value.isPlaying, !playing);
+        host.room.setGuestPlaybackControlAllowed(false);
+        time.elapse(const Duration(milliseconds: 350));
+        expect(host.decoder.state.value.isPlaying, playing);
+        expect(guest.decoder.state.value.isPlaying, playing);
+      });
+    }
+
+    void stall(FakeAsync time, _Peer host, bool value) {
+      host.incoming.add(
+        WatchPartyIncomingMessage(
+          WatchPartyEvent(
+            type: WatchPartyEventType.helloRequest,
+            buffering: value,
+            sourceRevision: 0,
+          ),
+          senderParticipantId: 'other',
+        ),
+      );
+      time.flushMicrotasks();
+    }
+
+    for (final byGuest in [false, true]) {
+      scenario('buffering clears during a seek (guest=$byGuest)', (
+        time,
+        host,
+        guest,
+      ) {
+        host.room.setGuestSeekAllowed(true);
+        time.flushMicrotasks();
+        stall(time, host, true);
+        expect(guest.container.read(watchPartyProvider).waiting, isTrue);
+        host.decoder.seekGate = Completer<void>();
+        unawaited(
+          (byGuest ? guest : host).player.seekBy(
+            const Duration(seconds: 40),
+            flushDelay: Duration.zero,
+          ),
+        );
+        time.flushMicrotasks();
+        expect(host.player.partySeeking, isTrue);
+        stall(time, host, false);
+        host.decoder.seekGate!.complete();
+        time.flushMicrotasks();
+        for (final peer in [host, guest]) {
+          expect(peer.container.read(watchPartyProvider).waiting, isFalse);
+          expect(peer.decoder.state.value.isPlaying, isTrue);
+          expect(peer.decoder.state.value.position.inSeconds, 40);
+        }
+      });
+    }
+
     scenario('manual pause during a wait cancels automatic resume', (
       time,
       host,
       guest,
     ) {
-      void stall(bool value) {
-        host.incoming.add(
-          WatchPartyIncomingMessage(
-            WatchPartyEvent(
-              type: WatchPartyEventType.helloRequest,
-              buffering: value,
-              sourceRevision: 0,
-            ),
-            senderParticipantId: 'other',
-          ),
-        );
-        time.flushMicrotasks();
-      }
-
-      stall(true);
+      stall(time, host, true);
       expect(host.container.read(watchPartyProvider).waiting, isTrue);
       unawaited(host.player.pause());
       time.flushMicrotasks();
-      stall(false);
+      stall(time, host, false);
       time.elapse(const Duration(seconds: 21));
       expect(host.decoder.commands, [false]);
       expect(guest.decoder.commands, [false]);

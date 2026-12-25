@@ -18,7 +18,7 @@ void main() {
         final tile = addonArtwork(url, fallback, sourceRow: true, size: size);
         expect(tile, isNot(isA<Image>()));
         expect(tile, isNot(same(fallback)));
-        expect(tile.key, ValueKey((url, size)));
+        expect(tile.key, ValueKey((url, size, false)));
       }
       expect(
         addonArtwork('http://artwork.example.org/x', fallback, sourceRow: true),

@@ -358,7 +358,9 @@ extension _PlaybackOpening on PlaybackController {
       bool effectiveAutoplay = _syncSink != null
           ? _state.desiredPlaying
           : autoplay && (!respectDesiredPlaying || _state.desiredPlaying);
-      if (effectiveAutoplay) {
+      // Until the new engine is installed, room commands only update the
+      // desired state. Recheck after both native calls before committing it.
+      while (effectiveAutoplay) {
         _diagnosticCommand('play', 'startup.autoplay');
         try {
           await engine.play().timeout(
@@ -369,19 +371,19 @@ extension _PlaybackOpening on PlaybackController {
         } on PlaybackNeedsTap {
           effectiveAutoplay = false;
         }
-      }
-      if (generation != _playbackGeneration) {
-        await _disposeEngineOnce(engine);
-        return;
-      }
-      // A room pause can arrive while the native play call is pending.
-      if (_syncSink != null && effectiveAutoplay && !_state.desiredPlaying) {
+        if (generation != _playbackGeneration) {
+          await _disposeEngineOnce(engine);
+          return;
+        }
+        if (!effectiveAutoplay || _syncSink == null || _state.desiredPlaying) {
+          break;
+        }
         await engine.pause().timeout(_engineCommandTimeout);
         if (generation != _playbackGeneration) {
           await _disposeEngineOnce(engine);
           return;
         }
-        effectiveAutoplay = false;
+        effectiveAutoplay = _syncSink != null && _state.desiredPlaying;
       }
       _engineForDispose = engine;
       _state = _state.copyWith(
