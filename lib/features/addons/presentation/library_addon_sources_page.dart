@@ -761,15 +761,18 @@ class _LibraryAddonEpisodePickerState
     final cloudPoint = ref
         .read(mirushinIdProvider)
         ?.resumePoint(resumeKey(widget.item.type, widget.item.externalIds));
-    final continueEpisode =
-        cloudPoint != null &&
-            cloudPoint.season == season &&
-            episodes.contains(cloudPoint.part)
-        ? cloudPoint.part.toInt()
-        : next ?? partial.firstOrNull?.key.$2.toInt();
+    // Without a watched episode the list opens at the one opened last, but
+    // only the episode after the watched ones is offered to continue with.
+    final current =
+        next ??
+        (cloudPoint != null &&
+                cloudPoint.season == season &&
+                episodes.contains(cloudPoint.part)
+            ? cloudPoint.part.toInt()
+            : partial.firstOrNull?.key.$2.toInt());
     final page = episodePage(
       count: episodes.length,
-      current: continueEpisode == null ? -1 : episodes.indexOf(continueEpisode),
+      current: current == null ? -1 : episodes.indexOf(current),
       chosen: _page,
     );
 
@@ -801,8 +804,8 @@ class _LibraryAddonEpisodePickerState
       download: _downloadMode,
     );
     _updateContinue(
-      canPlay && !_downloadMode && !busy ? continueEpisode : null,
-      continueEpisode == null ? null : () => play(continueEpisode),
+      canPlay && !_downloadMode && !busy ? next : null,
+      next == null ? null : () => play(next),
     );
     if (_resume case final offer?
         when canPlay && !busy && episodeMetadata?.isLoading != true) {
@@ -954,13 +957,7 @@ class _LibraryAddonEpisodePickerState
                 ),
                 isSelected: false,
                 isWatched: episode <= watchedThrough,
-                isContinue:
-                    episode > watchedThrough &&
-                    (episode == continueEpisode ||
-                        (checkpoints[(season, episode.toDouble())]
-                                    ?.positionSeconds ??
-                                0) >
-                            0),
+                isContinue: episode == next,
                 localProgress: checkpoints[(season, episode.toDouble())],
                 downloadMode: _downloadMode,
                 onTap: busy || !canPlay ? null : () => play(episode),

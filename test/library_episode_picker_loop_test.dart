@@ -98,8 +98,23 @@ void main() {
     );
   });
 
-  testWidgets('a started episode does not restart the ID lookup forever', (
-    tester,
+  EpisodeProgress seen(int seconds, {bool completed = false}) =>
+      EpisodeProgress(
+        positionSeconds: seconds,
+        durationSeconds: 600,
+        updatedAt: DateTime.utc(2026),
+        completed: completed,
+      );
+
+  Future<void> wait(WidgetTester tester) async {
+    for (var frame = 0; frame < 30; frame++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<_Mappings> open(
+    WidgetTester tester,
+    Map<(int, double), EpisodeProgress> checkpoints,
   ) async {
     SharedPreferences.setMockInitialValues({});
     await tester.runAsync(() => AppLocalizations.load(const Locale('en')));
@@ -113,13 +128,7 @@ void main() {
             (ref, request) async => AnimeEpisodeMetadataBundle.empty,
           ),
           mediaEpisodeProgressProvider.overrideWith(
-            (ref, id) => Stream.value({
-              (1, 1.0): EpisodeProgress(
-                positionSeconds: 60,
-                durationSeconds: 600,
-                updatedAt: DateTime.utc(2026),
-              ),
-            }),
+            (ref, id) => Stream.value(checkpoints),
           ),
         ],
         child: MaterialApp(
@@ -130,19 +139,24 @@ void main() {
         ),
       ),
     );
-    Future<void> wait() async {
-      for (var frame = 0; frame < 30; frame++) {
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-    }
+    await wait(tester);
+    return mappings;
+  }
 
+  Future<void> close(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  }
+
+  testWidgets('a started episode does not restart the ID lookup forever', (
+    tester,
+  ) async {
     // Loading the settings can repeat the first lookup.
-    await wait();
+    final mappings = await open(tester, {(1, 1.0): seen(60)});
     final lookups = mappings.lookups;
     expect(lookups, greaterThan(0));
-    await wait();
+    await wait(tester);
     expect(mappings.lookups, lookups);
-    expect(find.text('continue 1'), findsOneWidget);
     // The episode row keeps its own watched bar, which has a value.
     expect(
       find.byWidgetPredicate(
@@ -150,7 +164,25 @@ void main() {
       ),
       findsNothing,
     );
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 5));
+    await close(tester);
+  });
+
+  testWidgets('Continue follows the watched episodes, not the started ones', (
+    tester,
+  ) async {
+    await open(tester, {(1, 1.0): seen(5), (1, 2.0): seen(60)});
+    expect(find.text('continue null'), findsOneWidget);
+    expect(find.text('Continue'), findsNothing);
+    await close(tester);
+
+    await open(tester, {
+      (1, 1.0): seen(0, completed: true),
+      (1, 2.0): seen(60),
+      (1, 3.0): seen(5),
+    });
+    expect(find.text('continue 2'), findsOneWidget);
+    expect(find.text('Watched'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+    await close(tester);
   });
 }

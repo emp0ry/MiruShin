@@ -192,9 +192,15 @@ extension LibraryOperations on CanonicalLibraryRepository {
               ),
             );
       }
+      // An episode opened again keeps its watched mark. Only its position
+      // tells that it has been watched once more.
       final bool completedEpisodeNow =
           episodeCheckpoint?.completed == true &&
-          previousEpisode?.completed != true;
+          (previousEpisode == null ||
+              !previousEpisode.completed ||
+              (previousEpisode.positionSeconds > 0 &&
+                  previousEpisode.positionSeconds <
+                      (previousEpisode.durationSeconds ?? 0) * 0.85));
       if (effectiveFields.isEmpty &&
           !addsMembership &&
           !patch.delete &&

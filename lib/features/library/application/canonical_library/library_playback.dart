@@ -197,6 +197,8 @@ extension LibraryPlayback on CanonicalLibraryRepository {
       // Compatibility migration must not replay stale source/device state
       // over a newer canonical checkpoint (including an intentional reset).
       if (onlyIfMissing && previous != null) return;
+      // Opening a watched episode again moves its position, nothing more.
+      final bool watched = completed || previous?.completed == true;
       await database
           .into(database.episodeStateRecords)
           .insertOnConflictUpdate(
@@ -207,7 +209,7 @@ extension LibraryPlayback on CanonicalLibraryRepository {
               episodeNumber: episode,
               positionSeconds: Value<int>(positionSeconds.clamp(0, 0x7fffffff)),
               durationSeconds: Value<int?>(durationSeconds),
-              completed: Value<bool>(completed),
+              completed: Value<bool>(watched),
               watchCycle: Value<int>(watchCycle),
               updatedAtMs: now,
             ),
@@ -245,7 +247,7 @@ extension LibraryPlayback on CanonicalLibraryRepository {
                 'episode': episode,
                 'positionSeconds': positionSeconds,
                 'durationSeconds': durationSeconds,
-                'completed': completed,
+                'completed': watched,
                 'watchCycle': watchCycle,
               },
             },

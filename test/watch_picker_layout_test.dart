@@ -185,6 +185,80 @@ class _Preferences extends Fake implements StreamSelectionPreferenceStore {
   }) async => null;
 }
 
+/// The watch page of [_item] with [progress] episodes seen on the tracker and
+/// [checkpoints] saved on this device.
+Widget _watchPage({
+  required LegacyJsRuntime runtime,
+  required int progress,
+  Map<(int, double), EpisodeProgress> checkpoints = const {},
+}) => ProviderScope(
+  overrides: [
+    mediaDetailsProvider.overrideWith((ref, id) async => _item),
+    animeEpisodeMetadataProvider.overrideWith(
+      (ref, request) async => AnimeEpisodeMetadataBundle.empty,
+    ),
+    legacyJsAddonsProvider.overrideWith(_InstalledAddon.new),
+    legacyJsSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
+    localLibraryProvider.overrideWith(_LocalLibrary.new),
+    streamSelectionPreferenceStoreProvider.overrideWithValue(_Preferences()),
+    legacyJsRuntimeProvider.overrideWith((ref) => runtime),
+    legacyJsSourceSearchProvider.overrideWith(
+      (ref, request) async => const LegacyJsSourceSearchBundle(
+        variants: [],
+        results: [_result],
+        errors: [],
+      ),
+    ),
+    downloadsProvider.overrideWith(_Downloads.new),
+    mediaEpisodeProgressProvider.overrideWith(
+      (ref, id) => Stream.value(checkpoints),
+    ),
+    anilistAnimeListProvider.overrideWith(_RemoteLibrary.new),
+    anilistAnimePreviewListProvider.overrideWith((ref) async => []),
+    trackerLocalAnimeLibraryProvider.overrideWith(
+      (ref) async => TrackerLocalAnimeLibrary(
+        folders: [
+          AniListAnimeListFolder(
+            name: 'Watching',
+            status: AniListListStatus.current,
+            entries: [
+              AniListAnimeListEntry(
+                id: 1,
+                status: AniListListStatus.current,
+                progress: progress,
+                mediaItem: _item,
+              ),
+            ],
+          ),
+        ],
+        pendingMutations: [],
+      ),
+    ),
+  ],
+  child: MaterialApp(
+    theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+    locale: const Locale('en'),
+    localizationsDelegates: const [AppLocalizations.delegate],
+    home: const Scaffold(
+      body: WatchPage(id: 'anilist:123', initialItem: _item),
+    ),
+  ),
+);
+
+/// The row of one episode.
+Finder _row(WidgetTester tester, int number) => find.byWidget(
+  tester
+      .element(find.text('Episode $number'))
+      .findAncestorWidgetOfExactType<InkWell>()!,
+);
+
+EpisodeProgress _seen(int seconds, {bool completed = false}) => EpisodeProgress(
+  positionSeconds: seconds,
+  durationSeconds: 1200,
+  updatedAt: DateTime.utc(2026),
+  completed: completed,
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => AppLocalizations.load(const Locale('en')));
@@ -291,63 +365,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          mediaDetailsProvider.overrideWith((ref, id) async => _item),
-          animeEpisodeMetadataProvider.overrideWith(
-            (ref, request) async => AnimeEpisodeMetadataBundle.empty,
-          ),
-          legacyJsAddonsProvider.overrideWith(_InstalledAddon.new),
-          legacyJsSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
-          localLibraryProvider.overrideWith(_LocalLibrary.new),
-          streamSelectionPreferenceStoreProvider.overrideWithValue(
-            _Preferences(),
-          ),
-          legacyJsRuntimeProvider.overrideWith(
-            (ref) => _EpisodeRuntime(count: 1200),
-          ),
-          legacyJsSourceSearchProvider.overrideWith(
-            (ref, request) async => const LegacyJsSourceSearchBundle(
-              variants: [],
-              results: [_result],
-              errors: [],
-            ),
-          ),
-          downloadsProvider.overrideWith(_Downloads.new),
-          mediaEpisodeProgressProvider.overrideWith(
-            (ref, id) => Stream.value({}),
-          ),
-          anilistAnimeListProvider.overrideWith(_RemoteLibrary.new),
-          anilistAnimePreviewListProvider.overrideWith((ref) async => []),
-          trackerLocalAnimeLibraryProvider.overrideWith(
-            (ref) async => TrackerLocalAnimeLibrary(
-              folders: [
-                AniListAnimeListFolder(
-                  name: 'Watching',
-                  status: AniListListStatus.current,
-                  entries: [
-                    AniListAnimeListEntry(
-                      id: 1,
-                      status: AniListListStatus.current,
-                      progress: 1104,
-                      mediaItem: _item,
-                    ),
-                  ],
-                ),
-              ],
-              pendingMutations: [],
-            ),
-          ),
-        ],
-        child: MaterialApp(
-          theme: EditorialTheme.fromLegacy(AppTheme.dark()),
-          locale: const Locale('en'),
-          localizationsDelegates: const [AppLocalizations.delegate],
-          home: const Scaffold(
-            body: WatchPage(id: 'anilist:123', initialItem: _item),
-          ),
-        ),
-      ),
+      _watchPage(runtime: _EpisodeRuntime(count: 1200), progress: 1104),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text(_result.title));
@@ -374,6 +392,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (watched, checkpoints, next) in [
+    // Two episodes opened for a moment: nothing has been watched yet.
+    (<int>[], {(1, 1.0): _seen(5), (1, 2.0): _seen(12)}, null),
+    (<int>[], {(1, 1.0): _seen(600)}, null),
+    ([1], {(1, 1.0): _seen(0, completed: true)}, 2),
+    (
+      [1],
+      {
+        (1, 1.0): _seen(0, completed: true),
+        (1, 2.0): _seen(600),
+        (1, 4.0): _seen(12),
+      },
+      2,
+    ),
+    ([1, 2, 3, 4], {(1, 4.0): _seen(0, completed: true)}, null),
+  ]) {
+    testWidgets('watched $watched: Continue is only on $next', (tester) async {
+      tester.view.physicalSize = const Size(1280, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _watchPage(
+          runtime: _EpisodeRuntime(),
+          progress: 0,
+          checkpoints: checkpoints,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_result.title));
+      await tester.pumpAndSettle();
+
+      for (var number = 1; number <= 4; number++) {
+        expect(
+          [
+            for (final label in ['Watched', 'Continue'])
+              if (find
+                  .descendant(
+                    of: _row(tester, number),
+                    matching: find.text(label),
+                  )
+                  .evaluate()
+                  .isNotEmpty)
+                label,
+          ],
+          [
+            if (watched.contains(number)) 'Watched',
+            if (number == next) 'Continue',
+          ],
+          reason: 'Episode $number',
+        );
+      }
+      expect(
+        find.textContaining('Continue EP'),
+        next == null ? findsNothing : findsOneWidget,
+      );
+      // What was started still shows how far it went.
+      final started = checkpoints.values.any(
+        (progress) => progress.positionSeconds == 600,
+      );
+      expect(
+        find.byType(LinearProgressIndicator),
+        started ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
   for (final (size, trackerProgress, localProgress) in [
     (const Size(358, 780), 2, 0.0),
     (const Size(1280, 900), 0, 3.0),
@@ -391,78 +475,19 @@ void main() {
           ? trackerProgress
           : localProgress.floor();
       final nextEpisode = watchedThrough + 1;
-      final checkpoint = EpisodeProgress(
-        positionSeconds: 30,
-        durationSeconds: 1200,
-        updatedAt: DateTime.utc(2026),
-      );
-      final completed = EpisodeProgress(
-        positionSeconds: 0,
-        updatedAt: DateTime.utc(2026),
-        completed: true,
-      );
       final runtime = _EpisodeRuntime();
       final theme = EditorialTheme.fromLegacy(AppTheme.dark());
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            mediaDetailsProvider.overrideWith((ref, id) async => _item),
-            animeEpisodeMetadataProvider.overrideWith(
-              (ref, request) async => AnimeEpisodeMetadataBundle.empty,
-            ),
-            legacyJsAddonsProvider.overrideWith(_InstalledAddon.new),
-            legacyJsSourceLanguagesProvider.overrideWith(_LanguagePriority.new),
-            localLibraryProvider.overrideWith(_LocalLibrary.new),
-            streamSelectionPreferenceStoreProvider.overrideWithValue(
-              _Preferences(),
-            ),
-            legacyJsRuntimeProvider.overrideWith((ref) => runtime),
-            legacyJsSourceSearchProvider.overrideWith(
-              (ref, request) async => const LegacyJsSourceSearchBundle(
-                variants: [],
-                results: [_result],
-                errors: [],
-              ),
-            ),
-            downloadsProvider.overrideWith(_Downloads.new),
-            mediaEpisodeProgressProvider.overrideWith(
-              (ref, id) => Stream.value({
-                (1, 1.0): checkpoint,
-                (1, nextEpisode.toDouble()): checkpoint,
-                if (localProgress > 0) (1, localProgress): completed,
-                (2, 4.0): completed,
-              }),
-            ),
-            anilistAnimeListProvider.overrideWith(_RemoteLibrary.new),
-            anilistAnimePreviewListProvider.overrideWith((ref) async => []),
-            trackerLocalAnimeLibraryProvider.overrideWith(
-              (ref) async => TrackerLocalAnimeLibrary(
-                folders: [
-                  AniListAnimeListFolder(
-                    name: 'Watching',
-                    status: AniListListStatus.current,
-                    entries: [
-                      AniListAnimeListEntry(
-                        id: 1,
-                        status: AniListListStatus.current,
-                        progress: trackerProgress,
-                        mediaItem: _item,
-                      ),
-                    ],
-                  ),
-                ],
-                pendingMutations: [],
-              ),
-            ),
-          ],
-          child: MaterialApp(
-            theme: theme,
-            locale: const Locale('en'),
-            localizationsDelegates: const [AppLocalizations.delegate],
-            home: const Scaffold(
-              body: WatchPage(id: 'anilist:123', initialItem: _item),
-            ),
-          ),
+        _watchPage(
+          runtime: runtime,
+          progress: trackerProgress,
+          checkpoints: {
+            (1, 1.0): _seen(30),
+            (1, nextEpisode.toDouble()): _seen(30),
+            if (localProgress > 0)
+              (1, localProgress): _seen(0, completed: true),
+            (2, 4.0): _seen(0, completed: true),
+          },
         ),
       );
       await tester.pumpAndSettle();
@@ -485,15 +510,8 @@ void main() {
         find.byTooltip('Download'),
         kIsWeb ? findsNothing : findsOneWidget,
       );
-      Finder episodeBadge(int number, String label) {
-        final tile = tester
-            .element(find.text('Episode $number'))
-            .findAncestorWidgetOfExactType<InkWell>()!;
-        return find.descendant(
-          of: find.byWidget(tile),
-          matching: find.text(label),
-        );
-      }
+      Finder episodeBadge(int number, String label) =>
+          find.descendant(of: _row(tester, number), matching: find.text(label));
 
       for (int number = 1; number <= watchedThrough; number++) {
         expect(episodeBadge(number, 'Watched'), findsOneWidget);

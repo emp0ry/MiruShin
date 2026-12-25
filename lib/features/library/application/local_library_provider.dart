@@ -145,7 +145,7 @@ class LocalLibraryController extends Notifier<List<LibraryItem>> {
       positionSeconds: positionSeconds,
       durationSeconds: durationSeconds,
       updatedAt: copiedFrom ?? DateTime.now(),
-      completed: completed,
+      completed: completed || (_episodeProgress[key]?.completed ?? false),
     );
     _episodeProgress[key] = checkpoint;
     try {

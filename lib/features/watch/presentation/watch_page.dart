@@ -3429,10 +3429,9 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
                       (episode.number >= 1 &&
                           episode.number <= watchedThrough) ||
                       isRecordedWatched(episode, localProg);
-                  final bool isContinue =
-                      !isWatched &&
-                      ((localProg?.positionSeconds ?? 0) > 0 ||
-                          episode == continueEp);
+                  // Only the episode after the watched ones. One that was
+                  // merely started shows its position instead.
+                  final bool isContinue = !isWatched && episode == continueEp;
 
                   final DownloadStatus? downloadStatus =
                       downloadKeys['${widget.source.addonId}|${episode.href}'];

@@ -8,6 +8,8 @@ import 'package:mirushin/features/library/application/canonical_library_reposito
 import 'package:mirushin/features/library/application/episode_progress_provider.dart';
 import 'package:mirushin/features/library/application/local_library_provider.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
+import 'package:mirushin/features/library/domain/canonical_library_models.dart';
+import 'package:mirushin/features/tracking/data/tracking_sync_store.dart';
 import 'package:mirushin/features/tracking/domain/tracker_models.dart';
 import 'package:mirushin/features/tracking/domain/tracking_sync_models.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
@@ -204,6 +206,72 @@ void main() {
       );
     },
   );
+
+  test('opening a watched episode again keeps it watched', () async {
+    final repo = repository();
+    final c = ProviderContainer(
+      overrides: [canonicalLibraryRepositoryProvider.overrideWithValue(repo)],
+    );
+    addTearDown(c.dispose);
+    final local = c.read(localLibraryProvider.notifier);
+    Future<void> save(int seconds, {bool completed = false}) =>
+        local.saveEpisodeProgress(
+          mediaId: media.id,
+          season: 1,
+          episode: 1,
+          positionSeconds: seconds,
+          durationSeconds: 1400,
+          completed: completed,
+          mediaItem: media,
+        );
+
+    await save(700);
+    expect((await local.loadEpisodeProgress(media.id, 1, 1))?.completed, false);
+    await save(0, completed: true);
+    await save(12);
+    for (final progress in [
+      await local.loadEpisodeProgress(media.id, 1, 1),
+      local.episodeProgress(media.id, 1, 1),
+    ]) {
+      expect((progress?.positionSeconds, progress?.isWatched), (12, true));
+    }
+
+    // Watching it to the end once more is still written down.
+    Future<int> finished() async =>
+        (await repo.database
+                .select(repo.database.libraryOperationRecords)
+                .get())
+            .where(
+              (row) =>
+                  row.intent == LibraryMutationIntent.episodeCompleted.name,
+            )
+            .length;
+    Future<void> finish() => repo.commitTrackingMutation(
+      states: const [],
+      journal: const [],
+      favorites: const [],
+      identity: MediaIdentity.fromExternalIds(
+        media.externalIds,
+        mediaId: media.id,
+      ),
+      patch: UserMediaPatch(fields: const {}),
+      targets: const {},
+      occurredAt: DateTime.now(),
+      episodeCheckpoint: TrackingEpisodeCheckpoint(
+        mediaId: media.id,
+        season: 1,
+        episode: 1,
+        positionSeconds: 1200,
+        durationSeconds: 1400,
+        completed: true,
+      ),
+    );
+    expect(await finished(), 1);
+    await finish();
+    expect(await finished(), 2);
+    await finish();
+    expect(await finished(), 2);
+  });
 
   test('migration inserts missing checkpoints only once', () async {
     final repo = repository();
