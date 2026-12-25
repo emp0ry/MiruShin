@@ -36,7 +36,6 @@ class GestureOverlay extends ConsumerStatefulWidget {
     required this.onTogglePlay,
     required this.onZoomChanged,
     this.controller,
-    this.enableGestures = true,
     super.key,
   });
 
@@ -51,11 +50,6 @@ class GestureOverlay extends ConsumerStatefulWidget {
   final VoidCallback onTogglePlay;
   final ValueChanged<bool> onZoomChanged;
   final GestureOverlayController? controller;
-
-  /// When false (e.g. Windows mini-player PiP) all tap/drag/double-tap/seek/
-  /// gestures are disabled so the surface can be used purely to drag and resize
-  /// the small window.
-  final bool enableGestures;
 
   @override
   ConsumerState<GestureOverlay> createState() => _GestureOverlayState();
@@ -377,10 +371,6 @@ class _GestureOverlayState extends ConsumerState<GestureOverlay> {
     final bool controlsVisible = ref
         .watch(playbackControllerProvider)
         .controlsVisible;
-    if (!widget.enableGestures) {
-      // The PiP child layer owns dragging and resizing, so player gestures are disabled.
-      return widget.child;
-    }
     return Listener(
       onPointerDown: _handlePointerDown,
       onPointerMove: _handlePointerMove,

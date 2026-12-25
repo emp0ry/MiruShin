@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/platform/tv_platform.dart';
@@ -18,22 +21,18 @@ abstract class PipController {
 
   Future<void> updateParams({required bool isPlaying, required bool hasNext});
 
-  Future<void> bringToForeground();
+  /// Leaves PiP. A window that was full screen before becomes so again unless
+  /// [fullscreen] is false.
+  Future<void> bringToForeground({bool fullscreen = true});
 
   /// Begin an OS-driven move of the mini-player window (desktop PiP only).
   Future<void> startWindowMove() async {}
 
   /// Current window rect in physical pixels, or null if unavailable.
-  Future<({double x, double y, double width, double height})?>
-  windowPhysicalRect() async => null;
+  Future<Rect?> windowPhysicalRect() async => null;
 
   /// Move + resize the mini-player window (physical pixels). Desktop PiP only.
-  Future<void> setWindowPhysicalRect(
-    double x,
-    double y,
-    double width,
-    double height,
-  ) async {}
+  Future<void> setWindowPhysicalRect(Rect rect) async {}
 
   void dispose();
 }
@@ -66,22 +65,16 @@ class UnsupportedPipController implements PipController {
   }) async {}
 
   @override
-  Future<void> bringToForeground() async {}
+  Future<void> bringToForeground({bool fullscreen = true}) async {}
 
   @override
   Future<void> startWindowMove() async {}
 
   @override
-  Future<({double x, double y, double width, double height})?>
-  windowPhysicalRect() async => null;
+  Future<Rect?> windowPhysicalRect() async => null;
 
   @override
-  Future<void> setWindowPhysicalRect(
-    double x,
-    double y,
-    double width,
-    double height,
-  ) async {}
+  Future<void> setWindowPhysicalRect(Rect rect) async {}
 
   @override
   void dispose() {}
@@ -156,7 +149,7 @@ class AndroidPipController implements PipController {
   }
 
   @override
-  Future<void> bringToForeground() async {
+  Future<void> bringToForeground({bool fullscreen = true}) async {
     try {
       await _ch.invokeMethod<void>('bringToForeground');
     } on PlatformException {
@@ -168,16 +161,10 @@ class AndroidPipController implements PipController {
   Future<void> startWindowMove() async {}
 
   @override
-  Future<({double x, double y, double width, double height})?>
-  windowPhysicalRect() async => null;
+  Future<Rect?> windowPhysicalRect() async => null;
 
   @override
-  Future<void> setWindowPhysicalRect(
-    double x,
-    double y,
-    double width,
-    double height,
-  ) async {}
+  Future<void> setWindowPhysicalRect(Rect rect) async {}
 
   @override
   void dispose() {
@@ -196,12 +183,14 @@ class AndroidPipController implements PipController {
 class DesktopPipController implements PipController {
   static const MethodChannel _win = MethodChannel('mirushin/window');
 
-  // Mini-player width in logical/device pixels; height derives from aspect.
-  static const int _miniWidth = 480;
-
   final StreamController<bool> _pipModeCtrl =
       StreamController<bool>.broadcast();
   bool _inPip = false;
+  Future<void>? _entering;
+  Future<void>? _leaving;
+
+  // Kept for the next time. Height derives from the video.
+  double? _width;
 
   // Saved window state to restore on exit.
   Map<String, int>? _savedRect;
@@ -216,6 +205,11 @@ class DesktopPipController implements PipController {
   @override
   Stream<bool> get pipModeStream => _pipModeCtrl.stream;
 
+  void _setInPip(bool inPip) {
+    _inPip = inPip;
+    if (!_pipModeCtrl.isClosed) _pipModeCtrl.add(inPip);
+  }
+
   @override
   Future<void> enter({
     double aspectRatio = 16 / 9,
@@ -223,6 +217,14 @@ class DesktopPipController implements PipController {
     bool hasNext = false,
   }) async {
     if (_inPip) return;
+    // Told first: the small window has no room for the player's own controls.
+    _setInPip(true);
+    final Future<bool> entering = _shrink(aspectRatio);
+    _entering = entering;
+    if (!await entering) await bringToForeground();
+  }
+
+  Future<bool> _shrink(double aspectRatio) async {
     try {
       // Leave fullscreen first; a fullscreen window cannot be made small.
       _wasFullscreen = await _win.invokeMethod<bool>('isFullscreen') ?? false;
@@ -231,37 +233,39 @@ class DesktopPipController implements PipController {
       }
 
       // Remember where the window was so we can put it back.
-      final Map<Object?, Object?>? rect = await _win
-          .invokeMethod<Map<Object?, Object?>>('getWindowRect');
-      if (rect != null) {
-        _savedRect = <String, int>{
-          'x': (rect['x'] as num?)?.toInt() ?? 0,
-          'y': (rect['y'] as num?)?.toInt() ?? 0,
-          'width': (rect['width'] as num?)?.toInt() ?? _miniWidth,
-          'height': (rect['height'] as num?)?.toInt() ?? 270,
-        };
-      }
+      final Rect? rect = await windowPhysicalRect();
+      if (rect != null) _savedRect = _rectArguments(rect);
 
       // Strip the title bar / window frame first so the mini-player is a clean
       // borderless video surface, then size it to the client area.
       await _win.invokeMethod<void>('setBorderless', true);
 
-      final double ar = aspectRatio > 0 ? aspectRatio : 16 / 9;
-      final int miniHeight = (_miniWidth / ar).round().clamp(160, 2160);
+      final double scale =
+          WidgetsBinding
+              .instance
+              .platformDispatcher
+              .implicitView
+              ?.devicePixelRatio ??
+          1;
+      final double width = _width ?? math.max(480, 360 * scale);
+      // Much taller or wider pictures get bars: the buttons need the room.
+      final double ratio = (aspectRatio > 0 ? aspectRatio : 16 / 9).clamp(
+        4 / 3,
+        2.4,
+      );
       await _win.invokeMethod<void>('setWindowSize', <String, int>{
-        'width': _miniWidth,
-        'height': miniHeight,
+        'width': width.round(),
+        'height': (width / ratio).round(),
       });
       await _win.invokeMethod<void>('moveToCorner');
       await _win.invokeMethod<void>('setAlwaysOnTop', true);
-
-      _inPip = true;
-      _pipModeCtrl.add(true);
+      return true;
     } on PlatformException {
       // Stay in normal mode when window manipulation is unavailable.
     } on MissingPluginException {
       // Channel not wired on this platform.
     }
+    return false;
   }
 
   @override
@@ -273,9 +277,16 @@ class DesktopPipController implements PipController {
   }
 
   @override
-  Future<void> bringToForeground() async {
+  Future<void> bringToForeground({bool fullscreen = true}) async {
     if (!_inPip) return;
+    await (_leaving ??= _restore(
+      fullscreen: fullscreen,
+    ).whenComplete(() => _leaving = null));
+  }
+
+  Future<void> _restore({required bool fullscreen}) async {
     try {
+      await _entering;
       await _win.invokeMethod<void>('setAlwaysOnTop', false);
       // Restore the title bar / window frame before putting the window back.
       await _win.invokeMethod<void>('setBorderless', false);
@@ -283,7 +294,7 @@ class DesktopPipController implements PipController {
       if (rect != null) {
         await _win.invokeMethod<void>('setWindowRect', rect);
       }
-      if (_wasFullscreen) {
+      if (_wasFullscreen && fullscreen) {
         await _win.invokeMethod<void>('setFullscreen', true);
       }
     } on PlatformException {
@@ -293,8 +304,8 @@ class DesktopPipController implements PipController {
     } finally {
       _savedRect = null;
       _wasFullscreen = false;
-      _inPip = false;
-      _pipModeCtrl.add(false);
+      _entering = null;
+      _setInPip(false);
     }
   }
 
@@ -311,18 +322,19 @@ class DesktopPipController implements PipController {
   }
 
   @override
-  Future<({double x, double y, double width, double height})?>
-  windowPhysicalRect() async {
+  Future<Rect?> windowPhysicalRect() async {
     try {
       final Map<Object?, Object?>? rect = await _win
           .invokeMethod<Map<Object?, Object?>>('getWindowRect');
       if (rect == null) return null;
-      final double x = (rect['x'] as num?)?.toDouble() ?? 0;
-      final double y = (rect['y'] as num?)?.toDouble() ?? 0;
-      final double w = (rect['width'] as num?)?.toDouble() ?? 0;
-      final double h = (rect['height'] as num?)?.toDouble() ?? 0;
-      if (w <= 0 || h <= 0) return null;
-      return (x: x, y: y, width: w, height: h);
+      double at(String key) => (rect[key] as num?)?.toDouble() ?? 0;
+      final Rect window = Rect.fromLTWH(
+        at('x'),
+        at('y'),
+        at('width'),
+        at('height'),
+      );
+      return window.isEmpty ? null : window;
     } on PlatformException {
       return null;
     } on MissingPluginException {
@@ -331,26 +343,24 @@ class DesktopPipController implements PipController {
   }
 
   @override
-  Future<void> setWindowPhysicalRect(
-    double x,
-    double y,
-    double width,
-    double height,
-  ) async {
-    if (!_inPip) return;
+  Future<void> setWindowPhysicalRect(Rect rect) async {
+    if (!_inPip || _leaving != null) return;
+    _width = rect.width;
     try {
-      await _win.invokeMethod<void>('setWindowRect', <String, int>{
-        'x': x.round(),
-        'y': y.round(),
-        'width': width.round().clamp(240, 7680),
-        'height': height.round().clamp(135, 4320),
-      });
+      await _win.invokeMethod<void>('setWindowRect', _rectArguments(rect));
     } on PlatformException {
       // The PiP window may have closed before the resize completed.
     } on MissingPluginException {
       // Desktop window resizing is unavailable on this platform build.
     }
   }
+
+  Map<String, int> _rectArguments(Rect rect) => <String, int>{
+    'x': rect.left.round(),
+    'y': rect.top.round(),
+    'width': rect.width.round(),
+    'height': rect.height.round(),
+  };
 
   @override
   void dispose() {
@@ -375,3 +385,20 @@ final Provider<PipController> pipControllerProvider = Provider<PipController>((
   }
   return const UnsupportedPipController();
 });
+
+/// Whether the app's own window is the small player (Windows).
+final NotifierProvider<WindowPip, bool> windowPipProvider =
+    NotifierProvider<WindowPip, bool>(WindowPip.new);
+
+class WindowPip extends Notifier<bool> {
+  @override
+  bool build() {
+    final PipController pip = ref.watch(pipControllerProvider);
+    if (pip is! DesktopPipController) return false;
+    final StreamSubscription<bool> changes = pip.pipModeStream.listen(
+      (bool inPip) => state = inPip,
+    );
+    ref.onDispose(changes.cancel);
+    return pip.isInPipMode;
+  }
+}

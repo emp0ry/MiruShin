@@ -94,6 +94,16 @@ class FakePlayback extends PlaybackController {
   void end() =>
       state = state.copyWith(autoNextVisible: true, confirmedEnded: true);
 
+  void say(String text) => state = state.copyWith(
+    subtitleCues: [
+      SubtitleCue(
+        start: Duration.zero,
+        end: const Duration(hours: 1),
+        text: text,
+      ),
+    ],
+  );
+
   void fail() => state = state.copyWith(
     error: const PlayerError(title: 'Playback failed', message: ''),
   );

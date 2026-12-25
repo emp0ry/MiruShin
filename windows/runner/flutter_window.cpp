@@ -244,8 +244,23 @@ void FlutterWindow::SetupWindowChannel() {
         if (call.method_name() == "startWindowDrag") {
           // Hand the drag off to the OS so the borderless mini-player can be
           // moved by grabbing anywhere on it, like a native title bar.
-          ReleaseCapture();
-          SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+          // The button can be up again by now. The window would then follow
+          // the pointer until the next click.
+          const int button =
+              GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+          if (GetAsyncKeyState(button) < 0) {
+            ReleaseCapture();
+            SendMessage(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            // The move keeps the release of the button to itself. Flutter
+            // would go on seeing it held and miss the next click.
+            if (flutter_controller_) {
+              const HWND view = flutter_controller_->view()->GetNativeWindow();
+              POINT at{};
+              GetCursorPos(&at);
+              ScreenToClient(view, &at);
+              PostMessage(view, WM_LBUTTONUP, 0, MAKELPARAM(at.x, at.y));
+            }
+          }
           result->Success();
           return;
         }
@@ -417,10 +432,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_CLOSE:
     case WM_EXITSIZEMOVE:
     case WM_MOVE:
-      SaveWindowGeometry(hwnd);
+      // The next start must not open at the size of the mini-player.
+      if (!is_borderless_) {
+        SaveWindowGeometry(hwnd);
+      }
       break;
     case WM_SIZE:
-      if (wparam != SIZE_MINIMIZED) {
+      if (wparam != SIZE_MINIMIZED && !is_borderless_) {
         SaveWindowGeometry(hwnd);
       }
       break;

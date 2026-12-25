@@ -14,6 +14,7 @@ import '../../../core/responsive/app_breakpoints.dart';
 import '../application/playback_controller.dart';
 import '../application/player_host.dart';
 import '../application/player_settings.dart';
+import '../data/pip_controller.dart';
 import '../domain/player_models.dart';
 import '../engine/player_engine.dart';
 import 'playback_theme.dart';
@@ -164,6 +165,12 @@ class _PlayerHostLayerState extends ConsumerState<PlayerHostLayer>
   }
 
   void _stateChanged(PlayerHostState? before, PlayerHostState now) {
+    if (ref.read(windowPipProvider) && (!now.active || now.small)) {
+      // The pages need the whole window.
+      unawaited(
+        ref.read(pipControllerProvider).bringToForeground(fullscreen: false),
+      );
+    }
     if (!now.active) return;
     final double target = now.small ? 1 : 0;
     if (before == null || !before.active) {
@@ -399,6 +406,7 @@ class _PlayerHostLayerState extends ConsumerState<PlayerHostLayer>
     final PlayerHostState state = ref.watch(playerHostProvider);
     ref.listen(playerHostProvider, _stateChanged);
     _follow(ref.watch(playbackControllerProvider.select((s) => s.engine)));
+    final bool pip = ref.watch(windowPipProvider);
     if (!state.active) return const SizedBox.shrink();
 
     final PlayerSession? session = state.session;
@@ -409,12 +417,13 @@ class _PlayerHostLayerState extends ConsumerState<PlayerHostLayer>
       child: AnimatedBuilder(
         animation: Listenable.merge(<Listenable>[_size, _move]),
         child: session == null
-            ? _Waiting(small: state.small, onBack: _host.close)
+            ? _Waiting(small: state.small || pip, onBack: _host.close)
             : _SessionView(
                 key: ObjectKey(session),
                 session: session,
                 router: widget.router,
                 window: state.compact ? window.size : null,
+                pip: pip,
               ),
         builder: (BuildContext context, Widget? player) {
           final double t = _size.value;
@@ -441,7 +450,13 @@ class _PlayerHostLayerState extends ConsumerState<PlayerHostLayer>
                       fit: StackFit.expand,
                       children: <Widget>[
                         player!,
-                        if (state.small)
+                        if (pip)
+                          _PipControls(
+                            waiting: state.waiting,
+                            onClose: _host.close,
+                            onNext: () => session?.page?.playNext(),
+                          )
+                        else if (state.small)
                           Opacity(
                             opacity: t,
                             child: _WindowControls(
@@ -482,12 +497,16 @@ class _SessionView extends StatefulWidget {
     required this.session,
     required this.router,
     required this.window,
+    required this.pip,
     super.key,
   });
 
   final PlayerSession session;
   final GoRouter router;
   final Size? window;
+
+  /// The app's own window is the small one. It still has the keyboard.
+  final bool pip;
 
   @override
   State<_SessionView> createState() => _SessionViewState();
@@ -507,10 +526,11 @@ class _SessionViewState extends State<_SessionView> {
   Widget build(BuildContext context) {
     final MediaQueryData media = MediaQuery.of(context);
     final Size? size = widget.window;
+    final bool covered = size != null || widget.pip;
     return IgnorePointer(
-      ignoring: size != null,
+      ignoring: covered,
       child: ExcludeSemantics(
-        excluding: size != null,
+        excluding: covered,
         child: ExcludeFocus(
           excluding: size != null,
           child: MediaQuery(
@@ -599,6 +619,102 @@ class _Waiting extends StatelessWidget {
               ],
             ),
           ),
+  );
+}
+
+/// The same controls while the app's own window is the small one. They move and
+/// resize that window.
+class _PipControls extends ConsumerStatefulWidget {
+  const _PipControls({
+    required this.waiting,
+    required this.onClose,
+    required this.onNext,
+  });
+
+  final PlayerHandoff? waiting;
+  final VoidCallback onClose;
+  final VoidCallback onNext;
+
+  @override
+  ConsumerState<_PipControls> createState() => _PipControlsState();
+}
+
+class _PipControlsState extends ConsumerState<_PipControls> {
+  // All in pixels of the screen. The pointer is only known within the window,
+  // which moves under it.
+  Rect? _held;
+  Offset _heldAt = Offset.zero;
+  Offset _corner = Offset.zero;
+
+  PipController get _pip => ref.read(pipControllerProvider);
+  double get _scale => MediaQuery.devicePixelRatioOf(context);
+  Offset _onScreen(Offset at) => _corner + at * _scale;
+
+  void _start(ScaleStartDetails details) {
+    _held = null;
+    switch (details.kind) {
+      // Two fingers on a trackpad scroll. They do not hold the window.
+      case PointerDeviceKind.trackpad:
+        break;
+      case PointerDeviceKind.touch ||
+          PointerDeviceKind.stylus ||
+          PointerDeviceKind.invertedStylus:
+        unawaited(_hold(details.focalPoint));
+      case _:
+        unawaited(_pip.startWindowMove());
+    }
+  }
+
+  Future<void> _hold(Offset at) async {
+    _held = null;
+    final Rect? window = await _pip.windowPhysicalRect();
+    if (!mounted || window == null) return;
+    _corner = window.topLeft;
+    _heldAt = _onScreen(at);
+    _held = window;
+  }
+
+  void _drag(ScaleUpdateDetails details) {
+    if (_held case final Rect held) {
+      _put(held.shift(_onScreen(details.focalPoint) - _heldAt));
+    }
+  }
+
+  /// Pulls the side or the corner at [edge]; the opposite one stays in place.
+  void _pull(Alignment edge, Offset at) {
+    final Rect? held = _held;
+    if (held == null) return;
+    final Offset by = _onScreen(at) - _heldAt;
+    final double width = math.max(
+      math.max(280, 224 * _scale),
+      held.width +
+          (edge.x == 0
+              ? by.dy * edge.y * held.size.aspectRatio
+              : by.dx * edge.x),
+    );
+    _put((-edge).inscribe(held.size * (width / held.width), held));
+  }
+
+  void _put(Rect window) {
+    _corner = Offset(window.left.roundToDouble(), window.top.roundToDouble());
+    unawaited(_pip.setWindowPhysicalRect(window));
+  }
+
+  void _release() => _held = null;
+
+  @override
+  Widget build(BuildContext context) => _WindowControls(
+    waiting: widget.waiting,
+    onExpand: () => unawaited(_pip.bringToForeground()),
+    onClose: widget.onClose,
+    onNext: widget.onNext,
+    grip: 10,
+    onHold: _start,
+    onDrag: _drag,
+    onDrop: (_) => _release(),
+    onGrip: (Offset at) => unawaited(_hold(at)),
+    onPull: _pull,
+    onRelease: _release,
   );
 }
 

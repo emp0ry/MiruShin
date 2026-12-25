@@ -142,6 +142,10 @@ extension _PlayerFullscreen on _PlayerPageState {
 
   void _toggleFullscreen() {
     if (_isMobile && !kIsWeb) return;
+    if (_inWindowPip) {
+      unawaited(_exitWindowPip());
+      return;
+    }
     unawaited(_setFullscreen(!(_pendingFullscreenTarget ?? _isFullscreen)));
   }
 

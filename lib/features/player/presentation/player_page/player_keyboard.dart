@@ -178,6 +178,11 @@ extension _PlayerKeyboard on _PlayerPageState {
         enabled: settings.diagnosticsEnabled,
       );
     }
+    // The small window has no room for a menu.
+    if (_inWindowPip &&
+        (key == LogicalKeyboardKey.keyE || key == LogicalKeyboardKey.keyQ)) {
+      return KeyEventResult.handled;
+    }
     final PlaybackController notifier = ref.read(
       playbackControllerProvider.notifier,
     );

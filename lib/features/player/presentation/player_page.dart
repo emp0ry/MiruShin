@@ -244,6 +244,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   // Windows mini-player PiP (shrinks the main window, keeps the current
   // player engine running) instead of the native AVPlayer PiP used on iOS/macOS.
   late final bool _windowPipSupported;
+
+  /// The app's window is the small one. The layer above draws its controls.
+  bool get _inWindowPip => _inPipMode && _windowPipSupported;
   // skipTraversal keeps the full-screen surface node out of D-pad traversal on
   // TV (it would otherwise be a whole-screen "invisible" stop), while still
   // allowing requestFocus() to put keys back on the surface.
@@ -358,6 +361,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       setState(() => _inPipMode = inPip);
       if (inPip) {
         _hideControls();
+      } else if (_windowPipSupported) {
+        unawaited(_syncFullscreenState());
       }
     });
     // Initialise from current PiP state in case we're opened while already in PiP.
@@ -923,10 +928,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
     // When leaving the player while in PiP, restore the window / bring the app
     // to the foreground first so the window is not stranded in its shrunken
-    // always-on-top state and navigation opens normally.
-    if (_inPipMode) {
+    // always-on-top state and navigation opens normally. On Windows the next
+    // episode goes on in the small window.
+    final bool staysInPip = _inWindowPip && advancing && widget.session != null;
+    if (_inPipMode && !staysInPip) {
       await Future.any(<Future<void>>[
-        ref.read(pipControllerProvider).bringToForeground(),
+        ref
+            .read(pipControllerProvider)
+            .bringToForeground(fullscreen: advancing),
         Future<void>.delayed(const Duration(milliseconds: 700)),
       ]);
       if (advancing) {
@@ -940,7 +949,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
         );
       }
-    } else if (!small) {
+    } else if (!small && !staysInPip) {
       await _setFullscreen(false);
       if (!mounted) return;
       if (!kIsWeb &&
@@ -1394,7 +1403,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                           isZoomed: _videoZoomed(settings),
                           horizontalSwipeSeekEnabled:
                               settings.horizontalSwipeSeekEnabled,
-                          enableGestures: !_inPipMode,
                           onToggleFullscreen: _toggleFullscreen,
                           onTogglePlay: () => ref
                               .read(playbackControllerProvider.notifier)
@@ -1420,10 +1428,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                               ),
                               // Hide the remaining controls in PiP because the window is too
                               // small to interact with and controls are via PiP actions.
-                              if (!_inPipMode && !onTv)
+                              if ((!_inPipMode || _inWindowPip) && !onTv)
                                 _SubtitleOverlay(
                                   state: state,
-                                  settings: widget.small
+                                  settings: widget.small || _inWindowPip
                                       ? _smallSubtitles(
                                           settings,
                                           MediaQuery.sizeOf(context).width,
@@ -1593,39 +1601,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                     onExit: () => unawaited(_exitPlayer()),
                                   ),
                               ],
-                              // Mini-player controls (Windows PiP): a small
-                              // always-visible strip so the user can play/pause
-                              // and restore the window from the shrunken state.
-                              if (_inPipMode && _windowPipSupported)
-                                _WindowPipOverlay(
-                                  isPlaying:
-                                      state.desiredPlaying ||
-                                      (state.engine?.value.isPlaying ?? false),
-                                  controlsVisible: state.controlsVisible,
-                                  aspectRatio:
-                                      state.engine?.value.aspectRatio ?? 16 / 9,
-                                  onTogglePlay: () => ref
-                                      .read(playbackControllerProvider.notifier)
-                                      .togglePlay(),
-                                  onExpand: () => unawaited(_exitWindowPip()),
-                                  onMoveStart: () => unawaited(
-                                    ref
-                                        .read(pipControllerProvider)
-                                        .startWindowMove(),
-                                  ),
-                                  windowPhysicalRect: () => ref
-                                      .read(pipControllerProvider)
-                                      .windowPhysicalRect(),
-                                  setWindowPhysicalRect:
-                                      (
-                                        double x,
-                                        double y,
-                                        double w,
-                                        double h,
-                                      ) => ref
-                                          .read(pipControllerProvider)
-                                          .setWindowPhysicalRect(x, y, w, h),
-                                ),
                             ],
                           ),
                         ),

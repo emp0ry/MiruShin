@@ -68,6 +68,7 @@ class _App {
     PlayerSettings settings = const PlayerSettings(),
     bool tv = false,
     bool shell = false,
+    PipController pip = const UnsupportedPipController(),
   }) async {
     SharedPreferences.setMockInitialValues({
       'mirushin.player.settings': jsonEncode(settings.toJson()),
@@ -117,9 +118,7 @@ class _App {
           playbackControllerProvider.overrideWith(() => playback),
           watchPartyProvider.overrideWith(IdleWatchParty.new),
           isAndroidTvProvider.overrideWithValue(tv),
-          pipControllerProvider.overrideWithValue(
-            const UnsupportedPipController(),
-          ),
+          pipControllerProvider.overrideWithValue(pip),
         ],
         child: MaterialApp.router(
           routerConfig: router,
@@ -186,6 +185,86 @@ class _Home extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// The app's window as Windows sees it, in pixels of the screen.
+class _Window {
+  _Window(this.t, {double scale = 1}) {
+    t.view.devicePixelRatio = scale;
+    _apply();
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('mirushin/window'),
+      _call,
+    );
+    addTearDown(pip.dispose);
+  }
+
+  static const start = Rect.fromLTWH(100, 60, 1280, 800);
+  final WidgetTester t;
+  final pip = DesktopPipController();
+  Rect rect = start;
+  bool fullscreen = false;
+  bool borderless = false;
+  bool onTop = false;
+  int moves = 0;
+
+  void _apply() =>
+      t.view.physicalSize = fullscreen ? const Size(1920, 1080) : rect.size;
+
+  Future<Object?> _call(MethodCall call) async {
+    double at(String key) => ((call.arguments as Map)[key] as int).toDouble();
+    switch (call.method) {
+      case 'isFullscreen':
+        return fullscreen;
+      case 'setFullscreen':
+        fullscreen = call.arguments as bool;
+      case 'getWindowRect':
+        return {
+          'x': rect.left.toInt(),
+          'y': rect.top.toInt(),
+          'width': rect.width.toInt(),
+          'height': rect.height.toInt(),
+        };
+      case 'setWindowSize':
+        rect = rect.topLeft & Size(at('width'), at('height'));
+      case 'setWindowRect':
+        rect = Rect.fromLTWH(at('x'), at('y'), at('width'), at('height'));
+      case 'moveToCorner':
+        rect = Offset(1904 - rect.width, 1024 - rect.height) & rect.size;
+      case 'setBorderless':
+        borderless = call.arguments as bool;
+      case 'setAlwaysOnTop':
+        onTop = call.arguments as bool;
+      case 'startWindowDrag':
+        moves++;
+    }
+    _apply();
+    return call.method == 'setFullscreen' ? fullscreen : null;
+  }
+
+  /// The place in the window of a point on the screen.
+  Offset within(Offset screen) =>
+      (screen - rect.topLeft) / t.view.devicePixelRatio;
+
+  Future<TestGesture> point(Offset screen) async {
+    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: within(screen));
+    addTearDown(mouse.removePointer);
+    await settle(t);
+    return mouse;
+  }
+
+  Future<void> pull(TestGesture mouse, Offset from, Offset by) async {
+    await mouse.moveTo(within(from));
+    await mouse.down(within(from));
+    await t.pump();
+    for (var i = 1; i <= 20; i++) {
+      await mouse.moveTo(within(from + by * (i / 20)));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    await mouse.up();
+    await settle(t);
+  }
 }
 
 /// The player has timers of its own, so nothing ever settles completely.
@@ -926,6 +1005,236 @@ void main() {
     expect(app.state.small, isTrue);
     expect(find.byType(PlayerAnchor), findsNothing);
     expect(FakeSurface.mounts, 1);
+    expect(app.playback.log, ['load episode-1']);
+  });
+
+  Future<(_App, _Window)> pip(
+    WidgetTester t, {
+    double scale = 1,
+    PlayerSettings settings = const PlayerSettings(),
+  }) async {
+    final app = _App();
+    final window = _Window(t);
+    await app.start(t, settings: settings, pip: window.pip);
+    t.view.devicePixelRatio = scale;
+    window._apply();
+    await app.open(t, 1);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await settle(t);
+    return (app, window);
+  }
+
+  on(TargetPlatform.windows, 'PiP has the buttons and the timeline', (t) async {
+    final (app, window) = await pip(t);
+    final page = t.state(find.byType(PlayerPage));
+    expect(window.rect, const Rect.fromLTWH(1424, 754, 480, 270));
+    expect((window.borderless, window.onTop), (true, true));
+    expect(app.state.small, isFalse);
+    expect(timelineShown(t), 0);
+
+    app.playback.say('Subtitle');
+    await t.pump();
+    expect(
+      t.widget<Text>(find.text('Subtitle')).style!.fontSize,
+      lessThan(const PlayerSettings().subtitleFontSize),
+    );
+
+    final mouse = await window.point(
+      window.rect.topCenter + const Offset(0, 9),
+    );
+    expect(timelineShown(t), 1);
+    expect(find.text('6:00 / 24:00'), findsOneWidget);
+    expect(
+      t.getCenter(find.byTooltip('Close player')).dx,
+      lessThan(t.getCenter(find.byTooltip('Back to player')).dx),
+    );
+    final seconds = const PlayerSettings().seekInterval.inSeconds;
+    await t.tap(find.byTooltip('Back $seconds s'));
+    await t.tap(find.byTooltip('Forward $seconds s'));
+    expect(app.playback.log.skip(1), ['seek -$seconds', 'seek $seconds']);
+    await t.tap(find.byTooltip('Pause'));
+    await settle(t);
+    expect(app.playback.state.desiredPlaying, isFalse);
+    await t.tap(find.byTooltip('Play'));
+
+    final track = t.getRect(find.byType(Slider)).deflate(10);
+    final half = Offset(track.center.dx, track.center.dy);
+    await mouse.moveTo(half);
+    await mouse.down(half);
+    await mouse.moveTo(half + Offset(track.width / 4, 0));
+    await mouse.up();
+    await settle(t);
+    expect(app.playback.log.last, 'seek to 18');
+    expect(window.moves, 0);
+
+    // The keyboard goes on as in the full player, without its menus.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    expect(app.playback.log.last, 'seek $seconds');
+    await t.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(t);
+    expect(app.playback.state.desiredPlaying, isFalse);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyE);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyQ);
+    await settle(t);
+    expect(app.state.session!.navigator.currentState!.canPop(), isFalse);
+
+    await t.tap(find.byTooltip('Back to player'));
+    await settle(t);
+    expect(window.rect, _Window.start);
+    expect((window.borderless, window.onTop), (false, false));
+    expect(find.byTooltip('Close player'), findsNothing);
+    expect(t.state(find.byType(PlayerPage)), same(page));
+    expect(FakeSurface.mounts, 1);
+    expect(app.results, isEmpty);
+  });
+
+  on(TargetPlatform.windows, 'PiP moves and changes its size', (t) async {
+    for (final scale in [1.0, 1.5]) {
+      final (app, window) = await pip(t, scale: scale);
+      final start = window.rect;
+      expect(start.width, scale == 1 ? 480 : 540);
+      final mouse = await window.point(start.center);
+      await window.pull(
+        mouse,
+        start.topLeft + Offset(60 * scale, 60 * scale),
+        const Offset(-90, 0),
+      );
+      expect(window.moves, 1);
+      expect(window.rect, start);
+
+      // The far side or corner stays where it is, and so do the proportions.
+      void check(Rect before, double by, Alignment fixed) {
+        expect(window.rect.width, closeTo(before.width + by, 16));
+        expect(window.rect.size.aspectRatio, closeTo(16 / 9, .02));
+        expect(
+          fixed.withinRect(window.rect),
+          within<Offset>(distance: 1.5, from: fixed.withinRect(before)),
+        );
+      }
+
+      await window.pull(
+        mouse,
+        start.topLeft + const Offset(4, 4),
+        const Offset(-200, -30),
+      );
+      check(start, 200, Alignment.bottomRight);
+      final large = window.rect;
+      await window.pull(
+        mouse,
+        large.centerLeft + const Offset(3, 0),
+        const Offset(100, 0),
+      );
+      check(large, -100, Alignment.centerRight);
+      final less = window.rect;
+      await window.pull(
+        mouse,
+        less.topCenter + const Offset(0, 3),
+        const Offset(0, -90),
+      );
+      check(less, 160, Alignment.bottomCenter);
+      await window.pull(
+        mouse,
+        window.rect.bottomRight - const Offset(4, 4),
+        const Offset(-900, 0),
+      );
+      final least = window.rect;
+      expect(least.width, scale == 1 ? 280 : 336);
+      expect(find.byTooltip('Close player'), findsOneWidget);
+      expect(window.moves, 1);
+
+      // The size is kept for the next time, the window's own for the return.
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(t);
+      expect(window.rect, _Window.start);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await settle(t);
+      expect(window.rect.width, least.width);
+      expect(FakeSurface.mounts, 1);
+      expect(app.playback.log, ['load episode-1']);
+      await mouse.removePointer();
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 10));
+    }
+  });
+
+  on(TargetPlatform.windows, 'the cross of PiP closes the player', (t) async {
+    final app = _App();
+    final window = _Window(t);
+    await app.start(t, pip: window.pip);
+    await app.open(t, 1);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await settle(t);
+    expect(window.fullscreen, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await settle(t);
+    expect(window.fullscreen, isFalse);
+    expect(window.rect.width, 480);
+
+    // Full screen comes back with the full player.
+    await t.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await settle(t);
+    expect(window.fullscreen, isTrue);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await settle(t);
+    expect(window.fullscreen, isFalse);
+
+    await t.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await settle(t);
+    await window.point(window.rect.center);
+    await t.tap(find.byTooltip('Close player'));
+    await settle(t);
+    expect(app.state.active, isFalse);
+    expect(app.results, [null]);
+    expect(app.playback.log, ['load episode-1', 'stop episode-1']);
+    expect(window.rect, _Window.start);
+    expect(
+      (window.fullscreen, window.borderless, window.onTop),
+      (false, false, false),
+    );
+    expect(find.text('Open 1'), findsOneWidget);
+  });
+
+  on(TargetPlatform.windows, 'the next episode goes on in PiP', (t) async {
+    final (app, window) = await pip(t);
+    final small = window.rect;
+    app.playback.end();
+    await settle(t);
+    await t.pump(const Duration(seconds: 5));
+    await settle(t);
+    final handoff = playerHandoffOf(app.results.single)!;
+    expect(app.state.waiting, same(handoff));
+    expect(window.rect, small);
+    expect(find.byTooltip('Close player'), findsOneWidget);
+
+    app.host.open(_item(2), handoff: handoff, tag: 2).ignore();
+    await settle(t);
+    expect(app.playback.log.last, 'load episode-2');
+    expect(window.rect, small);
+    expect(window.onTop, isTrue);
+
+    // One that fails gives the pages their window back.
+    app.playback.end();
+    await settle(t);
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    expect(window.rect, small);
+    app.host.abandon(app.state.waiting, failed: true);
+    await settle(t);
+    expect(app.state.active, isFalse);
+    expect(window.rect, _Window.start);
+    expect((window.borderless, window.onTop), (false, false));
+    expect(find.text('Next episode failed'), findsOneWidget);
+  });
+
+  on(TargetPlatform.windows, 'a page over PiP gets the whole window', (
+    t,
+  ) async {
+    final (app, window) = await pip(t);
+    app.router.push('/other');
+    await settle(t);
+    expect(window.rect, _Window.start);
+    expect(app.state.small, isTrue);
+    expect(_picture(t).width, lessThan(500));
     expect(app.playback.log, ['load episode-1']);
   });
 
