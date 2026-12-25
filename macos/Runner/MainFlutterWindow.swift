@@ -497,6 +497,7 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
   private var sessionId = 0
   private var timeObserverToken: Any?
   private var pipPossibleObservation: NSKeyValueObservation?
+  private var statusObservation: NSKeyValueObservation?
   private var pipActive           = false
   private var didReachEnd         = false
   private var isCleaningUp        = false  // guards against cleanup re-entry via windowWillClose
@@ -564,6 +565,18 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     if #available(macOS 13.0, *) {
       player.defaultRate = playbackRate
     }
+    // Above 2x AVPlayer drops most frames unless the item can fast forward,
+    // which is known only once the item is ready.
+    var supportedRate = playbackRate
+    statusObservation = item.observe(\.status, options: [.new]) { [weak player] item, _ in
+      DispatchQueue.main.async {
+        guard let player = player, item.status == .readyToPlay,
+              supportedRate > 2, !item.canPlayFastForward else { return }
+        supportedRate = 2
+        if #available(macOS 13.0, *) { player.defaultRate = 2 }
+        if player.rate > 2 { player.rate = 2 }
+      }
+    }
     self.player = player
 
     // Small source window: AVPlayerLayer needs a real on-screen window with
@@ -614,7 +627,7 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
         func seekAndResume(toMs target: Double) {
           seekInFlight = true
           let t = CMTime(seconds: target / 1000.0, preferredTimescale: 600)
-          let r = player.rate > 0 ? player.rate : playbackRate
+          let r = player.rate > 0 ? player.rate : supportedRate
           player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
             seekInFlight = false
             if r > 0 { player.playImmediately(atRate: r) }
@@ -707,11 +720,11 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
           guard let self = self, let player = player, self.player === player else { return }
           if !finished { failPlayback(); return }
           initialSeekFinished = true
-          if wasPlaying { player.playImmediately(atRate: playbackRate) }
+          if wasPlaying { player.playImmediately(atRate: supportedRate) }
         }
       }
     } else if wasPlaying {
-      player.playImmediately(atRate: playbackRate)
+      player.playImmediately(atRate: supportedRate)
     }
 
     // Auto-start PiP once the player layer has rendered enough content.
@@ -825,6 +838,7 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     defer { isCleaningUp = false }
 
     pipPossibleObservation = nil
+    statusObservation = nil
     playbackWatchdog?.invalidate()
     playbackWatchdog = nil
     if let observer = failureObserver {

@@ -757,10 +757,18 @@ final class MiruShinAVPlayerViewController: AVPlayerViewController {
   var sessionId = 0
 
   deinit {
-    cleanupForRelease()
+    // AVKit aborts when `player` is replaced while the controller deallocates.
+    stopPlayback()
   }
 
   func cleanupForRelease() {
+    stopPlayback()
+    player = nil
+    channel = nil
+    onDismissed = nil
+  }
+
+  private func stopPlayback() {
     playbackWatchdog?.invalidate()
     playbackWatchdog = nil
     if let observer = failureObserver {
@@ -780,9 +788,6 @@ final class MiruShinAVPlayerViewController: AVPlayerViewController {
       endObserver = nil
     }
     player?.pause()
-    player = nil
-    channel = nil
-    onDismissed = nil
   }
 
   override func viewDidDisappear(_ animated: Bool) {
@@ -803,6 +808,23 @@ final class MiruShinAVPlayerViewController: AVPlayerViewController {
       "wasPlaying": player.rate > 0,
     ])
     onDismissed?(self)
+  }
+
+  /// Makes `rate` the speed that the system play buttons return to. Without it
+  /// play in Picture in Picture falls back to 1x.
+  func selectRate(_ rate: Float) {
+    desiredRate = rate
+    guard #available(iOS 16.0, *) else { return }
+    var available = speeds
+    let speed = available.first { $0.rate == rate }
+      ?? AVPlaybackSpeed(rate: rate, localizedName: "\(rate)×")
+    if !available.contains(speed) {
+      // The system order depends on the device, so keep its direction.
+      let ascending = (available.first?.rate ?? 0) <= (available.last?.rate ?? 0)
+      available.append(speed)
+      speeds = available.sorted { ascending ? $0.rate < $1.rate : $0.rate > $1.rate }
+    }
+    selectSpeed(speed)
   }
 
   override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
@@ -1047,6 +1069,9 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
 
       let startPlayback = { [weak vc] in
         guard let vc = vc, !vc.didSendTerminalEvent else { return }
+        // Above 2x AVPlayer drops most frames unless the item can fast forward.
+        let rate = item.canPlayFastForward ? playbackRate : min(playbackRate, 2.0)
+        vc.selectRate(rate)
         if posMs > 0 {
           vc.programmaticSeekInFlight = true
           player.seek(
@@ -1056,11 +1081,11 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
           ) { finished in
             vc.programmaticSeekInFlight = false
             if finished && !vc.didSendTerminalEvent && wasPlaying {
-              player.playImmediately(atRate: playbackRate)
+              player.playImmediately(atRate: rate)
             }
           }
         } else {
-          if wasPlaying { player.playImmediately(atRate: playbackRate) }
+          if wasPlaying { player.playImmediately(atRate: rate) }
         }
       }
 
