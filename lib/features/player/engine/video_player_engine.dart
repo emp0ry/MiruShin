@@ -83,13 +83,19 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
         (uri.scheme == 'https' || uri.scheme == 'blob') &&
         (format == VideoFormat.other ||
             (format == null && uri.path.toLowerCase().endsWith('.mp4')));
-    if (source.headers.isEmpty &&
-        (hls || mp4) &&
-        await WebMediaSourceSession.supported(hls: hls)) {
+    WebMediaKind? kind;
+    if (source.headers.isEmpty && (hls || mp4)) {
+      final wanted = hls ? WebMediaKind.hls : WebMediaKind.mp4;
+      if (await WebMediaSourceSession.supported(wanted)) kind = wanted;
       if (_disposed || generation != _generation) return;
+    }
+    // The video_player plugin creates a new element for every source. Safari
+    // would not let the next episode start in it without a tap.
+    if (ui_web.browser.isSafari) kind ??= WebMediaKind.native;
+    if (kind != null) {
       final session = _mediaSource = WebMediaSourceSession(
         _applyValue,
-        hls: hls,
+        kind: kind,
       );
       await session.open(
         source.url,
@@ -100,7 +106,6 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
       );
       return;
     }
-    if (_disposed || generation != _generation) return;
     final VideoPlayerController controller = VideoPlayerController.networkUrl(
       uri,
       formatHint: format,
@@ -151,6 +156,12 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
 
   @override
   PausedMediaReadiness? get pausedReadiness {
+    final session = _mediaSource;
+    if (session != null) {
+      return session.kind == WebMediaKind.native && !_disposed
+          ? _readiness(session.video)
+          : null;
+    }
     final controller = _controller;
     if (_disposed || controller == null || !controller.value.isInitialized) {
       return null;
@@ -162,7 +173,11 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
     );
     if (videos.length != 1) return null;
     final video = videos.item(0) as web.HTMLVideoElement;
-    if (video.src != controller.dataSource || !video.paused) return null;
+    return video.src == controller.dataSource ? _readiness(video) : null;
+  }
+
+  static PausedMediaReadiness? _readiness(web.HTMLVideoElement video) {
+    if (!video.paused) return null;
     // WebKit may keep HAVE_ENOUGH_DATA from the old position until seeked.
     if (video.seeking || video.error != null) {
       return PausedMediaReadiness.waiting;

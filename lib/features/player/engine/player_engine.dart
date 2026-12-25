@@ -14,6 +14,12 @@ abstract interface class PausedBufferProbe {
   Future<void> refreshBufferedRanges();
 }
 
+/// The browser wants a tap before it plays with sound. The video is ready and
+/// only waits for the play button, so this is not a failure of the source.
+class PlaybackNeedsTap implements Exception {
+  const PlaybackNeedsTap();
+}
+
 enum PlayerEngineUiCommand { toggleFullscreen, exitFullscreen }
 
 class PlayerSource {

@@ -307,6 +307,60 @@ void main() {
     },
   );
 
+  test('a browser that wants a tap leaves the episode ready to play', () async {
+    SharedPreferences.setMockInitialValues({
+      'mirushin.player.settings': '{"seekPreviewsEnabled":false}',
+    });
+    final database = CanonicalLibraryDatabase(NativeDatabase.memory());
+    final engines = <_NeedsTapEngine>[];
+    final c = ProviderContainer(
+      overrides: [
+        canonicalLibraryDatabaseProvider.overrideWithValue(database),
+        playerEngineBuilderProvider.overrideWithValue(({
+          double? initialAspectRatio,
+          required PlayerBackend backend,
+          required bool youtubeEmbed,
+        }) {
+          final engine = _NeedsTapEngine();
+          engines.add(engine);
+          return engine;
+        }),
+      ],
+    );
+    final controller = c.read(playbackControllerProvider.notifier);
+    addTearDown(() async {
+      await controller.stop();
+      c.dispose();
+      await database.close();
+      for (final engine in engines) {
+        engine.disposeNotifier();
+      }
+    });
+    PlaybackState state() => c.read(playbackControllerProvider);
+
+    await controller.load(
+      _testPlaybackItem('anilist:10').withIgnoreProgress(true),
+    );
+    expect(engines, hasLength(1));
+    expect(state().engine, engines.single);
+    expect(state().error, isNull);
+    expect(state().loading, isFalse);
+    expect(state().desiredPlaying, isFalse);
+
+    // Playing without a tap is refused again, still without an error.
+    await controller.togglePlay();
+    expect(state().desiredPlaying, isFalse);
+    expect(state().resumeStabilizing, isFalse);
+    expect(state().playPauseOperationInFlight, isFalse);
+
+    engines.single.tapped = true;
+    await controller.togglePlay();
+    expect(state().desiredPlaying, isTrue);
+    expect(engines.single.state.value.isPlaying, isTrue);
+    expect(state().error, isNull);
+    expect(engines, hasLength(1));
+  });
+
   for (final stallOnPlay in [true, false]) {
     test(
       'startup retains fallback routes (stalled play: $stallOnPlay)',
@@ -2939,6 +2993,23 @@ class _LifecyclePlayerEngine extends PlayerEngine {
   }
 
   void disposeNotifier() => _state.dispose();
+}
+
+class _NeedsTapEngine extends _LifecyclePlayerEngine {
+  _NeedsTapEngine()
+    : super(
+        initialState: const PlayerEngineState(
+          isInitialized: true,
+          hasVideoSurface: true,
+          duration: Duration(minutes: 24),
+        ),
+      );
+
+  bool tapped = false;
+
+  @override
+  Future<void> play() =>
+      tapped ? super.play() : Future.error(const PlaybackNeedsTap());
 }
 
 class _FakePlaybackSyncSink implements PlaybackSyncSink {

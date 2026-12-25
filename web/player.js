@@ -112,6 +112,57 @@
   // On WebKit, native high-speed playback can show only keyframes. Feed
   // compressed audio and video to MSE (or ManagedMediaSource on iPhone).
   const apple = !!globalThis.navigator?.vendor?.startsWith('Apple');
+  // Safari starts sound only in a video element that a tap has started or
+  // loaded before. The next episode opens by itself, so a new element would be
+  // refused. Unlock one element with the first tap and keep it for every video.
+  let player, taken = false;
+  function newVideo() {
+    const video = doc.createElement('video');
+    video.playsInline = true;
+    return video;
+  }
+  function acquireVideo() {
+    if (!apple || taken) return newVideo();
+    taken = true;
+    player ??= newVideo();
+    // Left over from the previous video.
+    player.disableRemotePlayback = false;
+    player.defaultPlaybackRate = player.playbackRate = 1;
+    return player;
+  }
+  function releaseVideo(video) {
+    if (presented === video) ended();
+    if (video.webkitPresentationMode === pip) video.webkitSetPresentationMode('inline');
+    forgetTransition(video);
+    stopWaiting(video);
+    video.pause();
+    video.removeAttribute('src');
+    video.replaceChildren();
+    video.load();
+    video.remove();
+    if (video === player) taken = false;
+  }
+  if (apple) {
+    const taps = ['touchend','click','keydown'];
+    const unlock = () => {
+      if (taken || navigator.userActivation?.isActive === false) return;
+      for (const tap of taps) doc.removeEventListener(tap, unlock, true);
+      player ??= newVideo();
+      player.load();
+    };
+    for (const tap of taps) doc.addEventListener(tap, unlock, true);
+  }
+  // Resolves to false when the browser wants a tap before it plays.
+  async function play(video) {
+    try {
+      await video.play();
+    } catch (error) {
+      if (error?.name === 'NotAllowedError') return false;
+      // A pause or a move to the native player came first.
+      if (error?.name !== 'AbortError') throw error;
+    }
+    return true;
+  }
   const libraries = new Map();
   function loadLibrary(path,supported) {
     if (!libraries.has(path)) {
@@ -319,6 +370,15 @@
   function attachMp4(element,src) {
     return window.MiruMp4.attach(element,src,session=>continueNatively(session,element,src),trackVideo(element));
   }
+  function attachNative(element,src) {
+    element.src=src;
+    return {destroy() {}};
+  }
+  const waiting = new WeakMap();
+  function stopWaiting(video) {
+    waiting.get(video)?.abort();
+    waiting.delete(video);
+  }
   function continueNatively(session,element,src) {
     const {currentTime,paused}=element;
     const playbackRate=transitions.get(element)?.cancel ? element.defaultPlaybackRate : element.playbackRate;
@@ -328,11 +388,15 @@
     // metadata is loading, so restore the latest requested rate.
     element.defaultPlaybackRate=playbackRate;
     element.disableRemotePlayback=false;
+    // The element outlives this source. Never seek or start its next one.
+    stopWaiting(element);
+    const wait=new AbortController();
+    waiting.set(element,wait);
     element.addEventListener('loadedmetadata',()=>{
       element.playbackRate=element.defaultPlaybackRate;
       if (currentTime>0) element.currentTime=currentTime;
       if (!paused) element.play()?.catch(()=>{});
-    },{once:true});
+    },{once:true,signal:wait.signal});
     element.src=src;
   }
   function attachHls(element,src,failed) {
@@ -470,7 +534,8 @@
   }
   window.miruPlayer = Object.freeze({
     createPreview,
-    prepareHls, attachHls, prepareMp4, attachMp4, setRate, forgetTransition,
+    acquireVideo, releaseVideo, play,
+    prepareHls, attachHls, prepareMp4, attachMp4, attachNative, setRate,
     active, setFullscreen, supportsPip, togglePip,
     subscribe(listener) { listeners.add(listener); },
     unsubscribe(listener) { listeners.delete(listener); },

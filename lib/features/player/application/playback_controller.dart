@@ -1182,7 +1182,18 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
     if (!engine.state.value.isPlaying) {
       _diagnosticCommand('play', 'playPauseIntent');
-      await engine.play();
+      try {
+        await engine.play();
+      } on PlaybackNeedsTap {
+        if (state.engine == engine && epoch == _playPauseIntentEpoch) {
+          state = state.copyWith(
+            desiredPlaying: false,
+            resumeStabilizing: false,
+          );
+          _updateMediaSession();
+        }
+        return;
+      }
     }
     if (state.engine != engine ||
         epoch != _playPauseIntentEpoch ||

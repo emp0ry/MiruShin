@@ -353,15 +353,19 @@ extension _PlaybackOpening on PlaybackController {
         await _disposeEngineOnce(engine);
         return;
       }
-      final bool effectiveAutoplay =
+      bool effectiveAutoplay =
           autoplay && (!respectDesiredPlaying || _state.desiredPlaying);
       if (effectiveAutoplay) {
         _diagnosticCommand('play', 'startup.autoplay');
-        await engine.play().timeout(
-          tv != null
-              ? _engineCommandTimeout
-              : _remainingStartupTime(_engineCommandTimeout),
-        );
+        try {
+          await engine.play().timeout(
+            tv != null
+                ? _engineCommandTimeout
+                : _remainingStartupTime(_engineCommandTimeout),
+          );
+        } on PlaybackNeedsTap {
+          effectiveAutoplay = false;
+        }
       }
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);

@@ -170,9 +170,103 @@ function hlsFixture(vendor,{mse=true,managed=false}={}) {
     ManagedMediaSource:managed?class {}:undefined,
     MiruMp4:{attach(video,url,fallback){return {video,url,fallback};}},
   };
-  vm.runInNewContext(script,{window,document,navigator:{vendor},URL,setTimeout,clearTimeout});
-  return {scripts,player:window.miruPlayer};
+  const navigator={vendor};
+  vm.runInNewContext(script,{window,document,navigator,URL,AbortController,setTimeout,clearTimeout});
+  return {scripts,player:window.miruPlayer,document,navigator};
 }
+
+function tapFixture(vendor) {
+  const f=hlsFixture(vendor);
+  const made=[];
+  f.document.createElement=()=>{
+    const video=Object.assign(new EventTarget(),{
+      currentTime:0,paused:true,playbackRate:1,unlocked:false,plays:0,
+      gesture:()=>f.navigator.userActivation.isActive,
+      load(){this.unlocked||=this.gesture();this.paused=true;},
+      // Like Safari: a tap has to start or load this very element first.
+      play(){
+        this.unlocked||=this.gesture();
+        if(!this.unlocked) return Promise.reject(Object.assign(new Error('no'),{name:'NotAllowedError'}));
+        this.plays++;
+        this.paused=false;
+        return Promise.resolve();
+      },
+      pause(){this.paused=true;},
+      removeAttribute(name){delete this[name];},
+      replaceChildren(){},
+      remove(){this.removed=true;},
+    });
+    made.push(video);
+    return video;
+  };
+  f.navigator.userActivation={isActive:false};
+  const tap=(name='touchend')=>{
+    f.navigator.userActivation.isActive=true;
+    f.document.dispatchEvent(new Event(name));
+    f.navigator.userActivation.isActive=false;
+  };
+  return {...f,made,tap};
+}
+
+test('Safari plays the next episode in the element that an earlier tap unlocked',async()=>{
+  const {player,made,tap}=tapFixture('Apple Computer, Inc.');
+  tap();
+  assert.equal(made.length,1);
+  tap('click');
+  const first=player.acquireVideo();
+  assert.equal(first,made[0]);
+  assert.equal(await player.play(first),true);
+  Object.assign(first,{src:'blob:1',disableRemotePlayback:true,playbackRate:2.5});
+  player.releaseVideo(first);
+  assert.deepEqual([first.src,first.paused,first.removed],[undefined,true,true]);
+
+  const next=player.acquireVideo();
+  assert.equal(next,first);
+  assert.deepEqual([next.disableRemotePlayback,next.playbackRate],[false,1]);
+  assert.equal(await player.play(next),true);
+  // Two videos at once never share an element.
+  const other=player.acquireVideo();
+  assert.notEqual(other,next);
+  player.releaseVideo(other);
+  assert.notEqual(player.acquireVideo(),next);
+});
+
+test('a refused start asks for a tap, an interrupted one is no failure',async()=>{
+  const {player,document}=tapFixture('Apple Computer, Inc.');
+  // Something that is not a tap does not count.
+  document.dispatchEvent(new Event('keydown'));
+  const video=player.acquireVideo();
+  assert.equal(await player.play(video),false);
+  const fails=name=>({play:()=>Promise.reject(Object.assign(new Error('x'),{name}))});
+  assert.equal(await player.play(fails('AbortError')),true);
+  await assert.rejects(player.play(fails('NotSupportedError')));
+});
+
+test('other browsers keep a new element for every video',()=>{
+  const {player,made,tap}=tapFixture('Google Inc.');
+  tap();
+  assert.equal(made.length,0);
+  const first=player.acquireVideo();
+  player.releaseVideo(first);
+  assert.notEqual(player.acquireVideo(),first);
+});
+
+test('a native fallback never seeks or starts the video that follows it',async()=>{
+  const {player,tap}=tapFixture('Apple Computer, Inc.');
+  tap();
+  const video=player.acquireVideo();
+  const hls=player.attachHls(video,'https://media.example.org/1.m3u8',()=>assert.fail('gave up'));
+  Object.assign(video,{currentTime:61,paused:false});
+  hls.listeners.error(null,{fatal:true,details:'bufferAppendError'});
+  assert.equal(video.src,'https://media.example.org/1.m3u8');
+  player.releaseVideo(video);
+  const next=player.acquireVideo();
+  assert.equal(next,video);
+  next.currentTime=0;
+  player.attachNative(next,'https://media.example.org/2.m3u8');
+  next.dispatchEvent(new Event('loadedmetadata'));
+  assert.deepEqual([next.src,next.currentTime,next.plays],['https://media.example.org/2.m3u8',0,0]);
+});
 
 test('browsers without MSE or MMS use native video, others load one local script',async()=>{
   const iphone=hlsFixture('Apple Computer, Inc.',{mse:false});
@@ -404,7 +498,8 @@ test('a quick release cancels preparation or reuses the visible transition', () 
     assert.equal(f.video.playbackRate, 1.5);
     assert.equal(f.video.defaultPlaybackRate, 1.5);
     assert.equal(f.revoked, visible ? 0 : 1);
-    f.player.forgetTransition(f.video);
+    Object.assign(f.video, {pause() {}, load() {}, remove() {}, removeAttribute() {}, replaceChildren() {}});
+    f.player.releaseVideo(f.video);
     assert.equal(f.revoked, 1);
   }
 });

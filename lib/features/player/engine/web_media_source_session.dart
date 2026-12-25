@@ -5,15 +5,23 @@ import 'package:flutter/widgets.dart';
 import 'package:video_player/video_player.dart';
 import 'package:web/web.dart' as web;
 
+import 'player_engine.dart';
+
+@JS('miruPlayer.acquireVideo')
+external web.HTMLVideoElement _acquireVideo();
+
+@JS('miruPlayer.releaseVideo')
+external void _releaseVideo(web.HTMLVideoElement video);
+
+@JS('miruPlayer.play')
+external JSPromise<JSBoolean> _play(web.HTMLVideoElement video);
+
 @JS('miruPlayer.setRate')
 external void _setRate(
   web.HTMLVideoElement video,
   double speed,
   bool temporary,
 );
-
-@JS('miruPlayer.forgetTransition')
-external void _forgetTransition(web.HTMLVideoElement video);
 
 @JS('miruPlayer.prepareHls')
 external JSPromise<JSBoolean> _prepareHls();
@@ -31,23 +39,32 @@ external JSPromise<JSBoolean> _prepareMp4();
 @JS('miruPlayer.attachMp4')
 external _Session _attachMp4(web.HTMLVideoElement element, String url);
 
+@JS('miruPlayer.attachNative')
+external _Session _attachNative(web.HTMLVideoElement element, String url);
+
 extension type _Session(JSObject _) implements JSObject {
   external void destroy();
 }
 
-/// A single MSE playback owns its video element and media buffers. The Flutter
+/// How a session feeds its video: by MediaSource, or by the browser itself.
+enum WebMediaKind { hls, mp4, native }
+
+/// A single playback owns its video element and media buffers. The Flutter
 /// surface may be rebuilt on zoom or fullscreen without reloading the source.
+/// Safari gets the same element for every video, see `acquireVideo`.
 class WebMediaSourceSession {
-  WebMediaSourceSession(this.onValue, {required this.hls});
+  WebMediaSourceSession(this.onValue, {required this.kind});
 
-  static Future<bool> supported({required bool hls}) async =>
-      (await (hls ? _prepareHls() : _prepareMp4()).toDart).toDart;
+  static Future<bool> supported(WebMediaKind kind) async => switch (kind) {
+    WebMediaKind.hls => (await _prepareHls().toDart).toDart,
+    WebMediaKind.mp4 => (await _prepareMp4().toDart).toDart,
+    WebMediaKind.native => true,
+  };
 
-  final bool hls;
+  final WebMediaKind kind;
 
   final ValueChanged<VideoPlayerValue> onValue;
-  final video = web.HTMLVideoElement()
-    ..playsInline = true
+  final video = _acquireVideo()
     ..style.width = '100%'
     ..style.height = '100%'
     ..style.pointerEvents = 'none';
@@ -105,9 +122,11 @@ class WebMediaSourceSession {
     }
     video.volume = volume;
     setRate(speed);
-    _session = hls
-        ? _attachHls(video, url, _fail.toJS)
-        : _attachMp4(video, url);
+    _session = switch (kind) {
+      WebMediaKind.hls => _attachHls(video, url, _fail.toJS),
+      WebMediaKind.mp4 => _attachMp4(video, url),
+      WebMediaKind.native => _attachNative(video, url),
+    };
     await _ready.future.timeout(const Duration(seconds: 20), onTimeout: _fail);
     if (_disposed) return;
     if (_failed) throw StateError('Browser playback unavailable');
@@ -118,7 +137,8 @@ class WebMediaSourceSession {
   }
 
   Future<void> play() async {
-    await video.play().toDart;
+    final started = (await _play(video).toDart).toDart;
+    if (!started && !_disposed) throw const PlaybackNeedsTap();
   }
 
   void _fail() {
@@ -191,11 +211,7 @@ class WebMediaSourceSession {
     for (final type in _events) {
       video.removeEventListener(type, _listener);
     }
-    _forgetTransition(video);
-    video.pause();
     _session?.destroy();
-    video.removeAttribute('src');
-    video.load();
-    video.remove();
+    _releaseVideo(video);
   }
 }
