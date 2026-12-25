@@ -43,6 +43,9 @@ final desktopUpdateControllerProvider =
     );
 
 class DesktopUpdateController extends Notifier<DesktopUpdateState> {
+  /// As long as the updater waits for the app to close.
+  static const Duration _exitDeadline = Duration(minutes: 3);
+
   @override
   DesktopUpdateState build() => const DesktopUpdateState();
 
@@ -99,6 +102,10 @@ class DesktopUpdateController extends Notifier<DesktopUpdateState> {
       state = const DesktopUpdateState(phase: DesktopUpdatePhase.restarting);
       await Future<void>.delayed(const Duration(milliseconds: 250));
       await ServicesBinding.instance.exitApplication(AppExitType.cancelable);
+      // Windows always answers "cancel" at once and closes the app after its
+      // cleanup, which can take a few seconds.
+      await Future<void>.delayed(_exitDeadline);
+      if (!ref.mounted) return true;
       state = const DesktopUpdateState(
         phase: DesktopUpdatePhase.failed,
         error: 'The app could not close to finish the update.',
