@@ -34,6 +34,8 @@ extension _PlaybackOpening on PlaybackController {
     _retryPosition = position;
     _stopOfflineStallWatch();
     _playPauseIntentEpoch++;
+    _pendingDesiredPlaying = null;
+    _guestNeedsTap = null;
     _resumeStabilizeEpoch++;
     _progressTimer?.cancel();
     _undoTimer?.cancel();
@@ -353,8 +355,9 @@ extension _PlaybackOpening on PlaybackController {
         await _disposeEngineOnce(engine);
         return;
       }
-      bool effectiveAutoplay =
-          autoplay && (!respectDesiredPlaying || _state.desiredPlaying);
+      bool effectiveAutoplay = _syncSink != null
+          ? _state.desiredPlaying
+          : autoplay && (!respectDesiredPlaying || _state.desiredPlaying);
       if (effectiveAutoplay) {
         _diagnosticCommand('play', 'startup.autoplay');
         try {
@@ -370,6 +373,15 @@ extension _PlaybackOpening on PlaybackController {
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);
         return;
+      }
+      // A room pause can arrive while the native play call is pending.
+      if (_syncSink != null && effectiveAutoplay && !_state.desiredPlaying) {
+        await engine.pause().timeout(_engineCommandTimeout);
+        if (generation != _playbackGeneration) {
+          await _disposeEngineOnce(engine);
+          return;
+        }
+        effectiveAutoplay = false;
       }
       _engineForDispose = engine;
       _state = _state.copyWith(
@@ -425,9 +437,10 @@ extension _PlaybackOpening on PlaybackController {
         engine,
         requestedPosition: position,
       );
-      final bool fallbackAutoplay =
-          (autoplay && (!respectDesiredPlaying || _state.desiredPlaying)) ||
-          engine.state.value.isPlaying;
+      final bool fallbackAutoplay = _syncSink != null
+          ? _state.desiredPlaying
+          : (autoplay && (!respectDesiredPlaying || _state.desiredPlaying)) ||
+                engine.state.value.isPlaying;
       final double? fallbackAspectRatio = _safeAspectRatio(
         engine.state.value.aspectRatio,
       );
@@ -467,7 +480,7 @@ extension _PlaybackOpening on PlaybackController {
           tv,
           error,
           position: fallbackPosition,
-          autoplay: autoplay,
+          autoplay: _syncSink != null ? fallbackAutoplay : autoplay,
         );
       }
       if (error is TorrentFailure) {
@@ -844,7 +857,7 @@ extension _PlaybackOpening on PlaybackController {
         failedAttemptIndex: attemptIndex,
         failures: failures,
         position: _retryPosition,
-        autoplay: _state.desiredPlaying || engine.state.value.isPlaying,
+        autoplay: _autoplayForSourceChange(engine),
         preserveAspectRatio: engine.state.value.aspectRatio,
       )) {
         return;
@@ -940,7 +953,8 @@ extension _PlaybackOpening on PlaybackController {
   }
 
   bool _autoplayForSourceChange(PlayerEngine? current) {
-    return _state.desiredPlaying || (current?.state.value.isPlaying ?? false);
+    return _state.desiredPlaying ||
+        (_syncSink == null && (current?.state.value.isPlaying ?? false));
   }
 
   void _persistCurrentStreamSelection() {

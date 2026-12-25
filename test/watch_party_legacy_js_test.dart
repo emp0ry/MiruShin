@@ -133,7 +133,11 @@ class _Playback extends PlaybackController {
   Completer<void>? openGate;
   Duration? lastSeek;
   @override
-  PlaybackState build() => PlaybackState(item: _OldItem(), engine: engine);
+  PlaybackState build() => PlaybackState(
+    item: _OldItem(),
+    engine: engine,
+    desiredPlaying: engine?.state.value.isPlaying ?? false,
+  );
   @override
   Future<void> load(
     MediaPlaybackItem item, {

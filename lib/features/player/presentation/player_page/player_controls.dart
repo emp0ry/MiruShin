@@ -69,6 +69,26 @@ class _PositionLabelState extends ConsumerState<_PositionLabel> {
   }
 }
 
+(bool, bool) _playPauseState(WidgetRef ref, PlayerEngine? controller) {
+  final playback = ref.watch(playbackControllerProvider);
+  final ready = controller?.value.isInitialized == true;
+  final native = controller?.value.isPlaying == true;
+  if (playback.engine != controller) return (ready, native);
+  final room = ref.watch(watchPartyProvider);
+  if (room.isConnected) {
+    final allowed =
+        room.isHost ||
+        room.permissions.canControlPlayback ||
+        ref.read(playbackControllerProvider.notifier).needsGuestTap;
+    return (ready && allowed, playback.desiredPlaying);
+  }
+  final useIntent =
+      !kIsWeb ||
+      playback.playPauseOperationInFlight ||
+      playback.resumeStabilizing;
+  return (ready, native || (useIntent && playback.desiredPlaying));
+}
+
 class _CenterPlayPauseButton extends ConsumerWidget {
   const _CenterPlayPauseButton({required this.controller, this.focusNode});
 
@@ -77,15 +97,7 @@ class _CenterPlayPauseButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final PlaybackState playback = ref.watch(playbackControllerProvider);
-    final bool enabled = controller?.value.isInitialized == true;
-    final bool playing =
-        playback.engine == controller &&
-            (!kIsWeb ||
-                playback.playPauseOperationInFlight ||
-                playback.resumeStabilizing)
-        ? playback.desiredPlaying || (controller?.value.isPlaying == true)
-        : controller?.value.isPlaying == true;
+    final (enabled, playing) = _playPauseState(ref, controller);
     return IconButton(
       tooltip: playing ? 'Pause' : 'Play',
       iconSize: 56,
@@ -174,15 +186,7 @@ class _PlayPauseButtonState extends ConsumerState<_PlayPauseButton> {
   @override
   Widget build(BuildContext context) {
     final PlayerEngine? controller = widget.controller;
-    final PlaybackState playback = ref.watch(playbackControllerProvider);
-    final bool enabled = controller?.value.isInitialized == true;
-    final bool playing =
-        playback.engine == controller &&
-            (!kIsWeb ||
-                playback.playPauseOperationInFlight ||
-                playback.resumeStabilizing)
-        ? playback.desiredPlaying || (controller?.value.isPlaying == true)
-        : controller?.value.isPlaying == true;
+    final (enabled, playing) = _playPauseState(ref, controller);
     return IconButton(
       tooltip: playing ? 'Pause' : 'Play',
       iconSize: 24,

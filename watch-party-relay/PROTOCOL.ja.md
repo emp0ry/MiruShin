@@ -65,6 +65,10 @@
 `helloRequest` の `buffering` で報告できます。ホストは接続元のIDで集計し、`positionSync` と `stateSnapshot` の
 `waiting` で待機状態を伝えます。報告によって操作権限は付与されません。旧クライアントは報告なしで参加できます。
 
+ゲストは `play` または `pause` の各リクエストに新しい `playbackRequestId`（UUID）を付けることができます。
+ホストは同じ ID を含む `positionSync` を全ゲストにすぐに送信します。最新のリクエストに対する応答を待つ間は、
+古い通知がゲストの操作を取り消すことはありません。3 秒以内に応答が届かなければ、ゲストは最新のスナップショットを要求します。このフィールドは任意です。
+
 ## エラー
 
 安定したエラーコードには、`room_not_found`、`room_full`、`authentication_failed`、`permission_denied`、`host_unavailable`、`invalid_message`、`rate_limited`、`protocol_mismatch`が含まれます。

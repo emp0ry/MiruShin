@@ -260,6 +260,25 @@ describe("reference relay", () => {
     }
   });
 
+  it("routes an allowed pause to the host and its acknowledgement to every guest", async () => {
+    const room = await createRoom();
+    const host = (await connect(room, "host", "playback-host-0001")).peer;
+    const guest = (await connect(room, "guest", "playback-guest-0001")).peer;
+    const other = (await connect(room, "guest", "playback-guest-0002")).peer;
+    const playbackRequestId = crypto.randomUUID();
+    guest.sendEvent(event("pause", { isPlaying: false, playbackRequestId }));
+    expect((await guest.next("error")).data.code).toBe("permission_denied");
+    host.sendEvent(event("permissionsChanged", { permissions: { canControlPlayback: true } }));
+    await Promise.all([guest.next("event"), other.next("event")]);
+    guest.sendEvent(event("pause", { isPlaying: false, playbackRequestId }));
+    expect((await host.next("event")).data.event).toMatchObject({ type: "pause", playbackRequestId });
+    const response = event("positionSync", { isPlaying: false, playbackRequestId });
+    host.sendEvent(response);
+    for (const peer of [guest, other]) {
+      expect((await peer.next("event")).data.event).toEqual(response);
+    }
+  });
+
   it("immediately gives a late guest the cached authoritative state", async () => {
     const room = await createRoom();
     const host = (await connect(room, "host", "host-session-0002")).peer;

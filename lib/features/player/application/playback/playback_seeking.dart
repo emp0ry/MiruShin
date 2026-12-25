@@ -108,7 +108,7 @@ extension _PlaybackSeeking on PlaybackController {
               sink.onHostSeek(
                 engine.state.value.position,
                 currentPlaybackSpeed,
-                isEnginePlaying,
+                _state.desiredPlaying,
               );
             }
           }),

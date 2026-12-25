@@ -1060,6 +1060,64 @@ void main() {
       },
     );
 
+    test(
+      'a locked browser guest can fulfil only the host play gesture',
+      () async {
+        final c = container();
+        final controller = c.read(playbackControllerProvider.notifier);
+        final engine = _NeedsTapEngine();
+        final sink = _FakePlaybackSyncSink();
+        controller
+          ..debugSetPlaybackState(PlaybackState(engine: engine))
+          ..setPlaybackSyncSink(sink)
+          ..setGuestLocked(true);
+        await controller.applyRemotePlay();
+        expect(controller.needsGuestTap, isTrue);
+        await controller.applyRemotePause();
+        await controller.togglePlay();
+        expect(controller.needsGuestTap, isFalse);
+        expect(engine.playCalls, 0);
+
+        await controller.applyRemotePlay();
+        engine.tapped = true;
+        await controller.togglePlay();
+        await controller.togglePlay();
+        expect(controller.wantsPlayback, isTrue);
+        expect(engine.playCalls, 1);
+        expect(sink.playCalls, 0);
+        expect(sink.pauseCalls, 0);
+      },
+    );
+
+    test('a pause during startup survives opening the new decoder', () async {
+      final gate = Completer<void>();
+      final engine = _LifecyclePlayerEngine(openGate: gate);
+      final c = ProviderContainer.test(
+        overrides: [
+          playerEngineBuilderProvider.overrideWithValue(
+            ({
+              double? initialAspectRatio,
+              required PlayerBackend backend,
+              required bool youtubeEmbed,
+            }) => engine,
+          ),
+        ],
+      );
+      final controller = c.read(playbackControllerProvider.notifier);
+      controller.setPlaybackSyncSink(_FakePlaybackSyncSink());
+      final load = controller.load(
+        _testPlaybackItem('opening').withIgnoreProgress(true),
+      );
+      await engine.openStarted.future;
+      await controller.applyRemotePause();
+      gate.complete();
+      await load;
+      expect(c.read(playbackControllerProvider).engine, same(engine));
+      expect(controller.wantsPlayback, isFalse);
+      expect(engine.playCalls, 0);
+      await controller.stop();
+    });
+
     test('remote play does not rebroadcast to sync sink', () async {
       final ProviderContainer c = container();
       final PlaybackController controller = c.read(

@@ -340,7 +340,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   Duration? _pendingSeekPreviewTarget;
   bool _seekPreviewInFlight = false;
   bool _playPauseOperationActive = false;
-  bool? _pendingDesiredPlaying;
+  ({bool playing, bool remote})? _pendingDesiredPlaying;
   Completer<void>? _playPauseDrainCompleter;
   int _playPauseIntentEpoch = 0;
   int _resumeStabilizeEpoch = 0;
@@ -402,17 +402,15 @@ class PlaybackController extends Notifier<PlaybackState> {
   void Function()? _nextEpisodeHandler;
   void Function()? _prepareNextEpisodeHandler;
 
-  // Watch-party sync. Guests are locked by default, but the host can grant a
-  // small set of remote-control permissions. applyRemote* raises
-  // [_applyingRemote] so host-driven events neither re-broadcast nor get gated.
+  // Remote commands carry their own origin. While a decoder is busy, local
+  // controls must still respect guest permissions and reach the room.
   PlaybackSyncSink? _syncSink;
   bool _guestLocked = false;
+  PlayerEngine? _guestNeedsTap;
   bool _guestCanControlPlayback = false;
   bool _guestCanSeek = false;
   bool _guestCanChangeSpeed = false;
   bool _guestCanChangeStream = false;
-  int _remoteDepth = 0;
-  bool get _applyingRemote => _remoteDepth > 0;
   Completer<bool>? _partySeek;
   bool lastPartySeekConfirmed = true;
 
@@ -479,6 +477,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       }
     }
     if (!locked) {
+      _guestNeedsTap = null;
       _guestCanControlPlayback = false;
       _guestCanSeek = false;
       _guestCanChangeSpeed = false;
@@ -508,21 +507,21 @@ class PlaybackController extends Notifier<PlaybackState> {
     _guestCanChangeStream = canChangeStream;
   }
 
-  bool get _guestControlLocked => _guestLocked && !_applyingRemote;
   bool get _suppressPlaybackControl =>
-      _guestControlLocked && !_guestCanControlPlayback;
-  bool get _suppressSeekControl => _guestControlLocked && !_guestCanSeek;
-  bool get _suppressSpeedControl =>
-      _guestControlLocked && !_guestCanChangeSpeed;
-  bool get _suppressStreamControl =>
-      _guestControlLocked && !_guestCanChangeStream;
-  bool get _suppressGuestGlobalControl => _guestControlLocked;
+      _guestLocked && !_guestCanControlPlayback;
+  bool get _suppressSeekControl => _guestLocked && !_guestCanSeek;
+  bool get _suppressSpeedControl => _guestLocked && !_guestCanChangeSpeed;
+  bool get _suppressStreamControl => _guestLocked && !_guestCanChangeStream;
+  bool get _suppressGuestGlobalControl => _guestLocked;
   bool get allowsEpisodeNavigation => !_suppressGuestGlobalControl;
 
   /// Current engine position, for the host heartbeat and guest drift checks.
   Duration get currentEnginePosition => _currentPositionFor(state.engine);
-  bool get isEnginePlaying =>
-      state.desiredPlaying || (state.engine?.state.value.isPlaying ?? false);
+  // The native playing flag can lag a tap in either direction. Room
+  // snapshots, buffering decisions and commands must agree on the intent.
+  bool get wantsPlayback => state.desiredPlaying;
+  bool get needsGuestTap =>
+      _guestNeedsTap != null && _guestNeedsTap == state.engine;
   double get currentPlaybackSpeed {
     if (state.engine == _driftEngine && _driftBaseSpeed != null) {
       return _driftBaseSpeed!;
@@ -569,10 +568,10 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   void _broadcastPlayState() {
     final PlaybackSyncSink? sink = _syncSink;
-    if (sink == null || _applyingRemote) return;
+    if (sink == null || _suppressPlaybackControl) return;
     final Duration pos = currentEnginePosition;
     final double speed = currentPlaybackSpeed;
-    if (isEnginePlaying) {
+    if (state.desiredPlaying) {
       sink.onHostPlay(pos, speed);
     } else {
       sink.onHostPause(pos, speed);
@@ -580,44 +579,26 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   void _broadcastSeek(Duration target) {
-    if (_syncSink == null || _applyingRemote) return;
-    _syncSink!.onHostSeek(target, currentPlaybackSpeed, isEnginePlaying);
+    _syncSink?.onHostSeek(target, currentPlaybackSpeed, state.desiredPlaying);
   }
 
   void _broadcastSpeed(double speed, {bool temporary = false}) {
-    if (_syncSink == null || _applyingRemote) return;
     // Guests follow the rate that really plays here.
-    _syncSink!.onHostSpeed(
+    _syncSink?.onHostSpeed(
       math.min(speed, _maxPlaybackSpeed),
       currentEnginePosition,
-      isEnginePlaying,
+      state.desiredPlaying,
       temporary: temporary,
     );
   }
 
   void _broadcastSourceChanged({required bool userInitiated}) {
-    if (_syncSink == null || _applyingRemote) return;
-    _syncSink!.onHostSourceChanged(userInitiated: userInitiated);
+    _syncSink?.onHostSourceChanged(userInitiated: userInitiated);
   }
 
-  /// Apply a host play/pause without re-broadcasting (guest side).
-  Future<void> applyRemotePlay() async {
-    _remoteDepth++;
-    try {
-      await _setDesiredPlaying(true);
-    } finally {
-      _remoteDepth--;
-    }
-  }
+  Future<void> applyRemotePlay() => _setDesiredPlaying(true, remote: true);
 
-  Future<void> applyRemotePause() async {
-    _remoteDepth++;
-    try {
-      await _setDesiredPlaying(false);
-    } finally {
-      _remoteDepth--;
-    }
-  }
+  Future<void> applyRemotePause() => _setDesiredPlaying(false, remote: true);
 
   Future<void> applyRemoteSeek(Duration position) async {
     // Do not unlock guest controls for the lifetime of an asynchronous seek.
@@ -635,20 +616,14 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   Future<void> applyRemoteSpeed(double speed, {bool temporary = false}) async {
     correctPartyDrift(1);
-    _remoteDepth++;
-    try {
-      if (temporary) {
-        _remoteTemporaryPlaybackSpeed = speed;
-        _diagnosticCommand('speed', 'watchParty.temporary', value: speed);
-        await state.engine?.setPlaybackSpeed(speed);
-        state = state.copyWith(temporarySpeedActive: true);
-        _updateMediaSession();
-      } else {
-        _remoteTemporaryPlaybackSpeed = null;
-        await setSpeed(speed);
-      }
-    } finally {
-      _remoteDepth--;
+    if (temporary) {
+      _remoteTemporaryPlaybackSpeed = speed;
+      _diagnosticCommand('speed', 'watchParty.temporary', value: speed);
+      await state.engine?.setPlaybackSpeed(speed);
+      state = state.copyWith(temporarySpeedActive: true);
+      _updateMediaSession();
+    } else {
+      await _setSpeed(speed, remote: true);
     }
   }
 
@@ -910,7 +885,9 @@ class PlaybackController extends Notifier<PlaybackState> {
       server: server,
       quality: quality,
       position: startPos,
-      autoplay: true,
+      // The guest resolver starts playback after aligning to the latest
+      // host state. Do not briefly play a paused episode while it loads.
+      autoplay: !_guestLocked || _syncSink == null,
       voiceover: voiceover,
       clearVoiceover: voiceover == null,
       preferredPlaybackRoute: preferredPlaybackRoute,
@@ -1042,12 +1019,14 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
   }
 
-  Future<void> pause() async {
-    if (_suppressPlaybackControl) return;
-    await _setDesiredPlaying(false);
-  }
+  Future<void> pause() => _setDesiredPlaying(false);
 
-  Future<void> _setDesiredPlaying(bool desiredPlaying) async {
+  Future<void> _setDesiredPlaying(
+    bool desiredPlaying, {
+    bool remote = false,
+  }) async {
+    if (!remote && _suppressPlaybackControl) return;
+    _guestNeedsTap = null;
     final PlayerEngine? engine = state.engine;
     if (engine == null) {
       state = state.copyWith(
@@ -1055,6 +1034,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         playPauseOperationInFlight: false,
         resumeStabilizing: false,
       );
+      if (!remote && state.loading) _broadcastPlayState();
       return;
     }
 
@@ -1062,11 +1042,14 @@ class PlaybackController extends Notifier<PlaybackState> {
     final bool nativeMatches = desiredPlaying
         ? engine.state.value.isPlaying || state.resumeStabilizing
         : !engine.state.value.isPlaying && !state.resumeStabilizing;
-    if (alreadyDesired && nativeMatches && !_playPauseOperationActive) {
-      return;
+    if (alreadyDesired && (nativeMatches || _playPauseOperationActive)) {
+      // A manual pause during a buffering wait cancels automatic resume even
+      // when the decoder is already paused.
+      if (!remote && !desiredPlaying) _broadcastPlayState();
+      return _playPauseDrainCompleter?.future;
     }
 
-    _pendingDesiredPlaying = desiredPlaying;
+    _pendingDesiredPlaying = (playing: desiredPlaying, remote: remote);
     state = state.copyWith(
       desiredPlaying: desiredPlaying,
       playPauseOperationInFlight: true,
@@ -1075,6 +1058,9 @@ class PlaybackController extends Notifier<PlaybackState> {
 
     final Completer<void> completer = _playPauseDrainCompleter ??=
         Completer<void>();
+    // Announce the accepted intent now. The decoder may report the old
+    // state even after its Future completes, or a newer tap may supersede it.
+    if (!remote) _broadcastPlayState();
     if (!_playPauseOperationActive) {
       unawaited(_drainPlayPauseIntents());
     }
@@ -1089,10 +1075,14 @@ class PlaybackController extends Notifier<PlaybackState> {
 
     try {
       while (_pendingDesiredPlaying != null) {
-        final bool desiredPlaying = _pendingDesiredPlaying!;
+        final intent = _pendingDesiredPlaying!;
         _pendingDesiredPlaying = null;
         final int epoch = ++_playPauseIntentEpoch;
-        await _applyDesiredPlaying(desiredPlaying, epoch);
+        await _applyDesiredPlaying(
+          intent.playing,
+          epoch,
+          remote: intent.remote,
+        );
       }
     } on Object catch (error, stackTrace) {
       failure = error;
@@ -1119,11 +1109,15 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
   }
 
-  Future<void> _applyDesiredPlaying(bool desiredPlaying, int epoch) async {
+  Future<void> _applyDesiredPlaying(
+    bool desiredPlaying,
+    int epoch, {
+    required bool remote,
+  }) async {
     PlayerDiagnostics.instance.record('controller.playIntent', {
       'playing': desiredPlaying,
       'epoch': epoch,
-      'reason': _applyingRemote ? 'watchParty' : 'localIntent',
+      'reason': remote ? 'watchParty' : 'localIntent',
     });
     final PlayerEngine? engine = state.engine;
     if (engine == null) return;
@@ -1141,16 +1135,16 @@ class PlaybackController extends Notifier<PlaybackState> {
     state = state.copyWith(desiredPlaying: false, resumeStabilizing: false);
 
     if (state.engine != engine || epoch != _playPauseIntentEpoch) return;
-    if (engine.state.value.isPlaying || engine.state.value.isBuffering) {
+    if (_syncSink != null ||
+        engine.state.value.isPlaying ||
+        engine.state.value.isBuffering) {
       _diagnosticCommand('pause', 'playPauseIntent');
       await engine.pause();
     }
     if (state.engine != engine || epoch != _playPauseIntentEpoch) return;
 
     _lastStablePausePosition = _currentPositionFor(engine);
-    state = state.copyWith(desiredPlaying: false, resumeStabilizing: false);
     _updateMediaSession();
-    _broadcastPlayState();
   }
 
   Future<void> _applyPlayIntent(PlayerEngine engine, int epoch) async {
@@ -1180,17 +1174,22 @@ class PlaybackController extends Notifier<PlaybackState> {
         !state.desiredPlaying) {
       return;
     }
-    if (!engine.state.value.isPlaying) {
+    if (_syncSink != null || !engine.state.value.isPlaying) {
       _diagnosticCommand('play', 'playPauseIntent');
       try {
         await engine.play();
       } on PlaybackNeedsTap {
-        if (state.engine == engine && epoch == _playPauseIntentEpoch) {
+        if (state.engine == engine &&
+            epoch == _playPauseIntentEpoch &&
+            state.desiredPlaying &&
+            _pendingDesiredPlaying == null) {
+          if (_guestLocked) _guestNeedsTap = engine;
           state = state.copyWith(
             desiredPlaying: false,
             resumeStabilizing: false,
           );
           _updateMediaSession();
+          if (!_guestLocked) _broadcastPlayState();
         }
         return;
       }
@@ -1203,7 +1202,6 @@ class PlaybackController extends Notifier<PlaybackState> {
 
     state = state.copyWith(desiredPlaying: true, resumeStabilizing: true);
     _updateMediaSession();
-    _broadcastPlayState();
     _startResumeStabilityWatch(engine, resumePosition);
   }
 
@@ -1279,6 +1277,9 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> togglePlay() async {
+    // A browser may require a gesture to start the host's video. That tap
+    // only unlocks this decoder, even when the guest cannot control the room.
+    if (needsGuestTap) return applyRemotePlay();
     if (_suppressPlaybackControl) return;
     final PlayerEngine? engine = state.engine;
     if (engine == null) return;
@@ -1286,7 +1287,9 @@ class PlaybackController extends Notifier<PlaybackState> {
       unawaited(_flushInteractiveSeek());
     }
     final bool effectivePlaying =
-        state.playPauseOperationInFlight || state.resumeStabilizing
+        _syncSink != null ||
+            state.playPauseOperationInFlight ||
+            state.resumeStabilizing
         ? state.desiredPlaying
         : engine.state.value.isPlaying;
     await _setDesiredPlaying(!effectivePlaying);
@@ -1429,8 +1432,10 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
   }
 
-  Future<void> setSpeed(double speed) async {
-    if (_suppressSpeedControl) return;
+  Future<void> setSpeed(double speed) => _setSpeed(speed, remote: false);
+
+  Future<void> _setSpeed(double speed, {required bool remote}) async {
+    if (!remote && _suppressSpeedControl) return;
     correctPartyDrift(1);
     _remoteTemporaryPlaybackSpeed = null;
     await ref.read(playerSettingsProvider.notifier).setSpeed(speed);
@@ -1438,13 +1443,13 @@ class PlaybackController extends Notifier<PlaybackState> {
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
     _diagnosticCommand(
       'speed',
-      _applyingRemote ? 'watchParty' : 'user.speedSetting',
+      remote ? 'watchParty' : 'user.speedSetting',
       value: _effectivePlaybackSpeed(settings),
     );
     await state.engine?.setPlaybackSpeed(_effectivePlaybackSpeed(settings));
     state = state.copyWith(temporarySpeedActive: _temporarySpeedHolds > 0);
     _updateMediaSession();
-    _broadcastSpeed(speed);
+    if (!remote) _broadcastSpeed(speed);
   }
 
   Future<bool> beginTemporarySpeed() async {

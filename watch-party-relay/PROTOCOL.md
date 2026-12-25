@@ -84,6 +84,12 @@ these reports by transport sender ID and publishes `waiting` on
 `positionSync` and `stateSnapshot`. A report grants no playback permissions.
 Legacy clients can connect without reporting readiness.
 
+Guests can include a fresh `playbackRequestId` (UUID) in each `play` or
+`pause` request. The host echoes it in an immediate `positionSync` to all
+guests. Until the latest request is acknowledged, an earlier update cannot
+reverse the requesting guest’s tap. If no acknowledgement arrives within
+three seconds, the guest requests a fresh snapshot. The field is optional.
+
 ## Errors
 
 Stable error codes include `room_not_found`, `room_full`,

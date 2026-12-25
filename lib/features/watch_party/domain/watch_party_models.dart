@@ -328,6 +328,7 @@ class WatchPartyEvent {
     int? sentAt,
     this.epoch,
     this.sequence,
+    this.playbackRequestId,
     this.advancing,
     this.position = Duration.zero,
     this.speed = 1.0,
@@ -344,6 +345,8 @@ class WatchPartyEvent {
   final int sentAt;
   final String? epoch;
   final int? sequence;
+  // Optional v1 field. The host echoes a guest's command ID in its response.
+  final String? playbackRequestId;
   final bool? advancing;
 
   WatchPartyEvent ordered(String session, int number, int revision) =>
@@ -352,6 +355,7 @@ class WatchPartyEvent {
         sentAt: sentAt,
         epoch: session,
         sequence: number,
+        playbackRequestId: playbackRequestId,
         advancing: advancing,
         sourceRevision: sourceRevision ?? revision,
         position: position,
@@ -390,6 +394,7 @@ class WatchPartyEvent {
     'sentAt': sentAt,
     if (epoch != null) 'epoch': epoch,
     if (sequence != null) 'sequence': sequence,
+    if (playbackRequestId != null) 'playbackRequestId': playbackRequestId,
     if (advancing != null) 'advancing': advancing,
     'positionMs': position.inMilliseconds,
     'speed': speed,
@@ -410,6 +415,12 @@ class WatchPartyEvent {
       sentAt: (json['sentAt'] as num?)?.toInt(),
       epoch: json['epoch'] as String?,
       sequence: json['sequence'] as int?,
+      playbackRequestId: switch (json['playbackRequestId']) {
+        final String id
+            when id.length == 36 && RegExp(r'^[0-9a-f-]+$').hasMatch(id) =>
+          id,
+        _ => null,
+      },
       advancing: json['advancing'] as bool?,
       position: Duration(
         milliseconds: (json['positionMs'] as num?)?.toInt() ?? 0,
