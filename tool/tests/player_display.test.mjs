@@ -158,6 +158,7 @@ function hlsFixture(vendor,{mse=true,managed=false}={}) {
     createElement:kind=>kind==='video'?{canPlayType:()=>'maybe'}:{},
   });
   class Hls {
+    static DefaultConfig = {loader: class {}};
     static isSupported(){return true;}
     static Events={MANIFEST_PARSED:'parsed',ERROR:'error'};
     listeners={};
