@@ -399,8 +399,58 @@
     },{once:true,signal:wait.signal});
     element.src=src;
   }
+  // Once the response starts, hls.js allows up to two minutes per fragment.
+  // Keep that budget for slow downloads, but retry a silent connection early.
+  function fragmentLoader(Loader) {
+    const stalled = new WeakSet();
+    return class extends Loader {
+      load(context, config, callbacks) {
+        const segment = context.part || context.frag;
+        // Give a bursty connection more time on a retry of the same segment.
+        const idleLimit = stalled.has(segment) ? 16 : 8;
+        let lastBytes, idleSeconds = 0, timedOut = false;
+        // The fragment controller owns retries, quality switches and cleanup.
+        // A seek or teardown must still be a cancellation, never a retry.
+        super.load(context, config, {
+          ...callbacks,
+          onAbort: (...args) => timedOut
+            ? callbacks.onTimeout(...args)
+            : callbacks.onAbort?.(...args),
+        });
+        this.idleCheck = setInterval(() => {
+          const {loading, loaded} = this.stats;
+          // Leave the first-byte deadline to hls.js. Count consecutive idle
+          // ticks so a suspended tab does not time out on its first tick back.
+          if (!loading.first) return;
+          if (loaded !== lastBytes) {
+            lastBytes = loaded;
+            idleSeconds = 0;
+            return;
+          }
+          if (++idleSeconds < idleLimit) return;
+          stalled.add(segment);
+          timedOut = true;
+          this.abort();
+        }, 1000);
+      }
+
+      abort() {
+        clearInterval(this.idleCheck);
+        super.abort();
+      }
+
+      destroy() {
+        clearInterval(this.idleCheck);
+        super.destroy();
+      }
+    };
+  }
+
   function attachHls(element,src,failed) {
-    const hls=new window.Hls({enableWorker:false,maxBufferLength:20,maxMaxBufferLength:45,preferManagedMediaSource:false});
+    const hls=new window.Hls({
+      enableWorker:false,maxBufferLength:20,maxMaxBufferLength:45,preferManagedMediaSource:false,
+      fLoader:fragmentLoader(window.Hls.DefaultConfig.loader),
+    });
     const track = trackVideo(element);
     if (track) {
       hls.on(window.Hls.Events.BUFFER_CODECS, (_, {video}) => {

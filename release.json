@@ -1,6 +1,6 @@
 {
-  "commit": "f12faea7a2e6e262cd53077661ac748190c3558a",
-  "version": "3.3.27+230",
+  "commit": "7a3b87d11f5f67cf609e0418e3f1f20df439cdf5",
+  "version": "3.3.28+231",
   "files": {
     "airing-client.js": "566fc30459926ccafc75b1c61c61bfc40e34a49d798db8d92fa6da7b6229eda5",
     "airing-store.js": "381e05f52f65941d588e8e5b7d99cf32060b620a6f31357645c0684fc49642f8",
@@ -79,12 +79,12 @@
     "legacy-web/quickjs.wasm": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
     "legacy-web/sandbox.js": "a00142a5d38065be1b3421cc1d3d4c749733083abfc4e93a7fb5b52fda518408",
     "legacy-web-client.js": "603edf340b78a6ed6d340693a06f4fcb6db8748e77ea3a994bcd6f62527cb716",
-    "main.dart.js": "7b339e7f07860abfeae83daa2a6dc2a5d004704bf0a74ec60f1bebf593143b7a",
+    "main.dart.js": "efd551d230f1cdcfb736a5a9ae8448ec2d20b232affdde9dd5aeb9b3d538fe7e",
     "manifest.json": "0458fa4dcfcc656d2c6417b861f2eceb1049700ad356e79bb63168d574377e94",
     "player-libs/LICENSE.txt": "6bdd5a050c502156203af1c38642fd2488f2ff71ec93f857eb8e58604bbcafc8",
     "player-libs/hls.js": "99a4302fc2142d36c221ab34a88a0804efe1f4670b4420da8e2a712f4f77d85a",
     "player-libs/mp4.js": "cc7b42a70f41efeab2dff8c52d92612be098567b4102de6109ebd541919dd92e",
-    "player.js": "e4d4821ec44683b70e21f03bf155fc6bce2f586d2e05f44707f00da7cdd0ca5b",
+    "player.js": "7aa61aa02b20f31f74ef237493d47f25313ffc270dedb557ef160bb3ffe4ba42",
     "reader-tile.js": "1cc84cfa3edd9decab50f7026a9dcbadb759d77a70bcfa97b5c3d26aa34816dc",
     "splash/img/dark-1x.png": "d293a298f9d8b787a90d00c8251713ab668b8632fbf738a3ac3e5d0dcd2ac813",
     "splash/img/dark-2x.png": "e9d7e6faad327dded6b7acb933776b02509a2bc1bde27f7c7feab2466bb8e859",
@@ -100,6 +100,6 @@
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "ee449868c9d11c7cde2529b821d133985efe028f387b82a80e4143f4a6f3e20d",
     "sqlite3.wasm": "13d3f11d05b39ba0618a7115fb41640a5d48b6300f5d3f325f554b42bd6688a4",
-    "version.json": "ff08bf19325df3f7ac28068a67bfd4856c2267bc9f461f3bb413988c2953e243"
+    "version.json": "1606232292a67d90e69ec1f90c8a937e1e4f9acc08fedef9a496b93239df5a17"
   }
 }
