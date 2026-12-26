@@ -22,6 +22,7 @@ import '../../catalog/application/catalog_mode.dart';
 import '../../library/application/episode_progress_provider.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
+import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../application/episode_resume.dart';
 import '../application/resume_choice.dart';
 import '../domain/normalized_models.dart';
@@ -31,6 +32,11 @@ import 'watch_episode_tile.dart';
 /// The choice to offer when [item] is opened for watching. Null when nothing
 /// was played yet, the addon is gone, or all is watched.
 Future<ResumeOffer?> findVideoResume(WidgetRef ref, MediaItem item) async {
+  final account = ref.read(mirushinIdProvider);
+  if (account != null) {
+    await account.refreshForResume();
+    if (!ref.context.mounted) return null;
+  }
   final choice = await readResumeChoice(ref, item);
   if (choice == null || !ref.context.mounted) return null;
 

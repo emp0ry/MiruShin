@@ -305,6 +305,8 @@ class _Account extends ChangeNotifier implements MirushinIdController {
   @override
   bool syncing = false;
   @override
+  Future<void> refreshForResume() async {}
+  @override
   bool get adultEligible => false;
   @override
   bool get tmdbAdultOptIn => false;

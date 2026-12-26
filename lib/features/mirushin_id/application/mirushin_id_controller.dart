@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_links/app_links.dart';
+import 'package:clock/clock.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +17,7 @@ import '../../library/application/canonical_library_repository.dart';
 import '../../player/application/discord_connection.dart';
 import '../../player/application/player_settings.dart';
 import '../../player/data/discord_mobile_presence.dart';
+import '../../player/domain/player_models.dart';
 import '../../settings/application/settings_state.dart';
 import '../../settings/data/workspace_preferences_store.dart';
 import '../../watch_party/application/watch_party_connection_settings.dart';
@@ -94,9 +96,7 @@ final mirushinIdProvider = Provider<MirushinIdController?>((ref) {
   });
   controller.invalidatePlayer = () => ref.invalidate(playerSettingsProvider);
   ref.listen(playerSettingsProvider, (previous, next) {
-    if (previous?.value != null && next.value != null) {
-      controller.portableChanged();
-    }
+    controller.playerChanged(previous?.value, next.value);
   });
   ref.listen(settingsProvider, (previous, next) {
     if (previous != null &&
@@ -186,8 +186,16 @@ bool portableSettingsEqual(
   Map<String, Object?> right,
 ) => preferenceDelta(left, right).isEmpty;
 
+enum _WriteResult { portable, settings, quotaReached }
+
 class MirushinIdController extends ChangeNotifier {
-  MirushinIdController(this.client, this._settings, this._readSettings);
+  MirushinIdController(
+    this.client,
+    this._settings,
+    this._readSettings, {
+    Future<String?> Function()? readAddonRegistry,
+  }) : _readAddonRegistry =
+           readAddonRegistry ?? const AppSecureStorage().readAddonRegistry;
 
   static const _cacheKey = 'mirushinId.sync.v1';
   static const _debounce = Duration(seconds: 8);
@@ -197,6 +205,7 @@ class MirushinIdController extends ChangeNotifier {
   final MirushinIdClient client;
   final SettingsController _settings;
   final SettingsState Function() _readSettings;
+  final Future<String?> Function() _readAddonRegistry;
 
   SharedPreferences? _preferences;
   StreamSubscription<AuthState>? _authEvents;
@@ -205,16 +214,17 @@ class MirushinIdController extends ChangeNotifier {
   Timer? _ageSessionExpiry;
   Timer? _ageRecheck;
   DateTime? _lastPull;
-  DateTime? _lastWrite;
+  DateTime? _writeAfter;
+  bool _preferSettings = false;
   bool _applying = false;
-  bool _syncRunning = false;
+  Completer<void>? _activeRefresh;
   int _syncEpoch = 0;
   bool _syncAgain = false;
   bool _disposed = false;
   bool _foreground = true;
   bool _resumeWrite = false;
   bool _restoringViews = false;
-  Timer? _viewCheck;
+  Timer? _syncCheck;
   String Function()? workspace;
   Set<String> Function()? openTabs;
   VoidCallback? invalidateLanguages;
@@ -234,7 +244,6 @@ class MirushinIdController extends ChangeNotifier {
   ];
   PortableJournal? _journal;
   VoidCallback? invalidatePlayer;
-  DateTime? _portableWrite;
   bool get portableEnabled =>
       syncEnabled && _journal?.enabled == true && user?.id == _journal?.owner;
   bool get extendedPortable => account?['portable_extensions'] == 1;
@@ -278,7 +287,16 @@ class MirushinIdController extends ChangeNotifier {
   bool initializing = true;
 
   /// Whether newer data of the account may arrive any moment.
-  bool get syncing => initializing || _syncRunning;
+  bool get syncing => initializing || _activeRefresh != null;
+
+  DateTime? get lastSyncTime {
+    if (!syncEnabled) return null;
+    final cache = _cache();
+    if (cache?['owner'] != user?.id) return null;
+    final time = cache?['lastSync'];
+    return time is String ? DateTime.tryParse(time)?.toLocal() : null;
+  }
+
   bool syncEnabled = false;
   bool syncError = false;
   bool storageError = false;
@@ -290,10 +308,10 @@ class MirushinIdController extends ChangeNotifier {
       !initializing &&
       !syncError &&
       _lastPull != null &&
-      DateTime.now().difference(_lastPull!) < _ageRevalidationInterval &&
+      clock.now().difference(_lastPull!) < _ageRevalidationInterval &&
       user?.emailConfirmedAt != null &&
       (client.auth.currentSession?.expiresAt ?? 0) * 1000 >
-          DateTime.now().millisecondsSinceEpoch &&
+          clock.now().millisecondsSinceEpoch &&
       _owner == user?.id &&
       account?['age'] == 'adult_self_attested';
   bool _tmdbAdultOptIn = false;
@@ -334,7 +352,7 @@ class MirushinIdController extends ChangeNotifier {
         pull == null) {
       return;
     }
-    final delay = pull.add(_ageRevalidationInterval).difference(DateTime.now());
+    final delay = pull.add(_ageRevalidationInterval).difference(clock.now());
     _ageRecheck = Timer(delay, () {
       _notify();
       unawaited(refresh());
@@ -398,7 +416,7 @@ class MirushinIdController extends ChangeNotifier {
 
   void _accountChanged() {
     _resumeWrite = false;
-    _viewCheck?.cancel();
+    _syncCheck?.cancel();
     _syncEpoch++;
     final previous = _owner;
     _owner = user?.id;
@@ -412,10 +430,18 @@ class MirushinIdController extends ChangeNotifier {
     final owner = _owner;
     _confirmedJournal = null;
     _journal = null;
-    _portableWrite = null;
+    _writeAfter = null;
+    _preferSettings = false;
     if (owner != null && _preferences != null) {
       try {
         _journal = PortableJournal(_preferences!, owner)..restore();
+        final saved = _preferences!.getString(_deadlineKey(owner));
+        final deadline = saved == null ? null : DateTime.tryParse(saved);
+        // A clock correction or a bad local value must not stall sync forever.
+        if (deadline != null &&
+            deadline.difference(clock.now()) <= const Duration(hours: 1)) {
+          _writeAfter = deadline;
+        }
       } on Object {
         storageError = true;
       }
@@ -428,7 +454,6 @@ class MirushinIdController extends ChangeNotifier {
     account = null;
     syncError = false;
     _lastPull = null;
-    _lastWrite = null;
     _timer?.cancel();
     syncEnabled = _owner != null && _cache()?['owner'] == _owner;
     _notify();
@@ -449,7 +474,7 @@ class MirushinIdController extends ChangeNotifier {
     final seconds = client.auth.currentSession?.expiresAt;
     if (seconds == null) return;
     final expires = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
-    final remaining = expires.difference(DateTime.now());
+    final remaining = expires.difference(clock.now());
     if (remaining > Duration.zero) {
       _ageSessionExpiry = Timer(remaining, () {
         _notify();
@@ -499,7 +524,7 @@ class MirushinIdController extends ChangeNotifier {
     if (owner == null || prefs == null) return;
     _syncEpoch++;
     if (!enabled) {
-      _viewCheck?.cancel();
+      _syncCheck?.cancel();
       syncEnabled = false;
       final old = _journal;
       await old?.disable();
@@ -522,7 +547,7 @@ class MirushinIdController extends ChangeNotifier {
     final cache = _cache();
     if (!syncEnabled || cache == null || cache['owner'] != user?.id) return;
     _syncEpoch++;
-    _viewCheck?.cancel();
+    _syncCheck?.cancel();
     if (enabled) {
       cache['viewBaseline'] = <String, Object?>{};
     } else {
@@ -530,17 +555,23 @@ class MirushinIdController extends ChangeNotifier {
     }
     await _preferences!.setString(_cacheKey, jsonEncode(cache));
     _notify();
-    if (enabled) await refresh();
+    if (enabled) {
+      await refresh();
+    } else {
+      _scheduleSyncCheck();
+    }
   }
 
   void viewsChanged() {
     if (!_disposed && !_restoringViews && viewsEnabled) _schedule();
   }
 
-  void _scheduleViewCheck() {
-    _viewCheck?.cancel();
-    if (_disposed || !_foreground || !viewsEnabled) return;
-    _viewCheck = Timer(_writeInterval, () => unawaited(refresh()));
+  void _scheduleSyncCheck() {
+    _syncCheck?.cancel();
+    if (_disposed || !_foreground || (!viewsEnabled && !portableEnabled)) {
+      return;
+    }
+    _syncCheck = Timer(_writeInterval, () => unawaited(refresh()));
   }
 
   Future<void> setPortable(bool enabled) async {
@@ -556,6 +587,7 @@ class MirushinIdController extends ChangeNotifier {
       await refresh();
     } else {
       await journal.disable();
+      _scheduleSyncCheck();
     }
     _notify();
   }
@@ -603,6 +635,17 @@ class MirushinIdController extends ChangeNotifier {
     }
   }
 
+  void playerChanged(PlayerSettings? before, PlayerSettings? after) {
+    if (before == null || after == null || !portableEnabled) return;
+    final extended = extendedPortable;
+    if (!mapEquals(
+      portablePlayerSettings(before, extended: extended),
+      portablePlayerSettings(after, extended: extended),
+    )) {
+      portableChanged();
+    }
+  }
+
   void portableChanged() {
     if (portableEnabled &&
         !_disposed &&
@@ -616,21 +659,20 @@ class MirushinIdController extends ChangeNotifier {
     String owner,
     int epoch, {
     required bool hasScopedAniList,
+    required bool settingsFirst,
   }) async {
     final j = _journal;
     final prefs = _preferences;
-    bool valid() =>
+    bool sameJournal() =>
         j != null &&
         identical(j, _journal) &&
         !_disposed &&
         user?.id == owner &&
-        _syncEpoch == epoch &&
         portableEnabled;
+    bool valid() => _syncEpoch == epoch && sameJournal();
     if (j == null || prefs == null || !valid()) return;
     j.useServerVersion(account?['portable_version']);
-    final addons = addonFingerprints(
-      await const AppSecureStorage().readAddonRegistry(),
-    );
+    final addons = addonFingerprints(await _readAddonRegistry());
     if (!valid()) return;
     final extended = extendedPortable;
     final choices = choicesEnabled;
@@ -678,7 +720,12 @@ class MirushinIdController extends ChangeNotifier {
     final sent = j.pending;
     final patch = j.changes(doc, rev);
     if (!choices) patch.removeWhere((key, _) => key.startsWith('c.'));
-    if (patch.isNotEmpty) {
+    // Pulls can run while uploads are throttled. Accept unrelated cloud
+    // changes, but never acknowledge or overwrite a deferred local patch.
+    final deferred = patch.isNotEmpty && (settingsFirst || !_canWrite);
+    if (deferred) {
+      sent.removeWhere((key, _) => patch.containsKey(key));
+    } else if (patch.isNotEmpty) {
       result = await client.portable(
         owner,
         expected: rev,
@@ -687,8 +734,8 @@ class MirushinIdController extends ChangeNotifier {
         changes: patch,
         activity: j.expanded ? j.activityFor(patch) : null,
       );
-      if (!valid()) return;
-      _portableWrite = DateTime.now();
+      await _delayWrites(owner, _WriteResult.portable);
+      if (!sameJournal()) return;
     }
     final remote = Map<String, Object?>.from(result['doc'] as Map);
     final raw = prefs.getString(portablePlayerKey);
@@ -696,16 +743,18 @@ class MirushinIdController extends ChangeNotifier {
         ? <String, dynamic>{}
         : jsonDecode(raw) as Map<String, dynamic>;
     bool changed = false;
+    String? reader;
     final current = local();
     final applied = Map<String, Object?>.of(before);
     _applying = true;
     try {
       for (final e in remote.entries) {
         final k = e.key;
-        if (!valid()) return;
+        if (!valid()) break;
         if (k.startsWith('a.') ||
             k.startsWith('r.') ||
             k.startsWith('c.') ||
+            (deferred && patch.containsKey(k)) ||
             !before.containsKey(k) ||
             current[k] != before[k] ||
             current[k] == e.value) {
@@ -731,7 +780,7 @@ class MirushinIdController extends ChangeNotifier {
             AniListLibraryDefaultPage.values.byName(e.value as String),
           );
         } else if (k == 'reader') {
-          await prefs.setString(readerDirectionKey, e.value as String);
+          reader = e.value as String;
         } else if (mediaFields.contains(k) ||
             (extended && extendedPlayerFields.contains(k)) ||
             const {
@@ -744,14 +793,22 @@ class MirushinIdController extends ChangeNotifier {
         }
         applied[k] = e.value;
       }
-      if (!valid()) return;
-      if (changed) {
-        if (!await prefs.setString(portablePlayerKey, jsonEncode(player))) {
-          throw StateError('Player settings unavailable');
+      // Enqueue both preference writes without a gap after reading the
+      // player snapshot. A later local volume or speed change must win.
+      if (valid() && (changed || reader != null)) {
+        final saved = await Future.wait([
+          if (reader != null) prefs.setString(readerDirectionKey, reader),
+          if (changed) prefs.setString(portablePlayerKey, jsonEncode(player)),
+        ]);
+        if (saved.contains(false)) {
+          throw StateError('Media settings unavailable');
         }
-        if (valid()) invalidatePlayer?.call();
+        if (changed && valid()) invalidatePlayer?.call();
       }
-      if (valid()) {
+      // A view toggle invalidates the settings snapshot, but an accepted
+      // write still belongs to this journal. Without its revision, our next
+      // pull would mistake our own upload for a conflicting device edit.
+      if (valid() || (sameJournal() && !deferred && patch.isNotEmpty)) {
         await j.accept(
           remote,
           result['revision'] as int,
@@ -759,7 +816,12 @@ class MirushinIdController extends ChangeNotifier {
           applied,
           recent: result['recent'],
         );
-        if (valid() && extended) _confirmedJournal = j;
+        if (valid() && extended) {
+          _confirmedJournal = j;
+        } else if (sameJournal() && !valid()) {
+          _confirmedJournal = null;
+          _syncAgain = true;
+        }
       }
     } finally {
       _applying = false;
@@ -773,30 +835,90 @@ class MirushinIdController extends ChangeNotifier {
     if (syncEnabled && !_applying) _schedule();
   }
 
+  // Settings, library views and portable progress consume the same server
+  // quota. Enforce it at the write sites, including refresh and shutdown.
+  String _deadlineKey(String owner) =>
+      'mirushinId.writeAfter.v1.${sha256.convert(utf8.encode(owner))}';
+
+  bool get _canWrite => _writeAfter?.isAfter(clock.now()) != true;
+
+  Future<void> _delayWrites(String owner, _WriteResult result) async {
+    final now = clock.now().toUtc();
+    // PT429 can come from another device using the same account. The server
+    // resets its counter at the start of each hour.
+    final limited = result == _WriteResult.quotaReached;
+    final deadline = limited
+        ? DateTime.utc(now.year, now.month, now.day, now.hour + 1)
+        : now.add(_writeInterval);
+    if (_owner == owner) {
+      _writeAfter = deadline;
+      if (!limited) _preferSettings = result == _WriteResult.portable;
+    }
+    try {
+      if (!await _preferences!.setString(
+        _deadlineKey(owner),
+        deadline.toIso8601String(),
+      )) {
+        storageError = true;
+      }
+    } on Object {
+      // Keep the in-memory limit even when the device cannot persist it.
+      storageError = true;
+    }
+  }
+
   void _schedule() {
     if (!_foreground) {
       _resumeWrite = true;
       return;
     }
     _timer?.cancel();
-    final latest =
-        _lastWrite == null || (_portableWrite?.isAfter(_lastWrite!) ?? false)
-        ? _portableWrite
-        : _lastWrite;
-    final remaining = latest?.add(_writeInterval).difference(DateTime.now());
+    final remaining = _writeAfter?.difference(clock.now());
     final delay = remaining != null && remaining > _debounce
         ? remaining
         : _debounce;
     _timer = Timer(delay, () => unawaited(refresh()));
   }
 
+  // Keep the durable journal if the OS suspends us or the network is down.
+  // The timeout bounds the exit handshake. The request can finish normally
+  // if the process stays alive.
+  Future<void> flushPending() async {
+    if (_disposed || !portableEnabled || initializing) return;
+    final pending = hasPending || _timer?.isActive == true || _resumeWrite;
+    final operation = pending && _canWrite ? refresh() : _activeRefresh?.future;
+    await operation?.timeout(
+      const Duration(milliseconds: 1200),
+      onTimeout: () {},
+    );
+  }
+
+  // Reuse a recent pull or an in-flight request. Offline playback must still
+  // get its cached position without waiting for the full network timeout.
+  Future<void> refreshForResume() async {
+    if (_disposed || !_foreground || !portableEnabled) return;
+    final current = _activeRefresh?.future;
+    final pull = _lastPull;
+    if (current == null &&
+        pull != null &&
+        clock.now().difference(pull) < _debounce) {
+      return;
+    }
+    await (current ?? refresh()).timeout(
+      const Duration(seconds: 1),
+      onTimeout: () {},
+    );
+  }
+
   void pause() {
+    if (!_foreground || _disposed) return;
     _foreground = false;
     for (final sync in _connectionSyncs) {
       sync.pause();
     }
     _resumeWrite = _resumeWrite || _timer?.isActive == true;
-    _viewCheck?.cancel();
+    unawaited(flushPending());
+    _syncCheck?.cancel();
     _timer?.cancel();
     _ageRecheck?.cancel();
     client.auth.stopAutoRefresh();
@@ -829,13 +951,13 @@ class MirushinIdController extends ChangeNotifier {
     reconcileSession();
     _scheduleAgeRecheck();
     if (user != null) client.auth.startAutoRefresh();
-    _scheduleViewCheck();
+    _scheduleSyncCheck();
     if (_resumeWrite && syncEnabled) _schedule();
     _resumeWrite = false;
     if (hasPending) portableChanged();
     final lastPull = _lastPull;
     if (lastPull == null ||
-        DateTime.now().difference(lastPull) >= const Duration(minutes: 1)) {
+        clock.now().difference(lastPull) >= const Duration(minutes: 1)) {
       unawaited(refresh());
     } else if (_cache()?['baseline'] case final Map baseline when syncEnabled) {
       if (!portableSettingsEqual(
@@ -848,37 +970,50 @@ class MirushinIdController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    final owner = user?.id;
-    if (owner == null || initializing || _disposed) return;
-    if (_syncRunning) {
+    if (user == null || initializing || _disposed) return;
+    final running = _activeRefresh;
+    if (running != null) {
       _syncAgain = true;
-      return;
+      return running.future;
     }
-    _syncRunning = true;
+    // A manual sync or a pull at the end of the write interval also
+    // covers the timers already scheduled for this snapshot.
+    _syncCheck?.cancel();
+    _timer?.cancel();
+    _resumeWrite = false;
+    final done = _activeRefresh = Completer<void>();
     try {
-      await _settings.ready;
-      for (var attempt = 0; attempt < 2 && !_disposed; attempt++) {
-        try {
-          await _sync(owner);
-          break;
-        } on PostgrestException catch (error) {
-          if (attempt == 1 || error.code != 'PT409') rethrow;
-        }
-      }
-      if (user?.id == owner) syncError = false;
-    } on Object {
-      if (user?.id == owner) {
-        syncError = true;
-        _ageRecheck?.cancel();
-      }
-    } finally {
-      _syncRunning = false;
-      _scheduleViewCheck();
-      _notify();
-      if (_syncAgain && !_disposed) {
+      do {
         _syncAgain = false;
-        unawaited(refresh());
-      }
+        final owner = user?.id;
+        if (owner == null) break;
+        try {
+          await _settings.ready;
+          for (var attempt = 0; attempt < 2 && !_disposed; attempt++) {
+            try {
+              await _sync(owner);
+              break;
+            } on PostgrestException catch (error) {
+              if (error.code == 'PT429') {
+                await _delayWrites(owner, _WriteResult.quotaReached);
+                if (!_disposed && user?.id == owner && syncEnabled) _schedule();
+              }
+              if (attempt == 1 || error.code != 'PT409') rethrow;
+            }
+          }
+          if (user?.id == owner) syncError = false;
+        } on Object {
+          if (user?.id == owner) {
+            syncError = true;
+            _ageRecheck?.cancel();
+          }
+        }
+      } while (_syncAgain && !_disposed);
+    } finally {
+      _activeRefresh = null;
+      done.complete();
+      _scheduleSyncCheck();
+      _notify();
     }
   }
 
@@ -906,7 +1041,7 @@ class MirushinIdController extends ChangeNotifier {
     }
     final snapshot = await client.account();
     if (_disposed || user?.id != owner || epoch != _syncEpoch) return;
-    _lastPull = DateTime.now();
+    _lastPull = clock.now();
     account = snapshot;
     if (snapshot['age'] != 'adult_self_attested' && _tmdbAdultOptIn) {
       _tmdbAdultOptIn = false;
@@ -917,17 +1052,6 @@ class MirushinIdController extends ChangeNotifier {
     _scheduleAgeRecheck();
     if (!syncEnabled || snapshot['settings_enabled'] != true) return;
 
-    if (portableEnabled && snapshot['portable_enabled'] == true) {
-      await _syncPortable(
-        owner,
-        epoch,
-        hasScopedAniList:
-            views != null &&
-            snapshot['anilist_views'] == 1 &&
-            scope!.startsWith('anilist:'),
-      );
-      if (_disposed || user?.id != owner || epoch != _syncEpoch) return;
-    }
     var remote = Map<String, Object?>.from(snapshot['settings'] as Map);
     final revision = snapshot['revision'] as int;
     final cache = _cache();
@@ -959,23 +1083,53 @@ class MirushinIdController extends ChangeNotifier {
       );
     }
 
+    if (portableEnabled && snapshot['portable_enabled'] == true) {
+      await _syncPortable(
+        owner,
+        epoch,
+        // Alternate when both queues stay busy, so neither one starves.
+        settingsFirst: delta.isNotEmpty && _preferSettings,
+        hasScopedAniList:
+            views != null &&
+            snapshot['anilist_views'] == 1 &&
+            scope!.startsWith('anilist:'),
+      );
+      if (_disposed || user?.id != owner || epoch != _syncEpoch) return;
+    }
+
     if (delta.isNotEmpty) {
-      final lastWrite = _lastWrite;
-      if (lastWrite != null &&
-          DateTime.now().difference(lastWrite) < _writeInterval) {
+      if (!_canWrite) {
         _schedule();
         return;
       }
       final accepted = await client.updateSettings(owner, revision, delta);
-      if (_disposed ||
-          user?.id != owner ||
-          !syncEnabled ||
-          epoch != _syncEpoch) {
+      await _delayWrites(owner, _WriteResult.settings);
+      if (_disposed || user?.id != owner || !syncEnabled) return;
+      cloud = accepted['view_settings'];
+      remote = Map<String, Object?>.from(accepted['settings'] as Map);
+      if (epoch != _syncEpoch) {
+        // Keep the new consent and any newer edits. Only advance the
+        // baselines of keys that this request successfully wrote.
+        final latest = _cache();
+        if (latest == null || latest['owner'] != owner) return;
+        // The first upload has no previous baseline. View consent, in
+        // contrast, must never be recreated by a late response.
+        latest['baseline'] ??= Map.of(remote);
+        for (final key in delta.keys) {
+          final view = views?.handles(key) == true;
+          final values = latest[view ? 'viewBaseline' : 'baseline'];
+          final source = view ? cloud : remote;
+          if (values is! Map || source is! Map) continue;
+          if (source.containsKey(key)) {
+            values[key] = source[key];
+          } else {
+            values.remove(key);
+          }
+        }
+        await prefs?.setString(_cacheKey, jsonEncode(latest));
+        _syncAgain = true;
         return;
       }
-      cloud = accepted['view_settings'];
-      _lastWrite = DateTime.now();
-      remote = Map<String, Object?>.from(accepted['settings'] as Map);
     }
 
     final current = portableSettings(_readSettings());
@@ -1036,6 +1190,11 @@ class MirushinIdController extends ChangeNotifier {
         'owner': owner,
         'baseline': remote,
         'viewBaseline': ?viewBaseline,
+        if (!portableEnabled ||
+            (snapshot['portable_enabled'] == true && !hasPending))
+          'lastSync': clock.now().toUtc().toIso8601String()
+        else
+          'lastSync': ?cache?['lastSync'],
       }),
     );
     if (!_disposed &&
@@ -1080,7 +1239,7 @@ class MirushinIdController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _viewCheck?.cancel();
+    _syncCheck?.cancel();
     for (final sync in _connectionSyncs) {
       sync.dispose();
     }

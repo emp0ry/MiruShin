@@ -818,6 +818,19 @@ class _AccountFormState extends State<_AccountForm> {
                 : 'Sync is off on this device',
           ),
         ),
+      if (model.lastSyncTime case final time?)
+        Text(
+          [
+            context.t('Last sync time'),
+            MaterialLocalizations.of(context).formatShortDate(time),
+            MaterialLocalizations.of(context).formatTimeOfDay(
+              TimeOfDay.fromDateTime(time),
+              alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                context,
+              ),
+            ),
+          ].join(' · '),
+        ),
       if (model.syncError)
         Text(
           context.t(

@@ -205,7 +205,8 @@ class _LastResumePopupState extends ConsumerState<LastResumePopup> {
   Future<void> _accountSynced() async {
     if (!mounted) return;
     final account = ref.read(mirushinIdProvider);
-    if (account == null || !account.syncing) return;
+    if (account == null) return;
+    if (!account.syncing) return account.refreshForResume();
     final done = Completer<void>();
     void listen() {
       if (!account.syncing && !done.isCompleted) done.complete();
