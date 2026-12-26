@@ -79,7 +79,8 @@ extension _PlaybackOpening on PlaybackController {
       clearLastSkippedFrom: true,
       clearSeekPreviewPosition: true,
       clearSeekPreviewThumbnail: true,
-      temporarySpeedActive: false,
+      temporarySpeedActive:
+          _remoteTemporaryPlaybackSpeed != null || _temporarySpeedHolds > 0,
       desiredPlaying: autoplay,
       playPauseOperationInFlight: false,
       resumeStabilizing: false,

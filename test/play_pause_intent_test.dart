@@ -12,6 +12,9 @@ import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
 import 'package:mirushin/features/library/application/local_library_provider.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
+import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
+import 'package:mirushin/features/mirushin_id/application/portable_choice.dart';
+import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
 import 'package:mirushin/features/player/application/playback_activity.dart';
 import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/application/player_settings.dart';
@@ -23,8 +26,10 @@ import 'package:mirushin/features/tracking/domain/tracker_models.dart';
 import 'package:mirushin/features/tracking/domain/tracking_sync_models.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
+import 'package:mirushin/shared/models/library_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase/supabase.dart' show User;
 
 void main() {
   test('transport refusal does not consume another decoder attempt', () {
@@ -431,12 +436,29 @@ void main() {
     );
   }
 
-  ProviderContainer container() {
+  ProviderContainer container({
+    _PlayerAccount? account,
+    PlayerEngine? engine,
+    PlayerEngine Function()? newEngine,
+    LocalLibraryController? library,
+  }) {
     final CanonicalLibraryDatabase database = CanonicalLibraryDatabase(
       NativeDatabase.memory(),
     );
     final ProviderContainer container = ProviderContainer(
-      overrides: [canonicalLibraryDatabaseProvider.overrideWithValue(database)],
+      overrides: [
+        canonicalLibraryDatabaseProvider.overrideWithValue(database),
+        if (account != null) mirushinIdProvider.overrideWithValue(account),
+        if (library != null) localLibraryProvider.overrideWith(() => library),
+        if (engine != null || newEngine != null)
+          playerEngineBuilderProvider.overrideWithValue(
+            ({
+              double? initialAspectRatio,
+              required PlayerBackend backend,
+              required bool youtubeEmbed,
+            }) => engine ?? newEngine!(),
+          ),
+      ],
     );
     addTearDown(() async {
       container.dispose();
@@ -445,7 +467,252 @@ void main() {
     return container;
   }
 
+  group('MiruShin ID player checkpoints', () {
+    late _PlayerAccount account;
+    late _FakePlayerEngine engine;
+    late _DelayedProgressLibrary library;
+    late PlaybackController controller;
+    late ProviderContainer c;
+    final item = _testPlaybackItem('mal:42', externalIds: const {'mal': '42'});
+
+    Future<void> setupCheckpoints({
+      bool delayLibrary = false,
+      Duration initialDuration = const Duration(minutes: 20),
+    }) async {
+      account = _PlayerAccount();
+      library = _DelayedProgressLibrary();
+      c = container(
+        account: account,
+        library: delayLibrary ? library : null,
+        newEngine: () => engine = _FakePlayerEngine(
+          PlayerEngineState(
+            isInitialized: true,
+            position: const Duration(seconds: 120),
+            duration: initialDuration,
+          ),
+        ),
+      );
+      await c.read(playerSettingsProvider.future);
+      await c.read(playerSettingsProvider.notifier).setAutoAnilistSync(false);
+      controller = c.read(playbackControllerProvider.notifier);
+      await controller.load(item);
+      await controller.pause();
+    }
+
+    Future<void> pauseAt(int seconds) async {
+      if (!controller.wantsPlayback) await controller.togglePlay();
+      engine.setPosition(Duration(seconds: seconds));
+      await controller.pause();
+    }
+
+    test(
+      'paused shutdown does not roll back a newer remote position',
+      () async {
+        await setupCheckpoints();
+        account.offset = 480;
+        await controller.prepareForExit();
+        expect(account.offset, 480);
+        expect(account.writes, 0);
+        final local = await c
+            .read(localLibraryProvider.notifier)
+            .loadEpisodeProgress(item.id, 1, 1);
+        expect(local, isNull);
+      },
+    );
+
+    test('an intentional rewind is sent before shutdown finishes', () async {
+      await setupCheckpoints();
+      account.offset = 480;
+      await controller.seekTo(const Duration(seconds: 110));
+      await controller.prepareForExit();
+      expect(account.offset, 110);
+      expect(account.flushed, 110);
+    });
+
+    test(
+      'duration confirmed while paused persists newly watched progress',
+      () async {
+        await setupCheckpoints(
+          delayLibrary: true,
+          initialDuration: Duration.zero,
+        );
+        await pauseAt(900);
+        final before = await library.loadEpisodeProgress(item.id, 1, 1);
+        expect(before?.completed, isFalse);
+        expect(account.writes, 1);
+
+        await c.read(playerSettingsProvider.notifier).setAutoAnilistSync(true);
+        engine.setState(
+          engine.state.value.copyWith(duration: const Duration(seconds: 1000)),
+        );
+        engine.setState(engine.state.value.copyWith(volume: 0.9));
+        await controller.prepareForExit();
+
+        final after = await library.loadEpisodeProgress(item.id, 1, 1);
+        expect(after?.completed, isTrue);
+        expect(after?.positionSeconds, 900);
+        expect(after?.durationSeconds, 1000);
+        expect(account.writes, 1);
+        final tracked = await c.read(trackingSyncStoreProvider).loadStates();
+        expect(tracked.single.progress, 1);
+      },
+    );
+
+    for (final sameTitle in [true, false]) {
+      test(
+        'slow pause save does not undo next playback, sameTitle=$sameTitle',
+        () async {
+          await setupCheckpoints(delayLibrary: true);
+          library.blockNextSave = true;
+          await pauseAt(180);
+          await library.saveStarted.future;
+          try {
+            await controller.stop();
+            await controller.waitForFinalProgressSave();
+            final next = sameTitle
+                ? _testPlaybackItem(
+                    'mal:42',
+                    externalIds: const {'mal': '42'},
+                    episodeNumber: 2,
+                  )
+                : _testPlaybackItem('mal:43', externalIds: const {'mal': '43'});
+            await controller.load(next);
+            await pauseAt(240);
+          } finally {
+            library.releaseSave.complete();
+            await controller.prepareForExit();
+          }
+          expect(account.offset, sameTitle ? 240 : 180);
+          expect(
+            account.resumePoint(
+              sameTitle ? 'r.mal.anime.42' : 'r.mal.anime.43',
+            ),
+            (season: 1, part: sameTitle ? 2.0 : 1.0, offset: 240),
+          );
+        },
+      );
+    }
+
+    test(
+      'a delayed local save cannot undo a subsequent cloud position',
+      () async {
+        await setupCheckpoints(delayLibrary: true);
+        library.blockNextSave = true;
+        await pauseAt(180);
+        await library.saveStarted.future;
+        account.offset = 480;
+        library.releaseSave.complete();
+        await controller.prepareForExit();
+        expect(account.offset, 480);
+        expect(account.flushed, 480);
+      },
+    );
+
+    test(
+      'a delayed native checkpoint cannot undo a later inline seek',
+      () async {
+        await setupCheckpoints(delayLibrary: true);
+        library.blockNextSave = true;
+        final native = controller.saveNativeProgress(
+          positionMs: 360000,
+          durationMs: 1200000,
+        );
+        await library.saveStarted.future;
+        try {
+          await controller.seekTo(const Duration(seconds: 110));
+          await controller.stop();
+        } finally {
+          library.releaseSave.complete();
+          await native;
+        }
+        expect(account.offset, 110);
+      },
+    );
+
+    test('a local retry preserves the newer cloud position', () async {
+      await setupCheckpoints(delayLibrary: true);
+      library.blockNextSave = true;
+      library.failBlockedSave = true;
+      await pauseAt(180);
+      await library.saveStarted.future;
+      account.offset = 480;
+      library.releaseSave.complete();
+      await Future<void>.delayed(Duration.zero);
+      await controller.prepareForExit();
+      expect(account.writes, 1);
+      expect(account.offset, 480);
+      final local = await library.loadEpisodeProgress(item.id, 1, 1);
+      expect(local?.positionSeconds, 180);
+    });
+
+    test(
+      'changing owner cannot send an in-flight pause to the new account',
+      () async {
+        await setupCheckpoints(delayLibrary: true);
+        library.blockNextSave = true;
+        await pauseAt(180);
+        await library.saveStarted.future;
+        account.user = _PlayerAccount.fixtureUser('new-owner');
+        account.offset = 480;
+        library.releaseSave.complete();
+        await controller.prepareForExit();
+        expect(account.owners, ['fixture']);
+        expect(account.offset, 480);
+      },
+    );
+
+    for (final finished in [false, true]) {
+      test('native PiP survives inline shutdown, finished=$finished', () async {
+        await setupCheckpoints();
+        await controller.saveNativeProgress(
+          positionMs: finished ? 1200000 : 360000,
+          durationMs: 1200000,
+          completed: finished,
+        );
+        await controller.prepareForExit();
+        expect(account.offset, finished ? null : 360);
+        expect(account.writes, 1);
+        expect(account.fraction, finished ? 1.0 : .3);
+        final saved = await c
+            .read(localLibraryProvider.notifier)
+            .loadEpisodeProgress(item.id, 1, 1);
+        expect(saved?.positionSeconds, finished ? 0 : 360);
+      });
+    }
+  });
+
   group('PlaybackController play/pause intent', () {
+    test('room rates and holds leave the personal speed intact', () async {
+      final c = container();
+      await c.read(playerSettingsProvider.future);
+      final controller = c.read(playbackControllerProvider.notifier);
+      final engine = _FakePlayerEngine(
+        const PlayerEngineState(isInitialized: true),
+      );
+      controller.debugSetPlaybackState(PlaybackState(engine: engine));
+      await controller.setSpeed(1.75);
+      controller.setGuestLocked(true);
+      await controller.applyRemoteSpeed(1.25);
+      expect(controller.currentPlaybackSpeed, 1.25);
+      controller.setGuestPermissions(
+        canControlPlayback: true,
+        canSeek: true,
+        canChangeSpeed: true,
+        canChangeStream: true,
+      );
+      await controller.beginTemporarySpeed();
+      expect(controller.currentPlaybackSpeed, 2.25);
+      await controller.endTemporarySpeed();
+      expect(controller.currentPlaybackSpeed, 1.25);
+      await controller.setSpeed(1.5);
+      expect(controller.currentPlaybackSpeed, 1.5);
+      await controller.applyRemoteSpeed(2.5, temporary: true);
+      controller.setPlaybackSyncSink(null);
+      controller.setGuestLocked(false);
+      expect(controller.currentPlaybackSpeed, 1.75);
+      c.invalidate(playerSettingsProvider);
+      expect((await c.read(playerSettingsProvider.future)).playbackSpeed, 1.75);
+    });
     test(
       'diagnostics identify command causes without extra playback commands',
       () async {
@@ -2843,6 +3110,7 @@ MediaPlaybackItem _testPlaybackItem(
   String id, {
   PlaybackStartPolicy startPolicy = PlaybackStartPolicy.resumeSaved,
   Duration startPosition = Duration.zero,
+  double episodeNumber = 1,
   int? episodeCount,
   String mediaStatusLabel = '',
   Map<String, String> externalIds = const <String, String>{},
@@ -2853,6 +3121,7 @@ MediaPlaybackItem _testPlaybackItem(
     mediaType: MediaType.anime,
     startPolicy: startPolicy,
     startPosition: startPosition,
+    episodeNumber: episodeNumber,
     episodeCount: episodeCount,
     mediaStatusLabel: mediaStatusLabel,
     externalIds: externalIds,
@@ -2866,6 +3135,107 @@ MediaPlaybackItem _testPlaybackItem(
       ),
     ],
   );
+}
+
+class _PlayerAccount extends Fake implements MirushinIdController {
+  @override
+  User? user = fixtureUser('fixture');
+  static User fixtureUser(String id) => User(
+    id: id,
+    appMetadata: {},
+    userMetadata: {},
+    aud: 'authenticated',
+    createdAt: '2026-01-01',
+  );
+  @override
+  bool get portableEnabled => true;
+
+  final _points = <String, ResumePoint>{
+    'r.mal.anime.42': (season: 1, part: 1, offset: 120),
+  };
+  int? get offset => resumePoint('r.mal.anime.42')?.offset;
+  set offset(int? offset) {
+    if (offset == null) {
+      _points.remove('r.mal.anime.42');
+    } else {
+      _points['r.mal.anime.42'] = (season: 1, part: 1, offset: offset);
+    }
+  }
+
+  int? flushed;
+  int writes = 0;
+  final owners = <String>[];
+  double? fraction;
+
+  @override
+  ResumePoint? resumePoint(String? key) => _points[key];
+
+  @override
+  Future<void> recordPoint(
+    String? key,
+    ResumePoint? point, {
+    String? sourceHint,
+    PortablePlace? place,
+  }) async {
+    expect(key, isNotNull);
+    writes++;
+    owners.add(user!.id);
+    if (point == null) {
+      _points.remove(key);
+    } else {
+      _points[key!] = point;
+    }
+    fraction = place?.progress;
+  }
+
+  @override
+  Future<void> flushPending() async {
+    flushed = offset;
+  }
+}
+
+class _DelayedProgressLibrary extends LocalLibraryController {
+  bool blockNextSave = false;
+  bool failBlockedSave = false;
+  final saveStarted = Completer<void>();
+  final releaseSave = Completer<void>();
+  final _progress = <(String, int, double), EpisodeProgress>{};
+
+  @override
+  List<LibraryItem> build() => const [];
+
+  @override
+  Future<EpisodeProgress?> loadEpisodeProgress(
+    String mediaId,
+    int season,
+    double episode,
+  ) async => _progress[(mediaId, season, episode)];
+
+  @override
+  Future<void> saveEpisodeProgress({
+    required String mediaId,
+    required int season,
+    required double episode,
+    required int positionSeconds,
+    int? durationSeconds,
+    bool completed = false,
+    MediaItem? mediaItem,
+    bool persistCanonical = true,
+    DateTime? copiedFrom,
+  }) async {
+    if (blockNextSave) {
+      blockNextSave = false;
+      saveStarted.complete();
+      await releaseSave.future;
+      if (failBlockedSave) throw StateError('Fixture library save failed.');
+    }
+    _progress[(mediaId, season, episode)] = EpisodeProgress(
+      positionSeconds: positionSeconds,
+      durationSeconds: durationSeconds,
+      completed: completed,
+      updatedAt: DateTime.now(),
+    );
+  }
 }
 
 class _BusyLibrary extends LocalLibraryController {

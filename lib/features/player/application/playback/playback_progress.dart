@@ -11,6 +11,23 @@ const Set<String> _identifierKeys = <String>{
   'anidb',
 };
 
+// A sync may replace the journal while this engine is paused. Only real
+// movement, a new seek or completion should publish another checkpoint.
+class _ProgressSession {
+  (int, int, bool)? lastPosition;
+  (int, int, int)? inlineAtHandoff;
+  int localSaveAttempt = 0;
+  bool retryLocalSave = false;
+  bool localWatched = false;
+
+  bool observe(int offset, int seekEpoch, {required bool completed}) {
+    final point = (offset, seekEpoch, completed);
+    if (lastPosition == point) return false;
+    lastPosition = point;
+    return true;
+  }
+}
+
 /// Loads and saves the position and tells the trackers.
 extension _PlaybackProgress on PlaybackController {
   Future<EpisodeProgress?> _loadProgressForItem(MediaPlaybackItem item) async {
@@ -77,8 +94,12 @@ extension _PlaybackProgress on PlaybackController {
 
   Duration _safeResumePosition(
     MediaPlaybackItem item,
-    EpisodeProgress? progress,
-  ) {
+    EpisodeProgress? progress, {
+    _ProgressSession? session,
+  }) {
+    if (session != null && progress?.completed == true) {
+      session.localWatched = true;
+    }
     switch (item.startPolicy) {
       case PlaybackStartPolicy.forceBeginning:
         debugPrint('[DEBUG] _safeResumePosition: forceBeginning -> 0');
@@ -99,6 +120,7 @@ extension _PlaybackProgress on PlaybackController {
       if (point != null &&
           point.season == item.seasonNumber &&
           point.part == item.episodeNumber) {
+        session?.lastPosition = (point.offset, _manualSeekEpoch, false);
         return Duration(seconds: point.offset);
       }
     }
@@ -185,7 +207,11 @@ extension _PlaybackProgress on PlaybackController {
       // emitting, so completion is validated correctly on this fallback path.
       _trackMaxObservedPosition(engine);
       if (!item.ignoreProgress) {
-        await _saveProgress(item, engine);
+        try {
+          await _saveProgress(item, engine);
+        } on Object catch (error) {
+          debugPrint('Player checkpoint failed (${error.runtimeType}).');
+        }
       }
       _updateMediaSession();
       if (item.ignoreProgress || _suppressGuestGlobalControl) {
@@ -247,11 +273,12 @@ extension _PlaybackProgress on PlaybackController {
     bool finalCheckpoint = false,
   }) {
     if (_preparingForExit && !finalCheckpoint) return Future<void>.value();
+    return _trackProgressSave(_saveProgressNow(item, engine));
+  }
+
+  Future<void> _trackProgressSave(Future<void> operation) {
     late final Future<void> save;
-    save = _saveProgressNow(
-      item,
-      engine,
-    ).whenComplete(() => _progressSaves.remove(save));
+    save = operation.whenComplete(() => _progressSaves.remove(save));
     _progressSaves.add(save);
     return save;
   }
@@ -261,16 +288,27 @@ extension _PlaybackProgress on PlaybackController {
     PlayerEngine engine,
   ) async {
     final diagnosticStart = PlayerDiagnostics.instance.begin();
+    final session = _progressSession;
     try {
       if (item.ignoreProgress || !_ref.mounted) return;
 
+      if (session.inlineAtHandoff != null) {
+        if (session.inlineAtHandoff ==
+            (
+              _playbackGeneration,
+              _manualSeekEpoch,
+              _currentPositionFor(engine).inSeconds,
+            )) {
+          return;
+        }
+        session.inlineAtHandoff = null;
+      }
       final PlayerEngineState engineState = engine.state.value;
       final savedSource =
           identical(_state.item, item) && identical(_state.engine, engine)
           ? _state.server?.portableSourceHint
           : null;
       final accountAtSave = _ref.read(mirushinIdProvider);
-      final ownerAtSave = accountAtSave?.user?.id;
       _trackMaxObservedPosition(engine);
       final bool hasPendingSeekTarget =
           (_queuedSeekEngine == engine && _queuedSeekTarget != null) ||
@@ -323,11 +361,65 @@ extension _PlaybackProgress on PlaybackController {
       // so reopening resumes in the final stretch instead of restarting.
       final bool resetToStart = engineCompleted;
       final int savePosition = resetToStart ? 0 : position.inSeconds;
-      final int? savedDurationSeconds = durationSeconds;
+      final publish = session.observe(
+        savePosition,
+        _manualSeekEpoch,
+        completed: engineCompleted,
+      );
+      // Duration can become authoritative while the decoder is paused and
+      // qualify this checkpoint as watched without changing the offset.
+      final newlyWatched = watched && !session.localWatched;
+      if (!publish &&
+          !newlyWatched &&
+          !session.retryLocalSave &&
+          accountAtSave?.portableEnabled == true &&
+          !engineState.isPlaying &&
+          !engineCompleted) {
+        // Even updating the local timestamp can hide a newer cloud choice.
+        return;
+      }
       final bool syncEnabled =
           (_ref.read(playerSettingsProvider).value ?? const PlayerSettings())
               .autoAnilistSync;
 
+      // The journal applies its mutation before its first await. Start it
+      // when the position is captured, while local storage can finish later.
+      await Future.wait<void>([
+        if (publish)
+          _recordPlayerPosition(
+            accountAtSave,
+            item,
+            offset: savePosition,
+            duration: durationSeconds,
+            completed: engineCompleted,
+            source: savedSource,
+          ),
+        _persistInlineProgress(
+          session,
+          item,
+          offset: savePosition,
+          duration: durationSeconds,
+          watched: watched,
+          syncEnabled: syncEnabled,
+        ),
+      ]);
+    } finally {
+      PlayerDiagnostics.instance.finish('checkpoint.saved', diagnosticStart);
+    }
+  }
+
+  Future<void> _persistInlineProgress(
+    _ProgressSession session,
+    MediaPlaybackItem item, {
+    required int offset,
+    required int? duration,
+    required bool watched,
+    required bool syncEnabled,
+  }) async {
+    final attempt = ++session.localSaveAttempt;
+    session.retryLocalSave = false;
+    if (watched) session.localWatched = true;
+    try {
       final bool atomicCheckpointCommitted = watched && syncEnabled
           ? await _trySyncTrackers(
               item,
@@ -337,8 +429,8 @@ extension _PlaybackProgress on PlaybackController {
                 mediaId: item.id,
                 season: item.seasonNumber,
                 episode: item.episodeNumber,
-                positionSeconds: savePosition,
-                durationSeconds: savedDurationSeconds,
+                positionSeconds: offset,
+                durationSeconds: duration,
                 completed: true,
               ),
             )
@@ -351,38 +443,12 @@ extension _PlaybackProgress on PlaybackController {
             mediaId: item.id,
             season: item.seasonNumber,
             episode: item.episodeNumber,
-            positionSeconds: savePosition,
-            durationSeconds: savedDurationSeconds,
+            positionSeconds: offset,
+            durationSeconds: duration,
             completed: watched,
             mediaItem: _trackingMediaItem(item),
             persistCanonical: !atomicCheckpointCommitted,
           );
-      if (_ref.mounted &&
-          ownerAtSave != null &&
-          accountAtSave?.user?.id == ownerAtSave &&
-          identical(_ref.read(mirushinIdProvider), accountAtSave)) {
-        await accountAtSave?.recordPoint(
-          resumeKey(item.mediaType, item.externalIds),
-          engineCompleted
-              ? null
-              : (
-                  season: item.seasonNumber,
-                  part: item.episodeNumber,
-                  offset: savePosition,
-                ),
-          sourceHint: savedSource,
-          place: (
-            season: item.seasonNumber,
-            number: item.episodeNumber,
-            progress: engineCompleted
-                ? 1
-                : durationSeconds == null || durationSeconds <= 0
-                ? 0
-                : savePosition / durationSeconds,
-          ),
-        );
-      }
-
       if (!_ref.mounted || !syncEnabled) return;
       await _ref
           .read(localLibraryProvider.notifier)
@@ -392,13 +458,44 @@ extension _PlaybackProgress on PlaybackController {
             episodeNumber: item.episodeNumber,
             positionFraction: watched
                 ? 1.0
-                : (durationSeconds != null && durationSeconds > 0
-                      ? position.inSeconds / durationSeconds
-                      : null),
+                : (duration != null && duration > 0 ? offset / duration : null),
           );
-    } finally {
-      PlayerDiagnostics.instance.finish('checkpoint.saved', diagnosticStart);
+    } on Object {
+      // Retry local persistence without publishing the old position again.
+      if (session.localSaveAttempt == attempt) session.retryLocalSave = true;
+      rethrow;
     }
+  }
+
+  Future<void> _recordPlayerPosition(
+    MirushinIdController? account,
+    MediaPlaybackItem item, {
+    required int offset,
+    required int? duration,
+    required bool completed,
+    required String? source,
+  }) async {
+    if (account == null || account.user == null) return;
+    await account.recordPoint(
+      resumeKey(item.mediaType, item.externalIds),
+      completed
+          ? null
+          : (
+              season: item.seasonNumber,
+              part: item.episodeNumber,
+              offset: offset,
+            ),
+      sourceHint: source,
+      place: (
+        season: item.seasonNumber,
+        number: item.episodeNumber,
+        progress: completed
+            ? 1
+            : duration == null || duration <= 0
+            ? 0
+            : offset / duration,
+      ),
+    );
   }
 
   Future<bool> _trySyncTrackers(

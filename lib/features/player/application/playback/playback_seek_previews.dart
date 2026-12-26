@@ -163,12 +163,11 @@ extension _SeekPreviews on PlaybackController {
     PlayerEngine engine,
     SeekThumbnailPlan plan,
   ) {
-    final PlayerSettings settings =
-        _ref.read(playerSettingsProvider).value ?? const PlayerSettings();
-    return generation == _progressiveSeekPreviewGeneration &&
+    return _ref.mounted &&
+        generation == _progressiveSeekPreviewGeneration &&
         identical(_state.engine, engine) &&
         _seekThumbnailPlan?.sessionKey == plan.sessionKey &&
-        _progressiveSeekPreviewsEnabled(plan, settings: settings);
+        _progressiveSeekPreviewsEnabled(plan);
   }
 
   bool _progressiveSeekPreviewsEnabled(

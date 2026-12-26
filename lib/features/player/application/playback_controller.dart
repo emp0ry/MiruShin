@@ -355,6 +355,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   );
   Future<void>? _finalProgressSaveBarrier;
   final Set<Future<void>> _progressSaves = {};
+  _ProgressSession _progressSession = _ProgressSession();
   bool _preparingForExit = false;
   final SeekThumbnailRequestTracker _seekThumbnailRequests =
       SeekThumbnailRequestTracker();
@@ -422,6 +423,8 @@ class PlaybackController extends Notifier<PlaybackState> {
     pending.complete(confirmed);
   }
 
+  // Room commands must never change the personal speed saved by MiruShin ID.
+  double? _roomPlaybackSpeed;
   double? _remoteTemporaryPlaybackSpeed;
   double? _driftBaseSpeed;
   double? _driftRate;
@@ -463,7 +466,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (sink == null) {
       correctPartyDrift(1);
       _driftEngine = null;
-      _clearRemoteTemporarySpeed();
+      _clearRoomSpeed();
     }
   }
 
@@ -477,6 +480,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       }
     }
     if (!locked) {
+      _clearRoomSpeed();
       _guestNeedsTap = null;
       _guestCanControlPlayback = false;
       _guestCanSeek = false;
@@ -620,6 +624,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       _remoteTemporaryPlaybackSpeed = speed;
       _diagnosticCommand('speed', 'watchParty.temporary', value: speed);
       await state.engine?.setPlaybackSpeed(speed);
+      if (!ref.mounted || _remoteTemporaryPlaybackSpeed != speed) return;
       state = state.copyWith(temporarySpeedActive: true);
       _updateMediaSession();
     } else {
@@ -627,8 +632,11 @@ class PlaybackController extends Notifier<PlaybackState> {
     }
   }
 
-  void _clearRemoteTemporarySpeed() {
-    if (_remoteTemporaryPlaybackSpeed == null) return;
+  void _clearRoomSpeed() {
+    if (_remoteTemporaryPlaybackSpeed == null && _roomPlaybackSpeed == null) {
+      return;
+    }
+    _roomPlaybackSpeed = null;
     _remoteTemporaryPlaybackSpeed = null;
     if (_temporarySpeedHolds > 0) return;
     final PlayerSettings settings =
@@ -879,7 +887,12 @@ class PlaybackController extends Notifier<PlaybackState> {
         ? await _loadProgressForItem(item)
         : null;
     if (!ref.mounted || loadEpoch != _streamRecoveryEpoch) return;
-    final Duration startPos = _safeResumePosition(item, prog);
+    _progressSession = _ProgressSession();
+    final Duration startPos = _safeResumePosition(
+      item,
+      prog,
+      session: _progressSession,
+    );
     await _open(
       item: item,
       server: server,
@@ -913,7 +926,13 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   Future<void> prepareForExit() async {
     _preparingForExit = true;
-    await stop();
+    try {
+      await stop();
+    } finally {
+      if (ref.mounted && ref.exists(mirushinIdProvider)) {
+        await ref.read(mirushinIdProvider)?.flushPending();
+      }
+    }
   }
 
   Future<void> stop() async {
@@ -1145,6 +1164,14 @@ class PlaybackController extends Notifier<PlaybackState> {
 
     _lastStablePausePosition = _currentPositionFor(engine);
     _updateMediaSession();
+    final item = state.item;
+    if (item != null &&
+        !item.ignoreProgress &&
+        ref.read(mirushinIdProvider)?.portableEnabled == true) {
+      // Remember the pause before a later pull can replace the journal.
+      // The regular timer and shutdown will skip this same position.
+      unawaited(_saveProgress(item, engine).catchError((Object _) {}));
+    }
   }
 
   Future<void> _applyPlayIntent(PlayerEngine engine, int epoch) async {
@@ -1211,11 +1238,25 @@ class PlaybackController extends Notifier<PlaybackState> {
     required int positionMs,
     required int durationMs,
     bool completed = false,
-  }) async {
+  }) {
+    if (_preparingForExit) return Future<void>.value();
+    return _trackProgressSave(
+      _saveNativeProgressNow(positionMs, durationMs, completed),
+    );
+  }
+
+  Future<void> _saveNativeProgressNow(
+    int positionMs,
+    int durationMs,
+    bool completed,
+  ) async {
     final MediaPlaybackItem? item = state.item;
     if (item == null) return;
     if (item.ignoreProgress) return;
 
+    final session = _progressSession;
+    final account = ref.read(mirushinIdProvider);
+    final source = state.server?.portableSourceHint;
     final int positionSeconds = positionMs ~/ 1000;
     final int durationSeconds = durationMs ~/ 1000;
     final PlaybackEndEvaluation end = evaluateNativePlaybackEnd(
@@ -1231,8 +1272,50 @@ class PlaybackController extends Notifier<PlaybackState> {
     // Latch the watched mark so a later FVP save can't clear it. Only latch
     // end-of-stream only when genuinely finished. At 85% there is still about 15% left,
     // and _reachedNearEnd would otherwise pop the auto-next overlay on restore.
-    if (saveCompleted) _autoProgressMarked = true;
-    if (resetToStart) {
+    if (saveCompleted) {
+      _autoProgressMarked = true;
+      session.localWatched = true;
+    }
+    // The inline engine stays paused behind the native player. Do not let
+    // its timer or teardown replace the native position before it seeks.
+    session.inlineAtHandoff = (
+      _playbackGeneration,
+      _manualSeekEpoch,
+      currentEnginePosition.inSeconds,
+    );
+    final publish = session.observe(
+      savePosition,
+      _manualSeekEpoch,
+      completed: resetToStart,
+    );
+    await Future.wait<void>([
+      if (publish)
+        _recordPlayerPosition(
+          account,
+          item,
+          offset: savePosition,
+          duration: durationSeconds,
+          completed: resetToStart,
+          source: source,
+        ),
+      _persistNativeProgress(
+        item,
+        offset: savePosition,
+        duration: durationSeconds,
+        watched: saveCompleted,
+        completed: resetToStart,
+      ),
+    ]);
+  }
+
+  Future<void> _persistNativeProgress(
+    MediaPlaybackItem item, {
+    required int offset,
+    required int duration,
+    required bool watched,
+    required bool completed,
+  }) async {
+    if (completed) {
       _reachedNearEnd = true;
       state = state.copyWith(confirmedEnded: true);
     }
@@ -1246,9 +1329,9 @@ class PlaybackController extends Notifier<PlaybackState> {
           mediaId: item.id,
           season: item.seasonNumber,
           episode: item.episodeNumber,
-          positionSeconds: savePosition,
-          durationSeconds: durationSeconds > 0 ? durationSeconds : null,
-          completed: saveCompleted,
+          positionSeconds: offset,
+          durationSeconds: duration > 0 ? duration : null,
+          completed: watched,
           mediaItem: _trackingMediaItem(item),
         );
     if (!ref.mounted) return;
@@ -1259,15 +1342,13 @@ class PlaybackController extends Notifier<PlaybackState> {
             mediaId: item.id,
             seasonNumber: item.seasonNumber,
             episodeNumber: item.episodeNumber,
-            positionFraction: saveCompleted
+            positionFraction: watched
                 ? 1.0
-                : (durationSeconds > 0
-                      ? positionSeconds / durationSeconds
-                      : null),
+                : (duration > 0 ? offset / duration : null),
           );
     }
 
-    if (saveCompleted && syncEnabled) {
+    if (watched && syncEnabled) {
       await _trySyncTrackers(
         item,
         item.episodeNumber.round(),
@@ -1438,7 +1519,13 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (!remote && _suppressSpeedControl) return;
     correctPartyDrift(1);
     _remoteTemporaryPlaybackSpeed = null;
-    await ref.read(playerSettingsProvider.notifier).setSpeed(speed);
+    if (remote || _guestLocked) {
+      _roomPlaybackSpeed = speed;
+    } else {
+      _roomPlaybackSpeed = null;
+      await ref.read(playerSettingsProvider.notifier).setSpeed(speed);
+      if (!ref.mounted) return;
+    }
     final PlayerSettings settings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
     _diagnosticCommand(
@@ -1477,26 +1564,21 @@ class PlaybackController extends Notifier<PlaybackState> {
     _remoteTemporaryPlaybackSpeed = null;
     final PlayerSettings settings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
-    _diagnosticCommand(
-      'speed',
-      'user.restoreSpeed',
-      value: settings.playbackSpeed,
-    );
-    await state.engine?.setTemporaryPlaybackSpeed(settings.playbackSpeed);
+    final speed = _effectivePlaybackSpeed(settings);
+    _diagnosticCommand('speed', 'user.restoreSpeed', value: speed);
+    await state.engine?.setTemporaryPlaybackSpeed(speed);
     state = state.copyWith(temporarySpeedActive: false);
     _updateMediaSession();
-    _broadcastSpeed(settings.playbackSpeed);
+    _broadcastSpeed(speed);
   }
 
   double get _maxPlaybackSpeed =>
       state.engine?.maxPlaybackSpeed ?? playerPlaybackSpeedOptions.last;
 
   double _effectivePlaybackSpeed(PlayerSettings settings) {
-    if (_temporarySpeedHolds <= 0) return settings.playbackSpeed;
-    return math.min(
-      settings.playbackSpeed + _temporaryPlaybackSpeedBoost,
-      _maxPlaybackSpeed,
-    );
+    final base = _roomPlaybackSpeed ?? settings.playbackSpeed;
+    if (_temporarySpeedHolds <= 0) return _remoteTemporaryPlaybackSpeed ?? base;
+    return math.min(base + _temporaryPlaybackSpeedBoost, _maxPlaybackSpeed);
   }
 
   Future<void> setVolume(double volume) async {
