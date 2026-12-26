@@ -253,8 +253,12 @@ class LegacyJsRuntime {
   Future<List<LegacyJsEpisode>> extractEpisodes({
     required LegacyJsInstalledAddon addon,
     required LegacyJsSearchResult result,
+    bool Function()? shouldCancel,
   }) {
     return _serialized(() async {
+      if (shouldCancel?.call() ?? false) {
+        throw const LegacyJsAddonException('Stream resolution cancelled.');
+      }
       _requireAccess(addon.id);
       final List<Object?> args = await _episodeCallArgs(addon, result);
       final Object? payload = await _call(
@@ -270,6 +274,7 @@ class LegacyJsRuntime {
         ],
         args: args,
         settlePending: false,
+        shouldCancel: shouldCancel,
       );
       final List<LegacyJsEpisode> episodes = parseLegacyJsEpisodes(payload);
       if (episodes.isNotEmpty) {
@@ -444,6 +449,9 @@ class LegacyJsRuntime {
   }) async {
     _requireAccess(addon.id);
     final _LoadedLegacyJsModule module = await _load(addon);
+    if (shouldCancel?.call() ?? false) {
+      throw const LegacyJsAddonException('Stream resolution cancelled.');
+    }
     _requireAccess(addon.id);
     final JavascriptRuntime rt = _runtime();
 
@@ -513,13 +521,21 @@ class LegacyJsRuntime {
         // lock, so none of them resolve later against the next addon's mutated
         // global context.
         if (settlePending) {
-          await _settlePending(rt, module);
+          await _settlePending(rt, module, shouldCancel);
         }
         module.activeFunctionName = null;
       }
     } finally {
       _activeModule = null;
       _epoch++;
+      // Calls are serialized. Late replies are dropped by the epoch check,
+      // so their JS promises can never settle. Do not make every subsequent
+      // stream wait for those abandoned resolvers in _settlePending.
+      try {
+        rt.evaluate('globalThis.__miruLegacyJsPendingResolvers = {};');
+      } catch (_) {}
+      module.cancelPendingFetches();
+      module.cancelPendingDelays();
       final page = _titlePage;
       _titlePage = null;
       if (listedEpisodes && page != null && page.ready && !module._disposed) {
@@ -586,7 +602,6 @@ class LegacyJsRuntime {
         rt,
         completer,
         shouldCancel: shouldCancel,
-        module: _loaded[addon.id],
       );
       return _decodeCallPayload(payload);
     } finally {
@@ -598,7 +613,6 @@ class LegacyJsRuntime {
     JavascriptRuntime rt,
     Completer<String> completer, {
     bool Function()? shouldCancel,
-    _LoadedLegacyJsModule? module,
   }) async {
     // Safety valve: an addon that never resolves must not hang the queue.
     const Duration callTimeout = Duration(seconds: 45);
@@ -606,8 +620,8 @@ class LegacyJsRuntime {
     DateTime lastTick = DateTime.now();
     while (!completer.isCompleted) {
       if (shouldCancel?.call() ?? false) {
-        module?.cancelPendingFetches();
-        module?.cancelPendingDelays();
+        // Revoke the bridge before cancelling I/O. Otherwise the addon can
+        // receive the cancellation as an HTTP failure and fetch another URL.
         throw const LegacyJsAddonException('Stream resolution cancelled.');
       }
       try {
@@ -665,12 +679,13 @@ class LegacyJsRuntime {
   Future<void> _settlePending(
     JavascriptRuntime rt,
     _LoadedLegacyJsModule module,
+    bool Function()? shouldCancel,
   ) async {
     final Stopwatch sw = Stopwatch()..start();
     const Duration budget = Duration(seconds: 5);
     const Duration hardStop = Duration(seconds: 7);
     bool cancelled = false;
-    while (true) {
+    while (!(shouldCancel?.call() ?? false)) {
       int size;
       try {
         rt.executePendingJob();

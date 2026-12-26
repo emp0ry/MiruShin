@@ -1,130 +1,221 @@
 part of '../watch_page.dart';
 
-/// Finds the episode after [snapshot], or the one named by [href], and a
-/// stream for it. Null when there is none or [current] turns false meanwhile.
+// The visible wait includes a prefetch already in progress, retries and the
+// episode list. Give the whole transition one native addon execution budget.
+const _advanceTimeout = Duration(seconds: 45);
+
+/// One preparation follows its player even when it changes between full
+/// screen and the small window. Closing or replacing it revokes the lookup.
+class _AdvancePreparation {
+  final _cache = OnlineNextPreparationCache<_PreparedOnlineAdvance>();
+  bool Function()? _waiting;
+
+  void start(
+    ProviderContainer container,
+    _OnlineAdvanceSnapshot snapshot,
+    List<LegacyJsEpisode>? episodes,
+    AppliedStreamSelection Function(NormalizedStreamBundle) prefer,
+  ) {
+    final key = snapshot.currentKey;
+    final generation = snapshot.playbackGeneration;
+    unawaited(
+      _cache.begin(
+        currentKey: key,
+        playbackGeneration: generation,
+        resolve: () => _prepareAdvance(
+          container,
+          snapshot,
+          knownEpisodes: episodes,
+          prefer: prefer,
+          current: () =>
+              _cache.isFor(currentKey: key, playbackGeneration: generation) &&
+              (_waiting?.call() ?? true),
+          attempts: 1,
+        ),
+      ),
+    );
+  }
+
+  Future<_PreparedOnlineAdvance?> take(
+    _OnlineAdvanceSnapshot snapshot,
+    bool Function() current,
+  ) {
+    _waiting = current;
+    return _cache.resultFor(
+      currentKey: snapshot.currentKey,
+      playbackGeneration: snapshot.playbackGeneration,
+    );
+  }
+
+  void clear() {
+    _waiting = null;
+    _cache.clear();
+  }
+}
+
+Future<_PreparedOnlineAdvance?> _resolveAdvance(
+  ProviderContainer container,
+  _OnlineAdvanceSnapshot snapshot, {
+  required _AdvancePreparation? preparation,
+  required List<LegacyJsEpisode>? knownEpisodes,
+  required AppliedStreamSelection Function(NormalizedStreamBundle) prefer,
+  required bool Function() current,
+  required VoidCallback onLast,
+  ValueChanged<LegacyJsEpisode>? onTarget,
+  String? href,
+  LegacyJsEpisode? forcedNext,
+}) async {
+  bool finished = false;
+  bool wanted() => !finished && current();
+
+  Future<_PreparedOnlineAdvance?> resolve() async {
+    if (href == null && forcedNext == null && preparation != null) {
+      final ready = await preparation.take(snapshot, wanted);
+      if (!wanted() || ready != null) return ready;
+    }
+    if (!wanted()) return null;
+    return _prepareAdvance(
+      container,
+      snapshot,
+      knownEpisodes: knownEpisodes,
+      prefer: prefer,
+      current: wanted,
+      onLast: onLast,
+      onTarget: onTarget,
+      href: href,
+      forcedNext: forcedNext,
+    );
+  }
+
+  try {
+    final pending = resolve();
+    return await pending.timeout(
+      _advanceTimeout,
+      onTimeout: () {
+        // A visible security check has its own three-minute limit. Leave
+        // time for the user to complete it, as the Apple runtime does.
+        if (wanted() && CloudflareChallengeService.instance.hasActiveSolve) {
+          return pending.timeout(const Duration(minutes: 3));
+        }
+        throw TimeoutException('Next episode');
+      },
+    );
+  } on TimeoutException {
+    debugPrint('OnlineNext: timed out waiting for the addon');
+    return null;
+  } finally {
+    finished = true;
+    preparation?.clear();
+  }
+}
+
+/// Resolve fresh media URLs. The current playlist can already contain all
+/// the information needed for the next episode. Refresh it if the episode
+/// isn't there, or the first attempt failed with an expired entry.
 Future<_PreparedOnlineAdvance?> _prepareAdvance(
   ProviderContainer container,
   _OnlineAdvanceSnapshot snapshot, {
+  required List<LegacyJsEpisode>? knownEpisodes,
   required AppliedStreamSelection Function(NormalizedStreamBundle bundle)
   prefer,
   required bool Function() current,
   VoidCallback? onLast,
+  ValueChanged<LegacyJsEpisode>? onTarget,
   String? href,
+  LegacyJsEpisode? forcedNext,
+  int attempts = 3,
 }) async {
-  try {
-    List<LegacyJsEpisode>? episodes;
-    for (int attempt = 1; attempt <= 3 && episodes == null; attempt++) {
-      try {
-        final LegacyJsInstalledAddon? addon = container
-            .read(legacyJsAddonsProvider)
-            .byId(snapshot.source.addonId);
-        if (addon == null) {
-          throw const LegacyJsAddonException('Addon is no longer installed.');
-        }
-        episodes = await container
-            .read(legacyJsRuntimeProvider)
-            .extractEpisodes(addon: addon, result: snapshot.source);
-      } on Object catch (error) {
-        debugPrint(
-          'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-          'episodeListAttempt=$attempt failed=${error.runtimeType}',
-        );
-        if (attempt < 3) {
-          await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
-        }
-      }
-    }
-    if (episodes == null || !current()) return null;
-
-    final LegacyJsEpisode? rawNext;
-    if (href == null) {
-      final LegacyJsNextEpisodeLookup lookup = findNextLegacyJsEpisode(
-        episodes: episodes,
-        currentHref: snapshot.current.href,
-        currentSeason: snapshot.currentSeason,
-        currentNumber: snapshot.current.number,
-      );
-      rawNext = lookup.episode;
-      if (rawNext == null) {
-        onLast?.call();
-        debugPrint(
-          'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-          'state=noNext reason=${lookup.reason} fallbackAtEnd=true',
-        );
-      }
-    } else {
-      final String wanted = normalizeEpisodeHref(href);
-      rawNext = episodes
+  LegacyJsEpisode? find(List<LegacyJsEpisode> episodes) {
+    if (href != null) {
+      final wanted = normalizeEpisodeHref(href);
+      return episodes
           .where(
-            (LegacyJsEpisode episode) =>
+            (episode) =>
                 episode.href == href ||
                 normalizeEpisodeHref(episode.href) == wanted,
           )
           .firstOrNull;
     }
-    if (rawNext == null) return null;
+    return findNextLegacyJsEpisode(
+      episodes: episodes,
+      currentHref: snapshot.current.href,
+      currentSeason: snapshot.currentSeason,
+      currentNumber: snapshot.current.number,
+    ).episode;
+  }
 
-    final AnimeEpisodeMetadata? metadata = await _metadataForAutoNext(
-      container,
-      snapshot.item,
-      rawNext,
-    );
-    if (!current()) return null;
-    final LegacyJsEpisode next = _episodeForPlayback(rawNext, metadata, null);
-    final LegacyJsStreamRequest request = LegacyJsStreamRequest(
-      addonId: snapshot.source.addonId,
-      episode: next,
-    );
-    NormalizedStreamBundle? resolvedBundle;
-    for (int attempt = 1; attempt <= 3 && resolvedBundle == null; attempt++) {
-      try {
-        container.invalidate(legacyJsStreamResolveProvider(request));
-        container.invalidate(legacyJsStreamBundleProvider(request));
-        final NormalizedStreamBundle candidate = await container.read(
-          legacyJsStreamBundleProvider(request).future,
-        );
-        if (!sameLegacyJsPlaybackEpisode(next, candidate.episode)) {
-          throw LegacyJsAddonException(
-            'Resolved S${candidate.episode.season}'
-            'E${candidate.episode.displayNumber} while requesting '
-            'S${next.season}E${next.displayNumber}.',
-          );
-        }
-        final AppliedStreamSelection preferred = prefer(candidate);
-        if (preferred.bundle.activeUrl.trim().isEmpty) {
-          throw const LegacyJsAddonException(
-            'Next episode did not return a playable stream.',
-          );
-        }
-        resolvedBundle = preferred.bundle;
-      } on Object catch (error) {
-        debugPrint(
-          'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-          'resolutionAttempt=$attempt failed=${error.runtimeType}',
-        );
-        if (attempt < 3) {
-          await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+  final addonId = snapshot.source.addonId;
+  List<LegacyJsEpisode>? episodes = knownEpisodes;
+  LegacyJsEpisode? target =
+      forcedNext ?? (episodes == null ? null : find(episodes));
+  LegacyJsEpisode? refresh;
+  for (int attempt = 1; attempt <= attempts && current(); attempt++) {
+    try {
+      if (target == null) {
+        final addon = container.read(legacyJsAddonsProvider).byId(addonId);
+        if (addon == null || !addon.enabled) return null;
+        episodes = await container
+            .read(legacyJsRuntimeProvider)
+            .extractEpisodes(
+              addon: addon,
+              result: snapshot.source,
+              shouldCancel: () => !current(),
+            );
+        if (!current()) return null;
+        // A retry must not skip to a different episode if the playlist
+        // changed, or report the previous episode as the end of the series.
+        target = refresh == null
+            ? find(episodes)
+            : refreshedLegacyJsEpisode(refresh, episodes);
+        if (target == null) {
+          if (href == null && refresh == null) onLast?.call();
+          return null;
         }
       }
+
+      final rawNext = target;
+      onTarget?.call(rawNext);
+      final metadata = await _metadataForAutoNext(
+        container,
+        snapshot.item,
+        rawNext,
+      );
+      if (!current()) return null;
+      final next = _episodeForPlayback(rawNext, metadata, null);
+      final candidate = await resolveNextLegacyJsStream(
+        container,
+        LegacyJsStreamRequest(addonId: addonId, episode: next),
+        isCancelled: () => !current(),
+      );
+      if (!current()) return null;
+      if (!sameLegacyJsPlaybackEpisode(next, candidate.episode)) {
+        throw const LegacyJsAddonException('Resolved a different episode.');
+      }
+      final preferred = prefer(candidate);
+      if (preferred.bundle.activeUrl.trim().isEmpty) {
+        throw const LegacyJsAddonException('No playable streams returned.');
+      }
+      return _PreparedOnlineAdvance(
+        episodes: List<LegacyJsEpisode>.unmodifiable(episodes ?? [rawNext]),
+        nextEpisode: next,
+        bundle: preferred.bundle,
+      );
+    } on Object catch (error) {
+      if (!current()) return null;
+      debugPrint(
+        'OnlineNext: generation=${snapshot.playbackGeneration} '
+        'attempt=$attempt failed=${error.runtimeType}',
+      );
+      if (attempt < attempts) {
+        if (target != null && identical(episodes, knownEpisodes)) {
+          refresh = target;
+          target = null;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
+      }
     }
-    if (resolvedBundle == null || !current()) return null;
-    debugPrint(
-      'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-      'next=S${next.season > 0 ? next.season : snapshot.currentSeason}'
-      'E${next.displayNumber} state=ready',
-    );
-    return _PreparedOnlineAdvance(
-      episodes: List<LegacyJsEpisode>.unmodifiable(episodes),
-      nextEpisode: next,
-      bundle: resolvedBundle,
-    );
-  } on Object catch (error) {
-    debugPrint(
-      'OnlineNext: preparation generation=${snapshot.playbackGeneration} '
-      'state=failed reason=${error.runtimeType}',
-    );
-    return null;
   }
+  return null;
 }
 
 Future<AnimeEpisodeMetadata?> _metadataForAutoNext(
@@ -137,15 +228,17 @@ Future<AnimeEpisodeMetadata?> _metadataForAutoNext(
 
   final SettingsState settings = container.read(settingsProvider);
   try {
-    final AnimeEpisodeMetadataBundle bundle = await container.read(
-      animeEpisodeMetadataProvider(
-        AnimeEpisodeMetadataRequest(
-          anilistId: anilistId,
-          languageCode: watchEpisodeMetadataLanguage(settings),
-          loadNetwork: false,
-        ),
-      ).future,
-    );
+    final AnimeEpisodeMetadataBundle bundle = await container
+        .read(
+          animeEpisodeMetadataProvider(
+            AnimeEpisodeMetadataRequest(
+              anilistId: anilistId,
+              languageCode: watchEpisodeMetadataLanguage(settings),
+              loadNetwork: false,
+            ),
+          ).future,
+        )
+        .timeout(const Duration(seconds: 1));
     return bundle.forNumber(episode.number);
   } on Object {
     return null;
@@ -233,6 +326,8 @@ class _PlayerFollower {
     required this.session,
     required this.episode,
     required this.seasons,
+    required this.episodes,
+    required this.playbackGeneration,
     required this.preference,
     required this.voiceoverId,
     required this.voiceoverLabel,
@@ -254,15 +349,16 @@ class _PlayerFollower {
   StreamSelectionPreference preference;
   String? voiceoverId;
   String? voiceoverLabel;
-  ({LegacyJsEpisode after, Future<_PreparedOnlineAdvance?> next})? _prepared;
+  List<LegacyJsEpisode>? episodes;
+  int playbackGeneration;
+  final preparation = _AdvancePreparation();
 
   _OnlineAdvanceSnapshot get _snapshot => _OnlineAdvanceSnapshot(
     source: source,
     current: episode,
     currentSeason: session.seasonNumber,
     item: item,
-    currentKey: '',
-    playbackGeneration: 0,
+    playbackGeneration: playbackGeneration,
     startPolicy: PlaybackStartPolicy.forceBeginning,
     startInFullscreen: false,
   );
@@ -277,55 +373,50 @@ class _PlayerFollower {
 
   void prepare(PlayerNextEpisodeResult playing) {
     _remember(playing);
-    final LegacyJsEpisode after = episode;
-    _prepared ??= (
-      after: after,
-      next: _prepareAdvance(
-        container,
-        _snapshot,
-        prefer: _prefer,
-        current: () => identical(episode, after),
-      ),
-    );
+    preparation.start(container, _snapshot, episodes, _prefer);
   }
 
   Future<void> follow(Object? result) async {
     Object? wish = result;
     while (true) {
       final PlayerHandoff? handoff = playerHandoffOf(wish);
-      if (handoff == null) return;
+      if (handoff == null) {
+        preparation.clear();
+        return;
+      }
+      final host = container.read(playerHostProvider.notifier);
       try {
-        wish = await _open(wish, handoff);
+        wish = await _open(host, wish, handoff);
       } finally {
         // Nothing is left waiting for an episode that failed to open.
-        container.read(playerHostProvider.notifier).abandon(handoff);
+        host.abandon(handoff);
       }
     }
   }
 
-  Future<Object?> _open(Object? wish, PlayerHandoff handoff) async {
-    final PlayerHost host = container.read(playerHostProvider.notifier);
+  Future<Object?> _open(
+    PlayerHost host,
+    Object? wish,
+    PlayerHandoff handoff,
+  ) async {
     _remember(wish);
-    final ({LegacyJsEpisode after, Future<_PreparedOnlineAdvance?> next})?
-    ready = _prepared;
-    _prepared = null;
     final String? href = switch (wish) {
       PlayerEpisodeSelectionResult(:final episodeHref) => episodeHref,
       _ => null,
     };
+    if (href != null) preparation.clear();
     bool last = false;
-    _PreparedOnlineAdvance? next =
-        href == null && ready != null && identical(ready.after, episode)
-        ? await ready.next
-        : null;
-    next ??= await _prepareAdvance(
+    final next = await _resolveAdvance(
       container,
       _snapshot,
+      preparation: preparation,
+      knownEpisodes: episodes,
       prefer: _prefer,
       current: () => host.isWaiting(handoff),
       onLast: () => last = true,
       href: href,
     );
+    if (!host.isWaiting(handoff)) return null;
     if (next == null ||
         !container.read(metadataContentPolicyProvider).allowsSources(item)) {
       host.abandon(handoff, failed: !last);
@@ -338,6 +429,8 @@ class _PlayerFollower {
         _usesSourceSeasonFlow(item) && next.nextEpisode.season > 0
         ? next.nextEpisode.season
         : null;
+    playbackGeneration++;
+    episodes = next.episodes;
     episode = next.nextEpisode;
     session = session.copyWith(episode: episode, seasonNumber: season);
     if (host.isWaiting(handoff)) {

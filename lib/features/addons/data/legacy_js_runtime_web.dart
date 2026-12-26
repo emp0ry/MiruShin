@@ -94,9 +94,10 @@ class LegacyJsRuntime {
   Future<List<LegacyJsEpisode>> extractEpisodes({
     required LegacyJsInstalledAddon addon,
     required LegacyJsSearchResult result,
+    bool Function()? shouldCancel,
   }) async {
     final items = parseLegacyJsEpisodes(
-      await _call(addon, 'episodes', [result.href]),
+      await _call(addon, 'episodes', [result.href], shouldCancel),
     );
     return items.isNotEmpty
         ? items

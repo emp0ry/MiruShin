@@ -305,7 +305,8 @@ class PlayerHost extends Notifier<PlayerHostState> {
     if (failed) onFailed?.call();
   }
 
-  bool isWaiting(PlayerHandoff handoff) => identical(state.waiting, handoff);
+  bool isWaiting(PlayerHandoff handoff) =>
+      ref.mounted && identical(state.waiting, handoff);
 
   void anchorReady(PlayerHostAnchor anchor) {
     if (state.active && !state.small) _anchor = anchor;

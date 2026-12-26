@@ -37,6 +37,7 @@ class LegacyJsRuntime {
   Future<List<LegacyJsEpisode>> extractEpisodes({
     required LegacyJsInstalledAddon addon,
     required LegacyJsSearchResult result,
+    bool Function()? shouldCancel,
   }) async => throw _unavailable;
 
   Future<LegacyJsResolvedStreams> extractStreams({

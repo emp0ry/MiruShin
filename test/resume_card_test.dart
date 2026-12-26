@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -133,6 +134,7 @@ class _Runtime extends LegacyJsRuntime {
   Future<List<LegacyJsEpisode>> extractEpisodes({
     required LegacyJsInstalledAddon addon,
     required LegacyJsSearchResult result,
+    bool Function()? shouldCancel,
   }) async => [
     for (var number = 1; number <= 12; number++)
       LegacyJsEpisode(
@@ -180,6 +182,33 @@ class _Runtime extends LegacyJsRuntime {
           for (var i = 1; i <= 5; i++)
             {'number': i, 'id': 'c$i', 'name': 'Part $i'},
         ];
+}
+
+/// Hold only the first lookup. A manual retry must be free to start before
+/// the old request finishes, even for the exact same episode.
+class _StalledStream extends _Runtime {
+  final release = Completer<void>();
+  int attempts = 0;
+  bool Function()? cancelled;
+
+  @override
+  Future<LegacyJsResolvedStreams> extractStreams({
+    required LegacyJsInstalledAddon addon,
+    required LegacyJsEpisode episode,
+    String? voiceover,
+    bool Function()? shouldCancel,
+  }) async {
+    if (episode.number == 4 && ++attempts == 1) {
+      cancelled = shouldCancel;
+      await release.future;
+    }
+    return super.extractStreams(
+      addon: addon,
+      episode: episode,
+      voiceover: voiceover,
+      shouldCancel: shouldCancel,
+    );
+  }
 }
 
 class _Network extends UniversalAddons {
@@ -305,6 +334,7 @@ PortableChoice _sent(ResumeChoice choice, {int percent = 0, int? minute}) =>
 /// Counts source searches: none may start before the card is answered.
 class _Env {
   int searches = 0;
+  bool catalogOffline = false;
   PlayerRouteArgs? played;
   late GoRouter router;
   late ProviderContainer container;
@@ -321,6 +351,7 @@ class _Env {
     _Account? account,
     bool signedIn = false,
     FakePlayback? playback,
+    _Runtime? runtime,
   }) async {
     t.view.physicalSize = const Size(400, 900);
     t.view.devicePixelRatio = 1;
@@ -371,9 +402,12 @@ class _Env {
             ),
             skipMarkersProvider.overrideWith((_) async => const SkipMarkers()),
           ],
-          mediaDetailsProvider.overrideWith(
-            (ref, id) async => id == _anime.id ? _anime : item,
-          ),
+          mediaDetailsProvider.overrideWith((ref, id) async {
+            if (catalogOffline) {
+              throw StateError('AniList is temporarily unavailable');
+            }
+            return id == _anime.id ? _anime : item;
+          }),
           if (signedIn) mirushinIdProvider.overrideWithValue(account),
           animeEpisodeMetadataProvider.overrideWith(
             (ref, request) async => AnimeEpisodeMetadataBundle.empty,
@@ -385,7 +419,7 @@ class _Env {
           legacyJsAddonsProvider.overrideWith(
             () => _Installed(installed, manga ? 'manga' : 'anime'),
           ),
-          legacyJsRuntimeProvider.overrideWith((ref) => _Runtime()),
+          legacyJsRuntimeProvider.overrideWith((ref) => runtime ?? _Runtime()),
           legacyJsSourceLanguagesProvider.overrideWith(_Languages.new),
           if (account != null)
             resumeChoicesProvider.overrideWith((ref) {
@@ -741,6 +775,143 @@ void main() {
       expect(account.choices.values.single.voiceover, 'Studio B');
     });
 
+    Future<void> frames(WidgetTester t) async {
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    for (final shrink in [false, true]) {
+      testWidgets(
+        'iOS auto-next survives a catalog outage and keeps the chosen stream, shrunk=$shrink',
+        (t) async {
+          await _remember(_anime, _episodeChoice());
+          final env = _Env();
+          final playback = FakePlayback();
+          final runtime = _StalledStream();
+          await env.pump(
+            t,
+            page: page,
+            item: _anime,
+            tracker: 2,
+            playback: playback,
+            runtime: runtime,
+          );
+          await t.tap(find.text('Continue'));
+          await frames(t);
+          env.catalogOffline = true;
+          env.container.invalidate(mediaDetailsProvider(_anime.id));
+          if (shrink) {
+            playback.prepare!();
+            await frames(t);
+            env.container.read(playerHostProvider.notifier).shrink();
+            await frames(t);
+          }
+          playback.end();
+          await frames(t);
+          await t.pump(const Duration(seconds: 5));
+          await frames(t);
+          expect(runtime.attempts, 1);
+          if (shrink) {
+            // The same prefetch must survive shrinking the player.
+            runtime.release.complete();
+          } else {
+            // A transient failure should recover on the watch page.
+            runtime.release.completeError(
+              const LegacyJsAddonException('offline'),
+            );
+          }
+          await frames(t);
+          expect(runtime.attempts, shrink ? 1 : 2);
+          expect(playback.loaded.map((item) => item.episodeNumber), [3, 4]);
+          expect(playback.loaded.last.servers.first.url, contains('Studio B'));
+          expect(playback.loaded.last.initialQualityId, '720p');
+          expect(
+            playback.loaded.last.startPolicy,
+            PlaybackStartPolicy.forceBeginning,
+          );
+          expect(env.container.read(playerHostProvider).small, shrink);
+          await t.pumpWidget(const SizedBox());
+          await t.pump(const Duration(seconds: 60));
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      );
+    }
+
+    for (final back in [true, false]) {
+      testWidgets(
+        'iOS auto-next releases a stalled stream on ${back ? "Back" : "timeout"}',
+        (t) async {
+          await _remember(_anime, _episodeChoice());
+          final env = _Env();
+          final playback = FakePlayback();
+          final runtime = _StalledStream();
+          await env.pump(
+            t,
+            page: page,
+            item: _anime,
+            tracker: 2,
+            playback: playback,
+            runtime: runtime,
+          );
+          final host = env.container.read(playerHostProvider.notifier);
+          await t.tap(find.text('Continue'));
+          await frames(t);
+          expect(playback.loaded.single.episodeNumber, 3);
+          host.shrink();
+          await frames(t);
+          host.expand();
+          await frames(t);
+
+          if (back) playback.prepare!();
+          playback.end();
+          await frames(t);
+          await t.pump(const Duration(seconds: 5));
+          await frames(t);
+          expect(env.container.read(playerHostProvider).waiting, isNotNull);
+          expect(runtime.attempts, 1);
+          if (back) {
+            await t.tap(find.byIcon(Icons.arrow_back_rounded).last);
+          } else {
+            await t.pump(const Duration(seconds: 55));
+          }
+          await frames(t);
+          expect(env.container.read(playerHostProvider).active, isFalse);
+          expect(
+            find.text('Next episode failed'),
+            back ? findsNothing : findsOneWidget,
+          );
+
+          final row = find.text('Part 4').first;
+          await t.scrollUntilVisible(
+            row,
+            300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await t.tap(row);
+          await frames(t);
+          expect(find.byType(StreamReadySheet), findsOneWidget);
+          expect(runtime.cancelled?.call(), isTrue);
+          final sheet = t.widget<StreamReadySheet>(
+            find.byType(StreamReadySheet),
+          );
+          sheet.onPlay!(sheet.bundle!);
+          await frames(t);
+          expect(runtime.attempts, 2);
+          expect(playback.loaded.last.episodeNumber, 4);
+
+          runtime.release.complete();
+          await frames(t);
+          expect(runtime.attempts, 2);
+          expect(playback.loaded, hasLength(2));
+          expect(env.container.read(playerHostProvider).active, isTrue);
+          await t.pumpWidget(const SizedBox());
+          await t.pump(const Duration(seconds: 60));
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      );
+    }
+
     for (final (leaves, prepared) in [
       (false, true),
       (true, true),
@@ -750,12 +921,6 @@ void main() {
         'next episodes go on in the small player: page closed=$leaves '
         'prepared=$prepared',
         (t) async {
-          Future<void> wait() async {
-            for (var i = 0; i < 20; i++) {
-              await t.pump(const Duration(milliseconds: 50));
-            }
-          }
-
           await _remember(_anime, _episodeChoice());
           final env = _Env();
           final playback = FakePlayback();
@@ -767,27 +932,27 @@ void main() {
             playback: playback,
           );
           await t.tap(find.text('Continue'));
-          await wait();
+          await frames(t);
           expect(playback.loaded.single.episodeNumber, 3);
           expect(env.container.read(playerHostProvider).small, isFalse);
           await t.binding.handlePopRoute();
-          await wait();
+          await frames(t);
           expect(env.container.read(playerHostProvider).small, isTrue);
           if (leaves) {
             env.router.go('/other');
-            await wait();
+            await frames(t);
             expect(find.byType(WatchPage), findsNothing);
           }
 
           for (final number in [4, 5]) {
             if (prepared) {
               playback.prepare!();
-              await wait();
+              await frames(t);
             }
             playback.end();
-            await wait();
+            await frames(t);
             await t.pump(const Duration(seconds: 5));
-            await wait();
+            await frames(t);
             final item = playback.loaded.last;
             expect(item.episodeNumber, number);
             expect(item.servers.first.url, contains('Studio B'));
@@ -808,7 +973,7 @@ void main() {
               scrollable: find.byType(Scrollable).first,
             );
             await t.tap(row.first);
-            await wait();
+            await frames(t);
             expect(env.container.read(playerHostProvider).small, isFalse);
             expect(playback.loaded, hasLength(3));
           }

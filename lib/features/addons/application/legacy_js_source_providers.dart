@@ -686,19 +686,14 @@ final legacyJsStreamResolveProvider =
       final LegacyJsInstalledAddon? addon = ref
           .watch(legacyJsAddonsProvider)
           .byId(request.addonId);
-      if (addon == null ||
-          !addon.enabled ||
-          legacyVideoTypes(addon.manifest).isEmpty) {
-        throw const LegacyJsAddonException(
-          'This addon is unavailable for video playback.',
-        );
-      }
+      final video = _requireVideoAddon(addon);
       return ref
           .watch(legacyJsRuntimeProvider)
           .extractStreams(
-            addon: addon,
+            addon: video,
             episode: request.episode,
             voiceover: request.voiceover,
+            shouldCancel: () => !ref.mounted,
           );
     }, retry: (_, _) => null);
 
@@ -710,59 +705,96 @@ final legacyJsStreamBundleProvider =
       final LegacyJsInstalledAddon? addon = ref
           .watch(legacyJsAddonsProvider)
           .byId(request.addonId);
-      if (addon == null ||
-          !addon.enabled ||
-          legacyVideoTypes(addon.manifest).isEmpty) {
-        throw const LegacyJsAddonException(
-          'This addon is unavailable for video playback.',
-        );
-      }
+      final video = _requireVideoAddon(addon);
       final LegacyJsResolvedStreams streams = await ref.watch(
         legacyJsStreamResolveProvider(request).future,
       );
-      final LegacyJsRuntime runtime = ref.watch(legacyJsRuntimeProvider);
-      final container = ref.container;
-      Future<NormalizedStreamBundle> refreshBundle(
-        bool Function() isCancelled,
-      ) async {
-        if (isCancelled()) {
-          throw const LegacyJsAddonException('Stream resolution cancelled.');
-        }
-        invalidateLegacyJsStreamCaches(container.invalidate, request);
-        final refreshed = await runtime.refreshStream(
-          addon: addon,
-          episode: request.episode,
-          voiceover: request.voiceover,
-          shouldCancel: isCancelled,
-        );
-        if (isCancelled()) {
-          throw const LegacyJsAddonException('Stream resolution cancelled.');
-        }
-        final result = parseLegacyJsStreamBundle(
-          refreshed,
-          streamType: addon.manifest.streamType,
-          refresh: () => refreshBundle(() => false),
-          refreshCancellable: refreshBundle,
-        );
-        if (result.availableServers.isEmpty) {
-          throw const LegacyJsAddonException('No playable streams returned.');
-        }
-        return result;
-      }
-
-      final NormalizedStreamBundle bundle = parseLegacyJsStreamBundle(
+      return _playbackBundle(
+        ref.container,
+        ref.watch(legacyJsRuntimeProvider),
+        video,
+        request,
         streams,
-        streamType: addon.manifest.streamType,
-        refresh: () => refreshBundle(() => false),
-        refreshCancellable: refreshBundle,
       );
-      if (bundle.availableServers.isEmpty) {
-        throw LegacyJsAddonException(
-          '${addon.manifest.sourceName} did not return any playable streams.',
-        );
-      }
-      return bundle;
     }, retry: (_, _) => null);
+
+LegacyJsInstalledAddon _requireVideoAddon(LegacyJsInstalledAddon? addon) {
+  if (addon == null ||
+      !addon.enabled ||
+      legacyVideoTypes(addon.manifest).isEmpty) {
+    throw const LegacyJsAddonException(
+      'This addon is unavailable for video playback.',
+    );
+  }
+  return addon;
+}
+
+/// An automatic transition owns its lookup. Never put an unfinished or
+/// cancelled lookup into the picker or watch party's shared provider cache.
+Future<NormalizedStreamBundle> resolveNextLegacyJsStream(
+  ProviderContainer container,
+  LegacyJsStreamRequest request, {
+  required bool Function() isCancelled,
+}) async {
+  final addon = _requireVideoAddon(
+    container.read(legacyJsAddonsProvider).byId(request.addonId),
+  );
+  final runtime = container.read(legacyJsRuntimeProvider);
+  final streams = await runtime.extractStreams(
+    addon: addon,
+    episode: request.episode,
+    voiceover: request.voiceover,
+    shouldCancel: isCancelled,
+  );
+  if (isCancelled() ||
+      !identical(
+        container.read(legacyJsAddonsProvider).byId(request.addonId),
+        addon,
+      )) {
+    throw const LegacyJsAddonException('Stream resolution cancelled.');
+  }
+  return _playbackBundle(container, runtime, addon, request, streams);
+}
+
+NormalizedStreamBundle _playbackBundle(
+  ProviderContainer container,
+  LegacyJsRuntime runtime,
+  LegacyJsInstalledAddon addon,
+  LegacyJsStreamRequest request,
+  LegacyJsResolvedStreams streams,
+) {
+  Future<NormalizedStreamBundle> refreshBundle(
+    bool Function() isCancelled,
+  ) async {
+    if (isCancelled()) {
+      throw const LegacyJsAddonException('Stream resolution cancelled.');
+    }
+    invalidateLegacyJsStreamCaches(container.invalidate, request);
+    final refreshed = await runtime.refreshStream(
+      addon: addon,
+      episode: request.episode,
+      voiceover: request.voiceover,
+      shouldCancel: isCancelled,
+    );
+    if (isCancelled()) {
+      throw const LegacyJsAddonException('Stream resolution cancelled.');
+    }
+    return _playbackBundle(container, runtime, addon, request, refreshed);
+  }
+
+  final bundle = parseLegacyJsStreamBundle(
+    streams,
+    streamType: addon.manifest.streamType,
+    refresh: () => refreshBundle(() => false),
+    refreshCancellable: refreshBundle,
+  );
+  if (bundle.availableServers.isEmpty) {
+    throw LegacyJsAddonException(
+      '${addon.manifest.sourceName} did not return any playable streams.',
+    );
+  }
+  return bundle;
+}
 
 final legacyJsEpisodeProgressProvider =
     NotifierProvider<LegacyJsEpisodeProgressController, Set<String>>(

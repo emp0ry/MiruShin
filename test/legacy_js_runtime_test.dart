@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -139,6 +140,69 @@ async function extractStreamUrl(url) {
     expect(streams.candidates.single.url, contains('.m3u8'));
     expect(streams.candidates.single.subtitles.single.language, 'en');
   });
+
+  test(
+    'iOS cancellation releases the JS queue before the next stream',
+    () async {
+      final previousPlatform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = previousPlatform);
+      final temp = await Directory.systemTemp.createTemp('legacy_js_');
+      addTearDown(() => temp.delete(recursive: true));
+      final script = File('${temp.path}/module.js');
+      await script.writeAsString('''
+async function extractStreamUrl(href) {
+  if (href === '/slow') {
+    await fetchv2('https://example.org/first', {});
+    await fetchv2('https://example.org/second', {});
+  }
+  return { streams: [{title:'Studio B', streamUrl:'https://example.org/fresh.m3u8'}] };
+}
+''');
+      final addon = LegacyJsInstalledAddon.fromJson({
+        'id': 'cancel',
+        'scriptPath': script.path,
+        'manifest': {
+          'sourceName': 'Sample',
+          'type': 'anime',
+          'baseUrl': 'https://example.org',
+          'scriptUrl': 'module.js',
+          'asyncJS': true,
+        },
+      });
+      final adapter = _StalledAdapter();
+      final runtime = LegacyJsRuntime(
+        store: LegacyJsAddonStore(supportDirectoryProvider: () async => temp),
+        canExecute: (_) => true,
+        dio: Dio()..httpClientAdapter = adapter,
+      );
+      addTearDown(runtime.invalidateAll);
+      LegacyJsEpisode episode(String href) => LegacyJsEpisode(
+        number: 4,
+        href: href,
+        title: '',
+        image: '',
+        description: '',
+        duration: '',
+      );
+      bool closed = false;
+      final old = runtime.extractStreams(
+        addon: addon,
+        episode: episode('/slow'),
+        shouldCancel: () => closed,
+      );
+      final stopped = expectLater(old, throwsA(isA<LegacyJsAddonException>()));
+      await adapter.started.future.timeout(const Duration(seconds: 3));
+      closed = true;
+      final fresh = await runtime
+          .extractStreams(addon: addon, episode: episode('/fresh'))
+          .timeout(const Duration(seconds: 3));
+      await stopped;
+      expect(fresh.candidates.single.url, endsWith('/fresh.m3u8'));
+      expect(adapter.cancelled, isTrue);
+      expect(adapter.paths, ['/first']);
+    },
+  );
 
   test('runtime preserves large fetch JSON for episode extraction', () async {
     final Directory temp = await Directory.systemTemp.createTemp('legacy_js_');
@@ -662,6 +726,28 @@ async function searchResults(keyword) {
       expect(adapter.requests, hasLength(3));
     },
   );
+}
+
+class _StalledAdapter implements HttpClientAdapter {
+  final started = Completer<void>();
+  final paths = <String>[];
+  bool cancelled = false;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    paths.add(options.uri.path);
+    if (!started.isCompleted) started.complete();
+    await cancelFuture!;
+    cancelled = true;
+    return ResponseBody.fromString('', 499);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class _FakeAdapter implements HttpClientAdapter {

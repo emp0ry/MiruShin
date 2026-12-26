@@ -29,6 +29,7 @@ import '../../../core/widgets/tv_focusable.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/application/addon_capabilities.dart';
 import '../../addons/application/addon_display_priority.dart';
+import '../../addons/application/cloudflare_challenge_service.dart';
 import '../../addons/application/legacy_addon_access.dart';
 import '../../addons/application/legacy_js_addons_provider.dart';
 import '../../addons/application/legacy_js_source_providers.dart';
@@ -150,7 +151,6 @@ class _OnlineAdvanceSnapshot {
     required this.current,
     required this.currentSeason,
     required this.item,
-    required this.currentKey,
     required this.playbackGeneration,
     required this.startPolicy,
     required this.startInFullscreen,
@@ -160,7 +160,13 @@ class _OnlineAdvanceSnapshot {
   final LegacyJsEpisode current;
   final int currentSeason;
   final MediaItem item;
-  final String currentKey;
+  String get currentKey => [
+    source.addonId,
+    item.id,
+    normalizeEpisodeHref(current.href),
+    currentSeason.toString(),
+    current.number.toString(),
+  ].join('|');
   final int playbackGeneration;
   final PlaybackStartPolicy startPolicy;
   final bool startInFullscreen;
@@ -215,8 +221,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
   LegacyJsEpisode? _pendingAdvanceTarget;
   final OnlineNextResolutionUiState _onlineNextResolutionUi =
       OnlineNextResolutionUiState();
-  final OnlineNextPreparationCache<_PreparedOnlineAdvance>
-  _onlineNextPreparation = OnlineNextPreparationCache<_PreparedOnlineAdvance>();
   VoidCallback? _retryPendingAdvance;
   String? _preferredServerId;
   String? _preferredServerTitle;
@@ -271,7 +275,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _activePlayerPlaybackGeneration = null;
     _playerRouteInFlight = false;
     _activePlayerEpisodeKey = null;
-    _advanceCoordinator.reset();
     _continueTmdbEpisodeMeta = null;
     _continueDisplayNum = 0;
     _episodeDownloadMode = false;
@@ -279,14 +282,12 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _pendingAdvance = null;
     _pendingAdvanceTarget = null;
     _onlineNextResolutionUi.reset();
-    _onlineNextPreparation.clear();
     _retryPendingAdvance = null;
     _resetStreamPreferences();
   }
 
   @override
   void dispose() {
-    _onlineNextPreparation.clear();
     _scrollController.dispose();
     super.dispose();
   }
@@ -601,7 +602,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       _pendingAdvance = null;
       _pendingAdvanceTarget = null;
       _onlineNextResolutionUi.reset();
-      _onlineNextPreparation.clear();
       _retryPendingAdvance = null;
       _session = _session!.copyWith(
         step: sourceSeasonFlow
@@ -742,6 +742,21 @@ class _WatchPageState extends ConsumerState<WatchPage> {
               .show(_legacyPlayerTag(source, episode))) {
         return;
       }
+      // Tapping the episode itself is also an explicit retry. Keep valid
+      // results and in-flight picker requests, but don't replay an old error.
+      if (source != null) {
+        final request = LegacyJsStreamRequest(
+          addonId: source.addonId,
+          episode: episode,
+        );
+        final provider = legacyJsStreamBundleProvider(request);
+        final previous = ref.exists(provider) ? ref.read(provider) : null;
+        if (previous != null && previous.hasError && !previous.isLoading) {
+          invalidateLegacyJsStreamCaches(ref.invalidate, request);
+        }
+      }
+      _advanceCoordinator.reset();
+      _pendingAdvance = null;
       _retryPendingAdvance = null;
       _pendingAdvanceTarget = null;
       _onlineNextResolutionUi.reset();
@@ -1068,7 +1083,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       _session = _session?.copyWith(
         step: WatchStep.resolveStream,
         isResolving: false,
-        error: 'Next episode failed: $reason',
+        error: 'Next episode failed',
       );
     });
   }
@@ -1205,6 +1220,8 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         session: session,
         episode: bundle.episode,
         seasons: seasons,
+        episodes: _sourceEpisodes,
+        playbackGeneration: playbackGeneration,
         preference: _streamPreference,
         voiceoverId: _preferredVoiceOverId,
         voiceoverLabel: _preferredVoiceOverLabel,
@@ -1226,7 +1243,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           });
         },
       );
-      final PlayerHost host = ref.read(playerHostProvider.notifier);
       final Future<Object?> route = openPlayer(
         context,
         PlayerRouteArgs(
@@ -1241,16 +1257,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
           // they must track progress and be able to chain the next auto-next.
           ignoreProgress: false,
           episodeSeasons: seasons,
-          onPrepareNextEpisode: (PlayerNextEpisodeResult preferences) {
-            if (host.outlivesPage) {
-              follower.prepare(preferences);
-              return;
-            }
-            _prepareNextOnlineEpisode(
-              playbackGeneration: playbackGeneration,
-              preferences: preferences,
-            );
-          },
+          onPrepareNextEpisode: follower.prepare,
           preferredPlaybackRoute: isAutoNext ? _preferredPlaybackRoute : null,
         ),
         tag: _legacyPlayerTag(session.source!, bundle.episode),
@@ -1268,26 +1275,26 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       }
       route.then(
         (Object? result) {
-          final bool followed = playerHandoffOf(result) != null;
-          if (followed) unawaited(follower.follow(result));
-          if (!mounted ||
-              _activePlayerPlaybackGeneration != playbackGeneration) {
-            return;
+          final followed = playerHandoffOf(result) != null;
+          final current =
+              mounted && _activePlayerPlaybackGeneration == playbackGeneration;
+          final nextResult = _nextEpisodeResultFrom(result);
+          if (followed) {
+            unawaited(follower.follow(result));
+          } else if (!current || nextResult == null) {
+            follower.preparation.clear();
           }
+          if (!current) return;
           _playerRouteInFlight = false;
           _activePlayerEpisodeKey = null;
           setState(() {});
           if (followed) return;
           if (result is PlayerEpisodeSelectionResult) {
             _rememberPlayerEpisodeSelectionPreferences(result);
-            _onlineNextPreparation.clear();
             _nextEpisodeInFullscreen = result.startInFullscreen;
             unawaited(_playEpisodeFromPlayer(result.episodeHref));
             return;
           }
-          final PlayerNextEpisodeResult? nextResult = _nextEpisodeResultFrom(
-            result,
-          );
           if (nextResult != null) {
             _rememberPlayerStreamPreferences(nextResult);
             _nextEpisodeInFullscreen = nextResult.startInFullscreen;
@@ -1297,6 +1304,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                   startPolicy: nextResult.startPolicy,
                 );
             if (snapshot == null) {
+              follower.preparation.clear();
               debugPrint(
                 'OnlineNext: transition=none state=failed '
                 'reason=current-snapshot-unavailable retryAllowed=false',
@@ -1304,12 +1312,18 @@ class _WatchPageState extends ConsumerState<WatchPage> {
               _clearAutoNextFullscreen();
               return;
             }
-            unawaited(_requestOnlineAdvance(snapshot, reason: 'player-next'));
+            unawaited(
+              _requestOnlineAdvance(
+                snapshot,
+                reason: 'player-next',
+                preparation: follower.preparation,
+              ),
+            );
             return;
           }
-          _onlineNextPreparation.clear();
         },
         onError: (Object error, StackTrace stackTrace) {
+          follower.preparation.clear();
           if (!mounted ||
               _activePlayerPlaybackGeneration != playbackGeneration) {
             return;
@@ -1394,46 +1408,6 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _saveStreamPreference(_container, item, _streamPreference);
   }
 
-  void _prepareNextOnlineEpisode({
-    required int playbackGeneration,
-    required PlayerNextEpisodeResult preferences,
-  }) {
-    if (!mounted ||
-        !_playerRouteInFlight ||
-        _activePlayerPlaybackGeneration != playbackGeneration) {
-      return;
-    }
-    _rememberPlayerStreamPreferences(preferences);
-    final _OnlineAdvanceSnapshot? snapshot = _captureOnlineAdvanceSnapshot(
-      playbackGeneration: playbackGeneration,
-      startPolicy: PlaybackStartPolicy.forceBeginning,
-    );
-    if (snapshot == null) return;
-
-    debugPrint(
-      'OnlineNext: preparation generation=$playbackGeneration '
-      'current=S${snapshot.currentSeason}E${snapshot.current.displayNumber} '
-      'state=resolving',
-    );
-    unawaited(
-      _onlineNextPreparation
-          .begin(
-            currentKey: snapshot.currentKey,
-            playbackGeneration: playbackGeneration,
-            resolve: () => _prepareAdvance(
-              _container,
-              snapshot,
-              prefer: _applyStreamPreferences,
-              current: () =>
-                  mounted &&
-                  _activePlayerPlaybackGeneration ==
-                      snapshot.playbackGeneration,
-            ),
-          )
-          .then((_) {}),
-    );
-  }
-
   _OnlineAdvanceSnapshot? _captureOnlineAdvanceSnapshot({
     required int playbackGeneration,
     required PlaybackStartPolicy startPolicy,
@@ -1445,19 +1419,11 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     if (session == null || item == null || source == null || current == null) {
       return null;
     }
-    final String currentKey = <String>[
-      source.addonId,
-      item.id,
-      normalizeEpisodeHref(current.href),
-      session.seasonNumber.toString(),
-      current.number.toString(),
-    ].join('|');
     return _OnlineAdvanceSnapshot(
       source: source,
       current: current,
       currentSeason: session.seasonNumber,
       item: item,
-      currentKey: currentKey,
       playbackGeneration: playbackGeneration,
       startPolicy: startPolicy,
       startInFullscreen: _nextEpisodeInFullscreen,
@@ -1468,6 +1434,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     _OnlineAdvanceSnapshot snapshot, {
     required String reason,
     LegacyJsEpisode? forcedNext,
+    _AdvancePreparation? preparation,
   }) async {
     if (_activePlayerPlaybackGeneration != snapshot.playbackGeneration) {
       debugPrint(
@@ -1491,6 +1458,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     }
     _pendingAdvance = snapshot;
     _pendingAdvanceTarget = forcedNext;
+    _streamResolutionState.clear();
     _onlineNextResolutionUi.begin();
     _retryPendingAdvance = null;
     _nextEpisodeInFullscreen = snapshot.startInFullscreen;
@@ -1510,258 +1478,83 @@ class _WatchPageState extends ConsumerState<WatchPage> {
       'state=findingNext',
     );
 
-    final _PreparedOnlineAdvance? prepared = await _onlineNextPreparation
-        .resultFor(
-          currentKey: snapshot.currentKey,
-          playbackGeneration: snapshot.playbackGeneration,
-        );
-    if (!mounted || !_isCurrentAdvance(operation.id)) {
-      _advanceCoordinator.cancel(operation.id);
-      return;
-    }
-    if (prepared != null) {
-      _onlineNextPreparation.clear();
-      final LegacyJsEpisode preparedNext = prepared.nextEpisode;
-      final AppliedStreamSelection applied = _applyStreamPreferences(
-        prepared.bundle,
-      );
-      final NormalizedStreamBundle playableBundle = applied.bundle;
-      if (sameLegacyJsPlaybackEpisode(preparedNext, playableBundle.episode) &&
-          playableBundle.activeUrl.trim().isNotEmpty) {
-        _pendingAdvanceTarget = preparedNext;
-        _sourceEpisodes = prepared.episodes;
-        final bool useAddonSeason =
-            _usesSourceSeasonFlow(_lastItem) && preparedNext.season > 0;
+    bool current() =>
+        mounted &&
+        _isCurrentAdvance(operation.id) &&
+        identical(_session?.source, snapshot.source) &&
+        _networkSource == null;
+    bool last = false;
+    final prepared = await _resolveAdvance(
+      _container,
+      snapshot,
+      preparation: preparation,
+      knownEpisodes: _sourceEpisodes,
+      prefer: _applyStreamPreferences,
+      current: current,
+      forcedNext: forcedNext,
+      onLast: () => last = true,
+      onTarget: (episode) {
+        _pendingAdvanceTarget = episode;
         _advanceCoordinator.move(
           operation.id,
           EpisodeAdvanceState.resolvingNext,
         );
         setState(() {
-          _onlineNextResolutionUi.markStreamReady(hasPlayableStream: true);
           _session = _session?.copyWith(
-            step: WatchStep.streamReady,
-            episode: preparedNext,
-            seasonNumber: useAddonSeason ? preparedNext.season : null,
-            clearCandidate: true,
-            clearError: true,
-            isResolving: false,
+            episode: episode,
+            seasonNumber:
+                _usesSourceSeasonFlow(snapshot.item) && episode.season > 0
+                ? episode.season
+                : null,
           );
         });
-        debugPrint(
-          'OnlineNext: transition=${operation.id} '
-          'next=S${preparedNext.season > 0 ? preparedNext.season : snapshot.currentSeason}'
-          'E${preparedNext.displayNumber} state=streamReady prepared=true',
-        );
-        _playResolvedBundle(
-          playableBundle,
-          startPolicy: snapshot.startPolicy,
-          explicitQualityLabel: applied.initialQualityLabel,
-          transitionId: operation.id,
-        );
-        return;
-      }
-      debugPrint(
-        'OnlineNext: transition=${operation.id} state=findingNext '
-        'prepared=true invalid=true fallback=true',
-      );
-    }
-
-    List<LegacyJsEpisode>? episodes = forcedNext == null
-        ? null
-        : (_sourceEpisodes ?? <LegacyJsEpisode>[forcedNext]);
-    Object? lookupError;
-    for (int attempt = 1; attempt <= 3 && episodes == null; attempt++) {
-      try {
-        final LegacyJsInstalledAddon? addon = ref
-            .read(legacyJsAddonsProvider)
-            .byId(snapshot.source.addonId);
-        if (addon == null) {
-          throw const LegacyJsAddonException('Addon is no longer installed.');
-        }
-        episodes = await ref
-            .read(legacyJsRuntimeProvider)
-            .extractEpisodes(addon: addon, result: snapshot.source);
-      } on Object catch (error) {
-        lookupError = error;
-        debugPrint(
-          'OnlineNext: transition=${operation.id} state=findingNext '
-          'episodeListAttempt=$attempt failed=${error.runtimeType}',
-        );
-        if (attempt < 3) {
-          await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
-        }
-      }
-    }
-    if (!mounted) {
+      },
+    );
+    if (!current()) {
       _advanceCoordinator.cancel(operation.id);
       return;
     }
-    if (episodes == null) {
-      _failOnlineAdvance(
-        operation.id,
-        'episode-list: ${lookupError ?? 'unknown'}',
-      );
-      return;
-    }
-
-    final LegacyJsNextEpisodeLookup? lookup = forcedNext == null
-        ? findNextLegacyJsEpisode(
-            episodes: episodes,
-            currentHref: snapshot.current.href,
-            currentSeason: snapshot.currentSeason,
-            currentNumber: snapshot.current.number,
-          )
-        : null;
-    final LegacyJsEpisode? rawNext = forcedNext ?? lookup?.episode;
-    if (rawNext == null) {
+    if (prepared == null) {
+      if (!last) {
+        _failOnlineAdvance(operation.id, 'stream-resolution');
+        return;
+      }
       _advanceCoordinator.noNext(operation.id);
       _pendingAdvance = null;
       _pendingAdvanceTarget = null;
       _onlineNextResolutionUi.reset();
-      _retryPendingAdvance = null;
-      debugPrint(
-        'OnlineNext: transition=${operation.id} state=noNext '
-        'providerEpisodes=${episodes.length} reason=${lookup?.reason}',
-      );
       _clearAutoNextFullscreen();
-      if (mounted) {
-        setState(() {
-          _session = _session?.copyWith(
-            step: WatchStep.streamReady,
-            isResolving: false,
-          );
-        });
-      }
-      return;
-    }
-
-    _pendingAdvanceTarget = rawNext;
-    _advanceCoordinator.move(operation.id, EpisodeAdvanceState.resolvingNext);
-    final bool rawUsesAddonSeason =
-        _usesSourceSeasonFlow(_lastItem) && rawNext.season > 0;
-    setState(() {
-      _session = _session?.copyWith(
-        step: WatchStep.resolveStream,
-        episode: rawNext,
-        seasonNumber: rawUsesAddonSeason ? rawNext.season : null,
-        clearCandidate: true,
-        clearError: true,
-        isResolving: true,
-      );
-    });
-    debugPrint(
-      'OnlineNext: transition=${operation.id} '
-      'next=S${rawNext.season > 0 ? rawNext.season : snapshot.currentSeason}'
-      'E${rawNext.displayNumber} providerEpisodes=${episodes.length} '
-      'state=resolvingNext uiResolving=true resolutionAttempt=1',
-    );
-    final AnimeEpisodeMetadata? nextMetadata = await _metadataForAutoNext(
-      _container,
-      snapshot.item,
-      rawNext,
-    );
-    if (!mounted || !_isCurrentAdvance(operation.id)) {
-      _advanceCoordinator.cancel(operation.id);
-      return;
-    }
-    final LegacyJsEpisode next = _episodeForPlayback(
-      rawNext,
-      nextMetadata,
-      null,
-    );
-    _sourceEpisodes = List<LegacyJsEpisode>.unmodifiable(episodes);
-    _streamResolutionState.clear();
-
-    // Auto-next owns its stream request directly. Rendering the generic
-    // resolving section here allowed a previously queued provider callback to
-    // consume the new transition and reopen the episode that just ended.
-    final bool useAddonSeason =
-        _usesSourceSeasonFlow(_lastItem) && next.season > 0;
-    setState(() {
-      _session = _session!.copyWith(
-        step: WatchStep.resolveStream,
-        episode: next,
-        seasonNumber: useAddonSeason ? next.season : null,
-        clearCandidate: true,
-        clearError: true,
-        isResolving: true,
-      );
-    });
-
-    final LegacyJsStreamRequest request = LegacyJsStreamRequest(
-      addonId: snapshot.source.addonId,
-      episode: next,
-    );
-    NormalizedStreamBundle? resolvedBundle;
-    Object? resolutionError;
-    for (int attempt = 1; attempt <= 3 && resolvedBundle == null; attempt++) {
-      if (!mounted || !_isCurrentAdvance(operation.id)) {
-        _advanceCoordinator.cancel(operation.id);
-        return;
-      }
-      try {
-        // The bundle provider depends on the lower-level resolve provider.
-        // Invalidating only the bundle can preserve a stale resolved episode.
-        ref.invalidate(legacyJsStreamResolveProvider(request));
-        ref.invalidate(legacyJsStreamBundleProvider(request));
-        final NormalizedStreamBundle candidate = await ref.read(
-          legacyJsStreamBundleProvider(request).future,
+      setState(() {
+        _session = _session?.copyWith(
+          step: WatchStep.streamReady,
+          isResolving: false,
         );
-        if (!sameLegacyJsPlaybackEpisode(next, candidate.episode)) {
-          throw LegacyJsAddonException(
-            'Resolved S${candidate.episode.season}'
-            'E${candidate.episode.displayNumber} while requesting '
-            'S${next.season}E${next.displayNumber}.',
-          );
-        }
-        final AppliedStreamSelection preferred = _applyStreamPreferences(
-          candidate,
-        );
-        if (preferred.bundle.activeUrl.trim().isEmpty) {
-          throw const LegacyJsAddonException(
-            'Next episode did not return a playable stream.',
-          );
-        }
-        resolvedBundle = preferred.bundle;
-      } on Object catch (error) {
-        resolutionError = error;
-        debugPrint(
-          'OnlineNext: transition=${operation.id} state=resolvingNext '
-          'resolutionAttempt=$attempt failed=${error.runtimeType}',
-        );
-        if (attempt < 3) {
-          await Future<void>.delayed(Duration(milliseconds: 300 * attempt));
-        }
-      }
-    }
-    if (!mounted || !_isCurrentAdvance(operation.id)) {
-      _advanceCoordinator.cancel(operation.id);
+      });
       return;
     }
-    if (resolvedBundle == null) {
-      _failOnlineAdvance(
-        operation.id,
-        'stream-resolution: ${resolutionError ?? 'unknown'}',
-      );
-      return;
-    }
-    final AppliedStreamSelection applied = _applyStreamPreferences(
-      resolvedBundle,
-    );
-    final NormalizedStreamBundle playableBundle = applied.bundle;
 
+    final next = prepared.nextEpisode;
+    final applied = _applyStreamPreferences(prepared.bundle);
+    if (applied.bundle.activeUrl.trim().isEmpty) {
+      _failOnlineAdvance(operation.id, 'no-playable-stream');
+      return;
+    }
+    _pendingAdvanceTarget = next;
+    _sourceEpisodes = prepared.episodes;
     setState(() {
-      _onlineNextResolutionUi.markStreamReady(
-        hasPlayableStream: playableBundle.activeUrl.trim().isNotEmpty,
-      );
+      _onlineNextResolutionUi.markStreamReady(hasPlayableStream: true);
       _session = _session?.copyWith(
         step: WatchStep.streamReady,
+        episode: next,
+        seasonNumber: _usesSourceSeasonFlow(snapshot.item) && next.season > 0
+            ? next.season
+            : null,
         isResolving: false,
         clearError: true,
       );
     });
     _playResolvedBundle(
-      playableBundle,
+      applied.bundle,
       startPolicy: snapshot.startPolicy,
       explicitQualityLabel: applied.initialQualityLabel,
       transitionId: operation.id,

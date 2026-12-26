@@ -120,6 +120,7 @@ class _EpisodeRuntime extends LegacyJsRuntime {
   Future<List<LegacyJsEpisode>> extractEpisodes({
     required LegacyJsInstalledAddon addon,
     required LegacyJsSearchResult result,
+    bool Function()? shouldCancel,
   }) async => [
     for (int number = 1; number <= count; number++)
       LegacyJsEpisode(
@@ -140,6 +141,7 @@ class _SeasonRuntime extends _EpisodeRuntime {
   Future<List<LegacyJsEpisode>> extractEpisodes({
     required LegacyJsInstalledAddon addon,
     required LegacyJsSearchResult result,
+    bool Function()? shouldCancel,
   }) async {
     if (++loads < 3) throw const LegacyJsAddonException('Source unavailable');
     return [
@@ -457,6 +459,25 @@ void main() {
       );
     });
   }
+
+  testWidgets('selecting the same episode retries a cached failure', (
+    tester,
+  ) async {
+    final runtime = _EpisodeRuntime();
+    await tester.pumpWidget(_watchPage(runtime: runtime, progress: 2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_result.title));
+    await tester.pumpAndSettle();
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      final row = _row(tester, 3);
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(runtime.streamCalls, attempt);
+    }
+    expect(find.byType(StreamReadySheet), findsOneWidget);
+  });
 
   for (final (size, trackerProgress, localProgress) in [
     (const Size(358, 780), 2, 0.0),
