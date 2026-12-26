@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
 import 'package:mirushin/features/mirushin_id/application/public_addon.dart';
+import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -122,6 +123,34 @@ void main() {
     expect(preferInstalledSource([one], two.sourceHint), [one]);
     expect(two.copyAccess(allowLocal: true).sourceHint, isNull);
   });
+  test('device-only changes keep the same player projection', () {
+    const settings = PlayerSettings();
+    final local = settings.copyWith(
+      volume: .4,
+      lastAudibleVolume: .4,
+      playerBackend: PlayerBackend.fvp,
+      windowWidth: 400,
+      subtitleDelay: const Duration(seconds: 1),
+    );
+    final original = portablePlayerSettings(settings, extended: true);
+    expect(portablePlayerSettings(local, extended: true), original);
+    expect(
+      portablePlayerSettings(
+        local.copyWith(playbackSpeed: 1.75),
+        extended: true,
+      ),
+      {...original, 'playbackSpeed': 1.75},
+    );
+  });
+
+  test('old TV opacity values fit the portable numeric limit', () async {
+    SharedPreferences.setMockInitialValues({
+      portablePlayerKey: '{"subtitleBackgroundOpacity":0.5800000000000001}',
+    });
+    final data = readPortableMedia(await SharedPreferences.getInstance(), null);
+    expect(data['subtitleBackgroundOpacity'], .58);
+  });
+
   test(
     'portable player settings preserve intent but never carry device state',
     () async {
@@ -135,7 +164,8 @@ void main() {
         false,
       );
       final next = readPortableMedia(prefs, 'en', extended: true);
-      expect(next['playerBackend'], 'mpv');
+      expect(next.containsKey('playerBackend'), false);
+      expect(next['seekPreviewMode'], 'progressive');
       expect(next.containsKey('volume'), false);
       expect(next.containsKey('debugStreamInfo'), false);
     },

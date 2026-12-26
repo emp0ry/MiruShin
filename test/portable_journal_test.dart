@@ -16,7 +16,7 @@ void main() {
     () async {
       final j = PortableJournal(prefs, 'upgrade');
       await j.accept(
-        {'titleLanguage': 'NATIVE', 'playerBackend': 'mpv'},
+        {'titleLanguage': 'NATIVE', 'seekPreviewMode': 'onDemand'},
         2,
         {},
         {'language': 'ja'},
@@ -24,17 +24,56 @@ void main() {
       j.capture({
         'language': 'ja',
         'titleLanguage': 'ENGLISH',
-        'playerBackend': 'auto',
+        'seekPreviewMode': 'progressive',
       });
       expect(j.dirty, isFalse);
       j.capture({
         'language': 'ja',
         'titleLanguage': 'RUSSIAN',
-        'playerBackend': 'auto',
+        'seekPreviewMode': 'progressive',
       });
       expect(j.pending, {'titleLanguage': 'RUSSIAN'});
     },
   );
+  test(
+    'first download adopts existing preferences without a conflict',
+    () async {
+      final journal = PortableJournal(prefs, 'new');
+      await journal.persist();
+      journal.capture({'playbackSpeed': 1.0, 'language': 'system'});
+      const cloud = {'playbackSpeed': 1.75, 'language': 'en'};
+      expect(journal.changes(cloud, 3), isEmpty);
+      expect(journal.conflict, isFalse);
+      await journal.accept(cloud, 3, journal.pending, cloud);
+      journal.capture({...cloud, 'playbackSpeed': 1.5});
+      expect(journal.changes({...cloud, 'playbackSpeed': 2}, 4), isEmpty);
+      expect(journal.conflict, isTrue);
+    },
+  );
+
+  test(
+    'old offline player edits drop the decoder and repair opacity',
+    () async {
+      final old = PortableJournal(prefs, 'upgrade');
+      await old.persist();
+      old.capture({
+        'playerBackend': 'mpv',
+        'subtitleBackgroundOpacity': 0.5800000000000001,
+        'playbackSpeed': 1.5,
+      });
+      await old.persist();
+      final restored = PortableJournal(prefs, 'upgrade')..restore();
+      restored.capture({
+        'subtitleBackgroundOpacity': 0.58,
+        'playbackSpeed': 1.5,
+      });
+      expect(restored.changes({}, 0), {
+        'subtitleBackgroundOpacity': 0.58,
+        'playbackSpeed': 1.5,
+      });
+    },
+  );
+
   test('exact provider namespaces and fractional parts exclude URLs', () {
     expect(
       resumeKey(MediaType.anime, {'mal': '1', 'anilist': '2'}),

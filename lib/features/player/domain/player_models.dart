@@ -562,6 +562,11 @@ class PlayerSettings {
   final int subtitleTextColor;
   final bool subtitleHasBackground;
   final double subtitleBackgroundOpacity;
+
+  // Repeated TV remote steps can turn 0.58 into 0.5800000000000001.
+  // Use the same percentage precision as the controls and the cloud document.
+  static double normalizeSubtitleOpacity(double value) =>
+      (value.clamp(0.0, 1.0) * 100).round() / 100;
   final bool showSkipButtons;
   final bool showSkipOpeningButton;
   final bool showSkipEndingButton;
@@ -738,8 +743,9 @@ class PlayerSettings {
       subtitleTextColor:
           (json['subtitleTextColor'] as num?)?.toInt() ?? 0xFFFFFFFF,
       subtitleHasBackground: json['subtitleHasBackground'] as bool? ?? true,
-      subtitleBackgroundOpacity:
-          (json['subtitleBackgroundOpacity'] as num?)?.toDouble() ?? 0.38,
+      subtitleBackgroundOpacity: normalizeSubtitleOpacity(
+        (json['subtitleBackgroundOpacity'] as num?)?.toDouble() ?? 0.38,
+      ),
       showSkipButtons: legacyShowSkipButtons,
       showSkipOpeningButton:
           json['showSkipOpeningButton'] as bool? ?? legacyShowSkipButtons,

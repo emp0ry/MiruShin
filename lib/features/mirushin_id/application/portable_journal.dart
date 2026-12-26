@@ -90,7 +90,6 @@ const extendedPlayerFields = {
   'showNextEpisodeButton',
   'seekPreviewsEnabled',
   'seekPreviewMode',
-  'playerBackend',
 };
 const mediaFields = {
   'playbackSpeed',
@@ -112,13 +111,11 @@ PortableDoc readPortableMedia(
   bool extended = false,
 }) {
   final raw = prefs.getString(portablePlayerKey);
-  final values =
-      (raw == null
-              ? const PlayerSettings()
-              : PlayerSettings.fromJson(
-                  Map<String, Object?>.from(jsonDecode(raw) as Map),
-                ))
-          .toJson();
+  final settings = raw == null
+      ? const PlayerSettings()
+      : PlayerSettings.fromJson(
+          Map<String, Object?>.from(jsonDecode(raw) as Map),
+        );
   final direction = prefs.getString(readerDirectionKey);
   return {
     'language': const {'en', 'ru', 'ja'}.contains(language)
@@ -127,6 +124,16 @@ PortableDoc readPortableMedia(
     'reader': const {'leftToRight', 'rightToLeft'}.contains(direction)
         ? direction
         : 'source',
+    ...portablePlayerSettings(settings, extended: extended),
+  };
+}
+
+PortableDoc portablePlayerSettings(
+  PlayerSettings settings, {
+  required bool extended,
+}) {
+  final values = settings.toJson();
+  return {
     for (final key in mediaFields) key: values[key],
     if (extended)
       for (final key in extendedPlayerFields) key: values[key],
@@ -247,6 +254,14 @@ class PortableJournal {
     _remote = Map.from(s['remote']);
     _pending = Map.from(s['pending']);
     _seen = Map.from(s['seen']);
+    // Older builds tracked the decoder. Ignore old edits without sending a
+    // deletion to devices that still use the old version.
+    _seen.remove('playerBackend');
+    _pending.remove('playerBackend');
+    if (_pending['subtitleBackgroundOpacity'] case final num opacity) {
+      _pending['subtitleBackgroundOpacity'] =
+          PlayerSettings.normalizeSubtitleOpacity(opacity.toDouble());
+    }
     _expanded = s['version'] == 2;
     _recent = _order(_remote, s['recent']);
     _activity = _order(_pending, s['activity']);
@@ -426,7 +441,9 @@ class PortableJournal {
         continue;
       }
       if (rev != revision && server[e.key] != _remote[e.key]) {
-        conflict = true;
+        // On first enable the preferences are a seed for an empty account.
+        // Adopting an existing account's values is a normal first download.
+        if (revision != 0 || !_seen.containsKey(e.key)) conflict = true;
         continue;
       }
       patch[e.key] = e.value;

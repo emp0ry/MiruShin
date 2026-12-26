@@ -155,7 +155,11 @@ class PlayerSettingsController extends AsyncNotifier<PlayerSettings> {
   Future<void> setSubtitleBackgroundOpacity(double value) async {
     final PlayerSettings current = state.value ?? const PlayerSettings();
     await _update(
-      current.copyWith(subtitleBackgroundOpacity: value.clamp(0.0, 1.0)),
+      current.copyWith(
+        subtitleBackgroundOpacity: PlayerSettings.normalizeSubtitleOpacity(
+          value,
+        ),
+      ),
     );
   }
 
