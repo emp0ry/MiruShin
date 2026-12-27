@@ -67,3 +67,16 @@ class ReleaseChecksTest(unittest.TestCase):
                                 source.index('./.github/actions/generate-env'), workflow.name)
                 if 'inputs.private_qa' in source:
                     self.assertIn("inputs.private_qa && 'off'", source)
+
+    def test_apple_mdk_cache_matches_the_registry_dependency(self):
+        workflow = (WORKFLOWS / 'build-macos-ios.yml').read_text()
+        script = '.github/scripts/precache-apple-mdk.sh'
+        self.assertLess(workflow.index(script), workflow.index('flutter build ios'))
+        precache = (ROOT / script).read_text()
+        # fvp resolves mdk through the spec repo. A clean sandbox will never
+        # look in the External directory, even when the podspec URL matches.
+        self.assertIn('Request.new(spec: spec, released: true)', precache)
+        self.assertIn('"$CACHE_ROOT"/Release/mdk/', precache)
+        self.assertIn('"$CACHE_ROOT"/Specs/Release/mdk/', precache)
+        self.assertRegex(precache, r'MDK_SHA256="[0-9a-f]{64}"')
+        self.assertLess(precache.index('shasum -a 256 -c -'), precache.index('tar xf'))
