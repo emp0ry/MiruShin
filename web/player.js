@@ -154,6 +154,11 @@
   }
   // Resolves to false when the browser wants a tap before it plays.
   async function play(video) {
+    const pending=waiting.get(video);
+    if (pending && !pending.metadata) {
+      pending.autoplay=true;
+      return true;
+    }
     try {
       await video.play();
     } catch (error) {
@@ -367,8 +372,8 @@
     video.after(view);
     view.src = url;
   }
-  function attachMp4(element,src) {
-    return window.MiruMp4.attach(element,src,session=>continueNatively(session,element,src),trackVideo(element));
+  function attachMp4(element,src,failed) {
+    return window.MiruMp4.attach(element,src,session=>continueNatively(session,element,src,failed),trackVideo(element));
   }
   function attachNative(element,src) {
     element.src=src;
@@ -376,10 +381,21 @@
   }
   const waiting = new WeakMap();
   function stopWaiting(video) {
-    waiting.get(video)?.abort();
+    waiting.get(video)?.controller.abort();
     waiting.delete(video);
   }
-  function continueNatively(session,element,src) {
+  function pause(video) {
+    const pending=waiting.get(video);
+    if (pending?.metadata) stopWaiting(video);
+    else if (pending) pending.autoplay=false;
+    video.pause();
+  }
+  function seek(video,position) {
+    const pending=waiting.get(video);
+    if (pending && !pending.metadata) pending.position=position;
+    else video.currentTime=position;
+  }
+  function continueNatively(session,element,src,failed) {
     const {currentTime,paused}=element;
     const playbackRate=transitions.get(element)?.cancel ? element.defaultPlaybackRate : element.playbackRate;
     forgetTransition(element);
@@ -390,24 +406,53 @@
     element.disableRemotePlayback=false;
     // The element outlives this source. Never seek or start its next one.
     stopWaiting(element);
-    const wait=new AbortController();
-    waiting.set(element,wait);
+    const controller=new AbortController();
+    const {signal}=controller;
+    const pending={controller,position:currentTime,autoplay:!paused,metadata:false};
+    waiting.set(element,pending);
+    const finish=()=>{
+      if (!signal.aborted) stopWaiting(element);
+    };
+    const fail=()=>{
+      if (signal.aborted) return;
+      finish();
+      failed?.();
+    };
+    // After canplay the initial open deadline no longer covers a switch.
+    // A native reload pauses the element, so the playing watchdog stops too.
+    const timer=setTimeout(fail,15000);
+    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
     element.addEventListener('loadedmetadata',()=>{
-      element.playbackRate=element.defaultPlaybackRate;
-      if (currentTime>0) element.currentTime=currentTime;
-      if (!paused) element.play()?.catch(()=>{});
-    },{once:true,signal:wait.signal});
+      pending.metadata=true;
+      try {
+        element.playbackRate=element.defaultPlaybackRate;
+        if (pending.position>0) element.currentTime=pending.position;
+        if (!pending.autoplay) return finish();
+        element.addEventListener('playing',finish,{once:true,signal});
+        Promise.resolve(element.play()).then(finish,fail);
+      } catch { fail(); }
+    },{once:true,signal,capture:true});
     element.src=src;
   }
   // Once the response starts, hls.js allows up to two minutes per fragment.
   // Keep that budget for slow downloads, but retry a silent connection early.
-  function fragmentLoader(Loader) {
+  function bufferRunningLow(video) {
+    if (video.paused !== false || !video.buffered) return false;
+    const {currentTime, buffered} = video;
+    for (let i = 0; i < buffered.length; ++i) {
+      if (buffered.start(i) <= currentTime && currentTime < buffered.end(i)) {
+        return buffered.end(i) - currentTime < 4 * Math.max(1, video.playbackRate);
+      }
+    }
+    return true;
+  }
+  function fragmentLoader(Loader, video) {
     const stalled = new WeakSet();
     return class extends Loader {
       load(context, config, callbacks) {
         const segment = context.part || context.frag;
         // Give a bursty connection more time on a retry of the same segment.
-        const idleLimit = stalled.has(segment) ? 16 : 8;
+        const retry = stalled.has(segment);
         let lastBytes, idleSeconds = 0, timedOut = false;
         // The fragment controller owns retries, quality switches and cleanup.
         // A seek or teardown must still be a cancellation, never a retry.
@@ -419,14 +464,17 @@
         });
         this.idleCheck = setInterval(() => {
           const {loading, loaded} = this.stats;
-          // Leave the first-byte deadline to hls.js. Count consecutive idle
-          // ticks so a suspended tab does not time out on its first tick back.
-          if (!loading.first) return;
-          if (loaded !== lastBytes) {
+          // Count ticks, not wall time: a suspended tab can miss minutes.
+          // Expedite only the first silent request when playback is at risk.
+          // With headroom leave the first-byte deadline to hls.js.
+          const urgent = !retry && bufferRunningLow(video);
+          if (!loading.first && !urgent) return;
+          if (loading.first && loaded !== lastBytes) {
             lastBytes = loaded;
             idleSeconds = 0;
             return;
           }
+          const idleLimit = retry ? 16 : urgent ? 3 : 8;
           if (++idleSeconds < idleLimit) return;
           stalled.add(segment);
           timedOut = true;
@@ -446,10 +494,14 @@
     };
   }
 
-  function attachHls(element,src,failed) {
+  function attachHls(element,src,failed,startPosition=-1) {
     const hls=new window.Hls({
-      enableWorker:false,maxBufferLength:20,maxMaxBufferLength:45,preferManagedMediaSource:false,
-      fLoader:fragmentLoader(window.Hls.DefaultConfig.loader),
+      enableWorker:false,preferManagedMediaSource:false,
+      // Fetch the resume fragment first, even when the beginning has expired.
+      startPosition,
+      // Keep headroom at higher speeds without retaining the whole episode.
+      maxBufferLength:40,maxMaxBufferLength:60,backBufferLength:30,
+      fLoader:fragmentLoader(window.Hls.DefaultConfig.loader,element),
     });
     const track = trackVideo(element);
     if (track) {
@@ -470,7 +522,7 @@
         // A blocked segment is retried for half a minute before it is fatal.
         const blocked=!played && error.response?.code===0 &&
           /LoadError$/.test(error.details);
-        if (error.fatal || blocked) continueNatively(hls,element,src);
+        if (error.fatal || blocked) continueNatively(hls,element,src,failed);
         return;
       }
       if (!error.fatal) return;
@@ -584,7 +636,7 @@
   }
   window.miruPlayer = Object.freeze({
     createPreview,
-    acquireVideo, releaseVideo, play,
+    acquireVideo, releaseVideo, play, pause, seek,
     prepareHls, attachHls, prepareMp4, attachMp4, attachNative, setRate,
     active, setFullscreen, supportsPip, togglePip,
     subscribe(listener) { listeners.add(listener); },

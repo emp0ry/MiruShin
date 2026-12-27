@@ -7,7 +7,7 @@ const player = readFileSync(new URL('../../web/player.js', import.meta.url), 'ut
 const library = readFileSync(new URL('./node_modules/hls.js/dist/hls.min.js', import.meta.url), 'utf8');
 
 // Run the bundled loader against a controlled XHR. No media decoder or CDN.
-function fixture(t) {
+function fixture(t, startPosition) {
   t.mock.timers.enable({apis:['setInterval', 'setTimeout']});
   let xhr;
   class Request {
@@ -35,7 +35,8 @@ function fixture(t) {
   scope.Hls.prototype.attachMedia = () => {};
   scope.Hls.prototype.loadSource = () => {};
   vm.runInContext(player, scope);
-  const hls = scope.miruPlayer.attachHls(new EventTarget(), 'https://media.example/video.m3u8', assert.fail);
+  const video = new EventTarget();
+  const hls = scope.miruPlayer.attachHls(video, 'https://media.example/video.m3u8', assert.fail, startPosition);
   t.after(() => hls.destroy());
 
   function request(frag = {}) {
@@ -53,7 +54,7 @@ function fixture(t) {
     });
     return {xhr, loader, events};
   }
-  return {request, tick:seconds => t.mock.timers.tick(seconds * 1000)};
+  return {video, hls, request, tick:seconds => t.mock.timers.tick(seconds * 1000)};
 }
 
 test('a partial HLS fragment times out once, with extra grace on its retry', t => {
@@ -147,4 +148,64 @@ test('a repeated interruption is bounded even when only headers arrive', t => {
   assert.deepEqual(retry.events, []);
   tick(1);
   assert.deepEqual(retry.events, ['timeout']);
+});
+
+test('resume loads the saved HLS position with bounded forward and back buffers', t => {
+  const {hls} = fixture(t, 72.25);
+  assert.equal(hls.config.startPosition, 72.25);
+  assert.ok(hls.config.maxBufferLength >= 40);
+  assert.ok(hls.config.maxMaxBufferLength <= 60);
+  assert.ok(hls.config.backBufferLength <= 30);
+});
+
+test('only the current range counts, and a silent retry gets more grace', t => {
+  const {video, request, tick} = fixture(t);
+  Object.assign(video, {
+    paused:false, currentTime:20, playbackRate:2,
+    buffered:{length:2, start:i=>[10, 40][i], end:i=>[26, 80][i]},
+  });
+  const segment = {};
+  const first = request(segment);
+  first.xhr.headers();
+  first.xhr.progress(200);
+  tick(3);
+  assert.deepEqual(first.events, []);
+  tick(1);
+  assert.deepEqual(first.events, ['timeout']);
+  const retry = request(segment);
+  retry.xhr.headers();
+  tick(9);
+  assert.deepEqual(retry.events, []);
+  retry.xhr.finish();
+  assert.deepEqual(retry.events, ['success']);
+});
+
+test('a dry playing video retries a missing first byte, a paused video waits', t => {
+  const {video, request, tick} = fixture(t);
+  Object.assign(video, {paused:true, buffered:{length:0}});
+  const pending = request();
+  tick(6);
+  assert.deepEqual(pending.events, []);
+  video.paused = false;
+  tick(3);
+  assert.deepEqual(pending.events, ['timeout']);
+});
+
+test('progress and a healthy buffer prevent early abandonment', t => {
+  const {video, request, tick} = fixture(t);
+  Object.assign(video, {
+    paused:false, currentTime:10, playbackRate:1,
+    buffered:{length:1, start:()=>0, end:()=>20},
+  });
+  const ongoing = request();
+  ongoing.xhr.headers();
+  tick(6);
+  assert.deepEqual(ongoing.events, []);
+  video.currentTime = 19;
+  for (let i = 1; i <= 8; i++) {
+    ongoing.xhr.progress(i);
+    tick(3);
+  }
+  ongoing.xhr.finish();
+  assert.deepEqual(ongoing.events, ['success']);
 });

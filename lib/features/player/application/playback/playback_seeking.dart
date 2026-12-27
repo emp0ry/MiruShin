@@ -116,6 +116,11 @@ extension _PlaybackSeeking on PlaybackController {
       }
     }
     _beginManualSeekEofWindow(engine, target);
+    if (engine is BrowserResumeProbe &&
+        _state.resumeStabilizing &&
+        _state.desiredPlaying) {
+      _startResumeStabilityWatch(engine, target);
+    }
     _cancelSeekSettle(clearPreview: false);
     _queuedSeekEngine = engine;
     _queuedSeekTarget = target;

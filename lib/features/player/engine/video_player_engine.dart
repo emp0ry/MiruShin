@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/foundation.dart';
@@ -9,7 +10,8 @@ import '../domain/player_models.dart';
 import 'player_engine.dart';
 import 'web_media_source_session.dart';
 
-class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
+class VideoPlayerEngine extends PlayerEngine
+    implements PausedBufferProbe, BrowserResumeProbe {
   VideoPlayerEngine({double? initialAspectRatio})
     : _initialAspectRatio = initialAspectRatio,
       _state = ValueNotifier<PlayerEngineState>(
@@ -23,6 +25,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   VideoPlayerController? _controller;
   WebMediaSourceSession? _mediaSource;
   int _generation = 0;
+  Timer? _stallWatch;
   VoidCallback? _controllerListener;
   double _volume = 1;
   double _playbackSpeed = 1;
@@ -155,6 +158,15 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   }
 
   @override
+  bool get sourceDiscarded {
+    final video = _mediaSource?.video;
+    return video != null &&
+        _state.value.isInitialized &&
+        video.readyState == web.HTMLMediaElement.HAVE_NOTHING &&
+        video.networkState == web.HTMLMediaElement.NETWORK_EMPTY;
+  }
+
+  @override
   PausedMediaReadiness? get pausedReadiness {
     final session = _mediaSource;
     if (session != null) {
@@ -217,7 +229,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   Future<void> pause() async {
     if (_disposed) return;
     if (_mediaSource != null) {
-      _mediaSource!.video.pause();
+      _mediaSource!.pause();
       return;
     }
     final VideoPlayerController? controller = _controller;
@@ -230,7 +242,7 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
   Future<void> seekTo(Duration position) async {
     if (_disposed) return;
     if (_mediaSource != null) {
-      _mediaSource!.video.currentTime = position.inMilliseconds / 1000;
+      _mediaSource!.seek(position);
       return;
     }
     final VideoPlayerController? controller = _controller;
@@ -293,6 +305,19 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
 
   void _applyValue(VideoPlayerValue value) {
     if (_disposed) return;
+    if (value.hasError) {
+      // Browser error events can drop the timeline. Keep the last position
+      // so a signed URL refresh or an explicit retry resumes there.
+      _setState(
+        _state.value.copyWith(
+          isBuffering: false,
+          isPlaying: false,
+          hasError: true,
+          errorDescription: value.errorDescription,
+        ),
+      );
+      return;
+    }
     final Size videoSize = value.size;
     final double aspectRatio = _effectiveAspectRatio(value.aspectRatio);
     final List<PlayerBufferedRange> buffered = value.buffered
@@ -324,10 +349,38 @@ class VideoPlayerEngine extends PlayerEngine implements PausedBufferProbe {
 
   void _setState(PlayerEngineState value) {
     if (_disposed) return;
+    if (!value.isPlaying || value.isCompleted || value.hasError) {
+      _stallWatch?.cancel();
+      _stallWatch = null;
+    } else if (_stallWatch == null) {
+      // A browser can report "playing" throughout a stalled fetch. Count
+      // consecutive samples rather than wall time across a suspended tab.
+      var position = value.position;
+      var idle = 0;
+      _stallWatch = Timer.periodic(const Duration(seconds: 1), (_) {
+        final current = _state.value;
+        if (web.document.hidden || current.position != position) {
+          position = current.position;
+          idle = 0;
+        } else if (++idle >= 15) {
+          // The controller owns the single source refresh and manual Retry.
+          _setState(
+            current.copyWith(
+              isPlaying: false,
+              isBuffering: false,
+              hasError: true,
+              errorDescription: 'Playback timed out.',
+            ),
+          );
+        }
+      });
+    }
     _state.value = value;
   }
 
   Future<void> _disposeControllerOnly() async {
+    _stallWatch?.cancel();
+    _stallWatch = null;
     _mediaSource?.dispose();
     _mediaSource = null;
     final VideoPlayerController? controller = _controller;

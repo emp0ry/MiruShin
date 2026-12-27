@@ -359,8 +359,12 @@ extension _PlaybackOpening on PlaybackController {
       bool effectiveAutoplay = _syncSink != null
           ? _state.desiredPlaying
           : autoplay && (!respectDesiredPlaying || _state.desiredPlaying);
-      // Until the new engine is installed, room commands only update the
-      // desired state. Recheck after both native calls before committing it.
+      // Until the new engine is installed, room commands and browser
+      // recovery taps can only change the desired state. Recheck after
+      // both asynchronous calls before committing it.
+      bool followIntent() =>
+          _syncSink != null ||
+          (respectDesiredPlaying && engine is BrowserResumeProbe);
       while (effectiveAutoplay) {
         _diagnosticCommand('play', 'startup.autoplay');
         try {
@@ -376,7 +380,7 @@ extension _PlaybackOpening on PlaybackController {
           await _disposeEngineOnce(engine);
           return;
         }
-        if (!effectiveAutoplay || _syncSink == null || _state.desiredPlaying) {
+        if (!effectiveAutoplay || !followIntent() || _state.desiredPlaying) {
           break;
         }
         await engine.pause().timeout(_engineCommandTimeout);
@@ -384,7 +388,7 @@ extension _PlaybackOpening on PlaybackController {
           await _disposeEngineOnce(engine);
           return;
         }
-        effectiveAutoplay = _syncSink != null && _state.desiredPlaying;
+        effectiveAutoplay = followIntent() && _state.desiredPlaying;
       }
       _engineForDispose = engine;
       _state = _state.copyWith(

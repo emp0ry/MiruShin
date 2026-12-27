@@ -14,6 +14,12 @@ abstract interface class PausedBufferProbe {
   Future<void> refreshBufferedRanges();
 }
 
+/// An HTML player can lose its media source while its tab is suspended.
+/// Calling play on an empty element can leave the promise pending forever.
+abstract interface class BrowserResumeProbe {
+  bool get sourceDiscarded;
+}
+
 /// The browser wants a tap before it plays with sound. The video is ready and
 /// only waits for the play button, so this is not a failure of the source.
 class PlaybackNeedsTap implements Exception {

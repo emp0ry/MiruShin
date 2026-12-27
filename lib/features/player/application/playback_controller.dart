@@ -1155,6 +1155,7 @@ class PlaybackController extends Notifier<PlaybackState> {
 
     if (state.engine != engine || epoch != _playPauseIntentEpoch) return;
     if (_syncSink != null ||
+        engine is BrowserResumeProbe ||
         engine.state.value.isPlaying ||
         engine.state.value.isBuffering) {
       _diagnosticCommand('pause', 'playPauseIntent');
@@ -1178,6 +1179,18 @@ class PlaybackController extends Notifier<PlaybackState> {
     final Duration resumePosition = _resumePositionFor(engine);
     state = state.copyWith(desiredPlaying: true, resumeStabilizing: true);
 
+    if (engine case BrowserResumeProbe(sourceDiscarded: true)) {
+      // Neither a seek nor a play can restore an empty HTML media element.
+      unawaited(
+        _reopenForResumeRecovery(
+          engine,
+          resumePosition,
+          ++_resumeStabilizeEpoch,
+        ),
+      );
+      return;
+    }
+    final resumeEpoch = _resumeStabilizeEpoch;
     final PlayerEngineState before = engine.state.value;
     if (resumePositionNeedsCorrection(
       position: before.position,
@@ -1204,7 +1217,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     if (_syncSink != null || !engine.state.value.isPlaying) {
       _diagnosticCommand('play', 'playPauseIntent');
       try {
-        await engine.play();
+        await _playForResume(engine);
       } on PlaybackNeedsTap {
         if (state.engine == engine &&
             epoch == _playPauseIntentEpoch &&
@@ -1227,6 +1240,10 @@ class PlaybackController extends Notifier<PlaybackState> {
       return;
     }
 
+    // A newer interactive seek owns the resume target.
+    if (engine is BrowserResumeProbe && resumeEpoch != _resumeStabilizeEpoch) {
+      return;
+    }
     state = state.copyWith(desiredPlaying: true, resumeStabilizing: true);
     _updateMediaSession();
     _startResumeStabilityWatch(engine, resumePosition);

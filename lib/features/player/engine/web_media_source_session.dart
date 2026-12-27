@@ -16,6 +16,12 @@ external void _releaseVideo(web.HTMLVideoElement video);
 @JS('miruPlayer.play')
 external JSPromise<JSBoolean> _play(web.HTMLVideoElement video);
 
+@JS('miruPlayer.pause')
+external void _pause(web.HTMLVideoElement video);
+
+@JS('miruPlayer.seek')
+external void _seek(web.HTMLVideoElement video, double position);
+
 @JS('miruPlayer.setRate')
 external void _setRate(
   web.HTMLVideoElement video,
@@ -31,13 +37,18 @@ external _Session _attachHls(
   web.HTMLVideoElement element,
   String url,
   JSFunction failed,
+  double startPosition,
 );
 
 @JS('miruPlayer.prepareMp4')
 external JSPromise<JSBoolean> _prepareMp4();
 
 @JS('miruPlayer.attachMp4')
-external _Session _attachMp4(web.HTMLVideoElement element, String url);
+external _Session _attachMp4(
+  web.HTMLVideoElement element,
+  String url,
+  JSFunction failed,
+);
 
 @JS('miruPlayer.attachNative')
 external _Session _attachNative(web.HTMLVideoElement element, String url);
@@ -122,17 +133,26 @@ class WebMediaSourceSession {
     }
     video.volume = volume;
     setRate(speed);
+    final start = (startAt?.inMilliseconds ?? 0) / 1000;
     _session = switch (kind) {
-      WebMediaKind.hls => _attachHls(video, url, _fail.toJS),
-      WebMediaKind.mp4 => _attachMp4(video, url),
+      WebMediaKind.hls => _attachHls(
+        video,
+        url,
+        _fail.toJS,
+        start > 0 ? start : -1,
+      ),
+      WebMediaKind.mp4 => _attachMp4(video, url, _fail.toJS),
       WebMediaKind.native => _attachNative(video, url),
     };
     await _ready.future.timeout(const Duration(seconds: 20), onTimeout: _fail);
     if (_disposed) return;
     if (_failed) throw StateError('Browser playback unavailable');
-    if (startAt != null && startAt > Duration.zero) {
-      video.currentTime = startAt.inMilliseconds / 1000;
-    }
+    // hls.js may already be on the requested frame. Seeking twice can
+    // interrupt the decoder immediately after canplay on WebKit.
+    final offset = video.currentTime - start;
+    final atHlsStart =
+        kind == WebMediaKind.hls && offset >= 0 && offset <= 0.25;
+    if (start > 0 && !atHlsStart) video.currentTime = start;
     if (autoplay) await play();
   }
 
@@ -140,6 +160,10 @@ class WebMediaSourceSession {
     final started = (await _play(video).toDart).toDart;
     if (!started && !_disposed) throw const PlaybackNeedsTap();
   }
+
+  void pause() => _pause(video);
+
+  void seek(Duration position) => _seek(video, position.inMilliseconds / 1000);
 
   void _fail() {
     if (_disposed || _failed) return;
@@ -184,6 +208,9 @@ class WebMediaSourceSession {
 
   void refresh() {
     if (_disposed || _failed || !_ready.isCompleted) return;
+    // Switching to native HLS clears the timeline until loadedmetadata.
+    // Retain the last useful position if the replacement never responds.
+    if (video.readyState == web.HTMLMediaElement.HAVE_NOTHING) return;
     final ranges = video.buffered;
     onValue(
       VideoPlayerValue(

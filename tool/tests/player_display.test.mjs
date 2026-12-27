@@ -351,6 +351,7 @@ test('WebKit continues a stream that MSE cannot play in its native player',()=>{
   cors.hls.listeners.error(null,blocked);
   assert.equal(cors.hls.destroyed,true);
   assert.equal(cors.video.src,url);
+  cors.video.dispatchEvent(new Event('loadedmetadata'));
 
   const {video,hls}=start();
   video.dispatchEvent(new Event('canplay'));
@@ -548,5 +549,38 @@ test('discarded fragments cannot start a transition after a seek or eviction', (
     f.player.setRate(f.video, 2.5, true);
     assert.equal(f.view, undefined);
     assert.equal(f.video.playbackRate, 2.5);
+  }
+});
+
+test('native fallback bounds both metadata and play and ignores a late callback',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {player,tap}=tapFixture('Apple Computer, Inc.');
+  tap();
+  let failures=0;
+  for (const mode of ['metadata','play','reject','release','pause']) {
+    const video=player.acquireVideo();
+    Object.assign(video,{currentTime:61,paused:false,plays:0,play(){
+      this.plays++;
+      if(mode==='reject')return Promise.reject(new Error('decoder unavailable'));
+      return new Promise(()=>{});
+    }});
+    const hls=player.attachHls(video,'https://media.example.org/1.m3u8',()=>failures++);
+    video.dispatchEvent(new Event('canplay'));
+    hls.listeners.error(null,{fatal:true});
+    const before=failures;
+    if(mode==='release') player.releaseVideo(video);
+    if(mode==='pause') {
+      player.seek(video,74);
+      player.pause(video);
+    }
+    if(mode!=='metadata') video.dispatchEvent(new Event('loadedmetadata'));
+    await new Promise(resolve=>setImmediate(resolve));
+    if(mode==='reject') assert.equal(failures,before+1);
+    t.mock.timers.tick(16000);
+    video.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(failures,before+Number(!['release','pause'].includes(mode)));
+    assert.equal(video.plays,Number(['play','reject'].includes(mode)));
+    if(mode==='pause') assert.equal(video.currentTime,74);
+    if(mode!=='release') player.releaseVideo(video);
   }
 });

@@ -338,6 +338,22 @@ extension _PlaybackResume on PlaybackController {
     return current > paused ? current : paused;
   }
 
+  Future<void> _playForResume(PlayerEngine engine) async {
+    if (engine is! BrowserResumeProbe) {
+      return engine.play();
+    }
+    // HTMLMediaElement.play() can remain pending after WebKit discards
+    // buffered media. Let a tap rejection reach the UI, but don't hold the
+    // intent queue or prevent the progress check from running indefinitely.
+    try {
+      await engine.play().timeout(const Duration(milliseconds: 750));
+    } on PlaybackNeedsTap {
+      rethrow;
+    } on Object {
+      // The existing stability check can seek and reopen once if necessary.
+    }
+  }
+
   void _startResumeStabilityWatch(
     PlayerEngine engine,
     Duration resumePosition,
@@ -374,7 +390,7 @@ extension _PlaybackResume on PlaybackController {
       if (_isActiveResumeWatch(engine, token) &&
           !engine.state.value.isPlaying) {
         _diagnosticCommand('play', 'existing.resumeRecovery');
-        await engine.play();
+        await _playForResume(engine);
       }
     } on Object catch (error) {
       if (kDebugMode) {
