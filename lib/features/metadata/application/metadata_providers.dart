@@ -228,6 +228,34 @@ final malCatalogClientProvider = Provider<MalApiClient?>((ref) {
   );
 });
 
+// Only an explicit user retry can bypass the outage hint. Both the shared
+// request budget and a persisted server rate limit survive a manual refresh.
+final aniListSchedulerProvider = Provider(
+  (_) => AniListRequestScheduler.shared,
+);
+
+DateTime? _rateLimitDeadline(TrackerProviderHealth? health) =>
+    health?.lastError?.startsWith('Rate limited;') == true
+    ? health?.nextRetryAt
+    : null;
+
+final aniListDetailsRetrySecondsProvider = Provider.autoDispose<int>((ref) {
+  final scheduler = ref.watch(aniListSchedulerProvider);
+  final health = ref
+      .watch(trackerProviderHealthProvider)
+      .value?[TrackerSource.anilist];
+  final remaining = scheduler.retryDelay(persisted: _rateLimitDeadline(health));
+  if (remaining == Duration.zero) return 0;
+  final timer = Timer(
+    remaining < const Duration(seconds: 1)
+        ? remaining
+        : const Duration(seconds: 1),
+    ref.invalidateSelf,
+  );
+  ref.onDispose(timer.cancel);
+  return (remaining.inMicroseconds / Duration.microsecondsPerSecond).ceil();
+});
+
 // Catalog Mode Routing
 
 final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMode>((
@@ -354,11 +382,16 @@ final catalogRepositoryProvider = Provider.family<CatalogRepository?, CatalogMod
         );
       },
       shouldTryPrimary: () async {
-        if (AniListRequestScheduler.shared.catalogRetryAt != null) return false;
+        final scheduler = ref.read(aniListSchedulerProvider);
+        if (scheduler.catalogRetryAt != null) return false;
         final Map<TrackerSource, TrackerProviderHealth> health = await ref
             .read(trackingSyncStoreProvider)
             .loadHealth();
         final TrackerProviderHealth? aniList = health[TrackerSource.anilist];
+        if (CatalogRequestContext.refreshing) {
+          return scheduler.retryDelay(persisted: _rateLimitDeadline(aniList)) ==
+              Duration.zero;
+        }
         if (aniList?.nextRetryAt?.isAfter(DateTime.now().toUtc()) == true) {
           return false;
         }
@@ -459,12 +492,12 @@ final discoveryMetadataProvider =
       }
     });
 
-final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
+final mediaDetailsProvider = FutureProvider.autoDispose.family<MediaItem?, String>((
   Ref ref,
   String id,
 ) async {
   final policy = ref.watch(metadataContentPolicyProvider);
-  final refresh = kIsWeb && ref.isRefresh;
+  final refresh = ref.isRefresh;
   final CatalogMode? mode = catalogModeForMediaId(id);
   if (mode == CatalogMode.tmdb) {
     final CatalogRepository? repository = ref.watch(
@@ -482,7 +515,7 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
     }
     try {
       final item = await CatalogRequestContext.withRefresh(
-        refresh,
+        kIsWeb && refresh,
         () => repository.details(id),
       );
       return item != null && policy.allowsMedia(item) ? item : null;
@@ -566,7 +599,10 @@ final mediaDetailsProvider = FutureProvider.family<MediaItem?, String>((
         mediaId: result?.id ?? id,
       );
   final int? malId = fallbackIdentity.malId;
-  if (malId != null && mal != null && !_hasCompleteOfflineDetails(result)) {
+  if (malId != null &&
+      mal != null &&
+      !requestId.startsWith('mal:') &&
+      !_hasCompleteOfflineDetails(result)) {
     try {
       final fallback = await repository?.details(
         fallbackIdentity.mediaKind == 'manga'

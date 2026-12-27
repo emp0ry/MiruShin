@@ -327,7 +327,7 @@ void main() {
       },
     );
 
-    test('AniList details use the same cache-first restart policy', () async {
+    test('stale AniList details appear before the refresh', () async {
       final _RecordingCacheStore cache = _RecordingCacheStore();
       const String id = 'anilist:42';
       await AniListCatalogRepository(
@@ -336,6 +336,9 @@ void main() {
         cacheScope: 'test.anilist',
       ).details(id);
 
+      cache._values.values.single['fetchedAtUtc'] = DateTime.utc(
+        2000,
+      ).toIso8601String();
       final _BlockingDetailsAniListClient refresh =
           _BlockingDetailsAniListClient();
       final MediaItem? restored = await AniListCatalogRepository(

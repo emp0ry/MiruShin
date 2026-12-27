@@ -692,7 +692,11 @@ class AniListApiClient {
       <String, dynamic>{'id': id, 'type': type},
     );
     final Object? media = data['Media'];
-    if (media is! Map<String, dynamic>) return null;
+    if (media is! Map<String, dynamic> ||
+        media['id'] != id ||
+        media['type'] != type.toUpperCase()) {
+      throw const FormatException('Incomplete AniList details response.');
+    }
     MediaItem item = _mediaFromJson(media);
     if (!policy.allowsMedia(item)) return null;
     if (!policy.allowsSources(item) || policy.isProviderDesignated(item)) {
@@ -2756,13 +2760,14 @@ class AniListApiClient {
     final Object? errors = body['errors'];
     if (errors is List<dynamic> && errors.isNotEmpty) {
       // AniList can report a rejection inside a successful HTTP response.
-      // Forward the status into the same recovery paths as HTTP 401 and 429.
+      // Handle known statuses just like errors from the HTTP transport.
       for (final error in errors) {
-        if (error case {
-          'status': final int status,
-        } when status == 401 || status == 429) {
+        final status = error is Map ? int.tryParse('${error['status']}') : null;
+        if (status == 401 ||
+            status == 429 ||
+            (status == 404 && !_isMutation(query))) {
           throw DioException.badResponse(
-            statusCode: status,
+            statusCode: status!,
             requestOptions: response.requestOptions,
             response: Response<dynamic>(
               requestOptions: response.requestOptions,

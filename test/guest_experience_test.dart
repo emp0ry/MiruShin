@@ -110,6 +110,7 @@ void main() {
   Future<ProviderContainer> pumpDetails(
     WidgetTester tester, {
     required List<NetworkAddon> addons,
+    MediaItem item = _anime,
   }) async {
     final database = CanonicalLibraryDatabase(NativeDatabase.memory());
     addTearDown(database.close);
@@ -117,7 +118,7 @@ void main() {
       overrides: [
         canonicalLibraryDatabaseProvider.overrideWithValue(database),
         universalAddonsProvider.overrideWith(() => _Addons(addons)),
-        mediaDetailsProvider.overrideWith((ref, id) async => _anime),
+        mediaDetailsProvider.overrideWith((ref, id) async => item),
         titleConnectionsProvider.overrideWith((ref, key) async => null),
         watchOrderProvider(1).overrideWith((ref) async => const WatchOrder()),
         russianCatalogTitleProvider.overrideWith(
@@ -129,7 +130,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: _app(const MediaDetailsPage(id: 'anilist:1')),
+        child: _app(MediaDetailsPage(id: item.id)),
       ),
     );
     await tester.pumpAndSettle();
@@ -150,10 +151,13 @@ void main() {
     expect(filled(watch), isFalse);
     expect(comesBefore(tester, library, watch), isTrue);
 
-    // One tap is enough. Every field stays behind Edit.
     await tester.tap(library);
     await tester.pumpAndSettle();
-    expect(find.text('Not chosen'), findsNothing);
+    expect(find.text('Not chosen'), findsOneWidget);
+    final save = find.text('Save');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
 
     final saved = await container.read(trackerLocalAnimeLibraryProvider.future);
     expect(saved.folders.single.status, AniListListStatus.planning);
@@ -171,11 +175,72 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  testWidgets(
+    'cancelling Add to Library keeps manga and anime out of the list',
+    (tester) async {
+      useSize(tester, const Size(390, 844));
+      const manga = MediaItem(
+        id: 'anilist:manga:1',
+        title: 'Manga',
+        originalTitle: 'Manga',
+        overview: '',
+        type: MediaType.manga,
+        year: 2020,
+        posterUrl: '',
+        backdropUrl: '',
+        rating: 8,
+        genres: [],
+        sourceProvider: 'AniList',
+        statusLabel: 'FINISHED',
+        externalIds: {
+          'anilist': '1',
+          'anilist_type': 'MANGA',
+          'anilist_is_adult': 'false',
+        },
+      );
+      for (final item in [manga, _anime]) {
+        final container = await pumpDetails(
+          tester,
+          addons: const [],
+          item: item,
+        );
+        await tester.tap(library);
+        await tester.pumpAndSettle();
+        expect(find.text('Not chosen'), findsOneWidget);
+        if (item.isReading) {
+          expect(
+            tester.getTopLeft(find.text('Volumes read')).dy,
+            greaterThan(tester.getTopLeft(find.text('Progress')).dy),
+          );
+          expect(
+            tester.getTopLeft(find.text('Volumes read')).dy,
+            lessThan(tester.getTopLeft(find.text('Score')).dy),
+          );
+        }
+        await tester.tap(find.byTooltip('Increase').first);
+        final cancel = find.text('Cancel');
+        await tester.ensureVisible(cancel);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        final saved = await container.read(
+          (item.isReading
+                  ? trackerLocalMangaLibraryProvider
+                  : trackerLocalAnimeLibraryProvider)
+              .future,
+        );
+        expect(saved.folders.expand((f) => f.entries), isEmpty);
+        expect(find.text('Add to Library'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      }
+    },
+  );
+
   testWidgets('a new title with progress is saved as started', (tester) async {
     useSize(tester, const Size(390, 844));
     final container = await pumpDetails(tester, addons: const []);
 
-    await tester.longPress(library);
+    await tester.tap(library);
     await tester.pumpAndSettle();
     expect(find.text('Not chosen'), findsOneWidget);
     expect(find.text('AniList options'), findsNothing);

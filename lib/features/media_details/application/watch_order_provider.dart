@@ -34,4 +34,5 @@ final watchOrderRepositoryProvider = Provider<WatchOrderRepository>((ref) {
 
 final watchOrderProvider = FutureProvider.autoDispose.family<WatchOrder, int>(
   (ref, malId) => ref.watch(watchOrderRepositoryProvider).get(malId),
+  retry: (_, _) => null,
 );

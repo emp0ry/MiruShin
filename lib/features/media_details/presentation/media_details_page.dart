@@ -134,6 +134,12 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
             designated ? presentation : localizedCatalogItem(ref, presentation),
             supportsBlur: true,
           );
+    final waitSeconds =
+        item == null &&
+            !asyncDetails.isLoading &&
+            widget.id.startsWith('anilist:')
+        ? ref.watch(aniListDetailsRetrySecondsProvider)
+        : 0;
     final Widget pageState;
     if (item == null && asyncDetails.isLoading) {
       pageState = const SkeletonBox(
@@ -145,9 +151,11 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
       pageState = NeutralPlaceholder(
         key: const ValueKey<String>('details-unavailable'),
         title: context.t('Details unavailable'),
-        message: context.t(
-          'Try loading this title again or return to Discovery.',
-        ),
+        message: waitSeconds > 0
+            ? context.tf('AniList is busy. Try again in {seconds}s.', {
+                'seconds': waitSeconds,
+              })
+            : context.t('Try loading this title again or return to Discovery.'),
         height: 420,
         icon: Icons.info_outline_rounded,
         action: Wrap(
@@ -155,7 +163,9 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
           spacing: AppSpacing.sm,
           children: [
             FilledButton.tonalIcon(
-              onPressed: () => ref.invalidate(mediaDetailsProvider(widget.id)),
+              onPressed: waitSeconds > 0
+                  ? null
+                  : () => ref.invalidate(mediaDetailsProvider(widget.id)),
               icon: const Icon(Icons.refresh_rounded),
               label: Text(context.t('Retry')),
             ),
@@ -193,6 +203,7 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
 
     return AdaptivePage(
       onRefresh: () async {
+        if (waitSeconds > 0 || asyncDetails.isLoading) return;
         final updated = ref.refresh(mediaDetailsProvider(widget.id).future);
         await updated;
       },
@@ -1785,15 +1796,7 @@ class _ActionPanel extends ConsumerWidget {
         : null;
     final _DetailsActionButton libraryAction = _DetailsActionButton(
       key: const ValueKey<String>('details-edit-action'),
-      // One tap adds the title as planned. A long press opens every field.
-      onPressed: inLibrary || editEntry == null
-          ? editEntry
-          : mode == CatalogMode.tmdb
-          ? () => _addLocalEntry(context, controller, original ?? item)
-          : () => _isListLoaded(ref, item)
-                ? _addAniListEntry(context, item)
-                : editEntry(),
-      onLongPress: inLibrary ? null : editEntry,
+      onPressed: editEntry,
       icon: inLibrary ? Icons.tune_rounded : Icons.bookmark_add_outlined,
       label: context.t(inLibrary ? 'Edit' : 'Add to Library'),
       style: hasSource == false
@@ -1880,69 +1883,12 @@ bool? _hasVideoAddon(WidgetRef ref, MediaItem item) {
   return addons.loading ? null : false;
 }
 
-final Set<String> _adding = <String>{};
-
-Future<void> _addOnce(String id, Future<void> Function() add) async {
-  if (!_adding.add(id)) return;
-  try {
-    await add();
-  } finally {
-    _adding.remove(id);
-  }
-}
-
-Future<void> _addLocalEntry(
-  BuildContext context,
-  LocalLibraryController controller,
-  MediaItem item,
-) => _addOnce(item.id, () async {
-  await controller.addToLibrary(item);
-  if (context.mounted) _showSnack(context, context.t('Saved to Library'));
-});
-
-Future<void> _addAniListEntry(BuildContext context, MediaItem item) => _addOnce(
-  item.id,
-  () => saveAniListEntryEdit(
-    context: context,
-    entry: _newAniListEntry(item),
-    draft: const AniListEntryEditDraft(
-      status: AniListListStatus.planning,
-      progress: 0,
-      score: null,
-      notes: '',
-      repeat: 0,
-    ),
-  ),
-);
-
 AniListAnimeListEntry _newAniListEntry(MediaItem item) => AniListAnimeListEntry(
   id: 0,
   status: AniListListStatus.planning,
   progress: 0,
   mediaItem: item,
 );
-
-/// Whether a title missing from the library is known to be new. Until the
-/// lists arrive, a quick add could replace progress saved on the tracker.
-bool _isListLoaded(WidgetRef ref, MediaItem item) {
-  final manga = isAniListManga(item);
-  final local = ref.read(
-    manga ? trackerLocalMangaLibraryProvider : trackerLocalAnimeLibraryProvider,
-  );
-  if (!local.hasValue || local.hasError) return false;
-  final settings = ref.read(settingsProvider);
-  if (!settings.hasTrackerSession) return true;
-  final list = ref.read(
-    settings.hasAniListSession
-        ? manga
-              ? anilistMangaListProvider
-              : anilistAnimeListProvider
-        : manga
-        ? trackerMangaListProvider
-        : trackerAnimeListProvider,
-  );
-  return list.hasValue && !list.hasError;
-}
 
 Future<void> _editLocalEntry(
   BuildContext context,
@@ -1982,14 +1928,12 @@ class _DetailsActionButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     required this.style,
-    this.onLongPress,
     super.key,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
-  final VoidCallback? onLongPress;
   final _DetailsActionStyle style;
 
   @override
@@ -2023,7 +1967,6 @@ class _DetailsActionButton extends StatelessWidget {
       return FilledButton.icon(
         style: buttonStyle,
         onPressed: onPressed,
-        onLongPress: onLongPress,
         icon: symbol,
         label: caption,
       );
@@ -2031,7 +1974,6 @@ class _DetailsActionButton extends StatelessWidget {
     return TextButton.icon(
       style: buttonStyle,
       onPressed: onPressed,
-      onLongPress: onLongPress,
       icon: symbol,
       label: caption,
     );

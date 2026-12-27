@@ -63,6 +63,18 @@ class AniListRequestScheduler {
     return local;
   }
 
+  /// Remaining wait for a user-initiated catalog read, including a server
+  /// deadline restored from storage after a restart.
+  Duration retryDelay({DateTime? persisted}) {
+    var deadline = catalogRetryAt;
+    if (persisted != null &&
+        (deadline == null || persisted.isAfter(deadline))) {
+      deadline = persisted;
+    }
+    final delay = deadline?.difference(_now()) ?? Duration.zero;
+    return delay.isNegative ? Duration.zero : delay;
+  }
+
   void install(Dio dio) {
     if (dio.interceptors.any(
       (value) =>
@@ -194,10 +206,14 @@ class AniListRequestScheduler {
             errors.any(
               (error) => error is Map && '${error['status']}' == '429',
             ));
-    if (!limited && remaining != 0) return;
+    final retry = headers.value('retry-after');
+    if (!limited &&
+        remaining != 0 &&
+        !(response.statusCode == 503 && retry != null)) {
+      return;
+    }
 
     DateTime? until;
-    final retry = headers.value('retry-after');
     final seconds = int.tryParse(retry ?? '');
     if (seconds != null) {
       until = now.add(Duration(seconds: seconds.clamp(0, 86400)));

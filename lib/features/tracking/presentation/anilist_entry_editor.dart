@@ -559,6 +559,21 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                               () => setProgress(draftProgress + 1),
                             ),
                           ),
+                          if (isManga) ...<Widget>[
+                            const SizedBox(height: AppSpacing.md),
+                            _EntryEditorCount(
+                              label: sheetContext.t('Volumes read'),
+                              controller: volumesController,
+                              onChanged: (int value) =>
+                                  draftProgressVolumes = value.clamp(0, 100000),
+                              onMinus: () => setSheetState(
+                                () => setVolumes(draftProgressVolumes - 1),
+                              ),
+                              onPlus: () => setSheetState(
+                                () => setVolumes(draftProgressVolumes + 1),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: AppSpacing.lg),
                           AniListScoreEditor(
                             score: draftScore,
@@ -578,21 +593,6 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                             onPlus: () =>
                                 setSheetState(() => setRepeat(draftRepeat + 1)),
                           ),
-                          if (isManga) ...<Widget>[
-                            const SizedBox(height: AppSpacing.md),
-                            _EntryEditorCount(
-                              label: sheetContext.t('Volumes read'),
-                              controller: volumesController,
-                              onChanged: (int value) =>
-                                  draftProgressVolumes = value.clamp(0, 100000),
-                              onMinus: () => setSheetState(
-                                () => setVolumes(draftProgressVolumes - 1),
-                              ),
-                              onPlus: () => setSheetState(
-                                () => setVolumes(draftProgressVolumes + 1),
-                              ),
-                            ),
-                          ],
                           const SizedBox(height: AppSpacing.sm),
                           ExpansionTile(
                             tilePadding: EdgeInsets.zero,

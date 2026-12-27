@@ -10,6 +10,8 @@ import '../../profile/application/anilist_profile_provider.dart';
 import '../../tracking/data/anilist_api_client.dart';
 import '../../tracking/domain/anilist_connections.dart';
 
+// An optional panel with an explicit retry must not spend the catalog budget
+// on repeated background attempts while the user is reading the title.
 final titleConnectionsProvider = FutureProvider.autoDispose
     .family<TitleConnections?, TitleKey>((ref, key) async {
       final client = ref.watch(anilistApiClientProvider);
@@ -29,7 +31,7 @@ final titleConnectionsProvider = FutureProvider.autoDispose
         ref.onDispose(expiry.cancel);
       }
       return result;
-    });
+    }, retry: (_, _) => null);
 
 final entityProfileProvider = FutureProvider.autoDispose
     .family<EntityProfile, EntityKey>((ref, key) {

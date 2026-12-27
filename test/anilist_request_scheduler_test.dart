@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/core/network/anilist_request_scheduler.dart';
 import 'package:mirushin/core/network/catalog_request_context.dart';
@@ -45,6 +46,14 @@ Dio _client(AniListRequestScheduler scheduler, _Adapter adapter) {
   scheduler.install(dio);
   addTearDown(() => dio.close(force: true));
   return dio;
+}
+
+// In Chrome, completing the in-memory Dio response crosses a browser event
+// turn. Release it before waiting for the interceptor on the test clock.
+Future<void> _flushResponses(WidgetTester tester) async {
+  if (!kIsWeb) return;
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pump(Duration.zero);
 }
 
 void main() {
@@ -149,6 +158,7 @@ void main() {
       '/search',
     ]);
     await tester.pump(const Duration(seconds: 1));
+    await _flushResponses(tester);
     await Future.wait([first, background, search]);
     context.cancel();
   });
@@ -174,10 +184,12 @@ void main() {
       expect(adapter.paths, hasLength(1));
       await tester.pump(const Duration(milliseconds: 1));
       expect(adapter.paths, hasLength(2));
+      await _flushResponses(tester);
       await tester.pump(const Duration(seconds: 8));
       expect(adapter.paths, hasLength(2));
       await tester.pump(const Duration(seconds: 1));
       expect(adapter.paths, hasLength(3));
+      await _flushResponses(tester);
       await Future.wait([a, b, c]);
     },
   );
@@ -211,11 +223,13 @@ void main() {
     );
     final next = second.post('/next');
     await tester.pump(Duration.zero);
+    await _flushResponses(tester);
     await rejected;
     await tester.pump(const Duration(seconds: 2));
     expect(adapter.paths, hasLength(1));
     await tester.pump(const Duration(seconds: 1));
     expect(adapter.paths, hasLength(2));
+    await _flushResponses(tester);
     await next;
   });
 
@@ -244,9 +258,11 @@ void main() {
       await tester.pump(Duration.zero);
       token.cancel('account switched');
       await tester.pump(Duration.zero);
+      await _flushResponses(tester);
       await cancelled;
       expect(adapter.paths, hasLength(1));
       await tester.pump(const Duration(seconds: 2));
+      await _flushResponses(tester);
       await Future.wait([first, last]);
       expect(adapter.paths.map((url) => Uri.parse(url).path), [
         '/first',
@@ -290,14 +306,50 @@ void main() {
         dio.post('/third'),
       ];
       await tester.pump(Duration.zero);
+      await _flushResponses(tester);
       expect(adapter.paths, hasLength(1));
       await tester.pump(const Duration(seconds: 2));
+      await _flushResponses(tester);
       expect(adapter.paths, hasLength(2));
       await tester.pump(const Duration(seconds: 1));
       expect(adapter.paths, hasLength(3));
+      await _flushResponses(tester);
       await Future.wait(reads);
     },
   );
+
+  testWidgets('HTTP-date Retry-After on 503 applies to all AniList clients', (
+    tester,
+  ) async {
+    var now = DateTime.utc(2026, 1, 1);
+    final scheduler = AniListRequestScheduler(now: () => now);
+    final adapter = _Adapter()
+      ..respond = (index) => index == 1
+          ? response(
+              503,
+              headers: {
+                'retry-after': ['Thu, 01 Jan 2026 00:00:05 GMT'],
+              },
+            )
+          : response(200);
+    final first = _client(scheduler, adapter);
+    final second = _client(scheduler, adapter);
+    final failure = expectLater(first.post('/a'), throwsA(isA<DioException>()));
+    await tester.pump(Duration.zero);
+    await _flushResponses(tester);
+    await failure;
+    expect(scheduler.retryDelay(), const Duration(seconds: 5));
+    final next = second.post('/b');
+    await tester.pump(Duration.zero);
+    now = now.add(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 4));
+    expect(adapter.paths, hasLength(1));
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await _flushResponses(tester);
+    await next;
+    expect(adapter.paths, hasLength(2));
+  });
 
   testWidgets('other hosts remain usable during an AniList cooldown', (
     tester,
@@ -311,9 +363,11 @@ void main() {
       throwsA(isA<DioException>()),
     );
     await tester.pump(Duration.zero);
+    await _flushResponses(tester);
     await rejected;
     final other = dio.get('https://shikimori.one/api/animes');
     await tester.pump(Duration.zero);
+    await _flushResponses(tester);
     await other;
     expect(adapter.paths, hasLength(2));
   });

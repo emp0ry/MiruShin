@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
 
 import '../../../core/cache/metadata_cache_store.dart';
 import '../../../core/network/catalog_request_context.dart';
@@ -439,21 +440,34 @@ class AniListCatalogRepository implements CatalogRepository {
 
   @override
   Future<MediaItem?> details(String id) {
+    final key = '$cacheScope.details.${_safe(id)}';
+    // Share a probe (including MAL mapping and health updates) only within
+    // the same provider scope and cancellation lifetime.
+    final pending = _detailRequests[cache] ??= {};
+    final request = (key, CatalogRequestContext.current);
+    Future<MediaItem?> fetch() async {
+      final item = await _detailsWithFallback(id);
+      if (item == null ||
+          item.trailer != null ||
+          tmdb == null ||
+          item.isReading) {
+        return item;
+      }
+      final trailer = await tmdb!.findAnimeTrailer(item);
+      return trailer == null ? item : item.copyWith(trailer: trailer);
+    }
+
     return _cachedThenRefresh(
       cache: cache,
-      key: '$cacheScope.details.${_safe(id)}',
+      key: key,
       operation: 'details',
+      freshness: const Duration(minutes: 5),
       fallback: null,
       onOffline: onOffline,
       onOnline: onOnline,
-      fetch: () async {
-        final MediaItem? item = await _detailsWithFallback(id);
-        if (item == null || item.trailer != null || tmdb == null) {
-          return item;
-        }
-        final MediaTrailer? trailer = await tmdb!.findAnimeTrailer(item);
-        return trailer == null ? item : item.copyWith(trailer: trailer);
-      },
+      fetch: () => pending[request] ??= fetch().whenComplete(() {
+        pending.remove(request);
+      }),
       decode: _mediaFromJsonOrNull,
       encode: _mediaToJsonOrNull,
     );
@@ -633,10 +647,9 @@ class AniListCatalogRepository implements CatalogRepository {
     if (directMalId != null) {
       return mal == null ? null : readMal(mal, directMalId);
     }
-    if (mal == null) return _primaryRead(() => client.getCatalogDetails(id));
-    if (!await _mayProbePrimary()) {
-      final mappedMalId = await resolveMalId?.call(id);
-      if (mappedMalId == null) {
+    if (shouldTryPrimary != null && !await _mayProbePrimary()) {
+      final mappedMalId = mal == null ? null : await resolveMalId?.call(id);
+      if (mal == null || mappedMalId == null) {
         throw StateError('AniList is temporarily unavailable.');
       }
       final item = await readMal(mal, mappedMalId);
@@ -649,9 +662,22 @@ class AniListCatalogRepository implements CatalogRepository {
       return item == null ? null : withAniListId(item);
     }
     try {
-      return await _primaryRead(() => client.getCatalogDetails(id));
+      // An absent or filtered title says nothing about provider health.
+      final current = CatalogRequestContext.current;
+      final result = current != null
+          ? await client.getCatalogDetails(id)
+          : await CatalogRequestContext().run(
+              () => client.getCatalogDetails(id),
+            );
+      if (result != null) onPrimarySuccess?.call();
+      return result;
     } catch (error) {
       CatalogRequestContext.current?.check();
+      if (error is DioException && error.response?.statusCode == 404) {
+        return null;
+      }
+      onPrimaryFailure?.call(error);
+      if (mal == null) rethrow;
       final mappedMalId = await resolveMalId?.call(id);
       if (mappedMalId == null) rethrow;
       final item = await readMal(mal, mappedMalId);
@@ -790,6 +816,8 @@ Future<BoardRails> _cachedBoardThenRefreshForNextLaunch({
 }
 
 final _boardRequests = Expando<Map<String, Future<BoardRails>>>();
+final _detailRequests =
+    Expando<Map<(String, CatalogRequestContext?), Future<MediaItem?>>>();
 
 Future<void> _refreshBoardCache({
   required MetadataCacheStore cache,
@@ -820,6 +848,7 @@ Future<void> _refreshBoardCache({
 /// in the background. This keeps detail pages instant across app restarts while
 /// still allowing the provider to replace stale text and artwork URLs.
 Future<T> _cachedThenRefresh<T>({
+  Duration? freshness,
   required MetadataCacheStore cache,
   required String key,
   required String operation,
@@ -835,18 +864,21 @@ Future<T> _cachedThenRefresh<T>({
     try {
       final T cached = decode(cachedJson);
       if (cached != null) {
-        if (operation == 'discovery') {
+        if (operation == 'discovery' || freshness != null) {
           final fetchedAt = DateTime.tryParse(
             cachedJson['fetchedAtUtc']?.toString() ?? '',
           );
           if (fetchedAt != null &&
               DateTime.now().toUtc().difference(fetchedAt) <
-                  (cached is List<MediaItem> && cached.any(_isMalItem)
+                  ((cached is List<MediaItem> && cached.any(_isMalItem)) ||
+                          (cached is MediaItem && _isMalItem(cached))
                       ? _malRefreshInterval
-                      : const Duration(minutes: 5))) {
+                      : freshness ?? const Duration(minutes: 5))) {
             CatalogRequestContext.current?.cacheHit = true;
             return cached;
           }
+        }
+        if (operation == 'discovery') {
           return _networkFirst(
             cache: cache,
             key: key,
@@ -902,6 +934,7 @@ Future<void> _refreshCachedValue<T>({
 }) async {
   try {
     final T fresh = await fetch();
+    if (fresh == null) return;
     await cache.write(key, encode(fresh));
     try {
       onOnline?.call(operation: operation);
@@ -930,6 +963,7 @@ Future<T> _networkFirst<T>({
 }) async {
   try {
     final T value = await fetch();
+    if (value == null) return value;
     await cache.write(key, encode(value));
     onOnline?.call(operation: operation);
     return value;
@@ -1054,7 +1088,10 @@ List<MediaItem> _mediaListFromJson(Map<String, dynamic> json) {
 }
 
 Map<String, dynamic> _mediaToJsonOrNull(MediaItem? item) {
-  return <String, dynamic>{if (item != null) 'item': item.toJson()};
+  return <String, dynamic>{
+    'fetchedAtUtc': DateTime.now().toUtc().toIso8601String(),
+    if (item != null) 'item': item.toJson(),
+  };
 }
 
 MediaItem? _mediaFromJsonOrNull(Map<String, dynamic> json) {
