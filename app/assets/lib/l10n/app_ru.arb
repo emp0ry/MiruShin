@@ -1302,6 +1302,8 @@
   "Open the login page, approve access, then paste the redirected URL (or the code) here.": "Откройте страницу входа, подтвердите доступ, затем вставьте сюда URL перенаправления (или код).",
   "Choose Module": "Выберите модуль",
   "Continue": "Продолжить",
+  "Chapter read": "Прочитано",
+  "Continue Ch. {number}": "Продолжить гл. {number}",
   "Continue EP {number}": "Продолжить эп. {number}",
   "Delete": "Удалить",
   "Delete all": "Удалить всё",

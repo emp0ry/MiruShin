@@ -1302,6 +1302,8 @@
   "Open the login page, approve access, then paste the redirected URL (or the code) here.": "ログインページを開いてアクセスを許可し、リダイレクトされたURL（またはコード）をここに貼り付けてください。",
   "Choose Module": "モジュールを選択",
   "Continue": "続きから",
+  "Chapter read": "既読",
+  "Continue Ch. {number}": "第{number}章から続き",
   "Continue EP {number}": "EP {number} から続き",
   "Delete": "削除",
   "Delete all": "すべて削除",

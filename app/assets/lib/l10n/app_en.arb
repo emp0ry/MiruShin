@@ -1302,6 +1302,8 @@
   "Open the login page, approve access, then paste the redirected URL (or the code) here.": "Open the login page, approve access, then paste the redirected URL (or the code) here.",
   "Choose Module": "Choose Module",
   "Continue": "Continue",
+  "Chapter read": "Read",
+  "Continue Ch. {number}": "Continue Ch. {number}",
   "Continue EP {number}": "Continue EP {number}",
   "Delete": "Delete",
   "Delete all": "Delete all",
