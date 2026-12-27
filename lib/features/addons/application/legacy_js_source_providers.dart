@@ -18,10 +18,10 @@ import '../data/legacy_js_runtime.dart';
 import '../domain/legacy_js_models.dart';
 import '../domain/legacy_js_parsers.dart';
 import '../domain/legacy_js_reader.dart';
-import '../protocol/addon_protocol.dart';
 import 'addon_capabilities.dart';
 import 'legacy_addon_access.dart';
 import 'legacy_js_addons_provider.dart';
+import 'legacy_reader_policy.dart';
 import 'title_variant_session.dart';
 
 /// Stable key for title-variant resolution: excludes addonId so variants are
@@ -288,9 +288,9 @@ final legacyJsReaderSearchProvider = FutureProvider.autoDispose
         return empty;
       }
       final addon = ref.watch(legacyJsAddonsProvider).byId(id);
-      final policy = AddonContentPolicy.fromPolicy(content);
-      if (addon == null ||
-          !addon.enabled ||
+      if (addon == null) return empty;
+      final policy = legacyReaderPolicy(addon, content);
+      if (!addon.enabled ||
           legacyReadingTypes(addon.manifest).isEmpty ||
           !readerAllows(policy, addon.manifest.raw)) {
         return empty;

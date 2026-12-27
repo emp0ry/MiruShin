@@ -79,7 +79,16 @@ class ContentSafetySection extends ConsumerWidget {
                     : 'Show adult metadata',
               ),
             ),
-            subtitle: Text(context.t(message)),
+            subtitle: Text(
+              [
+                context.t(message),
+                if (DistributionProfile.current ==
+                    DistributionProfile.officialWeb)
+                  context.t(
+                    'To use imported 18+ readers on Web, confirm your email and age in MiruShin ID, connect your Worker and enable the reader.',
+                  ),
+              ].join(' '),
+            ),
             value: enabled,
             onChanged: !policy.hasAgeSignal
                 ? null

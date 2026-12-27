@@ -15,6 +15,7 @@ import 'package:mirushin/features/addons/presentation/chapter_picker_list.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/addons/protocol/addon_urls.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
+import 'package:mirushin/features/reader/reader_translation_picker.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -104,7 +105,10 @@ void main() {
       isNull,
     );
   });
-  testWidgets('Find Sources opens Extended chapters and the reader', (t) async {
+  Future<void> openSource(
+    WidgetTester t, {
+    List<AddonJson>? translations,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(480, 820);
@@ -147,23 +151,25 @@ void main() {
                 ? {'meta': book}
                 : p.contains('/chapters/')
                 ? {
-                    'chapters': [
-                      for (int i = 1; i < 7; i++)
-                        {
-                          'id': 'c$i',
-                          if (i <= 2) 'trackerChapter': i,
-                          if (i >= 3) 'number': i == 3 ? 3 : i + 1,
-                          'name': 'Chapter $i',
-                          'classification': 'general',
-                        },
-                    ],
+                    'chapters':
+                        translations ??
+                        [
+                          for (int i = 1; i < 7; i++)
+                            {
+                              'id': 'c$i',
+                              if (i <= 2) 'trackerChapter': i,
+                              if (i >= 3) 'number': i == 3 ? 3 : i + 1,
+                              'name': 'Chapter $i',
+                              'classification': 'general',
+                            },
+                        ],
                   }
                 : {
                     'pages': [
                       for (int i = 1; i <= 5; i++)
                         {'url': 'https://demo.invalid/$i.png'},
                     ],
-                    'chapterId': p.contains('c3') ? 'c3' : 'c2',
+                    'chapterId': uri.pathSegments.last.split('.').first,
                     'classification': 'general',
                   };
             return AddonPayload(
@@ -218,6 +224,11 @@ void main() {
     await t.tap(find.text('Retry'));
     await t.pumpAndSettle();
     expect(chapterAttempts, 2);
+  }
+
+  testWidgets('Find Sources opens Extended chapters and the reader', (t) async {
+    await openSource(t);
+    expect(find.byType(ReaderTranslationButton), findsNothing);
     expect(find.text('Read'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
     expect(find.text('Continue reading'), findsNothing);
@@ -248,4 +259,94 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Chapter 2'), findsOneWidget);
   });
+
+  testWidgets(
+    'Extended translations preserve chapter identity and blocked boundaries',
+    (t) async {
+      AddonJson row(
+        int n,
+        String language, {
+        String? team,
+        bool blocked = false,
+      }) => {
+        'id': 'c$n$language',
+        'name': '$language $n',
+        'number': n,
+        'trackerChapter': n,
+        'language': language,
+        'translation': ?team,
+        'classification': blocked ? 'prohibited' : 'general',
+      };
+      await openSource(
+        t,
+        translations: [
+          row(1, 'ru', team: 'Alpha'),
+          row(1, 'en'),
+          row(2, 'ru', team: 'Alpha'),
+          row(2, 'en'),
+          row(3, 'en'),
+          row(3, 'fr', blocked: true),
+          row(4, 'en'),
+        ],
+      );
+      expect(find.text('4 chapters'), findsOneWidget);
+      await t.tap(find.byIcon(Icons.close_rounded));
+      await t.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      await t.tap(find.byType(ReaderTranslationButton));
+      await t.pumpAndSettle();
+      expect(find.text('French'), findsNothing);
+      await t.tap(find.text('Russian'));
+      await t.pumpAndSettle();
+      expect(find.text('2 chapters'), findsOneWidget);
+      await t.tap(find.text('Apply'));
+      await t.pumpAndSettle();
+      expect(find.text('en 1'), findsNothing);
+      expect(find.text('ru 1'), findsOneWidget);
+      await t.tap(find.text('ru 1'));
+      await t.pumpAndSettle();
+      AddonPageReader reader() =>
+          t.widget<AddonPageReader>(find.byType(AddonPageReader));
+      expect(reader().title, 'ru 1');
+      // Multiple editions of the same tracker number remain ambiguous even
+      // when the active filter shows only one of them.
+      expect(reader().onFinish, isNull);
+      expect(reader().source!.chapters.map((c) => c.title), ['ru 1', 'ru 2']);
+      reader().nextChapter!();
+      await t.pumpAndSettle();
+      expect(reader().title, 'ru 2');
+      expect(reader().source!.index, 1);
+      expect(reader().previousChapter, isNotNull);
+      expect(reader().nextChapter, isNull);
+      reader().source!.translations!.select((language: 'en', team: ''));
+      await t.pumpAndSettle();
+      expect(reader().title, 'en 2');
+      expect(reader().source!.index, 1);
+      expect(reader().source!.chapters.map((c) => c.title), [
+        'en 1',
+        'en 2',
+        'en 3',
+        'en 4',
+      ]);
+      reader().nextChapter!();
+      await t.pumpAndSettle();
+      expect(reader().title, 'en 3');
+      expect(reader().nextChapter, isNull);
+      // No Russian version of this chapter. Return to the filtered chapter
+      // picker instead of silently starting another one.
+      reader().source!.translations!.select((language: 'ru', team: 'Alpha'));
+      await t.pumpAndSettle();
+      expect(find.byType(AddonPageReader), findsNothing);
+      expect(find.text('ru 2'), findsOneWidget);
+      expect(find.text('en 2'), findsNothing);
+      expect(
+        t
+            .widget<ReaderTranslationButton>(
+              find.byType(ReaderTranslationButton),
+            )
+            .current,
+        (language: 'ru', team: 'Alpha'),
+      );
+    },
+  );
 }

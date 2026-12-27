@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import '../../reader/novel_parser.dart';
 import '../../reader/reader_document.dart';
+import '../../reader/reader_translations.dart';
 import '../protocol/addon_protocol.dart';
 import '../protocol/addon_urls.dart';
 import 'legacy_js_models.dart';
@@ -12,7 +13,7 @@ typedef LegacyJsChapter = ({
   String label,
   String? number,
   String volume,
-  String translation,
+  ReaderTranslation translation,
   AddonRating rating,
 });
 typedef LegacyJsReading = ({
@@ -67,10 +68,7 @@ List<LegacyJsChapter> legacyJsChapters(Object? raw, AddonContentPolicy policy) {
         label: label,
         number: number,
         volume: _value(entry['volume']?.toString(), 32) ?? '',
-        translation: [
-          _value(entry['language'], 48),
-          _value(entry['translation'], 200),
-        ].nonNulls.join(' · '),
+        translation: readerTranslation(entry['language'], entry['translation']),
         rating: readerRating(entry),
       ));
     }
@@ -139,32 +137,41 @@ int? adjacentLegacyJsChapter(
   bool same(LegacyJsChapter a, LegacyJsChapter b) =>
       a.number != null && a.number == b.number && a.volume == b.volume;
   final current = chapters[index];
-  int? candidate;
-  bool ambiguous = false;
+  int? first, match, fallback;
+  var count = 0;
   for (
     int i = index + direction;
     i >= 0 && i < chapters.length;
     i += direction
   ) {
     final other = chapters[i];
-    if (candidate == null) {
+    if (first == null) {
       if (same(current, other)) continue;
       final gap = direction > 0
           ? legacyJsChapterGap(current, other)
           : legacyJsChapterGap(other, current);
       if (gap != null) return null;
-      candidate = i;
-    } else if (same(chapters[candidate], other)) {
-      ambiguous = true;
-    } else {
+      first = i;
+    } else if (!same(chapters[first], other)) {
       break;
     }
-    if (current.translation.isNotEmpty &&
+    final language = current.translation.language;
+    final otherLanguage = other.translation.language;
+    if (language.isNotEmpty &&
+        otherLanguage.isNotEmpty &&
+        language != otherLanguage) {
+      continue;
+    }
+    fallback = i;
+    count++;
+    if ((language.isNotEmpty || current.translation.team.isNotEmpty) &&
         other.translation == current.translation) {
-      return i;
+      // Two unnamed editions in the same language still need a choice.
+      if (match != null) return null;
+      match = i;
     }
   }
-  return ambiguous ? null : candidate;
+  return match ?? (count == 1 ? fallback : null);
 }
 
 const _invalid = LegacyJsAddonException('Invalid or restricted reader pages.');

@@ -4,6 +4,8 @@ import 'dart:ui';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'reader_translations.dart';
+
 String readerId(Object value) =>
     sha256.convert(utf8.encode(jsonEncode(value))).toString();
 
@@ -163,6 +165,7 @@ class ReaderSourceAdapter {
     required this.index,
     required this.select,
     this.sources,
+    this.translations,
     this.offline = false,
     this.preload,
   }) : book = readerId(identity);
@@ -171,6 +174,7 @@ class ReaderSourceAdapter {
   final int index;
   final ValueChanged<int> select;
   final VoidCallback? sources, preload;
+  final ReaderTranslationMenu? translations;
   final bool offline;
   ReaderChapter get chapter => chapters[index];
 }

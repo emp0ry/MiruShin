@@ -14,6 +14,7 @@ import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/addons/application/addon_capabilities.dart';
 import 'package:mirushin/features/addons/application/legacy_addon_access.dart';
 import 'package:mirushin/features/addons/application/legacy_js_addons_provider.dart';
+import 'package:mirushin/features/addons/application/legacy_reader_policy.dart';
 import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/addons/data/legacy_js_addon_store.dart';
 import 'package:mirushin/features/addons/data/legacy_js_runtime.dart';
@@ -28,7 +29,9 @@ import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/player/application/player_settings.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
+import 'package:mirushin/features/reader/reader_translation_picker.dart';
 import 'package:mirushin/features/settings/application/mirushin_backup_service.dart';
+import 'package:mirushin/features/watch/application/resume_choice.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -139,6 +142,35 @@ class _Catalog extends _ReaderRuntime {
         },
     ];
   }
+}
+
+class _Translations extends _Catalog {
+  @override
+  Future<Object?> readResource(
+    LegacyJsInstalledAddon addon,
+    String href, {
+    required bool pages,
+  }) async => pages
+      ? {
+          'classification': 'adult',
+          'paragraphs': ['Text $href'],
+        }
+      : [
+          for (final n in [1, 2, 2.5, 3])
+            for (final name in [
+              'English',
+              if (n != 2.5) 'Alpha',
+              if (n < 2.5) 'Beta',
+            ])
+              {
+                'number': n,
+                'language': name == 'English' ? 'en' : 'ru',
+                if (name != 'English') 'translation': name,
+                'href': '$name $n',
+                'title': '$name $n',
+                'classification': 'adult',
+              },
+        ];
 }
 
 void main() {
@@ -438,6 +470,354 @@ void main() {
           throwsA(isA<LegacyJsAddonException>()),
         );
       }
+    },
+  );
+
+  const web = ContentSafetyPolicy(
+    distribution: DistributionProfile.officialWeb,
+    adultEligible: true,
+    tmdbAdultOptIn: true,
+  );
+  LegacyJsInstalledAddon imported({
+    String type = 'manga',
+    String rating = 'adult',
+  }) => LegacyJsInstalledAddon.fromJson({
+    'id': 'book',
+    'manifestUrl': 'mirushin-local-addon://clipboard/12345678',
+    'enabled': true,
+    'manifest': {...manifest(type).toJson(), 'classification': rating},
+  });
+
+  test(
+    'Web opt-in applies only to an enabled locally imported adult reader',
+    () {
+      final addon = imported();
+      expect(canBrowseLegacyJsReader(addon, web), isTrue);
+      expect(web.allowsAdultCatalog, isFalse);
+      expect(web.allowsAddonClaim(ContentRating.adult), isFalse);
+      expect(
+        canBrowseLegacyJsReader(imported(type: 'manga/movie'), web),
+        isFalse,
+      );
+      expect(
+        canBrowseLegacyJsReader(addon.copyWith(enabled: false), web),
+        isFalse,
+      );
+      for (final rating in [
+        'unknown',
+        'explicit',
+        'sexualized',
+        'prohibited',
+        'nsfw',
+      ]) {
+        expect(canBrowseLegacyJsReader(imported(rating: rating), web), isFalse);
+      }
+      for (final policy in const [
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.officialWeb,
+          adultEligible: true,
+        ),
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.officialWeb,
+          guestDeclared: true,
+          deviceAdultOptIn: true,
+        ),
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.officialWeb,
+          adultEligible: true,
+          tmdbAdultOptIn: true,
+          knownMinor: true,
+        ),
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.officialWeb,
+          aniListAdultOptIn: true,
+          adultEligible: true,
+        ),
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.officialWeb,
+          storeEdition: true,
+          adultEligible: true,
+          tmdbAdultOptIn: true,
+        ),
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.googlePlay,
+          adultEligible: true,
+          tmdbAdultOptIn: true,
+        ),
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.appleAppStore,
+          adultEligible: true,
+          tmdbAdultOptIn: true,
+        ),
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.microsoftStore,
+          adultEligible: true,
+          tmdbAdultOptIn: true,
+        ),
+        ContentSafetyPolicy(
+          distribution: DistributionProfile.iosNotarized,
+          adultEligible: true,
+          tmdbAdultOptIn: true,
+        ),
+      ]) {
+        expect(canBrowseLegacyJsReader(addon, policy), isFalse);
+      }
+      final local = legacyReaderPolicy(addon, web);
+      expect(
+        legacyReaderPolicy(
+          imported(rating: 'general'),
+          web,
+        ).allows([AddonRating.adult]),
+        isFalse,
+      );
+      expect(
+        legacyJsChapters([
+          {'href': 'yes', 'number': 1, 'classification': 'adult'},
+          {'href': 'no', 'number': 2, 'classification': 'explicit'},
+        ], local).single.href,
+        'yes',
+      );
+      expect(
+        () => legacyJsReading(
+          {
+            'pages': [
+              {
+                'url': 'https://img.example.org/1.jpg',
+                'classification': 'prohibited',
+              },
+            ],
+          },
+          addon.manifest,
+          local,
+        ),
+        throwsA(isA<LegacyJsAddonException>()),
+      );
+    },
+  );
+
+  test(
+    'translations count editions once and never guess a duplicate or different language',
+    () {
+      final chapters = legacyJsChapters([
+        for (final (id, n, code) in [
+          ('a', 1, 'en'),
+          ('b', 1, 'es'),
+          ('c', 2, 'en'),
+          ('d', 2, 'EN'),
+          ('e', 3, 'pt_BR'),
+        ])
+          {'href': id, 'number': n, 'language': code},
+      ], policy);
+      final variants = ReaderTranslations([
+        for (final c in chapters) (c.number!, c.translation),
+      ]);
+      expect(variants.options[(language: '*', team: '*')], 3);
+      expect(variants.options[(language: 'en', team: '*')], 2);
+      expect(variants.indices((language: 'en', team: '')), [0, 2, 3]);
+      expect(variants.indices((language: 'pt-br', team: '')), [4]);
+      expect(adjacentLegacyJsChapter(chapters, 0, 1), isNull);
+      expect(adjacentLegacyJsChapter(chapters, 1, 1), isNull);
+      expect(adjacentLegacyJsChapter(chapters, 2, -1), 0);
+      expect(adjacentLegacyJsChapter(chapters, 3, 1), isNull);
+      expect(readerTranslation('*', ' * '), (language: '', team: ''));
+    },
+  );
+
+  testWidgets(
+    'eligible Web reader filters both chapter lists, restores the choice and stops on opt-out',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'legacyAddons.enabled.v1': true,
+        'legacyAddons.acknowledgedIds.v1': <String>['book'],
+        LegacyJsNames.sourceLanguagesKey: <String>['en'],
+      });
+      final runtime = _Translations();
+      var content = web;
+      final container = ProviderContainer(
+        overrides: [
+          readerRepositoryProvider.overrideWithValue(null),
+          universalAddonsProvider.overrideWith(_NoNetwork.new),
+          legacyJsAddonsProvider.overrideWith(() => _Installed(imported())),
+          legacyJsRuntimeProvider.overrideWith((_) => runtime),
+          metadataContentPolicyProvider.overrideWith((_) => content),
+        ],
+      );
+      addTearDown(container.dispose);
+      const item = MediaItem(
+        id: 'anilist:manga:77',
+        title: 'Moon',
+        originalTitle: 'Moon',
+        overview: '',
+        type: MediaType.manga,
+        year: 2022,
+        posterUrl: '',
+        backdropUrl: '',
+        rating: 8,
+        genres: [],
+        sourceProvider: 'AniList Manga',
+        statusLabel: 'FINISHED',
+        externalIds: {
+          'anilist': '77',
+          'anilist_type': 'MANGA',
+          'anilist_is_adult': 'false',
+        },
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: const [_Strings()],
+            theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+            home: const LibraryAddonReadingSourcesPage(item: item),
+          ),
+        ),
+      );
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpAndSettle();
+      await tap(find.text('Filtered'));
+      expect(find.text('All languages'), findsOneWidget);
+      await tap(find.text('Russian'));
+      await tap(find.text('Beta'));
+      await tap(find.text('Apply'));
+      expect(find.text('English 1'), findsNothing);
+      expect(find.text('Alpha 1'), findsNothing);
+      expect(find.text('Beta 2'), findsOneWidget);
+      await tap(find.text('Beta 1'));
+      expect(find.text('Text Beta 1'), findsOneWidget);
+      AddonPageReader reader() =>
+          tester.widget<AddonPageReader>(find.byType(AddonPageReader));
+      expect(reader().source!.chapters.map((c) => c.title), [
+        'Beta 1',
+        'Beta 2',
+      ]);
+      await tap(find.text('Next chapter'));
+      expect(find.text('Text Beta 2'), findsOneWidget);
+      expect(reader().nextChapter, isNull);
+      await tap(find.byIcon(Icons.format_list_bulleted_rounded));
+      await tap(find.byType(ReaderTranslationButton));
+      await tap(find.text('English'));
+      await tap(find.text('Apply'));
+      expect(find.text('Text English 2'), findsOneWidget);
+      expect(reader().source!.chapters.length, 4);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('English 3'), findsOneWidget);
+      expect(find.text('Beta 2'), findsNothing);
+      await tap(find.text('Find Sources'));
+      await tap(find.text('Filtered'));
+      expect(find.text('All languages'), findsNothing);
+      expect(
+        tester
+            .widget<ReaderTranslationButton>(
+              find.byType(ReaderTranslationButton),
+            )
+            .current,
+        (language: 'en', team: ''),
+      );
+      expect(find.text('Beta 2'), findsNothing);
+      await tap(find.byKey(const ValueKey('continue-chapter')));
+      expect(find.text('Text English 2'), findsOneWidget);
+      content = const ContentSafetyPolicy(
+        distribution: DistributionProfile.officialWeb,
+        adultEligible: true,
+      );
+      container.invalidate(metadataContentPolicyProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Text English 2'), findsNothing);
+      expect(
+        find.text('Reading stopped due to content settings.'),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Filtered'), findsNothing);
+      expect(runtime.searches, isNotEmpty);
+    },
+  );
+
+  testWidgets(
+    'a filtered list cannot skip an extra and accepted resume takes precedence',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'legacyAddons.enabled.v1': true,
+        'legacyAddons.acknowledgedIds.v1': <String>['book'],
+      });
+      final addon = imported();
+      final runtime = _Translations();
+      final container = ProviderContainer(
+        overrides: [
+          readerRepositoryProvider.overrideWithValue(null),
+          legacyJsAddonsProvider.overrideWith(() => _Installed(addon)),
+          legacyJsRuntimeProvider.overrideWith((_) => runtime),
+          metadataContentPolicyProvider.overrideWithValue(web),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(legacyAddonAccessProvider.future);
+      final match = (await runtime.searchResults(
+        addon: addon,
+        keyword: 'Moon',
+        languageCode: 'en',
+        titleVariants: [],
+      )).first;
+      Future<void> display({ResumeChoice? resume}) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              localizationsDelegates: const [_Strings()],
+              theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+              home: Scaffold(
+                body: LegacyJsChapterPicker(
+                  key: ValueKey(resume),
+                  addon: addon,
+                  match: match,
+                  resume: resume,
+                  onFindSources: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await display();
+      for (final name in ['Russian', 'Alpha', 'Apply', 'Alpha 2']) {
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+      }
+      AddonPageReader reader() =>
+          tester.widget<AddonPageReader>(find.byType(AddonPageReader));
+      expect(reader().source!.chapters.map((c) => c.title), [
+        'Alpha 1',
+        'Alpha 2',
+        'Alpha 3',
+      ]);
+      expect(reader().nextChapter, isNull);
+      expect(reader().source!.preload, isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await display(
+        resume: ResumeChoice(
+          addon: addon.id,
+          addonName: 'Demo',
+          match: match,
+          number: 2,
+          entry: resumeEntryKey('English 2'),
+        ),
+      );
+      expect(find.text('Text English 2'), findsOneWidget);
+      expect(reader().source!.translations!.current, (
+        language: 'en',
+        team: '',
+      ));
     },
   );
 

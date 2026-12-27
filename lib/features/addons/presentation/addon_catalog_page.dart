@@ -19,6 +19,7 @@ import '../../player/presentation/player_host_layer.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
 import '../../reader/reader_tracking.dart';
+import '../../reader/reader_translation_picker.dart';
 import '../../watch/application/resume_choice.dart';
 import '../application/addon_capabilities.dart';
 import '../application/addon_chapter.dart';
@@ -602,6 +603,8 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             .read(metadataContentPolicyProvider)
             .allowsInstalledAddonSources(widget.libraryManga!),
   );
+  ReaderTranslation? _translation;
+  bool _askedForTranslation = false;
   late Future<List<AddonJson>> _chapters = _loadChapters();
   Future<List<AddonJson>> _loadChapters({bool refresh = false}) => _library
       .resource(
@@ -826,24 +829,60 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         .toList();
   }
 
-  // The picker, quick resume and reader must agree on which chapter follows.
-  // Never cross a filtered row, a numbering gap or an ambiguous translation.
+  ReaderTranslation _variant(AddonJson row) =>
+      readerTranslation(row['language'], row['translation']);
+
+  String _translationLabel(BuildContext context, AddonJson row) {
+    final value = _variant(row);
+    if (value.language.isEmpty && value.team.isEmpty) return '';
+    return readerTranslationLabel(context, value);
+  }
+
+  Object _chapterKey(AddonJson row) {
+    final part = _part(row);
+    return part != null && part.isFinite
+        ? (row['volume']?.toString() ?? '', part)
+        : row['id'] as String;
+  }
+
+  ReaderTranslations _variants(List<(int, AddonJson)> rows) =>
+      ReaderTranslations(rows.map((e) => (_chapterKey(e.$2), _variant(e.$2))));
+
+  ReaderTranslation? _choice(ReaderTranslations variants) =>
+      variants.multiple && variants.options.containsKey(_translation)
+      ? _translation
+      : null;
+
+  // Only pass other editions of the current and immediately adjacent chapter.
+  // A break in source ordinals means an inaccessible or invalid row.
   int? _adjacent(List<(int, AddonJson)> rows, int index, int step) {
-    final target = index + step;
-    if (target < 0 ||
-        target >= rows.length ||
-        rows[target].$1 != rows[index].$1 + step) {
-      return null;
-    }
-    final a = _part(rows[index].$2), b = _part(rows[target].$2);
-    if (b != null) {
-      if (a != null && ((b - a) * step <= 0 || (b - a).abs() > 1)) return null;
-      final beyond = target + step;
-      if (beyond >= 0 && beyond < rows.length && _part(rows[beyond].$2) == b) {
+    final current = rows[index].$2;
+    final start = _chapterKey(current);
+    final variant = _variant(current);
+    final a = _part(current);
+    Object? next;
+    int? candidate;
+    for (var i = index + step; i >= 0 && i < rows.length; i += step) {
+      final (ordinal, row) = rows[i];
+      if (ordinal != rows[i - step].$1 + step) break;
+      final key = _chapterKey(row);
+      if (next != null && key != next) break;
+      if (key == start) {
+        if (_variant(row) == variant) return null;
+        continue;
+      }
+      final b = _part(row);
+      if (a != null &&
+          b != null &&
+          ((b - a) * step <= 0 || (b - a).abs() > 1)) {
         return null;
       }
+      next = key;
+      if (_variant(row) != variant) continue;
+      if (candidate != null) return null;
+      candidate = i;
     }
-    return target;
+    return candidate;
   }
 
   Future<void> _openChapter(
@@ -856,7 +895,10 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     if (!_canUseReader(media)) return;
     final rows = _chapterRows(media, chapters);
     final index = rows.indexWhere((e) => e.$2['id'] == id);
-    if (index < 0) return;
+    final variants = _variants(rows);
+    var choice = _choice(variants);
+    var visible = variants.indices(choice);
+    if (!visible.contains(index)) return;
     final canonical = widget.libraryManga;
     final bool matches =
         canonical != null &&
@@ -869,7 +911,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           c['id'] as String,
           addonText(c['name']) ?? c['id'] as String,
           group: c['volume']?.toString() ?? '',
-          translation: addonText(c['language']) ?? '',
+          translation: _translationLabel(context, c),
         ),
     ];
     await Navigator.of(context, rootNavigator: true).push<void>(
@@ -894,6 +936,32 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                 change(() => current = target);
               }
 
+              void translate(ReaderTranslation value) {
+                if (!mounted || !route.mounted || !_canUseReader(media)) return;
+                final filtered = variants.indices(value);
+                if (filtered.isEmpty) return;
+                final target = filtered.contains(selected)
+                    ? selected
+                    : filtered
+                          .where(
+                            (i) =>
+                                _chapterKey(rows[i].$2) == _chapterKey(chapter),
+                          )
+                          .singleOrNull;
+                setState(() => _translation = value);
+                // Let the reader choose a different chapter explicitly.
+                if (target == null ||
+                    !_chapterAvailable(media, rows[target].$2)) {
+                  Navigator.pop(readerContext);
+                  return;
+                }
+                change(() {
+                  choice = value;
+                  visible = filtered;
+                  current = target;
+                });
+              }
+
               return _AddonReader(
                 key: ValueKey(selected),
                 addon: widget.addon,
@@ -907,9 +975,16 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                     media.id,
                   ],
                   title: media.title,
-                  chapters: entries,
-                  index: selected,
-                  select: select,
+                  chapters: [for (final i in visible) entries[i]],
+                  index: visible.indexOf(selected),
+                  select: (i) => select(visible[i]),
+                  translations: variants.multiple
+                      ? (
+                          options: variants.options,
+                          current: choice,
+                          select: translate,
+                        )
+                      : null,
                   sources: () => Navigator.pop(readerContext),
                 ),
                 chapterRating: AddonContentPolicy.rating(
@@ -1401,7 +1476,11 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           canonical != null &&
           _matchesLibraryReadingTitle(canonical, media, widget.addon);
       final numbers = sourceChapterNumbers(all);
-      final rows = _chapterRows(media, all);
+      final allowed = _chapterRows(media, all);
+      final variants = _variants(allowed);
+      final choice = _choice(variants);
+      final visible = variants.indices(choice);
+      final rows = [for (final i in visible) allowed[i]];
       if (rows.isEmpty) {
         return Center(
           child: Text(
@@ -1445,7 +1524,8 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             );
           }
 
-          return ChapterPickerList(
+          final list = ChapterPickerList(
+            key: ValueKey(choice),
             item: verified ? canonical : null,
             header: !widget.embedded && media.description.isNotEmpty
                 ? Text(media.description)
@@ -1462,7 +1542,12 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                       local.done.contains(readerId(row['id'] as String)),
                 ),
             ],
-            next: (i) => _adjacent(rows, i, 1),
+            next: (i) {
+              final next = _adjacent(allowed, visible[i], 1);
+              if (next == null) return null;
+              final position = visible.indexOf(next);
+              return position < 0 ? null : position;
+            },
             open: open,
             number: (i) =>
                 (rows[i].$2['number'] ?? rows[i].$2['trackerChapter'])
@@ -1471,7 +1556,12 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               final (ordinal, chapter) = rows[index];
               final id = chapter['id'] as String;
               return SourceChapterTile(
-                label: addonText(chapter['name']) ?? id,
+                label: [
+                  addonText(chapter['name']) ?? id,
+                  if (variants.multiple &&
+                      (choice == null || choice.team == '*'))
+                    _translationLabel(context, chapter),
+                ].where((part) => part.isNotEmpty).join(' — '),
                 number:
                     (chapter['number'] ??
                             chapter['trackerChapter'] ??
@@ -1508,6 +1598,35 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                 onTap: () => open(index),
               );
             },
+          );
+          if (!variants.multiple) return list;
+          Future<void> choose() async {
+            final value = await chooseReaderTranslation(
+              context,
+              options: variants.options,
+              current: choice,
+            );
+            if (mounted && value != null) setState(() => _translation = value);
+          }
+
+          if (!_askedForTranslation &&
+              widget.resume == null &&
+              choice == null) {
+            _askedForTranslation = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted &&
+                  ModalRoute.of(context)?.isCurrent == true) {
+                choose();
+              }
+            });
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.sm,
+            children: [
+              ReaderTranslationButton(current: choice, onPressed: choose),
+              Expanded(child: list),
+            ],
           );
         },
       );

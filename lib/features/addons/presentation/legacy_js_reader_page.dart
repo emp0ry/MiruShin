@@ -16,11 +16,13 @@ import '../../metadata/application/metadata_content_policy.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
 import '../../reader/reader_tracking.dart';
+import '../../reader/reader_translation_picker.dart';
 import '../../settings/application/content_safety_preferences.dart';
 import '../../watch/application/resume_choice.dart';
 import '../application/addon_capabilities.dart';
 import '../application/legacy_addon_access.dart';
 import '../application/legacy_js_addons_provider.dart';
+import '../application/legacy_reader_policy.dart';
 import '../data/addon_transport.dart';
 import '../data/legacy_js_reader_image.dart';
 import '../domain/chapter_progress.dart';
@@ -42,7 +44,7 @@ bool canBrowseLegacyJsReader(
 ) =>
     addon.enabled &&
     legacyReadingTypes(addon.manifest).isNotEmpty &&
-    readerAllows(AddonContentPolicy.fromPolicy(content), addon.manifest.raw);
+    readerAllows(legacyReaderPolicy(addon, content), addon.manifest.raw);
 
 // Every pushed route has its own permission check, including a visible page
 // while the module is updated, disabled, or removed in another screen.
@@ -61,7 +63,7 @@ class _Source {
       builder: (_) => Consumer(
         builder: (context, ref, _) {
           final content = ref.watch(metadataContentPolicyProvider);
-          final policy = AddonContentPolicy.fromPolicy(content);
+          final policy = legacyReaderPolicy(addon, content);
           final installed = ref.watch(legacyJsAddonsProvider).byId(addon.id);
           final consent = ref.watch(legacyAddonAccessProvider).value;
           if (ref.watch(contentSafetyPreferencesProvider).isLoading ||
@@ -175,7 +177,8 @@ class _SearchState extends ConsumerState<_Search> {
   @override
   Widget build(BuildContext context) {
     final source = widget.source;
-    final policy = AddonContentPolicy.fromPolicy(
+    final policy = legacyReaderPolicy(
+      source.addon,
       ref.watch(metadataContentPolicyProvider),
     );
     final match = selected;
@@ -262,6 +265,7 @@ class _SearchState extends ConsumerState<_Search> {
                                   )
                                 : LegacyJsResultGroup(
                                     reading: true,
+                                    hideCovers: hideWebReaderCovers(addon),
                                     addonName: addon.manifest.sourceName,
                                     iconUrl: addon.manifest.iconUrl,
                                     results: items,
@@ -288,6 +292,43 @@ class _SearchState extends ConsumerState<_Search> {
 }
 
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
+
+/// Filtering must not turn volume-local numbers into tracker progress.
+class _Edition {
+  _Edition(this.all, this.variants, this.choice) {
+    indices = variants.indices(choice);
+    visible = {for (final (i, source) in indices.indexed) source: i};
+    final tracker = legacyJsTrackerNumbers(all);
+    chapters = [for (final i in indices) all[i]];
+    numbers = [for (final i in indices) tracker[i]];
+  }
+
+  final List<LegacyJsChapter> all;
+  final ReaderTranslations variants;
+  final ReaderTranslation? choice;
+  late final List<int> indices;
+  late final Map<int, int> visible;
+  late final List<LegacyJsChapter> chapters;
+  late final List<int?> numbers;
+  int get count => variants.options[choice ?? (language: '*', team: '*')] ?? 0;
+
+  // A language filter must not create a shortcut past an extra or a gap.
+  int? neighbor(int index, int step) {
+    final next = adjacentLegacyJsChapter(all, indices[index], step);
+    return next == null ? null : visible[next];
+  }
+
+  _Edition select(ReaderTranslation value) => _Edition(all, variants, value);
+}
+
+String _choiceId(ReaderTranslation choice) =>
+    readerId([choice.language, choice.team]);
+
+String _translationLabel(BuildContext context, LegacyJsChapter chapter) {
+  final variant = chapter.translation;
+  if (variant.language.isEmpty && variant.team.isEmpty) return '';
+  return readerTranslationLabel(context, variant);
+}
 
 class LegacyJsChapterPicker extends ConsumerStatefulWidget {
   const LegacyJsChapterPicker({
@@ -316,6 +357,54 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
   String? recent;
   Set<String> done = const {};
   ReaderRepository? owner;
+  bool prompted = false;
+
+  String _translationKey(ReaderRepository? store) =>
+      store?.scoped('$key.translation') ?? '$key.translation';
+
+  _Edition edition(
+    Object? raw,
+    AddonContentPolicy policy,
+    SharedPreferences prefs,
+    ReaderRepository? store,
+  ) {
+    final all = legacyJsChapters(raw, policy);
+    final variants = ReaderTranslations([
+      for (final c in all)
+        ((c.volume, c.number, c.number == null ? c.href : null), c.translation),
+    ]);
+    final saved = prefs.getString(_translationKey(store));
+    final choice = saved == null || !variants.multiple
+        ? null
+        : variants.options.keys.where((v) => _choiceId(v) == saved).firstOrNull;
+    return _Edition(all, variants, choice);
+  }
+
+  void saveChoice(
+    SharedPreferences prefs,
+    ReaderRepository? store,
+    ReaderTranslation choice,
+  ) {
+    if (!mounted || !identical(store, ref.read(readerRepositoryProvider))) {
+      return;
+    }
+    prefs.setString(_translationKey(store), _choiceId(choice)).ignore();
+    setState(() {});
+  }
+
+  Future<void> choose(
+    _Edition view,
+    SharedPreferences prefs,
+    ReaderRepository? store,
+  ) async {
+    final choice = await chooseReaderTranslation(
+      context,
+      options: view.variants.options,
+      current: view.choice,
+    );
+    if (choice != null) saveChoice(prefs, store, choice);
+  }
+
   Future<void> readPosition(ReaderRepository store) async {
     await store.ready();
     final position = await store.read(book, 'position');
@@ -348,36 +437,49 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
   Future<void> continueWith(ResumeChoice choice) async {
     final loaded = await data;
     if (!mounted) return;
-    final chapters = legacyJsChapters(
+    final store = ref.read(readerRepositoryProvider);
+    var view = edition(
       loaded.chapters,
-      AddonContentPolicy.fromPolicy(ref.read(metadataContentPolicyProvider)),
+      legacyReaderPolicy(widget.addon, ref.read(metadataContentPolicyProvider)),
+      loaded.prefs,
+      store,
     );
+    // An explicitly accepted entry can be from a different translation
+    // than the last filter (for example, after choosing a filter and leaving).
+    if (choice.entry.isNotEmpty && view.choice != null) {
+      final match = view.all
+          .where((c) => choice.isEntry(resumeEntryKey(c.href)))
+          .singleOrNull;
+      if (match == null) return;
+      if (!view.chapters.contains(match)) {
+        view = view.select(match.translation);
+        saveChoice(loaded.prefs, store, match.translation);
+      }
+    }
+    final chapters = view.chapters;
     var index = choice.entry.isEmpty
-        ? legacyJsTrackerNumbers(
-                chapters,
-              ).indexed.where((e) => e.$2 == choice.number).singleOrNull?.$1 ??
+        ? view.numbers.indexed
+                  .where((e) => e.$2 == choice.number)
+                  .singleOrNull
+                  ?.$1 ??
               -1
         : chapters.indexWhere(
             (chapter) => choice.isEntry(resumeEntryKey(chapter.href)),
           );
     if (index < 0) return;
     if (choice.chapterFinished) {
-      final next = adjacentLegacyJsChapter(chapters, index, 1);
+      final next = view.neighbor(index, 1);
       if (next == null) return;
       index = next;
     }
-    await open(chapters, loaded.prefs, index);
+    await open(view, loaded.prefs, index);
   }
 
-  Future<void> open(
-    List<LegacyJsChapter> chapters,
-    SharedPreferences prefs,
-    int index,
-  ) async {
+  Future<void> open(_Edition view, SharedPreferences prefs, int index) async {
     final store = ref.read(readerRepositoryProvider);
     final saved = prefs.getStringList(store?.checkpointKey(prefs, key) ?? key);
     final source = _Source(widget.addon, widget.item);
-    final selected = chapters[index];
+    final selected = view.chapters[index];
     final page = saved?.length == 2 && _digest(selected.href) == saved!.first
         ? int.tryParse(saved.last) ?? 0
         : 0;
@@ -387,7 +489,8 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
         child: _Read(
           source,
           widget.match,
-          chapters,
+          view,
+          (v) => saveChoice(prefs, store, v),
           index,
           page,
           key,
@@ -434,7 +537,8 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final policy = AddonContentPolicy.fromPolicy(
+    final policy = legacyReaderPolicy(
+      widget.addon,
       ref.watch(metadataContentPolicyProvider),
     );
     final store = ref.watch(readerRepositoryProvider);
@@ -446,16 +550,26 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
         }
         if (snapshot.hasError) return _error(context, snapshot.error, retry);
         final value = snapshot.requireData;
-        final List<LegacyJsChapter> chapters;
+        final _Edition view;
         try {
-          chapters = legacyJsChapters(value.chapters, policy);
+          view = edition(value.chapters, policy, value.prefs, store);
         } on LegacyJsAddonException catch (e) {
           return _error(context, e, retry);
         }
-        final available = {
-          for (final c in chapters)
-            (c.volume, c.number, c.number == null ? c.href : null),
-        }.length;
+        final chapters = view.chapters;
+        final available = view.count;
+        void pickTranslation() => choose(view, value.prefs, store);
+        if (!prompted &&
+            view.variants.multiple &&
+            widget.resume == null &&
+            view.choice == null) {
+          prompted = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+              pickTranslation();
+            }
+          });
+        }
         final saved = value.prefs.getStringList(
           store?.checkpointKey(value.prefs, key) ?? key,
         );
@@ -467,107 +581,133 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
             : saved?.length == 2
             ? chapters.indexWhere((c) => _digest(c.href) == saved!.first)
             : -1;
-        final numbers = legacyJsTrackerNumbers(chapters);
-        void select(int index) => open(chapters, value.prefs, index);
-        return ChapterPickerList(
-          item: widget.item,
-          chapters: [
-            for (final (index, chapter) in chapters.indexed)
-              (
-                number: numbers[index],
-                volume: positiveChapterNumber(chapter.volume),
-                done:
-                    identical(owner, store) &&
-                    done.isNotEmpty &&
-                    done.contains(readerId(chapter.href)),
-              ),
-          ],
-          number: (i) => chapters[i].number,
-          checkpoint: last < 0 ? null : last,
-          next: (i) => adjacentLegacyJsChapter(chapters, i, 1),
-          open: select,
-          header: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              readerArtworkLayer(
-                AddonSearchHeader(
-                  name: [
-                    widget.addon.manifest.sourceName,
-                    if (available > 0)
-                      context.tf('Chapters in this edition · {count}', {
-                        'count': available,
-                      }),
-                  ].join('  •  '),
-                  iconUrl: widget.addon.manifest.iconUrl,
-                  status: widget.match.title,
-                ),
-              ),
-              if (chapters.isEmpty) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  context.t(
-                    'This edition has no available chapters. Try another result or source.',
+        final numbers = view.numbers;
+        void select(int index) => open(view, value.prefs, index);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (view.variants.multiple)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ReaderTranslationButton(
+                    current: view.choice,
+                    onPressed: pickTranslation,
                   ),
                 ),
-                Wrap(
-                  spacing: AppSpacing.sm,
+              ),
+            Expanded(
+              child: ChapterPickerList(
+                key: ValueKey(view.choice),
+                item: widget.item,
+                chapters: [
+                  for (final (index, chapter) in chapters.indexed)
+                    (
+                      number: numbers[index],
+                      volume: positiveChapterNumber(chapter.volume),
+                      done:
+                          identical(owner, store) &&
+                          done.isNotEmpty &&
+                          done.contains(readerId(chapter.href)),
+                    ),
+                ],
+                number: (i) => chapters[i].number,
+                checkpoint: last < 0 ? null : last,
+                next: (i) => view.neighbor(i, 1),
+                open: select,
+                header: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    FilledButton.tonalIcon(
-                      onPressed: widget.onFindSources,
-                      icon: const Icon(Icons.search_rounded),
-                      label: Text(context.t('Find Sources')),
-                    ),
-                    TextButton.icon(
-                      onPressed: retry,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(context.t('Retry')),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-          builder: (context, index, read, resume) {
-            final chapter = chapters[index];
-            final tile = SourceChapterTile(
-              label: chapter.label,
-              number: chapter.number ?? (index + 1).toString(),
-              read: read,
-              resume: resume,
-              onTap: () => select(index),
-            );
-            if (index == 0) return tile;
-            final gap = legacyJsChapterGap(chapters[index - 1], chapter);
-            if (gap == null) return tile;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline_rounded,
-                        size: 20,
-                        color: Theme.of(context).colorScheme.primary,
+                    readerArtworkLayer(
+                      AddonSearchHeader(
+                        name: [
+                          widget.addon.manifest.sourceName,
+                          if (available > 0)
+                            context.tf('Chapters in this edition · {count}', {
+                              'count': available,
+                            }),
+                        ].join('  •  '),
+                        iconUrl: widget.addon.manifest.iconUrl,
+                        status: widget.match.title,
                       ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(child: Text(_gapMessage(context, gap))),
-                      IconButton(
-                        tooltip: context.t('Find Sources'),
-                        icon: const Icon(Icons.manage_search_rounded),
-                        onPressed: widget.onFindSources,
+                    ),
+                    if (chapters.isEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        context.t(
+                          'This edition has no available chapters. Try another result or source.',
+                        ),
+                      ),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        children: [
+                          FilledButton.tonalIcon(
+                            onPressed: widget.onFindSources,
+                            icon: const Icon(Icons.search_rounded),
+                            label: Text(context.t('Find Sources')),
+                          ),
+                          TextButton.icon(
+                            onPressed: retry,
+                            icon: const Icon(Icons.refresh),
+                            label: Text(context.t('Retry')),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                tile,
-              ],
-            );
-          },
+                builder: (context, index, read, resume) {
+                  final chapter = chapters[index];
+                  final tile = SourceChapterTile(
+                    label:
+                        view.variants.multiple &&
+                            (view.choice == null || view.choice!.team == '*')
+                        ? [
+                            chapter.label,
+                            _translationLabel(context, chapter),
+                          ].where((part) => part.isNotEmpty).join(' — ')
+                        : chapter.label,
+                    number: chapter.number ?? (index + 1).toString(),
+                    read: read,
+                    resume: resume,
+                    onTap: () => select(index),
+                  );
+                  if (index == 0) return tile;
+                  final gap = legacyJsChapterGap(chapters[index - 1], chapter);
+                  if (gap == null) return tile;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline_rounded,
+                              size: 20,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(child: Text(_gapMessage(context, gap))),
+                            IconButton(
+                              tooltip: context.t('Find Sources'),
+                              icon: const Icon(Icons.manage_search_rounded),
+                              onPressed: widget.onFindSources,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      tile,
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
         );
       },
     );
@@ -588,7 +728,8 @@ class _Read extends ConsumerStatefulWidget {
   const _Read(
     this.source,
     this.match,
-    this.chapters,
+    this.edition,
+    this.saveChoice,
     this.start,
     this.page,
     this.prefKey,
@@ -597,7 +738,8 @@ class _Read extends ConsumerStatefulWidget {
   );
   final _Source source;
   final LegacyJsSearchResult match;
-  final List<LegacyJsChapter> chapters;
+  final _Edition edition;
+  final ValueChanged<ReaderTranslation> saveChoice;
   final int start, page;
   final String prefKey;
   final SharedPreferences prefs;
@@ -607,47 +749,90 @@ class _Read extends ConsumerStatefulWidget {
 }
 
 class _ReadState extends ConsumerState<_Read> {
+  late _Edition edition = widget.edition;
+  List<LegacyJsChapter> get chapters => edition.chapters;
   late int index = widget.start;
   late int initialPage = widget.page;
   late Future<Object?> raw = load();
   int? ahead;
   Future<Object?>? future;
   void preload(int next) {
-    if (next >= widget.chapters.length || ahead == next) return;
-    final policy = AddonContentPolicy.fromPolicy(
+    if (next >= chapters.length || ahead == next) return;
+    final policy = legacyReaderPolicy(
+      widget.source.addon,
       ref.read(metadataContentPolicyProvider),
     );
-    if (!policy.allowsTransport([widget.chapters[next].rating])) return;
+    if (!policy.allowsTransport([chapters[next].rating])) return;
     ahead = next;
     future = ref
         .read(legacyJsRuntimeProvider)
-        .readResource(
-          widget.source.addon,
-          widget.chapters[next].href,
-          pages: true,
-        );
+        .readResource(widget.source.addon, chapters[next].href, pages: true);
     future!.ignore();
   }
 
-  int? neighbor(int direction) =>
-      adjacentLegacyJsChapter(widget.chapters, index, direction);
+  int? neighbor(int direction) => edition.neighbor(index, direction);
 
   AddonCancellation cancel = AddonCancellation();
   Future<Object?> load() => ref
       .read(legacyJsRuntimeProvider)
-      .readResource(
-        widget.source.addon,
-        widget.chapters[index].href,
-        pages: true,
-      );
+      .readResource(widget.source.addon, chapters[index].href, pages: true);
 
-  void go(int next) {
+  void selectTranslation(ReaderTranslation choice) {
     if (!mounted) return;
-    final policy = AddonContentPolicy.fromPolicy(
+    final policy = legacyReaderPolicy(
+      widget.source.addon,
       ref.read(metadataContentPolicyProvider),
     );
-    if (!policy.allowsTransport([widget.chapters[next].rating])) return;
+    final chapter = chapters[index];
+    final updated = edition.select(choice);
+    // A picker may still be open when the user's content settings change.
+    if (updated.chapters.isEmpty ||
+        updated.chapters.any((c) => !policy.allowsTransport([c.rating]))) {
+      Navigator.pop(context);
+      return;
+    }
+    widget.saveChoice(choice);
+    final target = updated.chapters.indexWhere((c) => c.href == chapter.href);
+    if (target >= 0) {
+      setState(() {
+        edition = updated;
+        index = target;
+        ahead = null;
+        future = null;
+      });
+      return;
+    }
+    // The same number can have several releases. In that case let the user
+    // choose a row instead of silently opening the first one.
+    final matching = updated.chapters.indexed.where(
+      (e) =>
+          chapter.number != null &&
+          e.$2.number == chapter.number &&
+          e.$2.volume == chapter.volume,
+    );
+    final exact = matching.singleOrNull;
+    if (exact == null) {
+      Navigator.pop(context);
+      return;
+    }
+    go(exact.$1, switched: updated);
+  }
+
+  void go(int next, {_Edition? switched}) {
+    if (!mounted) return;
+    final policy = legacyReaderPolicy(
+      widget.source.addon,
+      ref.read(metadataContentPolicyProvider),
+    );
+    final target = switched ?? edition;
+    if (!policy.allowsTransport([target.chapters[next].rating])) return;
     setState(() {
+      if (switched != null) {
+        edition = switched;
+        ahead = null;
+        future = null;
+        initialPage = 0;
+      }
       cancel.cancel();
       cancel = AddonCancellation();
       if (index != next) initialPage = 0;
@@ -666,16 +851,14 @@ class _ReadState extends ConsumerState<_Read> {
 
   @override
   Widget build(BuildContext context) {
-    final policy = AddonContentPolicy.fromPolicy(
+    final policy = legacyReaderPolicy(
+      widget.source.addon,
       ref.watch(metadataContentPolicyProvider),
     );
     final repository = ref.watch(readerRepositoryProvider);
-    final chapter = widget.chapters[index];
-    final tracking = readerTracking(
-      ref,
-      widget.source.item,
-      legacyJsTrackerChapter(widget.chapters, index),
-    );
+    final chapter = chapters[index];
+    final trackerNumber = edition.numbers[index];
+    final tracking = readerTracking(ref, widget.source.item, trackerNumber);
     final addon = widget.source.addon;
     if (!policy.allowsTransport([chapter.rating])) return _stopped(context);
     return FutureBuilder<Object?>(
@@ -707,6 +890,7 @@ class _ReadState extends ConsumerState<_Read> {
         final pages = data.paragraphs;
         final sections = legacySections(pages);
         final previous = neighbor(-1), next = neighbor(1);
+        final nextLabel = next == null ? '' : chapters[next].label;
         final resume = text
             ? sections.indexOf(initialPage).clamp(0, sections.length - 1)
             : initialPage;
@@ -735,15 +919,15 @@ class _ReadState extends ConsumerState<_Read> {
             ],
             title: widget.match.title,
             chapters: [
-              for (final (i, c) in widget.chapters.indexed)
+              for (final (i, c) in chapters.indexed)
                 ReaderChapter(
                   c.href,
                   c.label,
                   group: c.volume,
-                  translation: c.translation,
+                  translation: _translationLabel(context, c),
                   gapBefore: i == 0
                       ? null
-                      : switch (legacyJsChapterGap(widget.chapters[i - 1], c)) {
+                      : switch (legacyJsChapterGap(chapters[i - 1], c)) {
                           final gap? => _gapMessage(context, gap),
                           null => null,
                         },
@@ -751,6 +935,13 @@ class _ReadState extends ConsumerState<_Read> {
             ],
             index: index,
             select: go,
+            translations: !edition.variants.multiple
+                ? null
+                : (
+                    options: edition.variants.options,
+                    current: edition.choice,
+                    select: selectTranslation,
+                  ),
             preload: next == null ? null : () => preload(next),
             sources: () {
               Navigator.pop(context);
@@ -784,19 +975,14 @@ class _ReadState extends ConsumerState<_Read> {
                         addon: addon.id,
                         addonName: addon.manifest.sourceName,
                         match: widget.match,
-                        number:
-                            legacyJsTrackerChapter(
-                              widget.chapters,
-                              index,
-                            )?.toDouble() ??
-                            0,
+                        number: trackerNumber?.toDouble() ?? 0,
                         entry: resumeEntryKey(chapter.href),
                         label: chapter.label,
                         page: page,
                         pages: text ? pages.length : data.images.length,
                         read: progress,
                         text: text,
-                        next: next == null ? '' : widget.chapters[next].label,
+                        next: nextLabel,
                       ),
                       ids: item.externalIds,
                     )

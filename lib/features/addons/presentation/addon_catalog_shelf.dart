@@ -25,6 +25,7 @@ import '../application/addon_display_priority.dart';
 import '../application/legacy_addon_access.dart';
 import '../application/legacy_js_addons_provider.dart';
 import '../application/legacy_js_source_providers.dart';
+import '../application/legacy_reader_policy.dart';
 import '../application/universal_addons.dart';
 import '../data/addon_transport.dart';
 import '../domain/legacy_js_models.dart';
@@ -244,7 +245,7 @@ Future<LegacyJsInstalledAddon?> _resumedReader(
           access.allows(addon.id) &&
           canBrowseLegacyJsReader(addon, content) &&
           (match == null ||
-              validReaderMatch(match, AddonContentPolicy.fromPolicy(content)))
+              validReaderMatch(match, legacyReaderPolicy(addon, content)))
       ? addon
       : null;
 }
@@ -453,7 +454,10 @@ class _LibraryAddonReadingSourcesPageState
           (a) =>
               a.id == reader.addon.id && a.updatedAt == reader.addon.updatedAt,
         ) &&
-        validReaderMatch(reader.match, AddonContentPolicy.fromPolicy(content));
+        validReaderMatch(
+          reader.match,
+          legacyReaderPolicy(reader.addon, content),
+        );
     final hasSelection = selectedAvailable || readerAvailable;
     final showChapters = hasSelection && _tab == 1;
     final languages = !showChapters && !_resumePending && readers.isNotEmpty

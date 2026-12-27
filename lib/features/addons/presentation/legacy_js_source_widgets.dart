@@ -6,6 +6,7 @@ import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../application/addon_capabilities.dart';
 import '../application/legacy_js_source_providers.dart';
+import '../application/legacy_reader_policy.dart';
 import '../domain/legacy_js_models.dart';
 import 'addon_artwork.dart';
 import 'legacy_js_message.dart';
@@ -208,6 +209,7 @@ class LegacyJsAddonSearchRow extends ConsumerWidget {
         }
         return LegacyJsResultGroup(
           reading: reading,
+          hideCovers: reading && hideWebReaderCovers(addon),
           addonName: addon.manifest.sourceName,
           iconUrl: addon.manifest.iconUrl,
           results: bundle.results,
@@ -252,6 +254,7 @@ class LegacyJsResultGroup extends StatelessWidget {
   const LegacyJsResultGroup({
     super.key,
     required this.reading,
+    this.hideCovers = false,
     required this.addonName,
     required this.iconUrl,
     required this.results,
@@ -267,6 +270,7 @@ class LegacyJsResultGroup extends StatelessWidget {
 
   static const _defaultMax = 5;
   final bool reading;
+  final bool hideCovers;
   final String addonName;
   final String iconUrl;
   final List<LegacyJsSearchResult> results;
@@ -293,7 +297,11 @@ class LegacyJsResultGroup extends StatelessWidget {
         ...visible.map(
           (LegacyJsSearchResult result) => SourceResultTile(
             title: result.title,
-            image: reading ? webAddonIconUrl(result.image) : result.image,
+            image: hideCovers
+                ? ''
+                : reading
+                ? webAddonIconUrl(result.image)
+                : result.image,
             readerCover: reading,
             subtitle: reading ? _subtitle(result.raw['subtitle']) : null,
             score: result.score,

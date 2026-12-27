@@ -570,6 +570,28 @@ extension _ReaderPanels on _ReaderState {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
+                if (src.translations case final menu?)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ReaderTranslationButton(
+                      current: menu.current,
+                      onPressed: () async {
+                        final choice = await chooseReaderTranslation(
+                          ctx,
+                          options: menu.options,
+                          current: menu.current,
+                        );
+                        if (!mounted ||
+                            !ctx.mounted ||
+                            choice == null ||
+                            choice == menu.current) {
+                          return;
+                        }
+                        Navigator.pop(ctx);
+                        _chapter(() => menu.select(choice));
+                      },
+                    ),
+                  ),
                 for (final x in [
                   'All',
                   'Chapter read',

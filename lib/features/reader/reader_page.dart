@@ -23,6 +23,7 @@ import 'reader_document.dart';
 import 'reader_repository.dart';
 import 'reader_resources.dart';
 import 'reader_session.dart';
+import 'reader_translation_picker.dart';
 
 part 'reader_window.dart';
 part 'reader_surface.dart';
