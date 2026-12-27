@@ -15,6 +15,7 @@ import 'package:supabase/supabase.dart';
 
 class _Server extends Fake implements MirushinIdClient {
   int requests = 0;
+  bool offline = false;
   final records = <String, ReaderMap>{};
   @override
   Future<ReaderMap> reader(
@@ -25,6 +26,7 @@ class _Server extends Fake implements MirushinIdClient {
     bool erase = false,
   }) async {
     requests++;
+    if (offline) throw StateError('offline');
     expect(owner, 'owner');
     if (erase) {
       records.clear();
@@ -55,6 +57,23 @@ class _Account extends Fake implements MirushinIdController {
 }
 
 void main() {
+  test('a failed pull leaves local progress and read markers usable', () async {
+    final db = CanonicalLibraryDatabase(NativeDatabase.memory());
+    final identity = _Account();
+    final repo = ReaderRepository(db, 'offline', identity: identity);
+    addTearDown(db.close);
+    addTearDown(repo.dispose);
+    final book = readerId('book'), chapter = readerId('chapter');
+    await repo.put(book, 'position', chapter, ReaderPosition(3).json());
+    await repo.put(book, 'done', readerId('previous'), {'done': true});
+    await repo.setConsent(true);
+    identity.client.offline = true;
+    await repo.prepareForReading(book);
+    expect(identity.client.requests, greaterThan(0));
+    expect(ReaderPosition.parse(await repo.read(book, 'position'))!.page, 3);
+    expect(await repo.completedChapters(book), {readerId('previous')});
+  });
+
   test(
     'legacy checkpoints migrate once and are isolated after account switches',
     () async {

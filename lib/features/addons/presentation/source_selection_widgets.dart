@@ -216,31 +216,59 @@ class SourceChapterTile extends StatelessWidget {
     required this.number,
     required this.onTap,
     this.resume = false,
+    this.read = false,
     this.trailing,
   });
   final String label;
   final String number;
   final VoidCallback onTap;
-  final bool resume;
+  final bool resume, read;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final separated = label.split(' — ');
     return SourceEntryTile(
-      header: resume
-          ? context.t('Continue reading')
-          : label == number
+      header: label == number
           ? context.tf('Chapter {n}', {'n': number})
           : separated.first,
-      subtitle: resume ? label : separated.skip(1).join(' — '),
+      subtitle: separated.skip(1).join(' — '),
       selected: resume,
-      thumbnail: resume
-          ? Icon(
-              Icons.bookmark_rounded,
-              color: Theme.of(context).colorScheme.primary,
-            )
-          : SourceEntryNumber(number: number.padLeft(2, '0')),
+      thumbnail: Stack(
+        fit: StackFit.expand,
+        children: [
+          SourceEntryNumber(
+            number: number.padLeft(2, '0'),
+            hasBadge: read || resume,
+          ),
+          if (read || resume)
+            Align(
+              alignment: AlignmentDirectional.bottomEnd,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
+                decoration: const BoxDecoration(
+                  color: Color(0xB8000000),
+                  borderRadius: BorderRadiusDirectional.only(
+                    topStart: Radius.circular(6),
+                  ),
+                ),
+                child: Text(
+                  context.t(resume ? 'Continue' : 'Chapter read'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
       trailing: trailing,
       onTap: onTap,
     );

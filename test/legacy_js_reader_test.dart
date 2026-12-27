@@ -594,7 +594,8 @@ void main() {
         );
         await tester.pageBack();
         await tester.pumpAndSettle();
-        expect(find.text('Continue reading'), findsOneWidget);
+        expect(find.text('Continue reading'), findsNothing);
+        expect(find.text('Continue Ch. 107'), findsOneWidget);
         await tester.tap(find.text('Find Sources'));
         await tester.pumpAndSettle();
         expect(catalog.searches.last, 'Custom');
@@ -681,11 +682,14 @@ void main() {
       tester.widget<AddonPageReader>(find.byType(AddonPageReader)).onFinish,
       isNull,
     );
+    expect(find.byKey(const ValueKey('reader-next-chapter')), findsOneWidget);
     await tap('Next chapter');
+    expect(find.byKey(const ValueKey('reader-next-chapter')), findsNothing);
     expect(find.text('Text two'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tap('Continue reading');
+    await tester.tap(find.byKey(const ValueKey('continue-chapter')));
+    await tester.pumpAndSettle();
     expect(find.text('Text two'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -698,8 +702,9 @@ void main() {
     await tester.pumpAndSettle();
     await tap('Found Book');
     expect(find.text('Text two'), findsNothing);
-    expect(find.text('Continue reading'), findsOneWidget);
-    await tap('Continue reading');
+    expect(find.byKey(const ValueKey('continue-chapter')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('continue-chapter')));
+    await tester.pumpAndSettle();
     expect(find.text('Text two'), findsOneWidget);
     await container.read(legacyAddonAccessProvider.notifier).setEnabled(false);
     await tester.pumpAndSettle();

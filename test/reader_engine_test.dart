@@ -123,6 +123,44 @@ void main() {
     );
   }
 
+  testWidgets('settings follow reading mode and actual scrolling', (t) async {
+    await openManga(t, const Size(1100, 960));
+    await t.tap(find.byTooltip('Reader settings'));
+    await t.pumpAndSettle();
+    final list = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    Future<void> reveal(String name, double step) async {
+      await t.scrollUntilVisible(
+        find.text(name).hitTestable(),
+        step,
+        scrollable: list,
+      );
+      await t.pumpAndSettle();
+    }
+
+    await reveal('Single page', 180);
+    await t.tap(find.text('Single page'));
+    await t.pumpAndSettle();
+    expect(find.text('Reading width'), findsNothing);
+    expect(find.text('Page spacing'), findsNothing);
+    await reveal('Page interval', 180);
+    expect(find.text('Speed'), findsNothing);
+    await reveal('Vertical scroll', -180);
+    await t.tap(find.text('Vertical scroll'));
+    await t.pumpAndSettle();
+    await reveal('Reading width', 180);
+    expect(find.text('Page spacing'), findsOneWidget);
+    await reveal('Speed', 180);
+    expect(find.text('Page interval'), findsNothing);
+    await t.tap(find.byType(CloseButton));
+    await t.pumpAndSettle();
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('panels hide after inactivity and only a click restores them', (
     t,
   ) async {
@@ -237,6 +275,38 @@ void main() {
       },
     );
   }
+
+  testWidgets('pinch keeps the original page pixel under a moving midpoint', (
+    t,
+  ) async {
+    await openManga(t, const Size(390, 844));
+    final page = find.byKey(const ValueKey(1));
+    const start = Offset(155, 374);
+    final before = t.getRect(page);
+    final relative = start - before.topLeft;
+    final a = await t.startGesture(start - const Offset(40, 0));
+    final b = await t.startGesture(start + const Offset(40, 0));
+    await t.pump();
+    await a.moveBy(const Offset(-10, 29));
+    await t.pump();
+    await b.moveBy(const Offset(70, 29));
+    await t.pumpAndSettle();
+    void verify(Offset midpoint) {
+      final after = t.getRect(page);
+      final pixel = after.topLeft + relative * (after.width / before.width);
+      expect((pixel - midpoint).distance, lessThan(1));
+    }
+
+    verify(start + const Offset(30, 29));
+    // Translate both fingers without another change in scale.
+    await a.moveBy(const Offset(-15, -36));
+    await b.moveBy(const Offset(-15, -36));
+    await t.pumpAndSettle();
+    verify(start + const Offset(15, -7));
+    await a.up();
+    await b.up();
+    await t.pumpWidget(const SizedBox());
+  });
 
   test('webtoon preserves aspect ratio and the same point after a resize', () {
     final model = ReaderSessionController(

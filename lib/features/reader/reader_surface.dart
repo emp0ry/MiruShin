@@ -95,6 +95,7 @@ extension _ReadingSurface on _ReaderState {
         return;
       }
       final r = session.rects[index];
+      final zoom = _pendingZoom;
       double main, across;
       if (novel) {
         final l = layout!;
@@ -104,6 +105,18 @@ extension _ReadingSurface on _ReaderState {
         );
         if (paged) main = l.stops[l.page(main)];
         across = 0;
+      } else if (zoom != null && zoom.anchor.page == index) {
+        // Reproject the same pixel into the newly laid out page. A spread
+        // can become a single page and both centering margins can change.
+        final fraction = zoom.anchor.fraction;
+        final left = r.left + r.width * fraction.dx - zoom.focal.dx;
+        final top = r.top + r.height * fraction.dy - zoom.focal.dy;
+        main = !horizontal
+            ? top
+            : reverse
+            ? session.canvas.width - session.viewport.width - left
+            : left;
+        across = horizontal ? top : left;
       } else {
         final y = r.top + r.height * point.y;
         final x =
@@ -117,7 +130,12 @@ extension _ReadingSurface on _ReaderState {
         cross.jumpTo(across.clamp(0, cross.position.maxScrollExtent));
       }
       moving = false;
+      _pageTimer.value = usePageTimer;
       restore = null;
+      if (zoom != null) {
+        _pendingZoom = null;
+        if (session.continuous) session.index = session.at(pixels, reverse);
+      }
       if (novel) {
         session.index = session.at(pixels + layout!.rects.first.top, false);
         rendered.add(index);
@@ -163,6 +181,7 @@ extension _ReadingSurface on _ReaderState {
     }
     _flush();
     _rebuild(() {
+      _pendingZoom = null;
       session.index = widget.document.restore(p, widget.count);
       session.zoom = p.zoom;
       if (session.sizes[index] != null) {
@@ -289,47 +308,44 @@ extension _ReadingSurface on _ReaderState {
     return true;
   }
 
-  void _zoom(double value, {Offset? focal}) {
+  _ZoomAnchor? _anchorAt(Offset focal) {
+    if (session.rects.isEmpty) return null;
+    final point = screen.topLeft + focal;
+    final page = session.continuous
+        ? session.at(
+            horizontal
+                ? (reverse ? session.canvas.width - point.dx : point.dx)
+                : point.dy,
+            reverse,
+          )
+        : session.shown
+                  .where((i) => session.rects[i].contains(point))
+                  .firstOrNull ??
+              index;
+    final r = session.rects[page];
+    if (r.isEmpty) return null;
+    return (
+      page: page,
+      fraction: Offset(
+        (point.dx - r.left) / r.width,
+        (point.dy - r.top) / r.height,
+      ),
+    );
+  }
+
+  void _zoom(double value, {Offset? focal, _ZoomAnchor? anchor}) {
     if (!image || !value.isFinite) return;
     turnTimer?.cancel();
     _pause();
     value = value.clamp(1, 5);
-    if (value == session.zoom) return;
-    if (session.rects.isEmpty || session.rects[index].isEmpty) return;
+    if (value == session.zoom && anchor == null) return;
     final f = focal ?? session.viewport.center(Offset.zero);
-    final view = screen;
-    final point = view.topLeft + f;
-    var page = index;
-    if (session.continuous) {
-      page = session.at(
-        pixels + (horizontal ? (reverse ? view.width - f.dx : f.dx) : f.dy),
-        reverse,
-      );
-    } else if (session.shown.length > 1) {
-      page =
-          session.shown
-              .where((i) => session.rects[i].contains(point))
-              .firstOrNull ??
-          index;
-    }
-    final r = session.rects[page];
-    if (r.isEmpty) return;
-    // Work from the actual page origin. The saved anchor clamps negative
-    // margins and would otherwise shift the focal point on centered artwork.
-    // Several scale events may arrive before the next layout.
-    final factor = 1 - _layoutZoom / value;
-    final x = reverse
-        ? r.right - view.right + (view.width - f.dx) * factor
-        : view.left - r.left + f.dx * factor;
-    final y = view.top - r.top + f.dy * factor;
+    final focus = anchor ?? _anchorAt(f);
+    if (focus == null) return;
     _rebuild(() {
-      session.index = page;
-      restore = ReaderPosition(
-        page,
-        x: (x / r.width).clamp(0, 1),
-        y: (y / r.height).clamp(0, 1),
-        zoom: value,
-      );
+      session.index = focus.page;
+      _pendingZoom = (anchor: focus, focal: f);
+      restore = ReaderPosition(focus.page, zoom: value);
       session.zoom = value;
       geometry = null;
     });
@@ -368,7 +384,6 @@ extension _ReadingSurface on _ReaderState {
           ..shown = List.generate(widget.count, (i) => i);
       } else {
         session.layoutImages(view, rtl);
-        _layoutZoom = session.zoom;
       }
       _restore(restore ?? ReaderPosition(index));
     }
@@ -754,6 +769,10 @@ extension _ReadingSurface on _ReaderState {
       if (image && _pointers.length == 2) {
         _tap = null;
         initialScale = session.zoom;
+        // Lock the content anchor at pointer-down, before the midpoint moves.
+        _pinchAnchor = _anchorAt(
+          (_pointers.values.first + _pointers.values.last) / 2,
+        );
         _rebuild(() {
           pinch = math.max(
             1,
@@ -765,6 +784,7 @@ extension _ReadingSurface on _ReaderState {
 
     void end(PointerEvent e) {
       _pointers.remove(e.pointer);
+      if (_pointers.length < 2) _pinchAnchor = null;
       // Keep page turns suspended until the last finger is lifted.
       if (pinch > 0 && _pointers.isEmpty) _rebuild(() => pinch = 0);
     }
@@ -789,7 +809,11 @@ extension _ReadingSurface on _ReaderState {
         _pointers[e.pointer] = e.localPosition;
         if (_pointers.length == 2 && pinch > 0) {
           final a = _pointers.values.first, b = _pointers.values.last;
-          _zoom(initialScale * (a - b).distance / pinch, focal: (a + b) / 2);
+          _zoom(
+            initialScale * (a - b).distance / pinch,
+            focal: (a + b) / 2,
+            anchor: _pinchAnchor,
+          );
         } else if (e.kind == PointerDeviceKind.mouse && session.zoom > 1) {
           _jumpScroll(pixels - (horizontal ? e.delta.dx : e.delta.dy));
           if (cross.hasClients) {

@@ -166,7 +166,7 @@ extension _ReaderPanels on _ReaderState {
           ],
         ),
       );
-      Widget toggle(ReaderOption k, String name) => SwitchListTile(
+      Widget toggle(ReaderOption k, String name) => CompactSwitchTile(
         title: Text(ctx.t(name)),
         value: yes(k),
         onChanged: (v) => update(() => _change(k, v ? 1 : 0)),
@@ -211,18 +211,19 @@ extension _ReaderPanels on _ReaderState {
                 () => _finish(false),
               ),
           ],
-          if (source != null)
-            SwitchListTile(
+          if (source != null && store != null)
+            CompactSwitchTile(
+              secondary: const Icon(Icons.tune_rounded),
               title: Text(ctx.t('Settings for this title')),
               value: personal,
               onChanged: (value) async {
                 if (!value) {
-                  final defaults = await store?.read('', 'options');
+                  final defaults = await store.read('', 'options');
                   if (!mounted || !ctx.mounted) return;
                   _anchor();
                   prefs.reset();
                   prefs.apply(defaults ?? {});
-                  store?.remove(book, 'options').then((_) {
+                  store.remove(book, 'options').then((_) {
                     if (source?.offline == false) store.schedule(book);
                   }).ignore();
                 }
@@ -260,8 +261,13 @@ extension _ReaderPanels on _ReaderState {
             ]),
             if (session.mode == ReadingMode.spread)
               toggle(ReaderOption.cover, 'Separate cover'),
-            adjust(ReaderOption.width, 'Reading width', step: 20),
-            if (session.mode != ReadingMode.webtoon)
+            if (opt(ReaderOption.fit) == ReaderFit.automatic.index &&
+                (session.mode == ReadingMode.vertical ||
+                    session.mode == ReadingMode.webtoon))
+              adjust(ReaderOption.width, 'Reading width', step: 20),
+            if (session.mode == ReadingMode.vertical ||
+                session.horizontal ||
+                session.mode == ReadingMode.spread)
               adjust(ReaderOption.spacing, 'Page spacing', step: 2),
           ] else ...[
             choices(ReaderOption.paged, 'Reading mode', [
@@ -329,12 +335,31 @@ extension _ReaderPanels on _ReaderState {
             toggle(ReaderOption.invert, 'Invert colors'),
           ],
           label('Automatic scrolling'),
-          adjust(ReaderOption.speed, 'Speed', step: 5, unit: '{count} px/s'),
-          adjust(ReaderOption.seconds, 'Page interval', unit: '{count}s'),
+          ValueListenableBuilder<bool>(
+            valueListenable: _pageTimer,
+            builder: (_, timer, _) => timer
+                ? adjust(
+                    ReaderOption.seconds,
+                    'Page interval',
+                    unit: '{count}s',
+                  )
+                : adjust(
+                    ReaderOption.speed,
+                    'Speed',
+                    step: 5,
+                    unit: '{count} px/s',
+                  ),
+          ),
           if (widget.nextChapter != null)
-            toggle(ReaderOption.autoNext, 'Open next chapter automatically'),
-          label('Controls'),
+            CompactSwitchTile(
+              secondary: const Icon(Icons.play_circle_outline_rounded),
+              title: Text(ctx.t('Open next chapter automatically')),
+              value: yes(ReaderOption.autoNext),
+              onChanged: (v) =>
+                  update(() => _change(ReaderOption.autoNext, v ? 1 : 0)),
+            ),
           ?widget.progressControl,
+          label('Controls'),
           if (!kIsWeb &&
               [
                 TargetPlatform.iOS,
@@ -352,17 +377,22 @@ extension _ReaderPanels on _ReaderState {
             'Default',
             'Reversed',
           ]),
-          choices(ReaderOption.mouse, 'Middle mouse button', [
-            'Show controls',
-            'Automatic scrolling',
-            'Bookmark',
-          ]),
+          if (const [
+            TargetPlatform.macOS,
+            TargetPlatform.linux,
+            TargetPlatform.windows,
+          ].contains(defaultTargetPlatform))
+            choices(ReaderOption.mouse, 'Middle mouse button', [
+              'Show controls',
+              'Automatic scrolling',
+              'Bookmark',
+            ]),
           item(Icons.keyboard_rounded, 'Keyboard shortcuts', _shortcuts),
           if (store != null && store.connected && source?.offline == false) ...[
             label('MiruShin ID'),
             FutureBuilder<bool>(
               future: store.consent,
-              builder: (context, s) => SwitchListTile(
+              builder: (context, s) => CompactSwitchTile(
                 title: Text(ctx.t('Sync reading position and settings')),
                 subtitle: Text(
                   ctx.t(
@@ -542,7 +572,7 @@ extension _ReaderPanels on _ReaderState {
               children: [
                 for (final x in [
                   'All',
-                  'Read',
+                  'Chapter read',
                   'Unread',
                   'Bookmarks',
                   'Downloaded',

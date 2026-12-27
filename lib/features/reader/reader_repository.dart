@@ -101,6 +101,16 @@ class ReaderRepository {
     await prefs.setStringList(legacy, value);
   }
 
+  /// A delayed or failed remote pull must not bypass local checkpoints.
+  Future<void> prepareForReading(String book) async {
+    if (!supported) return;
+    try {
+      await prepare(book).timeout(const Duration(seconds: 2));
+    } on Object {
+      // Local reads remain available. An explicit sync can report errors.
+    }
+  }
+
   // A picker and the chapter it opens share the same short-lived pull.
   Future<void> prepare(String book) {
     if (!supported ||
@@ -177,6 +187,10 @@ class ReaderRepository {
     }
     return out;
   }
+
+  Future<Set<String>> completedChapters(String book) async => {
+    for (final row in await list(book, 'done')) row['slot'] as String,
+  };
 
   Future<ReaderMap?> read(String book, String kind, [String? slot]) async =>
       (await list(book, kind, slot: slot, limit: 1)).firstOrNull;

@@ -23,10 +23,12 @@ import '../application/legacy_addon_access.dart';
 import '../application/legacy_js_addons_provider.dart';
 import '../data/addon_transport.dart';
 import '../data/legacy_js_reader_image.dart';
+import '../domain/chapter_progress.dart';
 import '../domain/legacy_js_models.dart';
 import '../domain/legacy_js_reader.dart';
 import '../protocol/addon_protocol.dart';
 import 'addon_page_reader.dart';
+import 'chapter_picker_list.dart';
 import 'legacy_js_message.dart';
 import 'legacy_js_source_widgets.dart';
 import 'source_artwork_stub.dart'
@@ -312,6 +314,20 @@ typedef _Loaded = ({Object? chapters, SharedPreferences prefs});
 class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
   late Future<_Loaded> data = load();
   String? recent;
+  Set<String> done = const {};
+  ReaderRepository? owner;
+  Future<void> readPosition(ReaderRepository store) async {
+    await store.ready();
+    final position = await store.read(book, 'position');
+    final completed = await store.completedChapters(book);
+    if (!mounted || !identical(store, ref.read(readerRepositoryProvider))) {
+      return;
+    }
+    owner = store;
+    recent = position?['slot'] as String?;
+    done = completed;
+  }
+
   String get book => readerId([
     LegacyJsNames.readerIdentity,
     widget.addon.id,
@@ -337,10 +353,10 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
       AddonContentPolicy.fromPolicy(ref.read(metadataContentPolicyProvider)),
     );
     var index = choice.entry.isEmpty
-        ? [
-            for (var i = 0; i < chapters.length; i++)
-              legacyJsTrackerChapter(chapters, i),
-          ].indexOf(choice.number.toInt())
+        ? legacyJsTrackerNumbers(
+                chapters,
+              ).indexed.where((e) => e.$2 == choice.number).singleOrNull?.$1 ??
+              -1
         : chapters.indexWhere(
             (chapter) => choice.isEntry(resumeEntryKey(chapter.href)),
           );
@@ -383,8 +399,11 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
       chapter: selected.rating,
     );
     if (mounted && store != null) {
-      await store.ready();
-      recent = (await store.read(book, 'position'))?['slot'] as String?;
+      try {
+        await readPosition(store);
+      } on Object {
+        // Keep the source checkpoint usable when local storage is unavailable.
+      }
     }
     if (mounted) setState(() {});
   }
@@ -393,10 +412,8 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
     final store = ref.read(readerRepositoryProvider);
     if (store != null) {
       try {
-        if (store.supported) {
-          await store.prepare(book).timeout(const Duration(seconds: 2));
-        }
-        recent = (await store.read(book, 'position'))?['slot'] as String?;
+        await store.prepareForReading(book);
+        await readPosition(store);
       } on Object {
         /* Legacy fallback. */
       }
@@ -442,7 +459,7 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
         final saved = value.prefs.getStringList(
           store?.checkpointKey(value.prefs, key) ?? key,
         );
-        final exact = recent == null
+        final exact = recent == null || !identical(owner, store)
             ? -1
             : chapters.indexWhere((c) => readerId(c.href) == recent);
         final last = exact >= 0
@@ -450,64 +467,76 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
             : saved?.length == 2
             ? chapters.indexWhere((c) => _digest(c.href) == saved!.first)
             : -1;
-        return ListView.separated(
-          padding: EdgeInsets.zero,
-          itemCount: 1 + chapters.length + (last >= 0 ? 1 : 0),
-          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
-          itemBuilder: (context, row) {
-            if (row == 0) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  readerArtworkLayer(
-                    AddonSearchHeader(
-                      name: [
-                        widget.addon.manifest.sourceName,
-                        if (available > 0)
-                          context.tf('Chapters in this edition · {count}', {
-                            'count': available,
-                          }),
-                      ].join('  •  '),
-                      iconUrl: widget.addon.manifest.iconUrl,
-                      status: widget.match.title,
-                    ),
+        final numbers = legacyJsTrackerNumbers(chapters);
+        void select(int index) => open(chapters, value.prefs, index);
+        return ChapterPickerList(
+          item: widget.item,
+          chapters: [
+            for (final (index, chapter) in chapters.indexed)
+              (
+                number: numbers[index],
+                volume: positiveChapterNumber(chapter.volume),
+                done:
+                    identical(owner, store) &&
+                    done.isNotEmpty &&
+                    done.contains(readerId(chapter.href)),
+              ),
+          ],
+          number: (i) => chapters[i].number,
+          checkpoint: last < 0 ? null : last,
+          next: (i) => adjacentLegacyJsChapter(chapters, i, 1),
+          open: select,
+          header: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              readerArtworkLayer(
+                AddonSearchHeader(
+                  name: [
+                    widget.addon.manifest.sourceName,
+                    if (available > 0)
+                      context.tf('Chapters in this edition · {count}', {
+                        'count': available,
+                      }),
+                  ].join('  •  '),
+                  iconUrl: widget.addon.manifest.iconUrl,
+                  status: widget.match.title,
+                ),
+              ),
+              if (chapters.isEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  context.t(
+                    'This edition has no available chapters. Try another result or source.',
                   ),
-                  if (chapters.isEmpty) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      context.t(
-                        'This edition has no available chapters. Try another result or source.',
-                      ),
+                ),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: widget.onFindSources,
+                      icon: const Icon(Icons.search_rounded),
+                      label: Text(context.t('Find Sources')),
                     ),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      children: [
-                        FilledButton.tonalIcon(
-                          onPressed: widget.onFindSources,
-                          icon: const Icon(Icons.search_rounded),
-                          label: Text(context.t('Find Sources')),
-                        ),
-                        TextButton.icon(
-                          onPressed: retry,
-                          icon: const Icon(Icons.refresh),
-                          label: Text(context.t('Retry')),
-                        ),
-                      ],
+                    TextButton.icon(
+                      onPressed: retry,
+                      icon: const Icon(Icons.refresh),
+                      label: Text(context.t('Retry')),
                     ),
                   ],
-                ],
-              );
-            }
-            final resume = row == 1 && last >= 0;
-            final index = resume ? last : row - (last >= 0 ? 2 : 1);
+                ),
+              ],
+            ],
+          ),
+          builder: (context, index, read, resume) {
             final chapter = chapters[index];
             final tile = SourceChapterTile(
               label: chapter.label,
               number: chapter.number ?? (index + 1).toString(),
+              read: read,
               resume: resume,
-              onTap: () => open(chapters, value.prefs, index),
+              onTap: () => select(index),
             );
-            if (resume || index == 0) return tile;
+            if (index == 0) return tile;
             final gap = legacyJsChapterGap(chapters[index - 1], chapter);
             if (gap == null) return tile;
             return Column(

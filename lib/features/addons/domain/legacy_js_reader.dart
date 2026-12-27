@@ -87,22 +87,27 @@ final _wholeChapter = RegExp(r'^\d{1,8}(?:\.0+)?$');
 
 /// Never infer progress from a title or list position. Translations can
 /// share one number, but numbering that restarts by volume is ambiguous.
-int? legacyJsTrackerChapter(List<LegacyJsChapter> chapters, int index) {
+int? legacyJsTrackerChapter(List<LegacyJsChapter> chapters, int index) =>
+    legacyJsTrackerNumbers(chapters)[index];
+
+List<int?> legacyJsTrackerNumbers(List<LegacyJsChapter> chapters) {
   int? number(LegacyJsChapter chapter) {
     final raw = chapter.number;
     if (raw == null || !_wholeChapter.hasMatch(raw)) return null;
     return int.parse(raw.split('.').first);
   }
 
-  final selected = number(chapters[index]);
-  if (selected == null || selected < 1) return null;
+  final numbers = <int?>[];
   final volumes = <int, String>{};
   for (final chapter in chapters) {
     final n = number(chapter);
+    numbers.add(n == 0 ? null : n);
     if (n == null || n < 1) continue;
-    if ((volumes[n] ??= chapter.volume) != chapter.volume) return null;
+    if ((volumes[n] ??= chapter.volume) != chapter.volume) {
+      return List.filled(chapters.length, null);
+    }
   }
-  return selected;
+  return numbers;
 }
 
 /// Return missing whole chapter numbers in source order. Labels, volume

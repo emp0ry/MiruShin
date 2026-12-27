@@ -162,7 +162,7 @@ extension _ReaderControls on _ReaderState {
   }
 
   void _speed(int sign) {
-    final timer = paged || maximum == 0;
+    final timer = usePageTimer;
     final key = timer ? ReaderOption.seconds : ReaderOption.speed;
     _change(key, opt(key) + sign * (timer ? -1 : 5));
   }
@@ -341,8 +341,8 @@ extension _ReaderControls on _ReaderState {
       : '${index + 1} / ${widget.count}';
 
   Widget _bottom(bool small, double w) {
-    final previous = widget.previousChapter, next = widget.nextChapter;
-    final isTimer = paged || maximum == 0;
+    final previous = widget.previousChapter;
+    final next = canOfferNext && preview == null ? null : widget.nextChapter;
     final remaining = novel && layout != null
         ? ((1 - _progress()) * layout!.lengths.last / 1000).ceil()
         : 0;
@@ -419,7 +419,7 @@ extension _ReaderControls on _ReaderState {
         if (auto) ...[
           _icon('Slower', Icons.remove, () => _speed(-1)),
           Text(
-            isTimer
+            usePageTimer
                 ? context.tf('{count}s', {'count': opt(ReaderOption.seconds)})
                 : context.tf('{count} px/s', {
                     'count': opt(ReaderOption.speed),

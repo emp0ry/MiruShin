@@ -929,6 +929,10 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                 row.kind == DownloadKind.manga &&
                 row.mediaId == ep.mediaId &&
                 row.addonId == ep.addonId &&
+                row.episodeData['networkType'] ==
+                    ep.episodeData['networkType'] &&
+                row.episodeData['networkTitle'] ==
+                    ep.episodeData['networkTitle'] &&
                 row.status == DownloadStatus.completed,
           )
           .toList();
@@ -939,6 +943,24 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
             ? volume
             : a.episodeNumber.compareTo(b.episodeNumber);
       });
+      num? sourceNumber(DownloadedEpisode row) {
+        final raw =
+            row.episodeData['networkNumber'] ??
+            row.episodeData['trackerChapter'];
+        return raw is num && raw.isFinite ? raw : null;
+      }
+
+      // Ordinals do not describe numbering gaps or duplicate translations.
+      final ordinals = <(int, double), int>{};
+      final numbers = <(int, num), int>{};
+      for (final row in available) {
+        final key = (row.seasonNumber, row.episodeNumber);
+        ordinals[key] = (ordinals[key] ?? 0) + 1;
+        final number = sourceNumber(row);
+        if (number == null) continue;
+        final part = (row.seasonNumber, number);
+        numbers[part] = (numbers[part] ?? 0) + 1;
+      }
       var position = available.indexWhere((e) => e.id == ep.id);
       var opened = chapter;
       var generation = 0;
@@ -996,6 +1018,25 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                     });
                   }
 
+                  // The local list omits missing and incomplete downloads.
+                  // A neighbour in that list need not be the next chapter.
+                  bool adjacent(int delta) {
+                    final i = current + delta;
+                    if (i < 0 || i >= available.length) return false;
+                    final other = available[i];
+                    final season = selected.seasonNumber;
+                    if (other.seasonNumber != season ||
+                        other.episodeNumber != selected.episodeNumber + delta ||
+                        ordinals[(season, other.episodeNumber)] != 1) {
+                      return false;
+                    }
+                    final a = sourceNumber(selected), b = sourceNumber(other);
+                    if (b != null && numbers[(season, b)] != 1) return false;
+                    return a == null ||
+                        b == null ||
+                        ((b - a) * delta > 0 && (b - a).abs() <= 1);
+                  }
+
                   final chapterNumber = selected.episodeData['trackerChapter'];
                   final tracking = readerTracking(
                     ref,
@@ -1025,12 +1066,10 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                       select: select,
                       offline: true,
                     ),
-                    previousChapter: current > 0
+                    previousChapter: adjacent(-1)
                         ? () => select(current - 1)
                         : null,
-                    nextChapter: current + 1 < available.length
-                        ? () => select(current + 1)
-                        : null,
+                    nextChapter: adjacent(1) ? () => select(current + 1) : null,
                     prefetch: true,
                     title: selected.episodeTitle,
                     count: opened.sizes.length,

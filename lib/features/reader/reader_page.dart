@@ -13,6 +13,7 @@ import '../../app/localization/app_localizations.dart';
 import '../../app/theme/deferred_fonts.dart';
 import '../../core/utils/app_wakelock.dart';
 import '../../core/utils/serial_async_executor.dart';
+import '../../core/widgets/compact_switch.dart';
 import '../player/data/browser_display.dart';
 import 'novel_layout.dart';
 import 'reader_actions.dart';
@@ -68,6 +69,8 @@ class AddonPageReader extends StatefulWidget {
   @override
   State<AddonPageReader> createState() => _ReaderState();
 }
+
+typedef _ZoomAnchor = ({int page, Offset fraction});
 
 class _ReaderState extends State<AddonPageReader>
     with
@@ -126,7 +129,9 @@ class _ReaderState extends State<AddonPageReader>
   final _surfaceKey = GlobalKey();
   VoidCallback? _stopBrowserZoom;
   double pinch = 0, initialScale = 1;
-  double _layoutZoom = 1, _trackpadStart = 1;
+  double _trackpadStart = 1;
+  _ZoomAnchor? _pinchAnchor;
+  ({_ZoomAnchor anchor, Offset focal})? _pendingZoom;
   bool _trackpadZooming = false;
   String search = '';
   Timer? _maxSaveDelay;
@@ -157,6 +162,20 @@ class _ReaderState extends State<AddonPageReader>
           session.shown.contains(widget.count - 1));
   bool get atEnd =>
       pixels >= maximum - 1 && (novel || session.continuous || last);
+  bool get usePageTimer => paged || maximum == 0;
+  // The settings panel lives in a separate route. Its speed control follows
+  // the actual scroll extent after mode, fit and viewport changes.
+  final _pageTimer = ValueNotifier(true);
+  bool get canOfferNext =>
+      widget.nextChapter != null &&
+      atEnd &&
+      !moving &&
+      !auto &&
+      pinch == 0 &&
+      awaitingSize == null &&
+      failed.isEmpty &&
+      _isReady(index) &&
+      (!image || _isReady(widget.count - 1));
   bool get image => !widget.asText;
   bool get pinned => prefs.panelMode == ReaderPanelMode.pinned;
   bool get autoHide => prefs.panelMode == ReaderPanelMode.autoHide;
@@ -215,11 +234,7 @@ class _ReaderState extends State<AddonPageReader>
     if (repo != null && source != null) {
       final storage = repo!;
       if (!loaded && storage.supported && !source!.offline) {
-        try {
-          await storage.prepare(book).timeout(const Duration(seconds: 2));
-        } on Object {
-          /* A slow connection never blocks offline reading. */
-        }
+        await storage.prepareForReading(book);
         if (!mounted) return;
       }
       try {
@@ -356,6 +371,7 @@ class _ReaderState extends State<AddonPageReader>
     if (!rendered.add(page)) return;
     if (page != index) {
       failed.remove(page);
+      if (page == widget.count - 1) setState(() {});
       _checkAutoProgress();
       return;
     }
@@ -543,11 +559,22 @@ class _ReaderState extends State<AddonPageReader>
       _jumpScroll(pixels + dt * opt(ReaderOption.speed));
       hasAdvanced = true;
     } else if (time - elapsed >=
-        Duration(
-          seconds: paged || maximum == 0 ? opt(ReaderOption.seconds) : 1,
-        )) {
+        Duration(seconds: usePageTimer ? opt(ReaderOption.seconds) : 1)) {
       elapsed = time;
       _step(1, automatic: true);
+    }
+  }
+
+  Future<void> _nextAtEnd() async {
+    if (!canOfferNext || finishing) return;
+    turnTimer?.cancel();
+    // An unlinked source has no tracker. Keep the completion in this book
+    // only. Linked chapters still follow the user's Auto Progress setting.
+    if (widget.onFinish == null && source != null && repo != null) {
+      await _finish(false);
+    }
+    if (mounted && active && !menu && canOfferNext) {
+      _chapter(widget.nextChapter);
     }
   }
 
@@ -585,6 +612,7 @@ class _ReaderState extends State<AddonPageReader>
     display.removeListener(_displayChanged);
     if (ownsDisplay) display.dispose();
     _settingsFocus.dispose();
+    _pageTimer.dispose();
     resources.dispose();
     layout?.dispose();
     _focus.dispose();
@@ -636,37 +664,52 @@ class _ReaderState extends State<AddonPageReader>
                   ),
                   _bar(true, top, _top(narrow)),
                   _bar(false, bottom, _bottom(narrow, width)),
-                  if (widget.onFinish != null &&
-                      visible &&
-                      last &&
-                      !completed &&
-                      _isReady(index))
-                    Positioned(
-                      bottom: bottom + 10,
-                      left: 12,
-                      child: FilledButton.tonal(
-                        onPressed: finishing ? null : () => _finish(false),
-                        child: Text(context.t('Mark chapter read')),
-                      ),
-                    ),
-                  if (undo != null &&
-                      visible &&
-                      c.maxHeight > 280 &&
-                      !(c.maxWidth < 540 &&
-                          widget.onFinish != null &&
-                          last &&
-                          !completed))
-                    Positioned(
-                      right: 16,
-                      bottom: bottom + 12,
-                      child: FilledButton.tonalIcon(
-                        onPressed: () {
-                          final value = undo!;
-                          undo = null;
-                          _go(value);
-                        },
-                        icon: const Icon(Icons.undo_rounded),
-                        label: Text(context.t('Return to position')),
+                  if (preview == null)
+                    PositionedDirectional(
+                      start: 12 + inset.left,
+                      end: 12 + inset.right,
+                      bottom: (visible || pinned ? bottom : inset.bottom) + 10,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          if (visible &&
+                              undo != null &&
+                              c.maxHeight > 280 &&
+                              !canOfferNext)
+                            FilledButton.tonalIcon(
+                              onPressed: () {
+                                final value = undo!;
+                                undo = null;
+                                _go(value);
+                              },
+                              icon: const Icon(Icons.undo_rounded),
+                              label: Text(context.t('Return to position')),
+                            ),
+                          if (widget.onFinish != null &&
+                              visible &&
+                              last &&
+                              !completed &&
+                              _isReady(index))
+                            FilledButton.tonal(
+                              onPressed: finishing
+                                  ? null
+                                  : () => _finish(false),
+                              child: Text(context.t('Mark chapter read')),
+                            ),
+                          if (canOfferNext)
+                            FilledButton.icon(
+                              key: const ValueKey('reader-next-chapter'),
+                              onPressed: finishing ? null : _nextAtEnd,
+                              icon: Icon(
+                                rtl
+                                    ? Icons.skip_previous_rounded
+                                    : Icons.skip_next_rounded,
+                              ),
+                              label: Text(context.t('Next chapter')),
+                            ),
+                        ],
                       ),
                     ),
                   if (visible && preview != null)

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/features/downloads/application/download_settings.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
+import 'package:mirushin/features/downloads/data/downloaded_chapter.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/downloads/presentation/offline_title_page.dart';
 import 'package:mirushin/features/library/application/episode_progress_provider.dart';
@@ -19,6 +22,8 @@ import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/application/player_host.dart';
 import 'package:mirushin/features/player/data/pip_controller.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
+import 'package:mirushin/features/reader/reader_page.dart';
+import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/shared/models/library_item.dart';
@@ -81,6 +86,58 @@ class _Downloads extends DownloadController {
   }
 }
 
+class _Chapter extends DownloadedChapter {
+  const _Chapter() : super('', const [1], false);
+  @override
+  Future<Uint8List> readPage(int index) async => base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
+  );
+}
+
+final _manga = MediaItem.fromJson({
+  ..._media.toJson(),
+  'type': MediaType.manga.name,
+  'externalIds': {'anilist': '123', 'anilist_type': 'MANGA'},
+});
+
+enum _Gap { none, missing, otherEdition, numbering, legacyTracker, duplicate }
+
+class _Books extends _Downloads {
+  _Books(this.gap);
+  final _Gap gap;
+  bool damaged = true;
+  @override
+  List<DownloadedEpisode> build() => [
+    for (final item in super.build())
+      if (gap != _Gap.missing || item.episodeNumber != 2)
+        item.copyWith(
+          kind: DownloadKind.manga,
+          media: _manga,
+          episodeData: {
+            'networkType': 'manga',
+            'networkTitle': gap == _Gap.otherEdition && item.episodeNumber == 2
+                ? 'b'
+                : 'a',
+            if (gap == _Gap.legacyTracker)
+              'trackerChapter': item.episodeNumber == 1
+                  ? 1
+                  : item.episodeNumber.toInt() + 1
+            else
+              'networkNumber': switch (gap) {
+                _Gap.duplicate when item.episodeNumber == 3 => 2,
+                _Gap.numbering when item.episodeNumber > 1 =>
+                  item.episodeNumber + 1,
+                _ => item.episodeNumber,
+              },
+          },
+        ),
+  ];
+  @override
+  Future<DownloadedChapter?> chapterForReading(
+    DownloadedEpisode episode,
+  ) async => episode.episodeNumber == 2 && damaged ? null : const _Chapter();
+}
+
 class _Playback extends PlaybackController {
   final finalCheckpoint = Completer<void>();
 
@@ -108,6 +165,76 @@ class _Library extends LocalLibraryController {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => AppLocalizations.load(const Locale('en')));
+
+  for (final gap in _Gap.values) {
+    testWidgets(
+      'offline chapter end respects missing and damaged downloads, gap=$gap',
+      (t) async {
+        SharedPreferences.setMockInitialValues({});
+        final downloads = _Books(gap);
+        await t.pumpWidget(
+          ProviderScope(
+            overrides: [
+              downloadsProvider.overrideWith(() => downloads),
+              localLibraryProvider.overrideWith(_Library.new),
+              readerRepositoryProvider.overrideWithValue(null),
+              mediaDetailsProvider.overrideWith((ref, id) async => _manga),
+              mediaEpisodeProgressProvider.overrideWith(
+                (ref, id) => Stream.value({}),
+              ),
+            ],
+            child: MaterialApp(
+              localizationsDelegates: const [AppLocalizations.delegate],
+              theme: EditorialTheme.fromLegacy(AppTheme.light()),
+              home: Scaffold(body: OfflineTitlePage(mediaId: _media.id)),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.text('Chapter 1'));
+        final next = find.byKey(const ValueKey('reader-next-chapter'));
+        Future<void> waitForImage() async {
+          for (var n = 0; n < 60; n++) {
+            await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+            await t.pump(const Duration(milliseconds: 30));
+            if (next.evaluate().isNotEmpty || (gap != _Gap.none && n >= 4)) {
+              break;
+            }
+          }
+        }
+
+        await waitForImage();
+        final reader = find.byType(AddonPageReader);
+        expect(t.widget<AddonPageReader>(reader).source!.offline, isTrue);
+        if (gap == _Gap.otherEdition) {
+          expect(
+            t.widget<AddonPageReader>(reader).source!.chapters,
+            hasLength(2),
+          );
+        }
+        if (gap != _Gap.none) {
+          expect(next, findsNothing);
+          expect(t.widget<AddonPageReader>(reader).nextChapter, isNull);
+        } else {
+          await t.tap(next);
+          await t.pump(const Duration(milliseconds: 400));
+          expect(find.textContaining('Download is incomplete'), findsOneWidget);
+          expect(t.widget<AddonPageReader>(reader).title, 'Offline part 1');
+          downloads.damaged = false;
+          await t.pumpAndSettle();
+          await t.pump(const Duration(seconds: 5));
+          await t.pumpAndSettle();
+          await t.tap(next.hitTestable());
+          await t.pump();
+          await t.pump();
+          expect(t.widget<AddonPageReader>(reader).title, 'Offline part 2');
+        }
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   for (final (enabled, next, watched) in [
     (true, false, true),

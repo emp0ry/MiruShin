@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/localization/app_localizations.dart';
+import '../../core/widgets/compact_switch.dart';
 import '../../shared/models/media_item.dart';
 import '../player/application/player_settings.dart';
 import '../tracking/application/tracker_sync_coordinator.dart';
@@ -69,7 +70,8 @@ class ReaderAutoProgressSwitch extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(playerSettingsProvider).asData?.value;
-    return SwitchListTile(
+    return CompactSwitchTile(
+      secondary: const Icon(Icons.sync_rounded),
       title: Text(context.t('Auto Progress')),
       subtitle: Text(context.t(autoProgressDescription)),
       value: settings?.autoAnilistSync ?? false,

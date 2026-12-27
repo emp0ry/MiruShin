@@ -301,6 +301,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     required String chapterId,
     required String chapterTitle,
     required int ordinal,
+    num? sourceNumber,
     int? trackerChapter,
     bool? sourceAllowsDownload,
     MediaItem? libraryManga,
@@ -382,6 +383,10 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
         episodeData: {
           if (matchesLibrary && trackerChapter != null)
             'trackerChapter': trackerChapter,
+          // Source numbering can include extras and gaps. It never grants
+          // permission to update a tracker.
+          if (sourceNumber != null && sourceNumber.isFinite)
+            'networkNumber': sourceNumber,
           'networkChapter': chapterId,
           'networkTitle': title.id,
           'networkType': title.type,

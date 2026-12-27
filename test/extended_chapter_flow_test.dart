@@ -11,9 +11,12 @@ import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/addons/data/addon_transport.dart';
 import 'package:mirushin/features/addons/presentation/addon_catalog_shelf.dart';
 import 'package:mirushin/features/addons/presentation/addon_page_reader.dart';
+import 'package:mirushin/features/addons/presentation/chapter_picker_list.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/addons/protocol/addon_urls.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
+import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
+import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -55,27 +58,58 @@ class _Source extends UniversalAddons {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => AppLocalizations.load(const Locale('en')));
+  const item = MediaItem(
+    id: 'anilist:77',
+    title: 'Paper Moon',
+    originalTitle: 'Paper Moon',
+    overview: '',
+    type: MediaType.manga,
+    year: 2022,
+    posterUrl: '',
+    backdropUrl: '',
+    rating: 8,
+    genres: [],
+    sourceProvider: 'AniList',
+    statusLabel: 'FINISHED',
+    externalIds: {
+      'anilist': '77',
+      'anilist_type': 'MANGA',
+      'anilist_is_adult': 'false',
+    },
+  );
+  test('a conflicting AniList id excludes a shared MAL match', () {
+    final withMal = item.copyWith(
+      externalIds: {...item.externalIds, 'mal': '10'},
+    );
+    final conflicting = MediaItem.fromJson({
+      ...item.toJson(),
+      'id': 'anilist:88',
+      'externalIds': {'anilist': '88', 'mal': '10', 'anilist_type': 'MANGA'},
+    });
+    expect(
+      chapterTrackerEntry(withMal, [
+        AniListAnimeListFolder(
+          name: 'Reading',
+          status: AniListListStatus.current,
+          entries: [
+            AniListAnimeListEntry(
+              id: 88,
+              status: AniListListStatus.current,
+              progress: 9,
+              mediaItem: conflicting,
+            ),
+          ],
+        ),
+      ]),
+      isNull,
+    );
+  });
   testWidgets('Find Sources opens Extended chapters and the reader', (t) async {
     SharedPreferences.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(480, 820);
     addTearDown(t.view.resetPhysicalSize);
     addTearDown(t.view.resetDevicePixelRatio);
-    const item = MediaItem(
-      id: 'anilist:77',
-      title: 'Paper Moon',
-      originalTitle: 'Paper Moon',
-      overview: '',
-      type: MediaType.manga,
-      year: 2022,
-      posterUrl: '',
-      backdropUrl: '',
-      rating: 8,
-      genres: [],
-      sourceProvider: 'AniList',
-      statusLabel: 'FINISHED',
-      externalIds: {'anilist': '77', 'anilist_is_adult': 'false'},
-    );
     const book = {
       'id': 'one',
       'name': 'Paper Moon · English',
@@ -117,7 +151,8 @@ void main() {
                       for (int i = 1; i < 7; i++)
                         {
                           'id': 'c$i',
-                          if (i == 2) 'trackerChapter': i,
+                          if (i <= 2) 'trackerChapter': i,
+                          if (i >= 3) 'number': i == 3 ? 3 : i + 1,
                           'name': 'Chapter $i',
                           'classification': 'general',
                         },
@@ -141,6 +176,27 @@ void main() {
       ProviderScope(
         overrides: [
           readerRepositoryProvider.overrideWithValue(null),
+          trackerLocalMangaLibraryProvider.overrideWith(
+            (_) async => const TrackerLocalAnimeLibrary(
+              canonical: true,
+              pendingMutations: [],
+              folders: [
+                AniListAnimeListFolder(
+                  name: 'Reading',
+                  status: AniListListStatus.current,
+                  entries: [
+                    AniListAnimeListEntry(
+                      id: 77,
+                      status: AniListListStatus.current,
+                      progress: 1,
+                      progressVolumes: 1,
+                      mediaItem: item,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
           universalAddonsProvider.overrideWith(_Source.new),
           addonProtocolProvider.overrideWithValue(AddonProtocol(transport)),
         ],
@@ -162,7 +218,11 @@ void main() {
     await t.tap(find.text('Retry'));
     await t.pumpAndSettle();
     expect(chapterAttempts, 2);
-    await t.tap(find.text('Chapter 2'));
+    expect(find.text('Read'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('Continue reading'), findsNothing);
+    expect(t.getCenter(find.text('Continue Ch. 2')).dx, greaterThan(240));
+    await t.tap(find.text('Continue Ch. 2'));
     await t.pumpAndSettle();
     expect(find.byType(AddonPageReader), findsOneWidget);
     final linked = t.widget<AddonPageReader>(find.byType(AddonPageReader));
@@ -180,6 +240,10 @@ void main() {
       t.widget<AddonPageReader>(find.byType(AddonPageReader)).onFinish,
       isNull,
     );
+    // Chapter 4 is missing. Do not offer a jump to 5 as the next chapter.
+    final third = t.widget<AddonPageReader>(find.byType(AddonPageReader));
+    expect(third.nextChapter, isNull);
+    expect(third.previousChapter, isNotNull);
     await t.pageBack();
     await t.pumpAndSettle();
     expect(find.text('Chapter 2'), findsOneWidget);
