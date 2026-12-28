@@ -466,12 +466,12 @@
     if (method==='GET' && destination && response.ok && response.body &&
         response.headers.get('content-type')==='application/octet-stream') {
       const bytes=await readBytes(response,maxDocument);
-      if (!stream) return {bytes,status:200};
-      const body=decode(bytes);
-      if (isJson(bytes)) {
-        try {collectMedia(stream,JSON.parse(body));} catch { /* Not a document with media. */ }
+      if (stream && isJson(bytes)) {
+        try {collectMedia(stream,JSON.parse(decode(bytes)));} catch { /* Not a document with media. */ }
       }
-      return {body,status:200};
+      // Preserve the approved document's original bytes for either VM view.
+      // TextDecoder otherwise strips a BOM and replaces invalid UTF-8.
+      return {bytes,status:200};
     }
     if (!response.body || !response.headers.get('content-type')?.startsWith('application/json')) failure('response');
     const reader = response.body.getReader(), decoder = new TextDecoder();
