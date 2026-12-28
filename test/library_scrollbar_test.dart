@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
+import 'package:mirushin/app/theme/app_theme_extension.dart';
 import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/core/widgets/poster_image.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
@@ -170,6 +171,111 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Library aligns counts and bars in both list tabs', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const samples = [
+      (25, 25, '25 / 25', 1.0),
+      (25, 46, '25 / 46', 25 / 46),
+      (0, null, '0 / ?', 0.0),
+      (7, 0, '7 / ?', 0.0),
+      (0, 12, '0 / 12', 0.0),
+      (1024, 1100, '1024 / 1100', 1024 / 1100),
+    ];
+    TrackerLocalAnimeLibrary library(MediaType type) =>
+        TrackerLocalAnimeLibrary(
+          canonical: true,
+          pendingMutations: const [],
+          folders: [
+            AniListAnimeListFolder(
+              name: type == MediaType.manga ? 'Reading' : 'Watching',
+              status: AniListListStatus.current,
+              entries: [
+                for (final (index, (current, total, _, _)) in samples.indexed)
+                  _newEntry(
+                    index + 1,
+                    'Title $index',
+                    type: type,
+                    total: total,
+                  ).copyWith(progress: current),
+              ],
+            ),
+          ],
+        );
+
+    const accent = Colors.teal;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(_ConnectedSettings.new),
+          trackerLocalAnimeLibraryProvider.overrideWith(
+            (ref) async => library(MediaType.anime),
+          ),
+          trackerLocalMangaLibraryProvider.overrideWith(
+            (ref) async => library(MediaType.manga),
+          ),
+          downloadsProvider.overrideWith(_EmptyDownloads.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(accent: accent),
+          localizationsDelegates: const [AppLocalizations.delegate],
+          home: const Scaffold(body: LibraryPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    void checkRows() {
+      final firstBar = tester.getRect(
+        find.byType(LinearProgressIndicator).first,
+      );
+      for (final (index, (_, _, label, fill)) in samples.indexed) {
+        final tile = find.ancestor(
+          of: find.text('Title $index'),
+          matching: find.byType(Dismissible),
+        );
+        final track = find.descendant(
+          of: tile,
+          matching: find.byType(LinearProgressIndicator),
+        );
+        final bar = tester.widget<LinearProgressIndicator>(track);
+        final rect = tester.getRect(track);
+        final slash = find.descendant(of: tile, matching: find.text(' / '));
+        expect(rect.left, firstBar.left);
+        expect(rect.width, firstBar.width);
+        expect(tester.getCenter(slash).dx, rect.center.dx);
+        expect(tester.getBottomLeft(slash).dy, lessThan(rect.top));
+        final row = find.ancestor(of: slash, matching: find.byType(Row)).first;
+        final counts = tester.widgetList<Text>(
+          find.descendant(of: row, matching: find.byType(Text)),
+        );
+        expect(counts.map((text) => text.data).join(), label);
+        expect(tester.getSemantics(track).label, contains(label));
+        final context = tester.element(track);
+        expect(
+          counts.first.style?.color,
+          fill == 0
+              ? AppThemeExtension.of(context).textMutedColor
+              : Theme.of(context).colorScheme.onSurface,
+        );
+        expect(bar.value, fill);
+        expect(bar.color, accent);
+      }
+    }
+
+    checkRows();
+    tester.view.physicalSize = const Size(360, 900);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manga'));
+    await tester.pumpAndSettle();
+    checkRows();
+  });
 
   testWidgets('unavailable metadata shows details and can be ignored', (
     WidgetTester tester,
@@ -956,26 +1062,18 @@ void main() {
         tester.getTopLeft(find.text('Edited Second Anime')).dy,
         lessThan(tester.getTopLeft(find.text('Initially First Anime')).dy),
       );
-      expect(
-        find.descendant(
-          of: find.ancestor(
-            of: find.text('Edited Second Anime'),
-            matching: find.byType(Dismissible),
-          ),
-          matching: find.text('5 / 12'),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.ancestor(
-            of: find.text('Initially First Anime'),
-            matching: find.byType(Dismissible),
-          ),
-          matching: find.text('1 / 12'),
-        ),
-        findsOneWidget,
-      );
+      void expectProgress() {
+        expect(
+          tester.getSemantics(find.text('Edited Second Anime')).label,
+          contains('5 / 12'),
+        );
+        expect(
+          tester.getSemantics(find.text('Initially First Anime')).label,
+          contains('1 / 12'),
+        );
+      }
+
+      expectProgress();
       expect(find.byTooltip('First note'), findsOneWidget);
       expect(find.byTooltip('Second note'), findsOneWidget);
 
@@ -985,8 +1083,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('5 / 12'), findsOneWidget);
-      expect(find.text('1 / 12'), findsOneWidget);
+      expectProgress();
     },
   );
 
@@ -1404,7 +1501,12 @@ void main() {
   );
 }
 
-AniListAnimeListEntry _newEntry(int mediaId, String title) {
+AniListAnimeListEntry _newEntry(
+  int mediaId,
+  String title, {
+  MediaType type = MediaType.anime,
+  int? total = 12,
+}) {
   return AniListAnimeListEntry(
     id: 0,
     status: AniListListStatus.current,
@@ -1414,7 +1516,7 @@ AniListAnimeListEntry _newEntry(int mediaId, String title) {
       title: title,
       originalTitle: title,
       overview: '',
-      type: MediaType.anime,
+      type: type,
       year: 2026,
       posterUrl: '',
       backdropUrl: '',
@@ -1426,7 +1528,7 @@ AniListAnimeListEntry _newEntry(int mediaId, String title) {
         'anilist_is_adult': 'false',
         'mal': '${mediaId + 1000}',
       },
-      episodeCount: 12,
+      episodeCount: total,
       statusLabel: 'FINISHED',
     ),
   );

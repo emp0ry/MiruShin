@@ -2596,6 +2596,7 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
         .forDisplay(widget.entry.mediaItem);
     final String actionLabel = media.isReading ? 'Read' : 'Watch';
     final int? total = _total;
+    final hasTotal = total != null && total > 0;
     final double? score = _score;
     final bool hasScore = score != null && score > 0;
     final identity = MediaIdentity.fromExternalIds(
@@ -2603,13 +2604,6 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
       mediaId: media.id,
     );
     final bool favorite = _watchLibraryFavorite(ref, media, identity);
-
-    double frac = 0;
-    if (total != null && total > 0) {
-      frac = (_progress / total).clamp(0.0, 1.0);
-    } else if (_progress > 0) {
-      frac = 1.0;
-    }
 
     // TextRail items
     final Map<String, bool> railItems = <String, bool>{};
@@ -2719,10 +2713,11 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
         artworkItem: widget.entry.mediaItem,
         metadata: railItems,
         rating: avgScore != null && avgScore > 0 ? avgScore / 10 : null,
-        progress: total == null ? null : frac,
-        progressText: _progress == total
-            ? '$_progress'
-            : '$_progress / ${total ?? "?"}',
+        progress: _LibraryProgress(
+          current: '$_progress',
+          total: hasTotal ? '$total' : '?',
+          value: hasTotal ? (_progress / total).clamp(0.0, 1.0) : 0,
+        ),
         statusInfo: statusInfo,
         actionLabel: actionLabel,
         onEdit: _openEditSheet,
@@ -3165,13 +3160,92 @@ class _LibraryFavoriteHeart extends StatelessWidget {
   }
 }
 
+class _LibraryProgress extends StatelessWidget {
+  const _LibraryProgress({
+    required this.current,
+    required this.value,
+    this.total,
+  });
+
+  final String current;
+  final String? total;
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = AppThemeExtension.of(context).textMutedColor;
+    const fontSize = 13.0;
+    final scale = MediaQuery.textScalerOf(context).scale(fontSize) / fontSize;
+    final style = theme.textTheme.labelLarge!.copyWith(
+      fontSize: fontSize,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: value > 0 ? colors.onSurface : muted,
+    );
+    final total = this.total;
+
+    // Equal slots keep the slash centered even for four-digit chapter counts.
+    Widget count(String text, Alignment alignment, TextStyle style) => Expanded(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: alignment,
+        child: Text(text, style: style),
+      ),
+    );
+
+    return Semantics(
+      label: total == null ? current : '$current / $total',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 80 * scale,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (total == null)
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(current, style: style),
+              )
+            else
+              Row(
+                textDirection: TextDirection.ltr,
+                children: [
+                  count(current, Alignment.centerRight, style),
+                  Text(' / ', style: style.copyWith(color: muted)),
+                  count(
+                    total,
+                    Alignment.centerLeft,
+                    style.copyWith(
+                      color: value > 0 ? colors.onSurfaceVariant : muted,
+                    ),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 5),
+            LinearProgressIndicator(
+              value: value,
+              minHeight: 4,
+              borderRadius: BorderRadius.circular(2),
+              backgroundColor: colors.surfaceContainerHighest,
+              color: colors.primary,
+              stopIndicatorRadius: 0,
+              trackGap: 0,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _LibraryLine extends ConsumerWidget {
   const _LibraryLine({
     required this.media,
     required this.artworkItem,
     required this.metadata,
     required this.progress,
-    required this.progressText,
     required this.statusInfo,
     required this.actionLabel,
     required this.onEdit,
@@ -3180,9 +3254,9 @@ class _LibraryLine extends ConsumerWidget {
   final MediaItem media;
   final MediaItem artworkItem;
   final Map<String, bool> metadata;
-  final double? progress;
+  final Widget progress;
   final double? rating;
-  final String progressText, actionLabel;
+  final String actionLabel;
   final List<Widget> statusInfo;
   final VoidCallback onEdit;
 
@@ -3192,24 +3266,6 @@ class _LibraryLine extends ConsumerWidget {
     final icon = actionLabel == 'Read'
         ? Icons.menu_book_rounded
         : Icons.play_arrow_rounded;
-    final progressDisplay = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(progressText, style: theme.textTheme.labelLarge),
-        if (progress != null) ...[
-          const SizedBox(height: 4),
-          SizedBox(
-            width: 64,
-            child: LinearProgressIndicator(
-              minHeight: 3,
-              value: progress,
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
-        ],
-      ],
-    );
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -3271,7 +3327,7 @@ class _LibraryLine extends ConsumerWidget {
                         minimumSize: const Size(48, 32),
                       ),
                       icon: const Icon(Icons.edit_outlined, size: 14),
-                      label: progressDisplay,
+                      label: progress,
                     ),
                   ),
               ],
@@ -3294,7 +3350,7 @@ class _LibraryLine extends ConsumerWidget {
                   const SizedBox(width: 12),
                   Expanded(child: copy),
                   const SizedBox(width: 4),
-                  if (!narrow) ...[progressDisplay, const SizedBox(width: 12)],
+                  if (!narrow) ...[progress, const SizedBox(width: 12)],
                   IconButton(
                     tooltip: context.t(actionLabel),
                     icon: Icon(icon),
@@ -4414,8 +4470,10 @@ class _LocalTileState extends ConsumerState<_LocalTile> {
         artworkItem: widget.item.mediaItem,
         metadata: rail,
         rating: media.rating > 0 ? media.rating : null,
-        progress: frac,
-        progressText: '${(frac * 100).round()}%',
+        progress: _LibraryProgress(
+          current: '${(frac * 100).round()}%',
+          value: frac,
+        ),
         statusInfo: [Text(context.t(widget.item.status.label))],
         actionLabel: 'Watch',
         onEdit: _openEditor,
