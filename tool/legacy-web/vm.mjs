@@ -40,14 +40,20 @@ function bootstrap(base, search) {
   let serial = 0;
   const state = {queue:[], done:false};
   globalThis.__take = () => JSON.stringify(state.done ? state : state.queue.shift() ?? null);
-  globalThis.__resolve = (id, body, status) => {
+  globalThis.__resolve = (id, body, status, buffer) => {
     const resolve = pending.get(id);
     pending.delete(id);
-    resolve({body,status});
+    resolve({body,status,buffer});
   };
   globalThis.__finish = value => { state.done=true;state.value=value ?? null; };
   globalThis.__failure = () => {state.done=true;state.failed=true;};
-  globalThis.fetchv2 = async (target, options, method, body) => {
+  globalThis.fetchv2 = async (target, options, method, body, mode=undefined) => {
+    // Public document requests cannot establish or clear a private session.
+    if (mode?.session===true || mode?.session==='clear') {
+      state.unsupportedMethod=true;
+      throw Error('Unsupported public document request');
+    }
+    const binary=mode?.responseType==='bytes';
     if (typeof target === 'object') {options=target;target=target.url;}
     method = String(method || options?.method || 'GET').toUpperCase();
     body = body ?? options?.body;
@@ -61,12 +67,15 @@ function bootstrap(base, search) {
     const id=++serial;
     const response=await new Promise(resolve=>{
       pending.set(id,resolve);
-      state.queue.push({url,id,method,...(method==='POST'?{body}:{})});
+      state.queue.push({url,id,method,binary,...(method==='POST'?{body}:{})});
     });
     return {ok:response.status>=200 && response.status<300,status:response.status,headers:{},url,body:response.body,
       text:async()=>response.body,json:async()=>response.status>=400 && !response.body ? {} : JSON.parse(response.body),
-      toString:()=>response.body,valueOf:()=>response.body};
+      toString:()=>response.body,valueOf:()=>response.body,
+      ...(binary?{bytes:async()=>new Uint8Array(response.buffer.slice(0)),
+        arrayBuffer:async()=>response.buffer.slice(0)}:{})};
   };
+  globalThis.fetchv2.capabilities=Object.freeze({bytes:true});
   globalThis.fetch = async (...args) => (await globalThis.fetchv2(...args)).text();
 }
 
@@ -121,8 +130,24 @@ export async function run(module, command, get) {
     deadline=Date.now()+850+value.length/4096;
     return vm.newString(value);
   }
-  function resolve(id,result) {
-    const values=[vm.newNumber(id),text(result),vm.newNumber(result.status)];
+  function resolve({id,binary},result) {
+    let {body,status,bytes}=result;
+    if (binary) {
+      // Preserve the approved document's original octets where available.
+      // Text-only replies have a UTF-8 representation. Match native limits
+      // before allocating a buffer and the legacy base64 body in QuickJS.
+      const limit=(action==='search'?96:256)*1024;
+      if (!bytes && (body??'').length<=limit) bytes=new TextEncoder().encode(body??'');
+      if (!bytes || bytes.byteLength>limit) {
+        bytes=new Uint8Array();
+        status=0;
+      }
+      let raw='';
+      for(let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+      body=btoa(raw);
+    }
+    const values=[vm.newNumber(id),text(binary?{body}:result),vm.newNumber(status)];
+    if (binary) values.push(vm.newArrayBuffer(bytes));
     const target=vm.getProp(vm.global,'__resolve');
     try {
       const done=vm.callFunction(target,vm.undefined,...values);
@@ -185,13 +210,13 @@ export async function run(module, command, get) {
           requests--;
           lookups++;
         }
-        if (reuse && result.status===200 && typeof result.body==='string' &&
-            cachedBytes+result.body.length<=2097152) {
-          cachedBytes+=result.body.length;
+        const size=(result.bytes??result.body)?.length;
+        if (reuse && result.status===200 && cachedBytes+size<=2097152) {
+          cachedBytes+=size;
           cache.set(url.href,result);
         }
       }
-      resolve(data.id,result);
+      resolve(data,result);
     }
   } finally { vm.dispose(); }
 }

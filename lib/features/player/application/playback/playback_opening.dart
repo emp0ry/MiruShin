@@ -435,11 +435,18 @@ extension _PlaybackOpening on PlaybackController {
           _warmSeekThumbnailIndex(thumbnailPlan, thumbnailBackend, generation),
         );
       }
-    } on Object catch (error) {
+    } on Object catch (openError) {
       if (generation != _playbackGeneration) {
         await _disposeEngineOnce(engine);
         return;
       }
+      // Transport failures can arrive while a native open is still pending.
+      // A subsequent decoder error should not replay a refused playlist.
+      final error =
+          engine.state.value.errorDescription ==
+              PlayerEngineState.segmentAccessDenied
+          ? PlayerEngineState.segmentAccessDenied
+          : openError;
       final Duration fallbackPosition = _fallbackPositionFor(
         engine,
         requestedPosition: position,
@@ -700,7 +707,10 @@ extension _PlaybackOpening on PlaybackController {
     );
     final starting = _startupDeadline != null;
     _startupDeadline ??= DateTime.now().add(_playbackStartupBudget);
-    final budget = _remainingStartupTime(const Duration(seconds: 12));
+    final denied = error == PlayerEngineState.segmentAccessDenied;
+    final budget = _remainingStartupTime(
+      denied ? const Duration(seconds: 20) : const Duration(seconds: 12),
+    );
     if (budget == Duration.zero) return false;
     final failure = PlaybackFailure.classify(error);
     if (failure.stop) return false;
@@ -739,6 +749,9 @@ extension _PlaybackOpening on PlaybackController {
     // Remember previous refusals across decoder boundaries. A proxy → direct
     // → proxy sequence would otherwise repeat the first failed request.
     bool alternateRoute() =>
+        // A fresh playlist may work. Replaying a series of denied segment
+        // requests directly can make a decoder report a false completion.
+        !denied &&
         _state.server?.addonMedia == null &&
         failedAttemptIndex + 1 < attempts.length &&
         !_failedTransportRoutes.contains(
@@ -754,6 +767,7 @@ extension _PlaybackOpening on PlaybackController {
       unawaited(
         _retry(
           refreshBudget: budget,
+          requireExactStream: denied,
           onRefreshFailure: unavailable ? alternateRoute : next,
         ),
       );
@@ -1040,6 +1054,7 @@ extension _PlaybackOpening on PlaybackController {
 
   Future<void> _retry({
     Duration? refreshBudget,
+    bool requireExactStream = false,
     bool Function()? onRefreshFailure,
   }) {
     final pending = _streamRecovery;
@@ -1097,6 +1112,9 @@ extension _PlaybackOpening on PlaybackController {
                   server.voiceoverId ?? voiceover?.id,
                 ),
               );
+              if (requireExactStream && exact == null) {
+                throw StateError(PlayerEngineState.segmentAccessDenied);
+              }
               if (_syncSink != null && exact == null) {
                 throw StateError('Selected stream unavailable');
               }

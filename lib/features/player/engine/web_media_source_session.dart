@@ -38,6 +38,7 @@ external _Session _attachHls(
   String url,
   JSFunction failed,
   double startPosition,
+  JSFunction accessDenied,
 );
 
 @JS('miruPlayer.prepareMp4')
@@ -140,6 +141,7 @@ class WebMediaSourceSession {
         url,
         _fail.toJS,
         start > 0 ? start : -1,
+        _accessDenied.toJS,
       ),
       WebMediaKind.mp4 => _attachMp4(video, url, _fail.toJS),
       WebMediaKind.native => _attachNative(video, url),
@@ -165,15 +167,17 @@ class WebMediaSourceSession {
 
   void seek(Duration position) => _seek(video, position.inMilliseconds / 1000);
 
-  void _fail() {
+  void _accessDenied() => _reportFailure(PlayerEngineState.segmentAccessDenied);
+
+  void _fail() => _reportFailure(
+    'This video could not be played. Try another quality or source.',
+  );
+
+  void _reportFailure(String message) {
     if (_disposed || _failed) return;
     _failed = true;
     if (!_ready.isCompleted) _ready.complete();
-    onValue(
-      const VideoPlayerValue.erroneous(
-        'This video could not be played. Try another quality or source.',
-      ),
-    );
+    onValue(VideoPlayerValue.erroneous(message));
   }
 
   static Duration _time(double seconds) => seconds.isFinite && seconds > 0

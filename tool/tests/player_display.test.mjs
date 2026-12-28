@@ -160,12 +160,13 @@ function hlsFixture(vendor,{mse=true,managed=false}={}) {
   class Hls {
     static DefaultConfig = {loader: class {}};
     static isSupported(){return true;}
-    static Events={MANIFEST_PARSED:'parsed',ERROR:'error'};
+    static Events={MANIFEST_PARSED:'parsed',ERROR:'error',FRAG_LOADED:'loaded',DESTROYING:'destroying'};
     listeners={};
     on(type,listener){this.listeners[type]=listener;}
     attachMedia(video){this.video=video;}
     loadSource(url){this.url=url;}
-    destroy(){this.destroyed=true;}
+    stopLoad(){this.stopped=true;}
+    destroy(){this.destroyed=true;this.listeners.destroying?.();}
   }
   const window={MediaSource:mse?class {}:undefined,Hls,
     ManagedMediaSource:managed?class {}:undefined,
@@ -331,6 +332,49 @@ test('only a failed manifest network read can fall back to native HLS',()=>{
     assert.equal(!!hls.destroyed,!parsed);
   }
   assert.equal(failures,1);
+});
+
+test('explicit HLS refusals refresh once without a native replay or a decoder error',()=>{
+  for(const vendor of ['Google Inc.','Apple Computer, Inc.']){
+    const {player}=hlsFixture(vendor);
+    for (const details of ['fragLoadError','manifestLoadError','levelLoadError','audioTrackLoadError']) {
+      const video=new EventTarget();
+      let denied=0;
+      const hls=player.attachHls(video,'https://media.example.org/list.m3u8',assert.fail,18,()=>denied++);
+      const failure={details,fatal:true,frag:{type:'audio'},response:{code:403}};
+      hls.listeners.error(null,failure);
+      hls.listeners.error(null,failure);
+      hls.listeners.error(null,{fatal:true,details:'bufferAppendError'});
+      assert.equal(denied,1);
+      assert.equal(hls.stopped,true);
+      assert.equal(video.src,undefined);
+    }
+  }
+});
+
+test('only consecutive main or audio failures at one origin accumulate',()=>{
+  const {player}=hlsFixture('Google Inc.');
+  let denied=0;
+  const hls=player.attachHls(new EventTarget(),'https://media.example.org/list.m3u8',assert.fail,-1,()=>denied++);
+  const fail=(host,code=401,type='main')=>hls.listeners.error(null,{
+    fatal:false,details:'fragLoadError',frag:{type},response:{code},
+    networkDetails:{responseURL:'https://'+host+'.example.org/1.ts'},
+  });
+  for(let i=0;i<3;i++){
+    hls.listeners.error(null,{fatal:false,details:'fragLoadError',frag:{type:'main'},response:{code:403}});
+  }
+  assert.equal(denied,0);
+  fail('a'); fail('a'); fail('b'); fail('b');
+  hls.listeners.loaded(null,{frag:{type:'main'}});
+  fail('b'); fail('b'); fail('b',0); fail('b',403,'subtitle');
+  fail('b'); fail('b',403,'audio');
+  assert.equal(denied,0);
+  fail('b');
+  assert.equal(denied,1);
+  const fresh=player.attachHls(new EventTarget(),'https://media.example.org/list.m3u8',assert.fail,-1,()=>denied++);
+  fresh.destroy();
+  fresh.listeners.error(null,{details:'manifestLoadError',fatal:true,response:{code:403}});
+  assert.equal(denied,1);
 });
 
 test('WebKit continues a stream that MSE cannot play in its native player',()=>{

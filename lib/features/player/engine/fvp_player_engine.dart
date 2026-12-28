@@ -335,7 +335,15 @@ class FvpPlayerEngine extends PlayerEngine {
       } else if (useProxy) {
         await _proxy.stop();
         if (!_isActivePlayer(player, openGeneration)) return;
-        await _proxy.start();
+        await _proxy.start(
+          onSegmentAccessDenied: isHls
+              ? () {
+                  if (!_isActivePlayer(player, openGeneration)) return;
+                  _lastError = PlayerEngineState.segmentAccessDenied;
+                  _setState(_state.value.withSegmentAccessDenied());
+                }
+              : null,
+        );
         if (!_isActivePlayer(player, openGeneration)) {
           await _proxy.stop();
           return;
@@ -1302,7 +1310,7 @@ class FvpPlayerEngine extends PlayerEngine {
   }
 
   void _syncState() {
-    if (_disposed) return;
+    if (_disposed || _proxy.segmentAccessDenied) return;
     final mdk.Player? player = _player;
     if (player == null) return;
 

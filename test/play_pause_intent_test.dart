@@ -241,6 +241,102 @@ void main() {
     );
   }
 
+  for (final scenario in [
+    'no refresh',
+    'fresh',
+    'other stream',
+    'during open',
+  ]) {
+    test(
+      'denied HLS segments preserve position and never trigger auto-next ($scenario)',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'mirushin.player.settings':
+              '{"seekPreviewsEnabled":false,"autoplayNext":true}',
+        });
+        final database = CanonicalLibraryDatabase(NativeDatabase.memory());
+        final engines = <_LifecyclePlayerEngine>[];
+        final c = ProviderContainer(
+          overrides: [
+            canonicalLibraryDatabaseProvider.overrideWithValue(database),
+            playerEngineBuilderProvider.overrideWithValue(({
+              double? initialAspectRatio,
+              required PlayerBackend backend,
+              required bool youtubeEmbed,
+            }) {
+              final engine = scenario == 'during open'
+                  ? _DeniedDuringOpenEngine()
+                  : _LifecyclePlayerEngine();
+              engines.add(engine);
+              return engine;
+            }),
+          ],
+        );
+        addTearDown(() async {
+          c.dispose();
+          await database.close();
+          for (final engine in engines) {
+            engine.disposeNotifier();
+          }
+        });
+        final controller = c.read(playbackControllerProvider.notifier);
+        var refreshes = 0;
+        final refresh = scenario == 'fresh' || scenario == 'other stream';
+        final item = _testPlaybackItem('anilist:10').withStreams(
+          _refreshFixtureBundle(
+            'video.m3u8',
+            refresh: refresh
+                ? (_) async {
+                    refreshes++;
+                    return _refreshFixtureBundle(
+                      'fresh.m3u8',
+                      title: scenario == 'fresh' ? 'Server' : 'Another studio',
+                    );
+                  }
+                : null,
+          ),
+        );
+        await controller.load(item);
+        final engine = engines.single;
+        if (scenario != 'during open') {
+          const playing = PlayerEngineState(
+            isInitialized: true,
+            isPlaying: true,
+            hasVideoSurface: true,
+            duration: Duration(seconds: 1437),
+            position: Duration(seconds: 95),
+          );
+          engine.setState(playing);
+          engine.setState(playing.withSegmentAccessDenied());
+          expect(engine.value.isCompleted, isFalse);
+          expect(engine.value.position, const Duration(seconds: 95));
+          engine.setState(
+            playing.copyWith(isCompleted: true, position: playing.duration),
+          );
+        }
+        await Future.doWhile(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          final current = c.read(playbackControllerProvider);
+          return current.loading && current.error == null;
+        }).timeout(const Duration(seconds: 5));
+        final state = c.read(playbackControllerProvider);
+        expect(refreshes, refresh ? 1 : 0);
+        if (scenario == 'fresh') {
+          expect(state.error, isNull);
+          expect(engines, hasLength(2));
+          expect(engines.last.openedAt, const Duration(seconds: 95));
+          expect(engines.last.openedSource!.url, endsWith('/fresh.m3u8'));
+        } else {
+          expect(state.error?.message, PlaybackFailure.expired.message);
+          expect(engines, hasLength(1));
+        }
+        expect(state.autoNextVisible, isFalse);
+        expect(state.confirmedEnded, isFalse);
+        await controller.stop();
+      },
+    );
+  }
+
   test(
     'a failed refreshed URL does not trigger another automatic source refresh',
     () async {
@@ -3527,11 +3623,12 @@ class _FakePlaybackSyncSink implements PlaybackSyncSink {
 
 NormalizedStreamBundle _refreshFixtureBundle(
   String version, {
+  String title = 'Server',
   Future<NormalizedStreamBundle> Function(bool Function())? refresh,
 }) {
   final server = NormalizedServer(
     id: 'server',
-    title: 'Server',
+    title: title,
     streamUrl: 'https://example.invalid/$version',
     headers: {'Authorization': version},
     qualities: [
@@ -3557,6 +3654,18 @@ NormalizedStreamBundle _refreshFixtureBundle(
     streamType: 'HLS',
     refreshCancellable: refresh,
   );
+}
+
+class _DeniedDuringOpenEngine extends _LifecyclePlayerEngine {
+  @override
+  Future<void> open(
+    PlayerSource source, {
+    Duration? startAt,
+    bool autoplay = false,
+  }) async {
+    setState(value.withSegmentAccessDenied());
+    throw StateError('Decoder failed after denied segments');
+  }
 }
 
 class _FailedLinkEngine extends _LifecyclePlayerEngine {

@@ -780,6 +780,21 @@ async function chain(t,upstream,workerReply=request=>worker.fetch(request,env)) 
 const longList=JSON.stringify({episodes:Array.from({length:1200},(_,i)=>({ordinal:i+1,name:'Серия '+(i+1),
   description:'Описание '.repeat(200),hls_720:`https://video.example.org/${i+1}.m3u8?sig=${i}`}))});
 
+test('stream documents keep their original bytes and exact media provenance',async t=>{
+  const media='https://cdn.example.org/public.m3u8';
+  const raw=Buffer.from('\ufeff'+JSON.stringify({sources:{hd:media}}));
+  const {call,moved}=await chain(t,async()=>new Response(raw,{headers:{'Content-Type':'application/json'}}));
+  const result=await call('run',{id:'one',action:'streams',args:[target],base:'',search:'',
+    script:`async function extractStreamUrl(url){
+      const doc=await fetchv2(url,{},'GET',null,{responseType:'bytes'});
+      const json=await (await fetchv2(url)).json();
+      return {bytes:[...(await doc.bytes()).slice(0,3)],streams:[{streamUrl:json.sources.hd}]};
+    }`});
+  assert.deepEqual(result.value,{bytes:[239,187,191],streams:[{streamUrl:media}]});
+  assert.deepEqual(result.media,[media]);
+  assert.deepEqual(moved,[raw.length]);
+});
+
 test('the episode list of a very long series goes through Worker, client and VM',async t=>{
   const {call,moved,cancel}=await chain(t,async()=>new Response(longList,{headers:{'Content-Type':'application/json'}}));
   const listed=await call('run',{id:'one',action:'episodes',args:[target],base:'',search:'',script:

@@ -306,6 +306,10 @@ class VideoPlayerEngine extends PlayerEngine
   void _applyValue(VideoPlayerValue value) {
     if (_disposed) return;
     if (value.hasError) {
+      if (value.errorDescription == PlayerEngineState.segmentAccessDenied) {
+        _setState(_state.value.withSegmentAccessDenied());
+        return;
+      }
       // Browser error events can drop the timeline. Keep the last position
       // so a signed URL refresh or an explicit retry resumes there.
       _setState(

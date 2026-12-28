@@ -334,7 +334,7 @@ void main() {
               .convert(master)
               .firstWhere((String line) => line.startsWith('http://127.0.0.1')),
         );
-        expect(proxiedMedia.queryParameters['h'], isNotNull);
+        expect(proxiedMedia.queryParameters.keys, ['id']);
 
         final String media = await read(
           proxiedMedia,
@@ -348,7 +348,7 @@ void main() {
               .convert(media)
               .firstWhere((String line) => line.startsWith('http://127.0.0.1')),
         );
-        expect(proxiedSegment.queryParameters['h'], isNotNull);
+        expect(proxiedSegment.queryParameters.keys, ['id']);
 
         await read(
           proxiedSegment,

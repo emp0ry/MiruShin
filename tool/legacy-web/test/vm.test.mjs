@@ -195,3 +195,59 @@ test('an older module receives a page as text without evaluating it',async()=>{
     ()=>assert.fail('unexpected request'));
   assert.deepEqual(result,['string',page.length,40000]);
 });
+
+test('binary mode exposes exact octets and independent copies without forwarding headers',async()=>{
+  const data=Uint8Array.from({length:258},(_,i)=>i-1).subarray(1,257);
+  const result=await invoke(`async function search(){
+    const r=await fetchv2('/document',{Cookie:'ignored'},'GET',null,{responseType:'bytes'});
+    const bytes=await r.bytes();
+    bytes[0]=42;
+    const buffer=await r.arrayBuffer();
+    return [fetchv2.capabilities,bytes instanceof Uint8Array,buffer instanceof ArrayBuffer,
+      [...new Uint8Array(buffer)],r.body,await r.text(),r.status,r.headers];
+  }`,async (...args)=>{
+    assert.deepEqual(args,['https://api.example.org/document','GET',undefined]);
+    return {bytes:data,status:200};
+  });
+  const base64=Buffer.from(data).toString('base64');
+  assert.deepEqual(result,[{bytes:true},true,true,[...data],base64,base64,200,{}]);
+});
+
+test('public document requests reject sessions before any host call',async()=>{
+  for (const session of [true,'clear']) {
+    await assert.rejects(invoke(`async function search(){
+      return fetchv2('/document',{},'GET',null,{session:${JSON.stringify(session)},responseType:'bytes'});
+    }`),/method/);
+  }
+});
+
+test('binary and text views reuse the same stream document in either order',async()=>{
+  const body='Серия 漢字 🎬';
+  const utf8=new TextEncoder().encode(body);
+  for (const reply of [{body},{bytes:utf8}]) {
+    let calls=0;
+    const result=await run(wasm,{action:'streams',args:[],base:'https://api.example.org/',search:'',
+      script:`async function extractStreamUrl(){
+        const read=async(url,binary)=>{
+          const r=await fetchv2(url,{},'GET',null,binary?{responseType:'bytes'}:{});
+          return binary?[...await r.bytes()]:await r.text();
+        };
+        return [await read('/a',true),await read('/a',false),await read('/b',false),await read('/b',true)];
+      }`},async()=>{calls++;return {...reply,status:200};});
+    assert.equal(calls,2);
+    assert.deepEqual(result,[[...utf8],body,body,[...utf8]]);
+  }
+});
+
+test('binary limits count bytes and keep errors empty without truncation',async()=>{
+  const script=`async function search(){
+    const r=await fetchv2('/document',{},'GET',null,{responseType:'bytes'});
+    return [r.status,r.ok,(await r.bytes()).length,(await r.arrayBuffer()).byteLength];
+  }`;
+  const limit=96*1024;
+  assert.deepEqual(await invoke(script,()=>({bytes:new Uint8Array(limit),status:200})),[200,true,limit,limit]);
+  for (const reply of [{bytes:new Uint8Array(limit+1)},{body:'漢'.repeat(limit/3+1)}]) {
+    assert.deepEqual(await invoke(script,()=>({...reply,status:200})),[0,false,0,0]);
+  }
+  assert.deepEqual(await invoke(script,()=>({body:'',status:403})),[403,false,0,0]);
+});

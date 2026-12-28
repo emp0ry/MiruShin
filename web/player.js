@@ -494,7 +494,7 @@
     };
   }
 
-  function attachHls(element,src,failed,startPosition=-1) {
+  function attachHls(element,src,failed,startPosition=-1,accessDenied) {
     const hls=new window.Hls({
       enableWorker:false,preferManagedMediaSource:false,
       // Fetch the resume fragment first, even when the beginning has expired.
@@ -514,10 +514,47 @@
         }
       });
     }
-    let ready=false, played=false;
+    let ready=false, played=false, stopped=false;
+    let deniedOrigin, denials=0;
+    const mediaFragment=frag=>frag?.type==='main' || frag?.type==='audio';
+    if (accessDenied) {
+      hls.on(window.Hls.Events.FRAG_LOADED,(_,data)=>{
+        if (mediaFragment(data.frag)) denials=0;
+      });
+      hls.on(window.Hls.Events.DESTROYING,()=>{stopped=true;});
+    }
     if (apple) element.addEventListener('canplay',()=>{played=true;},{once:true});
     hls.on(window.Hls.Events.MANIFEST_PARSED,()=>{ready=true;});
     hls.on(window.Hls.Events.ERROR,(_,error)=>{
+      if (stopped) return;
+      // Only trust explicit HTTP status codes. CORS, native media errors,
+      // text tracks and decoding failures are not evidence of an expired URL.
+      if (accessDenied) {
+        const code=error.response?.code;
+        const fragment=error.details==='fragLoadError' && mediaFragment(error.frag);
+        const playlist=['manifestLoadError','levelLoadError','audioTrackLoadError'].includes(error.details);
+        const denied=code===401 || code===403;
+        if (fragment && !denied) denials=0;
+        if (denied && (fragment || playlist)) {
+          if (fragment) {
+            let origin;
+            try {
+              const url=error.networkDetails?.responseURL || error.response.url || error.frag.url;
+              if (typeof url==='string' && url.trim()) origin=new URL(url,src).origin;
+            } catch { /* No reliable origin to group failures by. */ }
+            denials=origin && origin===deniedOrigin ? denials+1 : 1;
+            deniedOrigin=origin;
+          }
+          // hls.js may make the first 4xx fatal. Do not send extra requests
+          // just to reach the threshold used for a stream of nonfatal errors.
+          if (error.fatal || (fragment && denials>=3)) {
+            stopped=true;
+            hls.stopLoad();
+            accessDenied();
+            return;
+          }
+        }
+      }
       if (apple) {
         // A blocked segment is retried for half a minute before it is fatal.
         const blocked=!played && error.response?.code===0 &&

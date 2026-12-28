@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' as io show Cookie;
 import 'dart:io' show Platform;
+import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' show Size;
 
 import 'package:dio/dio.dart';
@@ -38,6 +40,7 @@ class LegacyJsRuntime {
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/124.0 Safari/537.36 MiruShin/1.0';
 
+  static const int _maxBinaryBodyBytes = 256 * 1024;
   static const int _maxSearchBodyBytes = 96 * 1024;
   // Episode APIs can include many voiceover/player entries in one JSON body.
   static const int _maxBodyBytes = 8 * 1024 * 1024;
@@ -361,6 +364,7 @@ class LegacyJsRuntime {
     for (final module in _loaded.values) {
       module.cancelPendingFetches();
       module.cancelPendingDelays();
+      module.sessions.clear();
     }
     await _disposeCloudflareWebViewSessions(waitForRequests: false);
   }
@@ -412,6 +416,7 @@ class LegacyJsRuntime {
     final _LoadedLegacyJsModule? module = _loaded.remove(addonId);
     module?.cancelPendingDelays();
     module?.cancelPendingFetches();
+    module?.sessions.clear();
     module?._disposed = true;
     // Remove from the shared JS namespace so the old code is GC'd.
     try {
@@ -427,6 +432,7 @@ class LegacyJsRuntime {
     for (final _LoadedLegacyJsModule module in _loaded.values) {
       module.cancelPendingDelays();
       module.cancelPendingFetches();
+      module.sessions.clear();
       module._disposed = true;
     }
     _loaded.clear();
@@ -934,7 +940,7 @@ class LegacyJsRuntime {
       });
     } else {
       try {
-        body = await _httpFetchBody(module.addon, payload);
+        body = await _httpFetchBody(module, payload);
       } catch (error) {
         body = jsonEncode(<String, dynamic>{
           '__miruResponse': true,
@@ -1292,9 +1298,10 @@ class LegacyJsRuntime {
   }
 
   Future<String> _httpFetchBody(
-    LegacyJsInstalledAddon addon,
+    _LoadedLegacyJsModule module,
     Map<String, dynamic> payload,
   ) async {
+    final addon = module.addon;
     try {
       final Uri uri = _resolveUrl(
         _string(payload['url']),
@@ -1307,23 +1314,39 @@ class LegacyJsRuntime {
         'Accept-Language': _acceptLanguage(addon.manifest.language),
         if (addon.manifest.baseUrl.trim().isNotEmpty)
           'Referer': addon.manifest.baseUrl,
-        ..._stringMap(payload['headers']),
+        ..._stringMap(
+          payload['headers'],
+          keepEmptyCookie: payload['session'] == true,
+        ),
       };
       final String reqUserAgent = baseHeaders['User-Agent'] ?? _userAgent;
       final String method = _string(
         payload['method'],
         fallback: 'GET',
       ).toUpperCase();
+      final binary = payload['responseType'] == 'bytes';
+      final session = payload['session'];
+      final direct = binary || session == true || session == 'clear';
       final page = _titlePage;
-      if (page != null && page.handles(uri, method)) {
+      if (!direct && page != null && page.handles(uri, method)) {
         return await page.request(uri, method, payload['body']);
       }
       final Object? rawBody = payload['body'];
       final Object? body = rawBody is Map || rawBody is List
           ? jsonEncode(rawBody)
           : rawBody;
-      final _LoadedLegacyJsModule? module = _loaded[addon.id];
-      final bool searchCall = module?.isSearchCall ?? false;
+      if (direct) {
+        return await _directFetch(
+          module,
+          uri,
+          method,
+          baseHeaders,
+          body,
+          binary: binary,
+          session: session,
+        );
+      }
+      final bool searchCall = module.isSearchCall;
 
       Future<Response<String>> send(Uri requestUri) async {
         final Map<String, String> headers = await _applyCloudflareCookies(
@@ -1331,7 +1354,7 @@ class LegacyJsRuntime {
           Map<String, String>.of(baseHeaders),
         );
         final CancelToken cancelToken = CancelToken();
-        module?.registerCancelToken(cancelToken);
+        module.registerCancelToken(cancelToken);
         try {
           return await _dio.requestUri<String>(
             requestUri,
@@ -1349,7 +1372,7 @@ class LegacyJsRuntime {
             cancelToken: cancelToken,
           );
         } finally {
-          module?.unregisterCancelToken(cancelToken);
+          module.unregisterCancelToken(cancelToken);
         }
       }
 
@@ -1378,6 +1401,80 @@ class LegacyJsRuntime {
         'body': '',
         'error': error.toString(),
       });
+    }
+  }
+
+  // Keep the opt-in transport separate from browser state. Never forward a
+  // module's cookies through redirects, even to another port of the same host.
+  Future<String> _directFetch(
+    _LoadedLegacyJsModule module,
+    Uri uri,
+    String method,
+    Map<String, String> headers,
+    Object? body, {
+    required bool binary,
+    required Object? session,
+  }) async {
+    if ((uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        headers.keys.any((key) => key.toLowerCase() == 'host')) {
+      throw const FormatException('Invalid direct request');
+    }
+    final sessions = module.sessions;
+    if (session == 'clear') sessions.remove(uri.origin);
+    _FetchCookies? cookies;
+    if (session == true) {
+      cookies = sessions.putIfAbsent(uri.origin, _FetchCookies.new);
+      if (sessions.length > 8) sessions.remove(sessions.keys.first);
+      cookies.apply(uri, headers);
+    }
+    final limit = module.isSearchCall
+        ? _maxSearchBodyBytes
+        : binary
+        ? _maxBinaryBodyBytes
+        : _maxBodyBytes;
+    final epoch = _epoch;
+    final token = CancelToken();
+    module.registerCancelToken(token);
+    try {
+      final response = await _dio.requestUri<ResponseBody>(
+        uri,
+        data: body,
+        options: Options(
+          method: method,
+          headers: headers,
+          responseType: ResponseType.stream,
+          followRedirects: false,
+          validateStatus: (_) => true,
+          receiveTimeout: Duration(seconds: module.isSearchCall ? 10 : 20),
+        ),
+        cancelToken: token,
+      );
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response.data!.stream) {
+        if (bytes.length + chunk.length > limit) {
+          token.cancel('Response too large');
+          throw const FormatException('Response too large');
+        }
+        bytes.add(chunk);
+      }
+      if (token.isCancelled || !_current(module.addon.id, epoch)) {
+        throw StateError('Request cancelled');
+      }
+      cookies?.store(uri, response.headers['set-cookie'] ?? const []);
+      final responseHeaders = _responseHeaderMap(response)
+        ..removeWhere((key, _) => key.toLowerCase() == 'set-cookie');
+      return jsonEncode({
+        '__miruResponse': true,
+        'status': response.statusCode ?? 0,
+        'headers': responseHeaders,
+        'body': binary
+            ? base64Encode(bytes.takeBytes())
+            : utf8.decode(bytes.takeBytes(), allowMalformed: true),
+      });
+    } finally {
+      module.unregisterCancelToken(token);
     }
   }
 
@@ -1621,8 +1718,12 @@ class LegacyJsRuntime {
         };
       }
 
-      async function __miruLegacyJsNativeFetch(url, headers, method, body) {
+      async function __miruLegacyJsNativeFetch(url, headers, method, body, options) {
         const payload = __miruLegacyJsNormalizeRequest(url, headers, method, body);
+        if (options && options.responseType === 'bytes') payload.responseType = 'bytes';
+        if (options && (options.session === true || options.session === 'clear')) {
+          payload.session = options.session;
+        }
         if (__miruLegacyJsShouldBlockRequest(payload)) {
           return {
             ok: true,
@@ -1661,11 +1762,12 @@ class LegacyJsRuntime {
           /\/\/[^/]*supabase\.co\/rest\/v1\/app_logs(?:\?|$|\/)/i.test(requestUrl);
       }
 
-      globalThis.fetchv2 = function(url, headers, method, body) {
+      globalThis.fetchv2 = function(url, headers, method, body, options = undefined) {
         return (async function() {
-          const native = await __miruLegacyJsNativeFetch(url, headers, method, body);
+          const binary = options && options.responseType === 'bytes';
+          const native = await __miruLegacyJsNativeFetch(url, headers, method, body, options);
           const responseBody = native && native.body != null ? String(native.body) : '';
-          return {
+          const response = {
             ok: !!(native && native.ok),
             status: native && native.status ? native.status : 0,
             url: native && native.url ? native.url : String(url),
@@ -1677,8 +1779,21 @@ class LegacyJsRuntime {
             valueOf: function() { return responseBody; },
             [Symbol.toPrimitive]: function() { return responseBody; }
           };
+          if (binary) {
+            // The string bridge carries base64. Decode only on explicit read.
+            response.bytes = async function() {
+              const data = atob(responseBody);
+              const bytes = new Uint8Array(data.length);
+              for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i);
+              return bytes;
+            };
+            response.arrayBuffer = async function() { return (await response.bytes()).buffer; };
+          }
+          return response;
         })();
       };
+
+      globalThis.fetchv2.capabilities = Object.freeze({session: true, bytes: true});
 
       globalThis.__miruLegacyJsSerializeResult = function(value, reader) {
         if (value === undefined || value === null) return 'null';
@@ -1983,7 +2098,10 @@ class LegacyJsRuntime {
     return <String, dynamic>{};
   }
 
-  Map<String, String> _stringMap(Object? value) {
+  Map<String, String> _stringMap(
+    Object? value, {
+    bool keepEmptyCookie = false,
+  }) {
     if (value is! Map) {
       return const <String, String>{};
     }
@@ -1992,7 +2110,11 @@ class LegacyJsRuntime {
         key.toString(),
         mapValue == null ? '' : mapValue.toString(),
       ),
-    )..removeWhere((String _, String value) => value.trim().isEmpty);
+    )..removeWhere(
+      (key, value) =>
+          value.trim().isEmpty &&
+          !(keepEmptyCookie && key.toLowerCase() == 'cookie'),
+    );
   }
 
   String _acceptLanguage(String language) {
@@ -2290,6 +2412,61 @@ return {
   }
 }
 
+// One in-memory jar per module and exact origin. Domain attributes never
+// widen scope. Removing the jar also detaches any outstanding responses.
+class _FetchCookies {
+  final _entries = <(String, String), io.Cookie>{};
+
+  void apply(Uri uri, Map<String, String> headers) {
+    if (headers.keys.any((key) => key.toLowerCase() == 'cookie')) return;
+    final now = DateTime.now();
+    _entries.removeWhere((_, c) => c.expires?.isAfter(now) == false);
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    final matching = _entries.values.where((c) {
+      final scope = c.path!;
+      return path == scope ||
+          path.startsWith(scope.endsWith('/') ? scope : '$scope/');
+    }).toList()..sort((a, b) => b.path!.length.compareTo(a.path!.length));
+    if (matching.isNotEmpty) {
+      headers['Cookie'] = matching
+          .map((c) => '${c.name}=${c.value}')
+          .join('; ');
+    }
+  }
+
+  void store(Uri uri, List<String> values) {
+    final now = DateTime.now();
+    for (final value in values) {
+      if (value.length > 4096) continue;
+      try {
+        final cookie = io.Cookie.fromSetCookieValue(value);
+        if (cookie.secure && uri.scheme != 'https') continue;
+        final domain = cookie.domain?.toLowerCase().replaceFirst(
+          RegExp(r'^\.'),
+          '',
+        );
+        if (domain != null && domain != uri.host) continue;
+        if (cookie.path?.startsWith('/') != true) {
+          final slash = uri.path.lastIndexOf('/');
+          cookie.path = slash <= 0 ? '/' : uri.path.substring(0, slash);
+        }
+        final key = (cookie.name, cookie.path!);
+        final age = cookie.maxAge;
+        if (age != null) {
+          final seconds = age.clamp(0, const Duration(days: 400).inSeconds);
+          cookie.expires = now.add(Duration(seconds: seconds));
+        }
+        _entries.remove(key);
+        if (cookie.expires?.isAfter(now) == false) continue;
+        _entries[key] = cookie;
+        if (_entries.length > 32) _entries.remove(_entries.keys.first);
+      } on Exception {
+        // Ignore an invalid cookie without discarding the other fields.
+      }
+    }
+  }
+}
+
 class _LoadedLegacyJsModule {
   _LoadedLegacyJsModule({
     required this.addon,
@@ -2300,6 +2477,7 @@ class _LoadedLegacyJsModule {
   final LegacyJsInstalledAddon addon;
   final String scriptPath;
   final List<String> logs;
+  final sessions = <String, _FetchCookies>{};
   String? activeFunctionName;
   bool _disposed = false;
   final Set<CancelToken> _cancelTokens = <CancelToken>{};

@@ -157,11 +157,11 @@ async function extractStreamUrl() { return "{}"; }
       final LegacyJsLocalAddonFiles files =
           LegacyJsLocalAddonFiles.fromFiles(<LegacyJsAddonClipboardFile>[
             LegacyJsAddonClipboardFile(
-              name: 'yummyanime.json',
-              bytes: Uint8List.fromList(utf8.encode(_yummyAnimeManifest)),
+              name: 'sampleanime.json',
+              bytes: Uint8List.fromList(utf8.encode(_sampleAnimeManifest)),
             ),
             LegacyJsAddonClipboardFile(
-              name: 'yummyanime.js',
+              name: 'sampleanime.js',
               bytes: Uint8List.fromList(utf8.encode(script)),
             ),
           ]);
@@ -170,13 +170,13 @@ async function extractStreamUrl() { return "{}"; }
         files,
       );
 
-      expect(preview.manifest.sourceName, 'YummyAnime');
+      expect(preview.manifest.sourceName, 'SampleAnime');
       expect(
         preview.manifest.scriptUrl,
-        'https://git.luna-app.eu/50n50/sources/raw/branch/main/'
-        'yummyanime/yummyanime.js',
+        'https://code.example.invalid/sources/raw/branch/main/'
+        'sampleanime/sampleanime.js',
       );
-      expect(preview.scriptUrl, 'yummyanime.js');
+      expect(preview.scriptUrl, 'sampleanime.js');
       expect(adapter.requestedUrls, isEmpty);
 
       final LegacyJsInstalledAddon installed = await store.installFromPreview(
@@ -186,7 +186,7 @@ async function extractStreamUrl() { return "{}"; }
       expect(installed.isLocal, isTrue);
       expect(
         await File(installed.manifestPath).readAsString(),
-        _yummyAnimeManifest,
+        _sampleAnimeManifest,
       );
       expect(await File(installed.scriptPath).readAsString(), script);
       expect(await store.readScript(installed), script);
@@ -216,9 +216,9 @@ async function extractStreamUrl() { return "{}"; }
       expect(exportedAddon['enabled'], isFalse);
       expect(exportedAddon.containsKey('manifestPath'), isFalse);
       expect(exportedAddon.containsKey('scriptPath'), isFalse);
-      expect(exportedManifest['name'], 'YummyAnime.json');
-      expect(exportedManifest['content'], _yummyAnimeManifest);
-      expect(exportedScript['name'], 'YummyAnime.js');
+      expect(exportedManifest['name'], 'SampleAnime.json');
+      expect(exportedManifest['content'], _sampleAnimeManifest);
+      expect(exportedScript['name'], 'SampleAnime.js');
       expect(exportedScript['content'], script);
       expect(localDocument['remoteModules'], isEmpty);
 
@@ -245,9 +245,9 @@ async function extractStreamUrl() { return "{}"; }
   );
 }
 
-const String _yummyAnimeManifest = '''{
-  "sourceName": "YummyAnime",
-  "iconUrl": "https://site.yummyani.me/img/icon/yummy-192.png",
+const String _sampleAnimeManifest = '''{
+  "sourceName": "SampleAnime",
+  "iconUrl": "https://static.example.invalid/icon-192.png",
   "author": {
     "name": "emp0ry",
     "icon": "https://avatars.githubusercontent.com/u/64217088"
@@ -256,9 +256,9 @@ const String _yummyAnimeManifest = '''{
   "language": "Russian",
   "streamType": "HLS",
   "quality": "1080p",
-  "baseUrl": "https://api.yani.tv",
-  "searchBaseUrl": "https://api.yani.tv/search?limit=30&q=%s",
-  "scriptUrl": "https://git.luna-app.eu/50n50/sources/raw/branch/main/yummyanime/yummyanime.js",
+  "baseUrl": "https://api.example.invalid",
+  "searchBaseUrl": "https://api.example.invalid/search?limit=30&q=%s",
+  "scriptUrl": "https://code.example.invalid/sources/raw/branch/main/sampleanime/sampleanime.js",
   "asyncJS": true,
   "streamAsyncJS": true,
   "softsub": false,

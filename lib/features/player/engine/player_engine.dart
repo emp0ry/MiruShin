@@ -86,6 +86,18 @@ double videoDisplayAspectRatio({
 }
 
 class PlayerEngineState {
+  static const segmentAccessDenied = 'Media segment access denied or expired';
+
+  /// Preserve the last playable position. A subsequent demuxer EOF after
+  /// rejected segment reads is not evidence that the viewer reached the end.
+  PlayerEngineState withSegmentAccessDenied() => copyWith(
+    isPlaying: false,
+    isBuffering: false,
+    isCompleted: false,
+    hasError: true,
+    errorDescription: segmentAccessDenied,
+  );
+
   const PlayerEngineState({
     this.position = Duration.zero,
     this.duration = Duration.zero,

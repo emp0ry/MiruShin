@@ -7,11 +7,11 @@ import 'package:mirushin/features/addons/domain/legacy_js_models.dart';
 void main() {
   test('pairs exactly one json manifest and one js script in either order', () {
     final LegacyJsAddonClipboardFile manifest = LegacyJsAddonClipboardFile(
-      name: 'yummyanime.JSON',
+      name: 'sampleanime.JSON',
       bytes: Uint8List.fromList(<int>[1]),
     );
     final LegacyJsAddonClipboardFile script = LegacyJsAddonClipboardFile(
-      name: 'yummyanime.js',
+      name: 'sampleanime.js',
       bytes: Uint8List.fromList(<int>[2]),
     );
 

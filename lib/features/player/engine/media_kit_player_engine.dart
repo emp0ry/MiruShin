@@ -359,7 +359,15 @@ class MediaKitPlayerEngine extends PlayerEngine {
           // Restart proxy on each open so stale CDN headers are not reused.
           await _proxy.stop();
           if (!_isActivePlayer(player, openGeneration)) return;
-          await _proxy.start();
+          await _proxy.start(
+            onSegmentAccessDenied: isHls
+                ? () {
+                    if (!_isActivePlayer(player, openGeneration)) return;
+                    _lastError = PlayerEngineState.segmentAccessDenied;
+                    _setState(_state.value.withSegmentAccessDenied());
+                  }
+                : null,
+          );
           if (!_isActivePlayer(player, openGeneration)) {
             await _proxy.stop();
             return;
@@ -415,6 +423,7 @@ class MediaKitPlayerEngine extends PlayerEngine {
       _syncState();
     } on Object catch (error) {
       if (!_isActivePlayer(player, openGeneration)) return;
+      if (_proxy.segmentAccessDenied) rethrow;
       _lastError = error.toString();
       _setState(
         _state.value.copyWith(
@@ -721,6 +730,7 @@ class MediaKitPlayerEngine extends PlayerEngine {
     return _player == player &&
         _hasMedia &&
         _usingProxy &&
+        !_proxy.segmentAccessDenied &&
         (_currentSource?.allowDirectFallback ?? true) &&
         !_directFallbackTried &&
         !_directFallbackInProgress &&
@@ -929,7 +939,7 @@ class MediaKitPlayerEngine extends PlayerEngine {
     listen<int?>(player.stream.height);
     _subscriptions.add(
       player.stream.error.listen((String error) {
-        if (_directFallbackInProgress) return;
+        if (_directFallbackInProgress || _proxy.segmentAccessDenied) return;
         if (_shouldRetryDirectAfterProxyError(player)) {
           unawaited(
             _retryDirectAfterProxyIssue(
@@ -1174,7 +1184,7 @@ class MediaKitPlayerEngine extends PlayerEngine {
   }
 
   void _syncState() {
-    if (_disposed) return;
+    if (_disposed || _proxy.segmentAccessDenied) return;
     final mk.Player? player = _player;
     if (player == null) return;
 

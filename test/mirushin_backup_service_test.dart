@@ -369,13 +369,13 @@ void main() {
       }
     });
 
-    const String addonId = 'yummyanime-12345678';
+    const String addonId = 'sampleanime-12345678';
     final Directory sourceAddon = Directory(
       '${sourceSupport.path}${Platform.pathSeparator}${LegacyJsNames.addonFolder}'
       '${Platform.pathSeparator}$addonId',
     );
     await sourceAddon.create(recursive: true);
-    const String manifest = '{"sourceName":"YummyAnime"}';
+    const String manifest = '{"sourceName":"SampleAnime"}';
     const String script = 'export const offline = true;';
     await File(
       '${sourceAddon.path}${Platform.pathSeparator}manifest.json',
@@ -394,8 +394,8 @@ void main() {
             'id': addonId,
             'manifestUrl': 'mirushin-local-addon://clipboard/12345678',
             'manifest': <String, Object?>{
-              'sourceName': 'YummyAnime',
-              'scriptUrl': 'https://example.invalid/yummyanime.js',
+              'sourceName': 'SampleAnime',
+              'scriptUrl': 'https://example.invalid/sampleanime.js',
             },
             'manifestPath': p.join(sourceAddon.path, 'manifest.json'),
             'scriptPath': p.join(sourceAddon.path, 'module.js'),
@@ -471,7 +471,7 @@ void main() {
     );
     final restoredInstalled = (await restoredStore.loadInstalled()).single;
     expect(restoredInstalled.isLocal, isTrue);
-    expect(restoredInstalled.manifest.sourceName, 'YummyAnime');
+    expect(restoredInstalled.manifest.sourceName, 'SampleAnime');
     expect(await restoredStore.readScript(restoredInstalled), script);
   });
 

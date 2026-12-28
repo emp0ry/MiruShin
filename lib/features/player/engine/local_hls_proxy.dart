@@ -6,9 +6,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:xml/xml.dart';
 import '../../../core/diagnostics/player_diagnostics.dart';
 
 import 'dash_hls_manifest.dart';
+import 'proxy_routes.dart';
 import 'stream_url_policy.dart';
 
 // The per-request timeout detects failures while allowing slow HLS CDNs that
@@ -23,6 +25,11 @@ const List<String> _kHttp11Protocols = <String>['http/1.1'];
 
 class _DirectMediaResponse implements Exception {
   const _DirectMediaResponse();
+}
+
+class _PlaylistDenied implements Exception {
+  const _PlaylistDenied(this.status);
+  final int status;
 }
 
 bool _startsWithHlsHeader(Uint8List bytes) {
@@ -154,7 +161,7 @@ class LocalHlsProxy {
   // edge fails. This is scoped to one proxy session, never persisted.
   final Set<String> _dnsFallbackHosts = <String>{};
   final Set<String> _directMediaUrls = <String>{};
-  Map<String, String> _forwardHeaders = <String, String>{};
+  final _routes = ProxyRoutes();
   final Map<String, String> _offlineRoots = <String, String>{};
   final Map<String, String> _inlineDashManifests = <String, String>{};
   final Map<String, Map<String, String>> _inlineDashHeaders =
@@ -164,8 +171,13 @@ class LocalHlsProxy {
   int _inlineDashCounter = 0;
   int _dashHlsCounter = 0;
   bool _stopping = false;
+  VoidCallback? _onSegmentAccessDenied;
+  String? _deniedOrigin;
+  int _consecutiveDenials = 0;
+  int? _deniedStatus;
 
   bool get isRunning => _server != null;
+  bool get segmentAccessDenied => _deniedStatus != null;
 
   Uri get _base {
     final int? p = _port;
@@ -175,9 +187,10 @@ class LocalHlsProxy {
 
   // Lifecycle
 
-  Future<void> start() async {
+  Future<void> start({VoidCallback? onSegmentAccessDenied}) async {
     if (_server != null) return;
     _stopping = false;
+    _onSegmentAccessDenied = onSegmentAccessDenied;
     _httpClient ??= _makeClient();
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _port = _server!.port;
@@ -189,9 +202,13 @@ class LocalHlsProxy {
     final HttpServer? s = _server;
     final bool hadResources = s != null || _httpClient != null;
     _stopping = true;
+    _onSegmentAccessDenied = null;
+    _deniedOrigin = null;
+    _consecutiveDenials = 0;
+    _deniedStatus = null;
     _server = null;
     _port = null;
-    _forwardHeaders = <String, String>{};
+    _routes.clear();
     _dnsFallbackHosts.clear();
     _directMediaUrls.clear();
     _offlineRoots.clear();
@@ -210,8 +227,6 @@ class LocalHlsProxy {
   // Public URL builder
 
   /// Returns the proxied URL for the given HLS master/media playlist.
-  /// Headers are embedded as JSON in the `h` query-param so that the proxy
-  /// can forward them to the CDN for both playlist AND segment requests.
   String playlistUrl(
     Uri remoteUrl, {
     Map<String, String> headers = const <String, String>{},
@@ -219,12 +234,7 @@ class LocalHlsProxy {
     if (remoteUrl.scheme == 'file') {
       return _registerOfflinePlaylist(remoteUrl);
     }
-    final String u = Uri.encodeQueryComponent(remoteUrl.toString());
-    if (headers.isEmpty) {
-      return '$_base/m3u8?u=$u';
-    }
-    final String h = Uri.encodeQueryComponent(jsonEncode(headers));
-    return '$_base/m3u8?u=$u&h=$h';
+    return '$_base/m3u8?id=${_routes.register(remoteUrl, _routes.snapshot(headers), root: true)}';
   }
 
   /// Register a local package as a small HTTP origin. Relative playlist,
@@ -251,12 +261,7 @@ class LocalHlsProxy {
     Uri remoteUrl, {
     Map<String, String> headers = const <String, String>{},
   }) {
-    final String u = Uri.encodeQueryComponent(remoteUrl.toString());
-    if (headers.isEmpty) {
-      return '$_base/media?u=$u';
-    }
-    final String h = Uri.encodeQueryComponent(jsonEncode(headers));
-    return '$_base/media?u=$u&h=$h';
+    return '$_base/media?id=${_routes.register(remoteUrl, _routes.snapshot(headers), root: true)}';
   }
 
   /// Returns a proxied remote DASH manifest URL.
@@ -269,12 +274,7 @@ class LocalHlsProxy {
     Uri remoteUrl, {
     Map<String, String> headers = const <String, String>{},
   }) {
-    final String u = Uri.encodeQueryComponent(remoteUrl.toString());
-    if (headers.isEmpty) {
-      return '$_base/mpd?u=$u';
-    }
-    final String h = Uri.encodeQueryComponent(jsonEncode(headers));
-    return '$_base/mpd?u=$u&h=$h';
+    return '$_base/mpd?id=${_routes.register(remoteUrl, _routes.snapshot(headers), root: true)}';
   }
 
   /// Converts a static MPEG-DASH MPD to HLS metadata for FVP on Windows.
@@ -292,15 +292,17 @@ class LocalHlsProxy {
     if (remoteUrl.scheme != 'http' && remoteUrl.scheme != 'https') {
       throw ArgumentError.value(remoteUrl, 'remoteUrl', 'Must be HTTP(S).');
     }
-    for (final MapEntry<String, String> header in headers.entries) {
-      _putForwardHeader(header.key, header.value, overwrite: true);
-    }
     debugPrint('HlsProxy DASH→HLS manifest ← ${_safeUpstream(remoteUrl)}');
-    final String manifest = await _fetchPlaylist(remoteUrl);
+    late ProxyTarget location;
+    final String manifest = await _fetchPlaylist(
+      remoteUrl,
+      headers: headers,
+      onLocation: (value) => location = value,
+    );
     return _registerDashHlsPresentation(
       manifest: manifest,
-      manifestUri: remoteUrl,
-      headers: Map<String, String>.from(_forwardHeaders),
+      manifestUri: location.uri,
+      headers: _routes.snapshot(location.headers),
       proxyMedia: proxyMedia,
     );
   }
@@ -338,11 +340,11 @@ class LocalHlsProxy {
       switch (req.uri.path) {
         case '/m3u8':
           await _servePlaylist(req);
-        case '/seg':
+        case final path when path.startsWith('/seg.'):
           await _serveSegment(req);
         case '/media':
           await _serveSegment(req, preserveContentType: true);
-        case '/dash-media':
+        case '/dash-media.m4s':
           await _serveSegment(req, preserveContentType: true);
         case '/mpd':
           await _serveRemoteDash(req);
@@ -466,7 +468,7 @@ class LocalHlsProxy {
       ..statusCode = HttpStatus.ok
       ..headers.set(HttpHeaders.contentTypeHeader, 'application/dash+xml')
       ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-    req.response.write(rewritten);
+    req.response.add(utf8.encode(rewritten));
     return req.response.close();
   }
 
@@ -478,6 +480,7 @@ class LocalHlsProxy {
   }) {
     final String id =
         '${DateTime.now().microsecondsSinceEpoch}-${_dashHlsCounter++}';
+    final forwarded = _routes.snapshot(headers);
     final DashHlsPresentation presentation = buildDashHlsPresentation(
       manifest: manifest,
       manifestUri: manifestUri,
@@ -488,7 +491,10 @@ class LocalHlsProxy {
       // route because their media/header provenance is not otherwise visible
       // to the native player.
       mediaUrlFor: (Uri mediaUri) => proxyMedia
-          ? _streamingMediaUrl(mediaUri, headers: headers)
+          ? _streamingMediaUrl(
+              mediaUri,
+              headers: _routes.childHeaders(manifestUri, mediaUri, forwarded),
+            )
           : mediaUri.toString(),
       mediaPlaylistUrlFor: (String playlistId) =>
           '$_base/dash-hls-media?id=${Uri.encodeQueryComponent(id)}'
@@ -507,10 +513,7 @@ class LocalHlsProxy {
     Uri remoteUrl, {
     Map<String, String> headers = const <String, String>{},
   }) {
-    final String u = Uri.encodeQueryComponent(remoteUrl.toString());
-    if (headers.isEmpty) return '$_base/dash-media?u=$u';
-    final String h = Uri.encodeQueryComponent(jsonEncode(headers));
-    return '$_base/dash-media?u=$u&h=$h';
+    return '$_base/dash-media.m4s?id=${_routes.register(remoteUrl, headers)}';
   }
 
   Future<void> _serveDashHlsMaster(HttpRequest req) async {
@@ -529,7 +532,7 @@ class LocalHlsProxy {
         'application/vnd.apple.mpegurl',
       )
       ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache')
-      ..write(presentation.masterPlaylist);
+      ..add(utf8.encode(presentation.masterPlaylist));
     return req.response.close();
   }
 
@@ -550,20 +553,14 @@ class LocalHlsProxy {
         'application/vnd.apple.mpegurl',
       )
       ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache')
-      ..write(playlist);
+      ..add(utf8.encode(playlist));
     return req.response.close();
   }
 
   Future<void> _serveRemoteDash(HttpRequest req) async {
-    final String? rawUrl = req.uri.queryParameters['u'];
-    if (rawUrl == null) {
-      req.response.statusCode = HttpStatus.badRequest;
-      return req.response.close();
-    }
-
-    _absorbQueryHeaders(req.uri.queryParameters['h']);
-    _absorbInboundHeaders(req.headers);
-    final Uri source = Uri.parse(rawUrl);
+    final target = _target(req);
+    if (target == null) return req.response.close();
+    final source = target.uri;
     if (source.scheme != 'http' && source.scheme != 'https') {
       req.response.statusCode = HttpStatus.badRequest;
       return req.response.close();
@@ -571,20 +568,25 @@ class LocalHlsProxy {
 
     debugPrint('HlsProxy DASH manifest ← ${_safeUpstream(source)}');
     try {
-      final String manifest = await _fetchPlaylist(source);
+      late ProxyTarget location;
+      final String manifest = await _fetchPlaylist(
+        source,
+        onLocation: (value) => location = value,
+        headers: target.headers,
+      );
       if (!RegExp(r'<MPD(?:\s|>)', caseSensitive: false).hasMatch(manifest)) {
         throw const FormatException('Upstream response is not a DASH MPD.');
       }
       final String rewritten = _rewriteRemoteDashResources(
         manifest,
-        source,
-        Map<String, String>.from(_forwardHeaders),
+        location.uri,
+        location.headers,
       );
       req.response
         ..statusCode = HttpStatus.ok
         ..headers.set(HttpHeaders.contentTypeHeader, 'application/dash+xml')
         ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache')
-        ..write(rewritten);
+        ..add(utf8.encode(rewritten));
       debugPrint(
         'HlsProxy DASH manifest OK '
         '(${manifest.length} -> ${rewritten.length} bytes)',
@@ -607,44 +609,82 @@ class LocalHlsProxy {
     Uri manifestUrl,
     Map<String, String> headers,
   ) {
-    return manifest.replaceAllMapped(
-      RegExp(
-        r'\b(initialization|media|sourceURL|index)="([^"]+)"',
-        caseSensitive: false,
-      ),
-      (Match match) {
-        final String attribute = match.group(1) ?? '';
-        final String raw = _xmlUnescape(match.group(2) ?? '').trim();
-        if (raw.isEmpty || raw.startsWith('data:')) {
-          return match.group(0) ?? '';
+    final document = XmlDocument.parse(manifest);
+    void rewrite(XmlElement node, Uri parent, Map<String, String> inherited) {
+      // A shared SegmentTemplate may have a different base for each track.
+      // Pull its URI fields down, preserving inherited timing/timeline data.
+      final templates = node.childElements.where(
+        (e) => e.name.local == 'SegmentTemplate',
+      );
+      var template = templates.firstOrNull;
+      final fields = <String, String>{
+        ...inherited,
+        if (template != null)
+          for (final attr in template.attributes)
+            if (const {
+              'media',
+              'initialization',
+              'index',
+            }.contains(attr.name.local))
+              attr.name.local: attr.value,
+      };
+      if (node.name.local == 'Representation' &&
+          fields.isNotEmpty &&
+          !node.childElements.any(
+            (e) => const {'SegmentList', 'SegmentBase'}.contains(e.name.local),
+          )) {
+        if (template == null) {
+          template = XmlElement(XmlName('SegmentTemplate', node.name.prefix));
+          node.children.add(template);
         }
-        final String proxied = _dashTemplateMediaUrl(manifestUrl, raw, headers);
-        return '$attribute="${_xmlEscape(proxied)}"';
-      },
-    );
-  }
+        fields.forEach((key, value) => template!.setAttribute(key, value));
+      }
 
-  String _dashTemplateMediaUrl(
-    Uri manifestUrl,
-    String raw,
-    Map<String, String> headers,
-  ) {
-    final Map<String, String> templates = <String, String>{};
-    int templateIndex = 0;
-    final String protected = raw.replaceAllMapped(RegExp(r'\$[^$]+\$'), (
-      Match match,
-    ) {
-      final String marker = '__MIRUSHIN_DASH_$templateIndex';
-      templateIndex++;
-      templates[marker] = match.group(0) ?? '';
-      return marker;
-    });
-    final Uri resolved = manifestUrl.resolve(protected);
-    String proxied = mediaUrl(resolved, headers: headers);
-    templates.forEach((String marker, String template) {
-      proxied = proxied.replaceAll(marker, template);
-    });
-    return proxied;
+      final bases = node.childElements
+          .where((e) => e.name.local == 'BaseURL')
+          .toList();
+      final location = bases.firstOrNull?.innerText.trim() ?? '';
+      final base = location.isEmpty ? parent : parent.resolve(location);
+      for (final attribute in node.attributes) {
+        if (!const {
+          'initialization',
+          'media',
+          'sourceURL',
+          'index',
+        }.contains(attribute.name.local)) {
+          continue;
+        }
+        final raw = attribute.value.trim();
+        if (raw.isEmpty || raw.startsWith('data:')) continue;
+        attribute.value =
+            '$_base/media?id=${_routes.dashTemplate(manifestUrl, base, raw, headers)}';
+      }
+      for (final child in node.childElements) {
+        if (child.name.local != 'BaseURL') rewrite(child, base, fields);
+      }
+      // A Representation may point directly at one indexed file. Otherwise
+      // resources already carry the full, inherited base through their id.
+      if (bases.isNotEmpty &&
+          node.name.local == 'Representation' &&
+          !node.childElements.any(
+            (e) =>
+                const {'SegmentTemplate', 'SegmentList'}.contains(e.name.local),
+          )) {
+        if (!_canProxy(base)) {
+          throw const FormatException('Unsupported media URL');
+        }
+        final scoped = _routes.childHeaders(manifestUrl, base, headers);
+        bases.first.innerText =
+            '$_base/media?id=${_routes.register(base, scoped)}';
+        bases.removeAt(0);
+      }
+      for (final element in bases) {
+        element.remove();
+      }
+    }
+
+    rewrite(document.rootElement, manifestUrl, const {});
+    return document.toXmlString();
   }
 
   String _rewriteDashBaseUrls(String manifest, Map<String, String> headers) {
@@ -704,27 +744,22 @@ class LocalHlsProxy {
         ),
       );
     }
-    final String? rawUrl = req.uri.queryParameters['u'];
-    if (rawUrl == null) {
-      req.response.statusCode = HttpStatus.badRequest;
-      return req.response.close();
-    }
-
-    // Headers arrive via two channels:
-    //   1. `h` query-param (JSON, set by the engine when building the URL).
-    //   2. Inbound HTTP headers forwarded by MPV from httpHeaders.
-    // The explicit query payload is the source of truth. Child playlist/segment
-    // requests can arrive with localhost Referer/Origin values, so inbound
-    // headers only fill gaps instead of replacing provider headers.
-    _absorbQueryHeaders(req.uri.queryParameters['h']);
-    _absorbInboundHeaders(req.headers);
-
-    final Uri src = Uri.parse(rawUrl);
+    final target = _target(req);
+    if (target == null) return req.response.close();
+    final src = target.uri;
     if (src.scheme == 'file') {
       req.response.statusCode = HttpStatus.forbidden;
       return req.response.close();
     }
     debugPrint('HlsProxy playlist ← ${_safeUpstream(src)}');
+
+    final session = _server;
+    final observe = _onSegmentAccessDenied != null && req.method == 'GET';
+    final root = _routes.isRoot(req.uri);
+    if (observe && _deniedStatus != null) {
+      req.response.statusCode = _deniedStatus!;
+      return req.response.close();
+    }
 
     if (_directMediaUrls.contains(src.toString())) {
       return _serveSegment(req);
@@ -732,8 +767,12 @@ class LocalHlsProxy {
 
     try {
       bool directMediaServed = false;
+      late ProxyTarget location;
       final String raw = await _fetchPlaylist(
         src,
+        observeDenial: observe,
+        onLocation: (value) => location = value,
+        headers: target.headers,
         range: req.headers.value(HttpHeaders.rangeHeader),
         onDirectMedia:
             (
@@ -788,8 +827,8 @@ class LocalHlsProxy {
 
       final bool isMaster = raw.contains('#EXT-X-STREAM-INF');
       final String rewritten = isMaster
-          ? _rewriteMaster(src, raw)
-          : _rewriteMedia(src, raw);
+          ? _rewriteMaster(location.uri, raw, location.headers)
+          : _rewriteMedia(location.uri, raw, location.headers);
 
       debugPrint(
         'HlsProxy playlist OK '
@@ -804,7 +843,16 @@ class LocalHlsProxy {
           'application/vnd.apple.mpegurl',
         )
         ..headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-      req.response.write(rewritten);
+      req.response.add(utf8.encode(rewritten));
+      return req.response.close();
+    } on _PlaylistDenied catch (denial) {
+      // Other renditions can still be valid if only a child playlist failed.
+      // A refused root cannot be repaired by reopening the same URL.
+      req.response.statusCode = denial.status;
+      if (root && session == _server && !_stopping && !segmentAccessDenied) {
+        _deniedStatus = denial.status;
+        _onSegmentAccessDenied?.call();
+      }
       return req.response.close();
     } on Object catch (error) {
       debugPrint(
@@ -818,9 +866,64 @@ class LocalHlsProxy {
     }
   }
 
+  // Scope credentials at every redirect, including port changes. A playlist's
+  // relative references also resolve against its final response URI.
+  Future<
+    ({
+      HttpClientRequest request,
+      HttpClientResponse response,
+      ProxyTarget target,
+    })
+  >
+  _openHttp(
+    Uri uri,
+    Map<String, String> headers, {
+    String? range,
+    bool head = false,
+    bool persistent = true,
+  }) async {
+    for (var hop = 0; hop <= 5; hop++) {
+      if (_stopping) throw StateError('proxy stopping');
+      final request = await _client()
+          .openUrl(head ? 'HEAD' : 'GET', uri)
+          .timeout(_kConnectTimeout);
+      try {
+        request.followRedirects = false;
+        _applyUpstreamHeaders(request, uri, headers);
+        if (!persistent) request.persistentConnection = false;
+        if (range != null && range.trim().isNotEmpty) {
+          request.headers.set(HttpHeaders.rangeHeader, range.trim());
+        }
+        final response = await request.close().timeout(_kReadTimeout);
+        final location = response.headers.value(HttpHeaders.locationHeader);
+        if (!response.isRedirect || location == null) {
+          return (
+            request: request,
+            response: response,
+            target: (uri: uri, headers: headers),
+          );
+        }
+        await _discardResponse(response);
+        final next = uri.resolve(location);
+        if (!_canProxy(next) || next.userInfo.isNotEmpty || next.host.isEmpty) {
+          throw const FormatException('Unsupported media redirect.');
+        }
+        headers = _routes.childHeaders(uri, next, headers);
+        uri = next;
+      } on Object {
+        request.abort();
+        rethrow;
+      }
+    }
+    throw const HttpException('Too many media redirects');
+  }
+
   Future<String> _fetchPlaylist(
     Uri url, {
+    Map<String, String> headers = const {},
+    bool observeDenial = false,
     String? range,
+    void Function(ProxyTarget)? onLocation,
     Future<void> Function(
       HttpClientResponse upstream,
       List<int> firstBytes,
@@ -846,19 +949,18 @@ class LocalHlsProxy {
     for (int attempt = 1; attempt <= _kPlaylistRetries; attempt++) {
       try {
         if (_stopping) throw StateError('proxy stopping');
-        final HttpClientRequest r = await _client()
-            .getUrl(url)
-            .timeout(_kConnectTimeout);
-        _applyUpstreamHeaders(r, url);
-        if (range != null && range.trim().isNotEmpty) {
-          r.headers.set(HttpHeaders.rangeHeader, range.trim());
-        }
-        final HttpClientResponse resp = await r.close().timeout(_kReadTimeout);
-
+        final result = await _openHttp(url, headers, range: range);
+        final resp = result.response;
+        onLocation?.call(result.target);
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
           // Cancel only this response. Draining an arbitrarily large/slow
           // error page delays retry; closing the shared client aborts peers.
           await _discardResponse(resp);
+          if (observeDenial &&
+              (resp.statusCode == HttpStatus.unauthorized ||
+                  resp.statusCode == HttpStatus.forbidden)) {
+            throw _PlaylistDenied(resp.statusCode);
+          }
           throw HttpException('HTTP ${resp.statusCode}', uri: url);
         }
 
@@ -909,6 +1011,8 @@ class LocalHlsProxy {
         }
       } on _DirectMediaResponse {
         rethrow;
+      } on _PlaylistDenied {
+        rethrow;
       } on Object catch (error) {
         debugPrint(
           'HlsProxy playlist attempt $attempt/$_kPlaylistRetries FAIL '
@@ -928,15 +1032,9 @@ class LocalHlsProxy {
     HttpRequest req, {
     bool preserveContentType = true,
   }) async {
-    final String? rawUrl = req.uri.queryParameters['u'];
-    if (rawUrl == null) {
-      req.response.statusCode = HttpStatus.badRequest;
-      return req.response.close();
-    }
-
-    _absorbQueryHeaders(req.uri.queryParameters['h']);
-    _absorbInboundHeaders(req.headers);
-    final Uri uri = Uri.parse(rawUrl);
+    final target = _target(req);
+    if (target == null) return req.response.close();
+    final uri = target.uri;
     final String? range = req.headers.value(HttpHeaders.rangeHeader);
 
     if (uri.scheme == 'file') {
@@ -948,6 +1046,7 @@ class LocalHlsProxy {
       req,
       uri,
       range,
+      headers: target.headers,
       preserveContentType: preserveContentType,
     );
   }
@@ -1050,10 +1149,29 @@ class LocalHlsProxy {
     return 'application/octet-stream';
   }
 
+  // Some demuxers skip rejected segments until they report EOF at the full
+  // duration. Notify the player before it sees the third consecutive denial.
+  // Other proxy owners (downloads, previews, relays) do not opt into this.
+  void _observeSegmentAccess(Uri uri, int status) {
+    if (segmentAccessDenied || _onSegmentAccessDenied == null) return;
+    if (status != HttpStatus.unauthorized && status != HttpStatus.forbidden) {
+      _consecutiveDenials = 0;
+      return;
+    }
+    if (_deniedOrigin != uri.origin) {
+      _deniedOrigin = uri.origin;
+      _consecutiveDenials = 0;
+    }
+    if (++_consecutiveDenials < 3) return;
+    _deniedStatus = status;
+    _onSegmentAccessDenied?.call();
+  }
+
   Future<void> _serveStreamingSegment(
     HttpRequest req,
     Uri uri,
     String? range, {
+    required Map<String, String> headers,
     required bool preserveContentType,
   }) async {
     final diagnosticStart = PlayerDiagnostics.instance.begin();
@@ -1073,9 +1191,19 @@ class LocalHlsProxy {
         ),
       );
     }
+    final session = _server;
+    final path = req.uri.path;
+    final observe =
+        _onSegmentAccessDenied != null &&
+        req.method == 'GET' &&
+        path.startsWith('/seg.') &&
+        !const {'/seg.key', '/seg.vtt', '/seg.webvtt'}.contains(path);
     for (int attempt = 1; attempt <= _kSegmentRetries; attempt++) {
-      if (_stopping) {
+      if (_stopping || session != _server || (observe && segmentAccessDenied)) {
         try {
+          if (observe && segmentAccessDenied) {
+            req.response.statusCode = _deniedStatus!;
+          }
           await req.response.close();
         } catch (_) {}
         return;
@@ -1085,24 +1213,24 @@ class LocalHlsProxy {
       StreamIterator<List<int>>? body;
       bool committed = false;
       try {
-        final HttpClientRequest r =
-            await (req.method == 'HEAD'
-                    ? _client().headUrl(uri)
-                    : _client().getUrl(uri))
-                .timeout(_kConnectTimeout);
-        outbound = r;
-        r.persistentConnection = attempt == 1;
-        _applyUpstreamHeaders(r, uri);
-        if (range != null && range.trim().isNotEmpty) {
-          r.headers.set(HttpHeaders.rangeHeader, range.trim());
-        }
-
-        final HttpClientResponse upstream = await r.close().timeout(
-          _kReadTimeout,
+        final result = await _openHttp(
+          uri,
+          headers,
+          head: req.method == 'HEAD',
+          range: range,
+          persistent: attempt == 1,
         );
+        outbound = result.request;
+        final upstream = result.response;
+        if (observe && session == _server && !_stopping) {
+          _observeSegmentAccess(result.target.uri, upstream.statusCode);
+        }
 
         final bool changedEdge =
             upstream.statusCode >= 400 &&
+            (!observe ||
+                (upstream.statusCode != HttpStatus.unauthorized &&
+                    upstream.statusCode != HttpStatus.forbidden)) &&
             _switchToDnsAfterPinnedEdgeFailure(uri);
         if (attempt < _kSegmentRetries &&
             (_isRetriableStatus(upstream.statusCode) || changedEdge)) {
@@ -1197,7 +1325,7 @@ class LocalHlsProxy {
 
   // M3U8 rewriting
 
-  String _rewriteMaster(Uri base, String text) {
+  String _rewriteMaster(Uri base, String text, Map<String, String> headers) {
     final List<String> lines = const LineSplitter().convert(text);
     final StringBuffer out = StringBuffer();
     for (int i = 0; i < lines.length; i++) {
@@ -1209,7 +1337,7 @@ class LocalHlsProxy {
           if (next.isEmpty || next.startsWith('#')) {
             out.writeln(next);
           } else {
-            out.writeln(_proxiedPlaylist(base.resolve(next)));
+            out.writeln(_proxiedPlaylist(base, base.resolve(next), headers));
           }
         }
         continue;
@@ -1219,6 +1347,7 @@ class LocalHlsProxy {
           _rewriteUriAttr(
             base,
             line,
+            headers: headers,
             isPlaylist: _masterUriAttrIsPlaylist(line),
           ),
         );
@@ -1228,12 +1357,12 @@ class LocalHlsProxy {
         out.writeln(line);
         continue;
       }
-      out.writeln(_proxiedPlaylist(base.resolve(line)));
+      out.writeln(_proxiedPlaylist(base, base.resolve(line), headers));
     }
     return out.toString();
   }
 
-  String _rewriteMedia(Uri base, String text) {
+  String _rewriteMedia(Uri base, String text, Map<String, String> headers) {
     final List<String> lines = const LineSplitter().convert(text);
     final StringBuffer out = StringBuffer();
     for (final String rawLine in lines) {
@@ -1243,6 +1372,7 @@ class LocalHlsProxy {
           _rewriteUriAttr(
             base,
             line,
+            headers: headers,
             isPlaylist: _mediaUriAttrIsPlaylist(line),
           ),
         );
@@ -1252,33 +1382,47 @@ class LocalHlsProxy {
         out.writeln(line);
         continue;
       }
-      out.writeln(_proxiedSegment(base.resolve(line)));
+      out.writeln(_proxiedSegment(base, base.resolve(line), headers));
     }
     return out.toString();
   }
 
-  String _proxiedPlaylist(Uri r) => _canProxy(r)
-      ? '$_base/m3u8?u=${Uri.encodeQueryComponent(r.toString())}${_headersQuerySuffix()}'
+  String _proxiedPlaylist(Uri base, Uri r, Map<String, String> headers) =>
+      _canProxy(r)
+      ? '$_base/m3u8?id=${_routes.register(r, _routes.childHeaders(base, r, headers))}'
       : r.toString();
 
-  String _proxiedSegment(Uri r) => _canProxy(r)
-      ? '$_base/seg?u=${Uri.encodeQueryComponent(r.toString())}${_headersQuerySuffix()}'
-      : r.toString();
-
-  String _headersQuerySuffix() {
-    if (_forwardHeaders.isEmpty) return '';
-    return '&h=${Uri.encodeQueryComponent(jsonEncode(_forwardHeaders))}';
+  String _proxiedSegment(Uri base, Uri r, Map<String, String> headers) {
+    if (!_canProxy(r)) return r.toString();
+    // Keep a useful filename suffix for media clients and TV relays.
+    final ext = p.url.extension(r.path).toLowerCase();
+    final suffix =
+        const {
+          '.m4s',
+          '.mp4',
+          '.ts',
+          '.mp3',
+          '.aac',
+          '.vtt',
+          '.webvtt',
+          '.m4a',
+          '.key',
+        }.contains(ext)
+        ? ext
+        : '.bin';
+    return '$_base/seg$suffix?id=${_routes.register(r, _routes.childHeaders(base, r, headers))}';
   }
 
   String _rewriteUriAttr(
     Uri base,
     String line, {
+    required Map<String, String> headers,
     required bool isPlaylist,
   }) => line.replaceAllMapped(RegExp(r'URI="([^"]+)"', caseSensitive: false), (
     Match m,
   ) {
     final Uri resolved = base.resolve(m.group(1)!);
-    return 'URI="${isPlaylist ? _proxiedPlaylist(resolved) : _proxiedSegment(resolved)}"';
+    return 'URI="${isPlaylist ? _proxiedPlaylist(base, resolved, headers) : _proxiedSegment(base, resolved, headers)}"';
   });
 
   bool _hasUriAttr(String line) =>
@@ -1392,7 +1536,11 @@ class LocalHlsProxy {
     return true;
   }
 
-  void _applyUpstreamHeaders(HttpClientRequest r, Uri url) {
+  void _applyUpstreamHeaders(
+    HttpClientRequest r,
+    Uri url,
+    Map<String, String> headers,
+  ) {
     final bool hasPinnedEdge = explicitMediaEdgeAddress(url) != null;
     if (hasPinnedEdge) {
       // Signed URLs may carry a concrete edge address. Do not reuse a pooled
@@ -1410,7 +1558,7 @@ class LocalHlsProxy {
     }
 
     // Forward all cached session headers (User-Agent, Referer, Origin, etc.).
-    _forwardHeaders.forEach((String k, String v) {
+    headers.forEach((String k, String v) {
       final String lk = k.toLowerCase();
       if (lk == 'host' || lk == 'connection' || lk == 'content-length') {
         return;
@@ -1479,46 +1627,36 @@ class LocalHlsProxy {
     }
   }
 
-  /// Capture User-Agent, Referer, Origin etc. from an inbound MPV request
-  /// and merge them into `_forwardHeaders` so they survive playlist rewrites
-  /// (MPV doesn't re-send them for sub-playlist / segment requests).
-  void _absorbInboundHeaders(HttpHeaders headers) {
-    const List<String> interestingHeaders = <String>[
+  /// Keep header state request-local, even during overlapping opens or seeks.
+  /// Explicit source headers take precedence over a native client's defaults.
+  ProxyTarget? _target(HttpRequest request) {
+    final target = _routes.resolve(request.uri);
+    if (target == null || !_canProxy(target.uri)) {
+      request.response.statusCode = HttpStatus.notFound;
+      return null;
+    }
+    if (!_routes.isRoot(request.uri)) return target;
+    final headers = <String, String>{};
+    for (final name in const [
       'user-agent',
       'referer',
       'origin',
       'cookie',
       'authorization',
       'accept',
-    ];
-    for (final String name in interestingHeaders) {
-      final String? v = headers.value(name);
-      if (v == null || v.trim().isEmpty) continue;
-      _putForwardHeader(name, v, overwrite: false);
-    }
-  }
-
-  void _absorbQueryHeaders(String? rawH) {
-    if (rawH == null || rawH.isEmpty) return;
-    try {
-      final Map<String, dynamic> dec = jsonDecode(rawH) as Map<String, dynamic>;
-      for (final MapEntry<String, dynamic> entry in dec.entries) {
-        _putForwardHeader(entry.key, entry.value.toString(), overwrite: true);
+    ]) {
+      final value = request.headers.value(name)?.trim();
+      if (value != null && value.isNotEmpty) {
+        headers[_canonicalForwardHeaderName(name)] = value;
       }
-    } on Object catch (error) {
-      debugPrint('HlsProxy: failed to parse h-param (${_safeFailure(error)})');
     }
-  }
-
-  void _putForwardHeader(String name, String value, {required bool overwrite}) {
-    final String canonical = _canonicalForwardHeaderName(name);
-    final String trimmed = value.trim();
-    if (canonical.isEmpty || trimmed.isEmpty) return;
-    if (overwrite) {
-      _forwardHeaders[canonical] = trimmed;
-    } else {
-      _forwardHeaders.putIfAbsent(canonical, () => trimmed);
-    }
+    target.headers.forEach((name, value) {
+      if (name.trim().isNotEmpty && value.trim().isNotEmpty) {
+        headers[_canonicalForwardHeaderName(name)] = value.trim();
+      }
+    });
+    if (mapEquals(headers, target.headers)) return target;
+    return (uri: target.uri, headers: _routes.snapshot(headers));
   }
 
   String _canonicalForwardHeaderName(String name) {
