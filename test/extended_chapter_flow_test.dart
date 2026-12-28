@@ -1,25 +1,73 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/content/distribution_profile.dart';
 import 'package:mirushin/features/addons/application/legacy_js_addons_provider.dart';
 import 'package:mirushin/features/addons/application/universal_addons.dart';
 import 'package:mirushin/features/addons/data/addon_transport.dart';
 import 'package:mirushin/features/addons/presentation/addon_catalog_shelf.dart';
 import 'package:mirushin/features/addons/presentation/addon_page_reader.dart';
 import 'package:mirushin/features/addons/presentation/chapter_picker_list.dart';
+import 'package:mirushin/features/addons/protocol/addon_media.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/addons/protocol/addon_urls.dart';
+import 'package:mirushin/features/downloads/application/downloads_provider.dart';
+import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/reader/reader_translation_picker.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/library_test_labels.dart';
+
+class _Downloads extends DownloadController {
+  final requests = <List<AddonChapterDownload>>[];
+  Completer<int>? pending;
+  MediaItem? library;
+
+  @override
+  List<DownloadedEpisode> build() => [];
+
+  void existing(String id, DownloadStatus status, {String title = 'one'}) {
+    state = [
+      ...state,
+      DownloadedEpisode.fromJson({
+        'id': '$title-$id',
+        'mediaId': 'anilist:77',
+        'media': {'id': 'anilist:77', 'type': 'manga', 'title': 'Paper Moon'},
+        'kind': 'manga',
+        'addonId': 'network:book',
+        'episodeData': {
+          'networkTitle': title,
+          'networkType': 'manga',
+          'networkChapter': id,
+        },
+        'status': status.name,
+      }),
+    ];
+  }
+
+  @override
+  Future<int> enqueueAddonChapters({
+    required NetworkAddon addon,
+    required AddonMedia title,
+    required List<AddonChapterDownload> chapters,
+    MediaItem? libraryManga,
+  }) async {
+    requests.add(chapters);
+    library = libraryManga;
+    return pending?.future ?? chapters.length;
+  }
+}
 
 class _Source extends UniversalAddons {
   @override
@@ -58,7 +106,7 @@ class _Source extends UniversalAddons {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() => AppLocalizations.load(const Locale('en')));
+  if (!kIsWeb) setUpAll(() => AppLocalizations.load(const Locale('en')));
   const item = MediaItem(
     id: 'anilist:77',
     title: 'Paper Moon',
@@ -108,6 +156,7 @@ void main() {
   Future<void> openSource(
     WidgetTester t, {
     List<AddonJson>? translations,
+    _Downloads? downloads,
   }) async {
     SharedPreferences.setMockInitialValues({});
     t.view.devicePixelRatio = 1;
@@ -160,6 +209,7 @@ void main() {
                               if (i <= 2) 'trackerChapter': i,
                               if (i >= 3) 'number': i == 3 ? 3 : i + 1,
                               'name': 'Chapter $i',
+                              'downloadAllowed': true,
                               'classification': 'general',
                             },
                         ],
@@ -182,6 +232,8 @@ void main() {
       ProviderScope(
         overrides: [
           readerRepositoryProvider.overrideWithValue(null),
+          if (downloads != null)
+            downloadsProvider.overrideWith(() => downloads),
           trackerLocalMangaLibraryProvider.overrideWith(
             (_) async => const TrackerLocalAnimeLibrary(
               canonical: true,
@@ -207,7 +259,9 @@ void main() {
           addonProtocolProvider.overrideWithValue(AddonProtocol(transport)),
         ],
         child: MaterialApp(
-          localizationsDelegates: const [AppLocalizations.delegate],
+          localizationsDelegates: const [
+            if (kIsWeb) LibraryTestLabels() else AppLocalizations.delegate,
+          ],
           theme: EditorialTheme.fromLegacy(AppTheme.dark()),
           home: const LibraryAddonReadingSourcesPage(item: item),
         ),
@@ -226,10 +280,176 @@ void main() {
     expect(chapterAttempts, 2);
   }
 
+  final canDownload =
+      offlineDownloadsAvailable &&
+      DistributionProfile.current.allowsAddonDownloads;
+  if (canDownload) {
+    testWidgets('pick chapters in any order and submit one ordered batch', (
+      t,
+    ) async {
+      final downloads = _Downloads();
+      await openSource(t, downloads: downloads);
+      await t.tap(find.byTooltip('Download'));
+      await t.pumpAndSettle();
+      expect(find.text('Continue Ch. 2'), findsNothing);
+      expect(find.text('Select chapters to download.'), findsOneWidget);
+      await t.tap(find.text('Download 0'));
+      expect(downloads.requests, isEmpty);
+      await t.tap(find.text('Chapter 3'));
+      await t.pump();
+      await t.tap(find.byType(Checkbox).first);
+      await t.pump();
+      expect(find.byType(AddonPageReader), findsNothing);
+      expect(find.text('Download 2'), findsOneWidget);
+      downloads.pending = Completer<int>();
+      await t.tap(find.text('Download 2'));
+      await t.pump();
+      await t.tap(find.text('Download 2'));
+      expect(downloads.requests, hasLength(1));
+      final batch = downloads.requests.single;
+      expect(batch.map((e) => e.chapterId), ['c1', 'c3']);
+      expect(batch.map((e) => e.sourceNumber), [1, 3]);
+      expect(batch.map((e) => e.trackerChapter), [1, null]);
+      expect(downloads.library?.id, item.id);
+      downloads.pending!.complete(2);
+      await t.pumpAndSettle();
+      expect(find.text('Added to Downloads · 2'), findsOneWidget);
+      expect(find.text('Continue Ch. 2'), findsOneWidget);
+      expect(find.byType(Checkbox), findsNothing);
+    });
+
+    testWidgets(
+      'select all follows live download status and excludes denied rows',
+      (t) async {
+        final downloads = _Downloads();
+        await openSource(
+          t,
+          downloads: downloads,
+          translations: [
+            for (int n = 1; n <= 6; n++)
+              {
+                'id': 'c$n',
+                'name': 'Chapter $n',
+                'number': n,
+                if (n != 6) 'classification': 'general',
+                'downloadAllowed': n != 3,
+              },
+          ],
+        );
+        t.view.physicalSize = const Size(320, 760);
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('Download'));
+        await t.pumpAndSettle();
+        downloads.existing('c1', DownloadStatus.completed);
+        downloads.existing('c2', DownloadStatus.queued);
+        downloads.existing('c4', DownloadStatus.queued, title: 'another');
+        await t.pumpAndSettle();
+        expect(find.byTooltip('Downloaded'), findsOneWidget);
+        expect(find.byTooltip('Queued'), findsOneWidget);
+        await t.tap(find.text('Chapter 3'));
+        await t.tap(find.text('Chapter 1'));
+        await t.pumpAndSettle();
+        expect(find.text('Download 0'), findsOneWidget);
+        await t.tap(find.text('Select all'));
+        await t.pumpAndSettle();
+        expect(find.text('Download 2'), findsOneWidget);
+        await t.tap(find.text('Clear'));
+        await t.pumpAndSettle();
+        expect(find.text('Download 0'), findsOneWidget);
+        await t.tap(find.text('Select all'));
+        await t.pump();
+        downloads.existing('c5', DownloadStatus.downloading);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Download 1'));
+        await t.pumpAndSettle();
+        expect(downloads.requests.single.single.chapterId, 'c4');
+      },
+    );
+
+    testWidgets('cancel selection and keep quick download and normal reading', (
+      t,
+    ) async {
+      final downloads = _Downloads();
+      await openSource(t, downloads: downloads);
+      await t.tap(find.byTooltip('Download'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Select all'));
+      await t.pump();
+      expect(find.text('Download 6'), findsOneWidget);
+      await t.tap(find.byTooltip('Cancel'));
+      await t.pumpAndSettle();
+      expect(downloads.requests, isEmpty);
+      await t.tap(find.byTooltip('Download chapter').first);
+      await t.pumpAndSettle();
+      expect(downloads.requests.single.single.chapterId, 'c1');
+      await t.tap(find.text('Chapter 2'));
+      await t.pumpAndSettle();
+      expect(find.byType(AddonPageReader), findsOneWidget);
+    });
+
+    testWidgets(
+      'batch uses filtered translations and keeps selection after failure',
+      (t) async {
+        final downloads = _Downloads();
+        await openSource(
+          t,
+          downloads: downloads,
+          translations: [
+            for (int n = 1; n <= 2; n++)
+              for (final lang in ['en', 'ru'])
+                {
+                  'id': '$lang$n',
+                  'name': '$lang $n',
+                  'trackerChapter': n,
+                  'language': lang,
+                  'classification': 'general',
+                  'downloadAllowed': true,
+                },
+          ],
+        );
+        await t.tap(
+          find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.text('Russian'),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.text('Apply'));
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip('Download'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Select all'));
+        await t.pump();
+        downloads.pending = Completer<int>();
+        await t.tap(find.text('Download 2'));
+        downloads.pending!.completeError(StateError('fixture'));
+        await t.pumpAndSettle();
+        expect(find.text('Could not queue this download.'), findsOneWidget);
+        expect(find.text('Download 2'), findsOneWidget);
+        final batch = downloads.requests.single;
+        expect(batch.map((e) => e.chapterId), ['ru1', 'ru2']);
+        expect(batch.map((e) => e.ordinal), [2, 4]);
+        expect(batch.map((e) => e.chapterTitle), [
+          'ru 1 — Russian',
+          'ru 2 — Russian',
+        ]);
+        expect(batch.map((e) => e.trackerChapter), [null, null]);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(find.byType(ReaderTranslationButton), findsOneWidget);
+        expect(find.text('ru 1'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets('Find Sources opens Extended chapters and the reader', (t) async {
     await openSource(t);
+    expect(
+      find.byTooltip('Download'),
+      canDownload ? findsOneWidget : findsNothing,
+    );
     expect(find.byType(ReaderTranslationButton), findsNothing);
-    expect(find.text('Read'), findsOneWidget);
+    expect(find.text(kIsWeb ? 'Chapter read' : 'Read'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
     expect(find.text('Continue reading'), findsNothing);
     expect(t.getCenter(find.text('Continue Ch. 2')).dx, greaterThan(240));

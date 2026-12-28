@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/features/addons/presentation/addon_page_reader.dart';
 import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
+import 'package:mirushin/features/reader/reader_document.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Browser widget tests have no asset server while setUpAll runs.
@@ -17,6 +19,52 @@ class _Strings extends LocalizationsDelegate<AppLocalizations> {
       AppLocalizations(locale, const {}, const {});
   @override
   bool shouldReload(_Strings old) => false;
+}
+
+Future<Uint8List> _pageBytes(WidgetTester t, {int height = 10}) async {
+  final bytes = await t.runAsync(() async {
+    final rec = ui.PictureRecorder();
+    Canvas(rec).drawColor(Colors.green, BlendMode.src);
+    final picture = rec.endRecording();
+    final bitmap = await picture.toImage(10, height);
+    picture.dispose();
+    final data = await bitmap.toByteData(format: ui.ImageByteFormat.png);
+    bitmap.dispose();
+    return data!.buffer.asUint8List();
+  });
+  return bytes!;
+}
+
+Future<void> _waitUntil(WidgetTester t, bool Function() ready) async {
+  for (var i = 0; i < 70 && !ready(); i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await t.pump(const Duration(milliseconds: 20));
+  }
+  await t.pump();
+  expect(ready(), isTrue);
+}
+
+Future<void> _toggleAutoNext(WidgetTester t) async {
+  await t.tap(find.byTooltip('Reader settings'));
+  await t.pumpAndSettle();
+  final toggle = find.text('Open next chapter automatically');
+  await t.scrollUntilVisible(
+    toggle.hitTestable(),
+    180,
+    scrollable: find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first,
+  );
+  await t.pumpAndSettle();
+  await t.tap(toggle);
+  await t.pumpAndSettle();
+  await t.tap(find.byType(CloseButton));
+  await t.pumpAndSettle();
 }
 
 void main() {
@@ -62,6 +110,7 @@ void main() {
       await t.tap(find.text('Open'));
       await t.pumpAndSettle();
       expect(requests, [2, 5]);
+      expect(find.text('Return to position'), findsNothing);
       await t.sendKeyEvent(LogicalKeyboardKey.end);
       await t.pumpAndSettle();
       await t.sendKeyEvent(LogicalKeyboardKey.home);
@@ -79,30 +128,12 @@ void main() {
       var journal = PortableJournal(prefs, 'test');
       await journal.persist();
       const key = 'r.mal.manga.2';
-      final bytes = await t.runAsync(() async {
-        final rec = ui.PictureRecorder();
-        Canvas(rec).drawColor(Colors.green, BlendMode.src);
-        final picture = rec.endRecording();
-        final bitmap = await picture.toImage(10, 10);
-        picture.dispose();
-        final data = await bitmap.toByteData(format: ui.ImageByteFormat.png);
-        bitmap.dispose();
-        return data!.buffer.asUint8List();
-      });
+      final bytes = await _pageBytes(t);
       final seen = <int>[];
       final requests = <int>[];
       var fail = true;
       var finished = 0;
-      Future<void> waitFor(int n) async {
-        for (int i = 0; i < 70 && seen.length < n; i++) {
-          await t.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 10)),
-          );
-          await t.pump(const Duration(milliseconds: 20));
-        }
-        await t.pump();
-        expect(seen.length, n);
-      }
+      Future<void> waitFor(int n) => _waitUntil(t, () => seen.length == n);
 
       Widget reader() => MaterialApp(
         localizationsDelegates: const [_Strings()],
@@ -118,7 +149,7 @@ void main() {
               if (requests.where((e) => e == 1).length == 2) fail = false;
               throw StateError('offline');
             }
-            return bytes!;
+            return bytes;
           },
           onPage: (i) async {
             await journal.checkpoint(key, (season: 0, part: 11.5, offset: i));
@@ -178,4 +209,237 @@ void main() {
       expect(seen, [0, 1, 1, 2]);
     },
   );
+
+  testWidgets(
+    'a long strip preloads one page only after the current page renders',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final bytes = await _pageBytes(t, height: 100);
+      final gate = Completer<void>();
+      final nextPage = Completer<void>();
+      final requests = <int>[], seen = <int>[];
+      final positions = <double>[];
+      await t.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [_Strings()],
+          home: AddonPageReader(
+            title: 'Strip',
+            count: 3,
+            rtl: false,
+            initialPage: 0,
+            read: (i) async {
+              requests.add(i);
+              if (i == 0) await gate.future;
+              if (i == 1) await nextPage.future;
+              return bytes;
+            },
+            onPage: (i) async => seen.add(i),
+            onPosition: (_, progress) => positions.add(progress),
+          ),
+        ),
+      );
+      await t.pump();
+      await t.pump();
+      expect(requests, [0]);
+      gate.complete();
+      await _waitUntil(t, () => seen.isNotEmpty);
+      await t.pumpAndSettle();
+      expect(requests, [0, 1]);
+      expect(seen, [0]);
+      final scroll = t
+          .widgetList<SingleChildScrollView>(find.byType(SingleChildScrollView))
+          .singleWhere((v) => v.scrollDirection == Axis.vertical)
+          .controller!;
+      final drag = await t.startGesture(const Offset(360, 410));
+      await drag.moveBy(const Offset(0, -50));
+      await t.pump();
+      await drag.moveBy(const Offset(0, -60));
+      await t.pump();
+      final before = scroll.offset;
+      expect(before, greaterThan(0));
+      await t.pump(const Duration(milliseconds: 400));
+      final saves = positions.length;
+      nextPage.complete();
+      await t.pumpAndSettle();
+      // A rebuild unrelated to movement should leave the checkpoint alone.
+      await t.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await t.pumpAndSettle();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(positions, hasLength(saves));
+      expect(scroll.offset, closeTo(before, .01));
+      await drag.moveBy(const Offset(0, -70));
+      await t.pump();
+      expect(scroll.offset, closeTo(before + 70, .01));
+      await drag.up();
+      scroll.jumpTo(8001);
+      await _waitUntil(t, () => seen.contains(1));
+      await t.pumpAndSettle();
+      expect(requests, [0, 1, 2]);
+      expect(seen, [0, 1]);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('a spread preloads the first page beyond both visible pages', (
+    t,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final bytes = await _pageBytes(t);
+    final requests = <int>[], seen = <int>[];
+    final gate = Completer<void>();
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [_Strings()],
+        home: AddonPageReader(
+          title: 'Spread',
+          count: 5,
+          rtl: true,
+          initialPage: 1,
+          read: (i) async {
+            requests.add(i);
+            await gate.future;
+            return bytes;
+          },
+          onPage: (i) async => seen.add(i),
+        ),
+      ),
+    );
+    await t.pump();
+    await t.pump();
+    for (var i = 0; i < ReadingMode.spread.index; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await t.pump();
+      await t.pump();
+    }
+    expect(requests, isNot(contains(3)));
+    gate.complete();
+    await _waitUntil(t, () => seen.isNotEmpty);
+    await t.pumpAndSettle();
+    expect(requests.where((i) => i == 3), hasLength(1));
+    expect(requests, isNot(contains(4)));
+    expect(seen, [1]);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'chapter actions use the skip style and auto-next hides the end button',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final bytes = await _pageBytes(t);
+      final seen = <int>[];
+      final finishes = <bool>[];
+      var next = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [_Strings()],
+          home: AddonPageReader(
+            title: 'Actions',
+            count: 2,
+            rtl: false,
+            initialPage: 0,
+            read: (i) async => bytes,
+            onPage: (i) async => seen.add(i),
+            autoFinish: true,
+            onFinish: (automatic) async {
+              finishes.add(automatic);
+              return true;
+            },
+            nextChapter: () => next++,
+          ),
+        ),
+      );
+      await _waitUntil(t, () => seen.contains(0));
+      await t.sendKeyEvent(LogicalKeyboardKey.end);
+      await _waitUntil(t, () => seen.contains(1));
+      final button = find.byKey(const ValueKey('reader-next-chapter'));
+      expect(button, findsOneWidget);
+      for (final label in ['Mark chapter read', 'Next chapter']) {
+        final action = find.ancestor(
+          of: find.text(label),
+          matching: find.bySubtype<FilledButton>(),
+        );
+        final style = t.widget<FilledButton>(action).style!;
+        expect(
+          style.backgroundColor!.resolve({}),
+          Colors.black.withValues(alpha: .85),
+        );
+        expect(style.foregroundColor!.resolve({}), Colors.white);
+        expect(style.side!.resolve({})!.color, Colors.white24);
+      }
+      await _toggleAutoNext(t);
+      expect(button, findsNothing);
+      expect(find.text('Next chapter'), findsNothing);
+      expect(find.byTooltip('Next chapter'), findsNothing);
+      expect(find.text('Mark chapter read'), findsOneWidget);
+      expect(next, 0);
+      await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await t.pumpAndSettle();
+      expect(next, 1);
+      expect(finishes, isEmpty);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  for (final interrupt in [false, true]) {
+    testWidgets(
+      'auto-next waits for release and progress, new touch=$interrupt',
+      (t) async {
+        SharedPreferences.setMockInitialValues({});
+        final bytes = await _pageBytes(t);
+        var ready = false;
+        var next = 0;
+        final saved = Completer<bool>();
+        var writes = 0;
+        await t.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: const [_Strings()],
+            home: AddonPageReader(
+              title: 'Last page',
+              count: 1,
+              rtl: false,
+              initialPage: 0,
+              read: (i) async => bytes,
+              onPage: (i) async {
+                ready = true;
+              },
+              autoFinish: true,
+              onFinish: (automatic) {
+                writes++;
+                return saved.future;
+              },
+              nextChapter: () => next++,
+            ),
+          ),
+        );
+        await _waitUntil(t, () => ready);
+        await _toggleAutoNext(t);
+        const center = Offset(400, 300);
+        await t.tapAt(center);
+        await t.pump(const Duration(milliseconds: 80));
+        await t.tapAt(center);
+        await t.pumpAndSettle();
+        final finger = await t.startGesture(const Offset(400, 430));
+        await finger.moveBy(const Offset(-60, -325));
+        await t.pump();
+        await t.pump(const Duration(seconds: 1));
+        expect(next, 0);
+        expect(find.byKey(const ValueKey('reader-next-chapter')), findsNothing);
+        await finger.up();
+        await t.pump(const Duration(seconds: 1));
+        expect(writes, 1);
+        expect(next, 0);
+        if (interrupt) {
+          final back = await t.startGesture(center);
+          await back.moveBy(const Offset(0, 120));
+          await back.up();
+          await t.pump();
+        }
+        saved.complete(true);
+        await t.pumpAndSettle();
+        expect(writes, 1);
+        expect(next, interrupt ? 0 : 1);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
 }

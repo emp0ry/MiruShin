@@ -19,6 +19,7 @@ import '../../../core/responsive/browser_input.dart';
 import '../../../core/utils/app_wakelock.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
+import '../../../core/widgets/overlay_action_button.dart';
 import '../../../core/widgets/poster_image.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../shared/models/media_item.dart' show MediaType;
@@ -1527,7 +1528,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                     right: 24,
                                     bottom: 116,
                                     child: FilledButton.icon(
-                                      style: _overlayActionButtonStyle(),
+                                      style: overlayActionButtonStyle(),
                                       onPressed: ref
                                           .read(
                                             playbackControllerProvider.notifier,

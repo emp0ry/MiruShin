@@ -14,6 +14,7 @@ import '../../app/theme/deferred_fonts.dart';
 import '../../core/utils/app_wakelock.dart';
 import '../../core/utils/serial_async_executor.dart';
 import '../../core/widgets/compact_switch.dart';
+import '../../core/widgets/overlay_action_button.dart';
 import '../player/data/browser_display.dart';
 import 'novel_layout.dart';
 import 'reader_actions.dart';
@@ -44,7 +45,7 @@ class AddonPageReader extends StatefulWidget {
     this.progressControl,
     this.asText = false,
     this.autoFinish = false,
-    this.prefetch = false,
+    this.prefetch = true,
     this.previousChapter,
     this.nextChapter,
     this.source,
@@ -107,10 +108,12 @@ class _ReaderState extends State<AddonPageReader>
   final history = <ReaderMap>[];
   final readChapters = <String>{};
   final busyPages = <int, Future<Uint8List>>{};
+  int? _prefetchTarget;
+  bool _resizeOnScroll = false;
   final _pointers = <int, Offset>{};
   Timer? hideTimer, saveTimer, turnTimer;
   Duration elapsed = Duration.zero;
-  ReaderPosition? restore, undo, checkpoint, awaitingSize;
+  ReaderPosition? restore, checkpoint, awaitingSize;
 
   /// The page and progress that were not reported yet.
   (int, double)? _reached;
@@ -134,6 +137,9 @@ class _ReaderState extends State<AddonPageReader>
   _ZoomAnchor? _pinchAnchor;
   ({_ZoomAnchor anchor, Offset focal})? _pendingZoom;
   bool _trackpadZooming = false;
+  bool _turnOnRelease = false;
+  bool _pendingTurn = false;
+  int _turnGeneration = 0;
   String search = '';
   Timer? _maxSaveDelay;
   bool _hasInteraction = false;
@@ -168,6 +174,7 @@ class _ReaderState extends State<AddonPageReader>
   // the actual scroll extent after mode, fit and viewport changes.
   final _pageTimer = ValueNotifier(true);
   bool get canOfferNext =>
+      !yes(ReaderOption.autoNext) &&
       widget.nextChapter != null &&
       atEnd &&
       !moving &&
@@ -178,6 +185,12 @@ class _ReaderState extends State<AddonPageReader>
       _isReady(index) &&
       (!image || _isReady(widget.count - 1));
   bool get image => !widget.asText;
+  int? get _nextImage {
+    if (!widget.prefetch || !image || session.shown.isEmpty) return null;
+    final next = (session.continuous ? index : session.shown.last) + 1;
+    return next < widget.count ? next : null;
+  }
+
   bool get pinned => prefs.panelMode == ReaderPanelMode.pinned;
   bool get autoHide => prefs.panelMode == ReaderPanelMode.autoHide;
   int opt(ReaderOption k) => prefs[k];
@@ -332,6 +345,15 @@ class _ReaderState extends State<AddonPageReader>
 
   void _measured(int i, Size size) {
     if (!mounted) return;
+    if (i != index && !busyPages.containsKey(i)) {
+      // Only prefetched. Pick up the real dimensions on the next scroll
+      // without interrupting scrolling or writing another checkpoint.
+      if (session.sizes[i] != size) {
+        session.measure(i, size);
+        if (session.continuous) _resizeOnScroll = true;
+      }
+      return;
+    }
     if (session.sizes[i] == size) {
       if (session.shown.contains(i)) setState(() {});
       return;
@@ -374,18 +396,14 @@ class _ReaderState extends State<AddonPageReader>
       failed.remove(page);
       if (page == widget.count - 1) setState(() {});
       _checkAutoProgress();
+      _resumeChapterTurn();
       return;
     }
     setState(() {
       failed.remove(page);
     });
     _savePage();
-    if (widget.prefetch &&
-        image &&
-        page + 1 < widget.count &&
-        !session.continuous) {
-      resources.request(page + 1).ignore();
-    }
+    _resumeChapterTurn();
   }
 
   void _savePage() {
@@ -401,6 +419,15 @@ class _ReaderState extends State<AddonPageReader>
       lastSaved = i;
       final callback = widget.onPage;
       _writes.run(() => callback(i)).ignore();
+    }
+    // A strip can scroll onto a page that was already rendered. Advance the
+    // lookahead with the reading position, never with a background response.
+    final next = _nextImage;
+    if (next != _prefetchTarget) {
+      _prefetchTarget = next;
+      if (next != null && !busyPages.containsKey(next)) {
+        resources.request(next).ignore();
+      }
     }
     _checkAutoProgress();
     checkpoint = _position();
@@ -523,7 +550,10 @@ class _ReaderState extends State<AddonPageReader>
     } on Object {
       _message('Could not save reading position.');
     } finally {
-      if (mounted) setState(() => finishing = false);
+      if (mounted) {
+        setState(() => finishing = false);
+        _resumeChapterTurn();
+      }
     }
   }
 
@@ -568,7 +598,7 @@ class _ReaderState extends State<AddonPageReader>
 
   Future<void> _nextAtEnd() async {
     if (!canOfferNext || finishing) return;
-    turnTimer?.cancel();
+    _cancelChapterTurn();
     // An unlinked source has no tracker. Keep the completion in this book
     // only. Linked chapters still follow the user's Auto Progress setting.
     if (widget.onFinish == null && source != null && repo != null) {
@@ -581,7 +611,7 @@ class _ReaderState extends State<AddonPageReader>
 
   void _chapter(VoidCallback? action) {
     if (action == null || finishing) return;
-    turnTimer?.cancel();
+    _cancelChapterTurn();
     _pause();
     _flush();
     action();
@@ -596,6 +626,7 @@ class _ReaderState extends State<AddonPageReader>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     active = state == AppLifecycleState.resumed;
     if (!active) {
+      _cancelChapterTurn();
       _pause();
       _flush();
     }
@@ -607,7 +638,7 @@ class _ReaderState extends State<AddonPageReader>
     WidgetsBinding.instance.removeObserver(this);
     _stopBrowserZoom?.call();
     hideTimer?.cancel();
-    turnTimer?.cancel();
+    _cancelChapterTurn();
     _flush();
     if (held) AppWakelock.release(this).ignore();
     display.removeListener(_displayChanged);
@@ -675,25 +706,13 @@ class _ReaderState extends State<AddonPageReader>
                         spacing: 8,
                         runSpacing: 4,
                         children: [
-                          if (visible &&
-                              undo != null &&
-                              c.maxHeight > 280 &&
-                              !canOfferNext)
-                            FilledButton.tonalIcon(
-                              onPressed: () {
-                                final value = undo!;
-                                undo = null;
-                                _go(value);
-                              },
-                              icon: const Icon(Icons.undo_rounded),
-                              label: Text(context.t('Return to position')),
-                            ),
                           if (widget.onFinish != null &&
                               visible &&
                               last &&
                               !completed &&
                               _isReady(index))
-                            FilledButton.tonal(
+                            FilledButton(
+                              style: overlayActionButtonStyle(),
                               onPressed: finishing
                                   ? null
                                   : () => _finish(false),
@@ -702,6 +721,7 @@ class _ReaderState extends State<AddonPageReader>
                           if (canOfferNext)
                             FilledButton.icon(
                               key: const ValueKey('reader-next-chapter'),
+                              style: overlayActionButtonStyle(),
                               onPressed: finishing ? null : _nextAtEnd,
                               icon: Icon(
                                 rtl

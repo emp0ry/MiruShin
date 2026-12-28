@@ -40,6 +40,15 @@ import 'download_stream_candidates.dart';
 /// Offline episodes and chapters require the native filesystem-backed store.
 const bool offlineDownloadsAvailable = !kIsWeb;
 
+typedef AddonChapterDownload = ({
+  String chapterId,
+  String chapterTitle,
+  int ordinal,
+  num? sourceNumber,
+  int? trackerChapter,
+  bool? sourceAllowsDownload,
+});
+
 final downloadStoreProvider = Provider<DownloadStore>((Ref ref) {
   return DownloadStore();
 });
@@ -52,6 +61,24 @@ final downloadsProvider =
     NotifierProvider<DownloadController, List<DownloadedEpisode>>(
       DownloadController.new,
     );
+
+/// Share one filtered inventory between the library tab bar and its grid.
+final downloadedTitlesProvider = Provider.autoDispose
+    .family<List<DownloadedTitle>, ({CatalogMode catalog, bool manga})>((
+      ref,
+      scope,
+    ) {
+      if (!offlineDownloadsAvailable) return const [];
+      ref.watch(downloadsProvider);
+      final policy = ref.watch(metadataContentPolicyProvider);
+      return ref
+          .read(downloadsProvider.notifier)
+          .titlesForCatalog(
+            scope.catalog,
+            manga: scope.manga,
+            allowsRecordedSource: policy.allowsRecordedSource,
+          );
+    });
 
 /// `addonId|episodeHref` -> status, for fast badge lookups in the episode picker.
 final downloadedKeysProvider = Provider<Map<String, DownloadStatus>>((Ref ref) {
@@ -177,10 +204,19 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     return null;
   }
 
-  List<DownloadedTitle> titlesForCatalog(CatalogMode mode) {
+  List<DownloadedTitle> titlesForCatalog(
+    CatalogMode mode, {
+    required bool manga,
+    required bool Function(MediaItem) allowsRecordedSource,
+  }) {
     return groupDownloadsByTitle(
       state
-          .where((DownloadedEpisode e) => _matchesCatalog(e.media, mode))
+          .where(
+            (episode) =>
+                (episode.kind == DownloadKind.manga) == manga &&
+                _matchesCatalog(episode.media, mode) &&
+                allowsRecordedSource(episode.media),
+          )
           .toList(growable: false),
     );
   }
@@ -306,24 +342,44 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     bool? sourceAllowsDownload,
     MediaItem? libraryManga,
   }) async {
-    if (!DistributionProfile.current.allowsAddonDownloadClaim(
-          sourceAllows: sourceAllowsDownload == true,
-          sourceDenies: sourceAllowsDownload == false,
-        ) ||
+    final added = await enqueueAddonChapters(
+      addon: addon,
+      title: title,
+      libraryManga: libraryManga,
+      chapters: [
+        (
+          chapterId: chapterId,
+          chapterTitle: chapterTitle,
+          ordinal: ordinal,
+          sourceNumber: sourceNumber,
+          trackerChapter: trackerChapter,
+          sourceAllowsDownload: sourceAllowsDownload,
+        ),
+      ],
+    );
+    return added > 0;
+  }
+
+  /// Publish and save a selection together. The normal queue revalidates each
+  /// chapter with its source immediately before downloading it.
+  Future<int> enqueueAddonChapters({
+    required NetworkAddon addon,
+    required AddonMedia title,
+    required List<AddonChapterDownload> chapters,
+    MediaItem? libraryManga,
+  }) async {
+    if (chapters.isEmpty ||
         !offlineDownloadsAvailable ||
+        !DistributionProfile.current.allowsAddonDownloads ||
         !addon.canRead(title.type) ||
-        !downloadableAddonId(title.id) ||
-        !downloadableAddonId(chapterId)) {
-      return false;
+        !downloadableAddonId(title.id)) {
+      return 0;
     }
     await ensureLoaded();
-    if (!ref.mounted) return false;
+    if (!ref.mounted || _closing) return 0;
     final addonId = 'network:${addon.key}';
-    final titleHash = sha256.convert(
-      utf8.encode(jsonEncode([addon.key, title.type, title.id])),
-    );
-    final chapterHash = sha256
-        .convert(utf8.encode(jsonEncode([titleHash.toString(), chapterId])))
+    final titleHash = sha256
+        .convert(utf8.encode(jsonEncode([addon.key, title.type, title.id])))
         .toString();
     final local = MediaItem.fromJson({
       'id': 'addon:$titleHash',
@@ -353,51 +409,69 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
       },
     );
     if (!ref.read(metadataContentPolicyProvider).allowsRecordedSource(media)) {
-      return false;
+      return 0;
     }
-    if (_byId(chapterHash) != null) return false;
+
+    final knownIds = state.map((item) => item.id).toSet();
+    final added = <DownloadedEpisode>[];
     final now = DateTime.now();
-    state = [
-      ...state,
-      DownloadedEpisode(
-        id: chapterHash,
-        mediaId: media.id,
-        media: media,
-        addonId: addonId,
-        addonName: addon.manifest.name,
-        episodeHref: chapterHash,
-        seasonNumber: 1,
-        episodeNumber: ordinal.toDouble(),
-        episodeTitle: chapterTitle,
-        episodeImage: '',
-        qualityLabel: '',
-        kind: DownloadKind.manga,
-        relDir: _store.relDirFor(
+    for (final chapter in chapters) {
+      if (!downloadableAddonId(chapter.chapterId) ||
+          !DistributionProfile.current.allowsAddonDownloadClaim(
+            sourceAllows: chapter.sourceAllowsDownload == true,
+            sourceDenies: chapter.sourceAllowsDownload == false,
+          )) {
+        continue;
+      }
+      final chapterHash = sha256
+          .convert(utf8.encode(jsonEncode([titleHash, chapter.chapterId])))
+          .toString();
+      if (!knownIds.add(chapterHash)) continue;
+
+      added.add(
+        DownloadedEpisode(
+          id: chapterHash,
           mediaId: media.id,
+          media: media,
           addonId: addonId,
+          addonName: addon.manifest.name,
+          episodeHref: chapterHash,
           seasonNumber: 1,
-          episodeNumber: 1,
-          streamPreference: DownloadStreamPreference(serverId: chapterHash),
+          episodeNumber: chapter.ordinal.toDouble(),
+          episodeTitle: chapter.chapterTitle,
+          episodeImage: '',
+          qualityLabel: '',
+          kind: DownloadKind.manga,
+          relDir: _store.relDirFor(
+            mediaId: media.id,
+            addonId: addonId,
+            seasonNumber: 1,
+            episodeNumber: 1,
+            streamPreference: DownloadStreamPreference(serverId: chapterHash),
+          ),
+          videoFileName: downloadedChapterFileName,
+          episodeData: {
+            if (matchesLibrary && chapter.trackerChapter != null)
+              'trackerChapter': chapter.trackerChapter,
+            // Source numbering can include extras and gaps. It never grants
+            // permission to update a tracker.
+            if (chapter.sourceNumber?.isFinite == true)
+              'networkNumber': chapter.sourceNumber,
+            'networkChapter': chapter.chapterId,
+            'networkTitle': title.id,
+            'networkType': title.type,
+          },
+          createdAt: now,
+          updatedAt: now,
         ),
-        videoFileName: downloadedChapterFileName,
-        episodeData: {
-          if (matchesLibrary && trackerChapter != null)
-            'trackerChapter': trackerChapter,
-          // Source numbering can include extras and gaps. It never grants
-          // permission to update a tracker.
-          if (sourceNumber != null && sourceNumber.isFinite)
-            'networkNumber': sourceNumber,
-          'networkChapter': chapterId,
-          'networkTitle': title.id,
-          'networkType': title.type,
-        },
-        createdAt: now,
-        updatedAt: now,
-      ),
-    ];
+      );
+    }
+    if (added.isEmpty) return 0;
+
+    state = [...state, ...added];
     await _persist();
-    unawaited(_pump());
-    return true;
+    if (ref.mounted) unawaited(_pump());
+    return added.length;
   }
 
   Future<bool> enqueue({
@@ -1187,13 +1261,34 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
           'The addon does not offer this chapter for download.',
         );
       }
+      // A batch can include chapters with different ratings. Preserve the
+      // source's current chapter and page labels for offline policy checks.
+      final ratings = <String>{
+        ...?item.media.externalIds['addon_source_ratings']?.split(','),
+        if (addon.rating != AddonRating.unknown) addon.rating.name,
+        title.rating.name,
+        AddonContentPolicy.rating(matches.single['classification']).name,
+      };
       final pages = await addonChapterPages(
         library,
         title,
         chapter,
         refresh: true,
+        onClassifications: (labels) =>
+            ratings.addAll(labels.map((label) => label.name)),
       );
       check();
+      _updateById(
+        item.id,
+        (entry) => entry.copyWith(
+          media: entry.media.copyWith(
+            externalIds: {
+              ...entry.media.externalIds,
+              'addon_source_ratings': ratings.join(','),
+            },
+          ),
+        ),
+      );
       final dir = await _store.ensureEpisodeDir(root, item);
       await DownloadedChapter.save(
         directory: dir.path,

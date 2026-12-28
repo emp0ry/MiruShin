@@ -217,12 +217,13 @@ class SourceChapterTile extends StatelessWidget {
     required this.onTap,
     this.resume = false,
     this.read = false,
+    this.selected = false,
     this.trailing,
   });
   final String label;
   final String number;
-  final VoidCallback onTap;
-  final bool resume, read;
+  final VoidCallback? onTap;
+  final bool resume, read, selected;
   final Widget? trailing;
 
   @override
@@ -233,7 +234,7 @@ class SourceChapterTile extends StatelessWidget {
           ? context.tf('Chapter {n}', {'n': number})
           : separated.first,
       subtitle: separated.skip(1).join(' — '),
-      selected: resume,
+      selected: resume || selected,
       thumbnail: Stack(
         fit: StackFit.expand,
         children: [

@@ -304,9 +304,51 @@ void main() {
     await t.pumpAndSettle();
     verify(start + const Offset(15, -7));
     await a.up();
+    await b.moveBy(const Offset(32, -24));
+    await t.pumpAndSettle();
+    verify(start + const Offset(47, -31));
     await b.up();
     await t.pumpWidget(const SizedBox());
   });
+
+  for (final horizontal in [false, true]) {
+    testWidgets(
+      'zoomed touch drag follows both axes and turns without lifting, horizontal RTL=$horizontal',
+      (t) async {
+        await openManga(t, const Size(390, 844));
+        if (horizontal) {
+          for (var i = 0; i < ReadingMode.horizontal.index; i++) {
+            await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+            await t.pumpAndSettle();
+          }
+        }
+        const center = Offset(195, 422);
+        await t.tapAt(center);
+        await t.pump(const Duration(milliseconds: 80));
+        await t.tapAt(center);
+        await t.pumpAndSettle();
+        final page = find.byKey(const ValueKey(1));
+        final start = t.getTopLeft(page);
+        final finger = await t.startGesture(center);
+        var movement = Offset.zero;
+        for (final delta in const [
+          Offset(-60, -40),
+          Offset(0, 65),
+          Offset(100, 0),
+          Offset(-25, -50),
+        ]) {
+          await finger.moveBy(delta);
+          await t.pump();
+          movement += delta;
+          expect((t.getTopLeft(page) - start - movement).distance, lessThan(1));
+        }
+        await finger.up();
+        await t.pumpAndSettle();
+        expect(find.text('2 / 3'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      },
+    );
+  }
 
   test('webtoon preserves aspect ratio and the same point after a resize', () {
     final model = ReaderSessionController(

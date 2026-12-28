@@ -5,6 +5,7 @@ extension _ReaderPanels on _ReaderState {
     String title,
     Widget Function(BuildContext, StateSetter) content,
   ) async {
+    _cancelChapterTurn();
     _pause();
     final id = ++panelId;
     menu = true;
@@ -704,7 +705,7 @@ extension _ReaderPanels on _ReaderState {
         ),
       );
     } else {
-      _go(ReaderPosition(i), back: true);
+      _go(ReaderPosition(i));
     }
   }
 
@@ -815,7 +816,7 @@ extension _ReaderPanels on _ReaderState {
                         onTap: () {
                           Navigator.pop(ctx);
                           search = query;
-                          _go(ReaderPosition(i, character: c), back: true);
+                          _go(ReaderPosition(i, character: c));
                         },
                       );
                     },
@@ -940,7 +941,7 @@ extension _ReaderPanels on _ReaderState {
                         onTap: () async {
                           Navigator.pop(ctx);
                           if (dest == src.index) {
-                            _go(p, back: true);
+                            _go(p);
                             return;
                           }
                           await store.put(

@@ -125,9 +125,17 @@ extension _ReadingSurface on _ReaderState {
         main = horizontal ? x : y;
         across = horizontal ? y : x;
       }
-      _jumpScroll(main);
+      // Even a no-op jump cancels a drag or fling. Measuring the following
+      // page normally changes the extent without moving our anchor.
+      final target = main.clamp(0.0, maximum);
+      if ((target - pixels).abs() > precisionErrorTolerance) {
+        scroll.jumpTo(target);
+      }
       if (cross.hasClients) {
-        cross.jumpTo(across.clamp(0, cross.position.maxScrollExtent));
+        final target = across.clamp(0.0, cross.position.maxScrollExtent);
+        if ((target - side).abs() > precisionErrorTolerance) {
+          cross.jumpTo(target);
+        }
       }
       moving = false;
       _pageTimer.value = usePageTimer;
@@ -142,11 +150,13 @@ extension _ReadingSurface on _ReaderState {
       }
       _savePage();
       _rebuild(() {});
+      _resumeChapterTurn();
     });
   }
 
   void _scrolled() {
     if (moving || !mounted || session.rects.isEmpty) return;
+    if (_resizeOnScroll) geometry = null;
     awaitingSize = null;
     final start = pixels + (novel ? layout!.rects.first.top : 0);
     final next = session.at(start, reverse);
@@ -170,11 +180,10 @@ extension _ReadingSurface on _ReaderState {
     _savePage();
   }
 
-  void _go(ReaderPosition p, {bool back = false, bool direct = false}) {
+  void _go(ReaderPosition p, {bool direct = false}) {
     if (p.page < 0 || p.page >= widget.count) return;
-    turnTimer?.cancel();
+    _cancelChapterTurn();
     _hasInteraction = true;
-    if (back) undo = _position();
     if (!direct) {
       hasAdvanced = false;
       _pause();
@@ -201,7 +210,7 @@ extension _ReadingSurface on _ReaderState {
     if (direct && target > index && _isReady(index)) {
       hasAdvanced = true;
     }
-    _go(ReaderPosition(target), direct: direct, back: !direct);
+    _go(ReaderPosition(target), direct: direct);
   }
 
   void _scrollBy(double amount) {
@@ -252,12 +261,17 @@ extension _ReadingSurface on _ReaderState {
     }
     if (sign > 0 && atEnd) {
       _pause();
-      if (hasAdvanced &&
+      // A chapter may open on its last page. A deliberate page turn still
+      // works there, while _finish(true) requires actual reading progress.
+      if ((hasAdvanced || !automatic) &&
           _isReady(index) &&
           (!image || _isReady(widget.count - 1)) &&
           failed.isEmpty) {
+        final turn = _turnGeneration;
         _finish(true).then((_) {
           if (mounted &&
+              turn == _turnGeneration &&
+              atEnd &&
               active &&
               !menu &&
               widget.nextChapter != null &&
@@ -278,13 +292,12 @@ extension _ReadingSurface on _ReaderState {
       final i = (l.lengths.lastIndexWhere(
         (e) => e <= target,
       )).clamp(0, widget.count - 1);
-      _go(ReaderPosition(i, character: target - l.lengths[i]), back: true);
+      _go(ReaderPosition(i, character: target - l.lengths[i]));
     } else if (session.continuous || maximum > 0) {
       final t = value * widget.count;
       final i = t.floor().clamp(0, widget.count - 1);
       _go(
         ReaderPosition(i, x: horizontal ? t - i : 0, y: horizontal ? 0 : t - i),
-        back: true,
       );
     } else {
       _move((value * (widget.count - 1)).round(), direct: false);
@@ -335,7 +348,7 @@ extension _ReadingSurface on _ReaderState {
 
   void _zoom(double value, {Offset? focal, _ZoomAnchor? anchor}) {
     if (!image || !value.isFinite) return;
-    turnTimer?.cancel();
+    _cancelChapterTurn();
     _pause();
     value = value.clamp(1, 5);
     if (value == session.zoom && anchor == null) return;
@@ -362,6 +375,7 @@ extension _ReadingSurface on _ReaderState {
       fonts,
     );
     if (geometry != key) {
+      _resizeOnScroll = false;
       _anchor();
       geometry = key;
       if (novel) {
@@ -416,7 +430,8 @@ extension _ReadingSurface on _ReaderState {
       }
       if (novel) busyPages.removeWhere((i, _) => !live.contains(i));
       if (image) {
-        final keep = {...live, if (widget.prefetch) index + 1};
+        final keep = {...live, ?_nextImage};
+        if (!keep.contains(_prefetchTarget)) _prefetchTarget = null;
         resources.retain(keep);
         busyPages.removeWhere((k, _) => !keep.contains(k));
         rendered.removeWhere((k) => !keep.contains(k));
@@ -517,6 +532,19 @@ extension _ReadingSurface on _ReaderState {
             : const ClampingScrollPhysics(),
         child: page,
       );
+      // A zoomed page follows one pointer in two dimensions. Keep the
+      // scrollables for layout, wheel signals and native trackpad scrolling.
+      if (image) {
+        final behavior = ScrollConfiguration.of(context);
+        page = ScrollConfiguration(
+          behavior: s.zoom > 1
+              ? behavior.copyWith(
+                  dragDevices: const {PointerDeviceKind.trackpad},
+                )
+              : behavior,
+          child: page,
+        );
+      }
       if (paged) {
         final l = layout!,
             n = layout!.page(pixels),
@@ -543,16 +571,10 @@ extension _ReadingSurface on _ReaderState {
             hasAdvanced = true;
             _checkAutoProgress();
           }
-          if (n is ScrollEndNotification &&
-              !moving &&
-              atEnd &&
-              hasAdvanced &&
-              !auto &&
-              yes(ReaderOption.autoNext)) {
-            turnTimer?.cancel();
-            turnTimer = Timer(const Duration(milliseconds: 750), () {
-              if (mounted && active && !menu && atEnd && hasAdvanced) _step(1);
-            });
+          if (n is ScrollEndNotification && !moving) {
+            // jumpTo ends a scroll on every pan update, even mid-gesture.
+            _turnOnRelease = _pointers.isNotEmpty && atEnd;
+            if (!_turnOnRelease) _scheduleChapterTurn();
           }
           return false;
         },
@@ -748,13 +770,77 @@ extension _ReadingSurface on _ReaderState {
     }
   }
 
+  void _cancelChapterTurn() {
+    _turnGeneration++;
+    turnTimer?.cancel();
+    _turnOnRelease = false;
+    _pendingTurn = false;
+  }
+
+  bool get _canAutoTurn =>
+      active &&
+      !menu &&
+      !auto &&
+      atEnd &&
+      hasAdvanced &&
+      yes(ReaderOption.autoNext);
+
+  void _scheduleChapterTurn() {
+    _cancelChapterTurn();
+    if (moving || !_canAutoTurn) return;
+    turnTimer = Timer(const Duration(milliseconds: 750), () {
+      _pendingTurn = true;
+      _resumeChapterTurn();
+    });
+  }
+
+  // The last frame or the progress write can finish after the timer.
+  // Resume from those events instead of polling while the reader is idle.
+  void _resumeChapterTurn() {
+    if (!_pendingTurn || !mounted || moving || finishing) return;
+    if (!_canAutoTurn || failed.isNotEmpty) {
+      _pendingTurn = false;
+      return;
+    }
+    if (!_isReady(index) || (image && !_isReady(widget.count - 1))) return;
+    _pendingTurn = false;
+    _step(1);
+  }
+
+  void _panZoomedPage(PointerMoveEvent event) {
+    var delta = event.localDelta;
+    if (_tap case final start?) {
+      delta = event.localPosition - start;
+      if (delta.distance <=
+          computeHitSlop(
+            event.kind,
+            MediaQuery.maybeGestureSettingsOf(context),
+          )) {
+        return;
+      }
+      _tap = null;
+      _focus.requestFocus();
+    }
+    // The last pinch update and the remaining finger can move in one frame.
+    if (_pendingZoom case final zoom?) {
+      _pendingZoom = (anchor: zoom.anchor, focal: zoom.focal + delta);
+      return;
+    }
+    final main = horizontal ? delta.dx : delta.dy;
+    final across = horizontal ? delta.dy : delta.dx;
+    if (main != 0) _jumpScroll(pixels + (reverse ? main : -main));
+    if (across != 0 && cross.hasClients) {
+      cross.jumpTo((side - across).clamp(0, cross.position.maxScrollExtent));
+    }
+  }
+
   Widget _gestures(Widget child) {
     void down(PointerDownEvent e) {
       _tap = e.localPosition;
       if (e.buttons != kMiddleMouseButton || opt(ReaderOption.mouse) != 1) {
         _pause();
       }
-      turnTimer?.cancel();
+      _cancelChapterTurn();
       if (e.buttons == kMiddleMouseButton) {
         switch (opt(ReaderOption.mouse)) {
           case 0:
@@ -786,7 +872,12 @@ extension _ReadingSurface on _ReaderState {
       _pointers.remove(e.pointer);
       if (_pointers.length < 2) _pinchAnchor = null;
       // Keep page turns suspended until the last finger is lifted.
-      if (pinch > 0 && _pointers.isEmpty) _rebuild(() => pinch = 0);
+      if (_pointers.isEmpty) {
+        if (pinch > 0) _rebuild(() => pinch = 0);
+        if (e is PointerUpEvent && _turnOnRelease) {
+          _scheduleChapterTurn();
+        }
+      }
     }
 
     return Listener(
@@ -814,16 +905,8 @@ extension _ReadingSurface on _ReaderState {
             focal: (a + b) / 2,
             anchor: _pinchAnchor,
           );
-        } else if (e.kind == PointerDeviceKind.mouse && session.zoom > 1) {
-          _jumpScroll(pixels - (horizontal ? e.delta.dx : e.delta.dy));
-          if (cross.hasClients) {
-            cross.jumpTo(
-              (side - (horizontal ? e.delta.dy : e.delta.dx)).clamp(
-                0,
-                cross.position.maxScrollExtent,
-              ),
-            );
-          }
+        } else if (image && session.zoom > 1 && _pointers.length == 1) {
+          _panZoomedPage(e);
         }
       },
       onPointerSignal: (e) {
@@ -863,7 +946,9 @@ extension _ReadingSurface on _ReaderState {
         onVerticalDragEnd:
             pinch == 0 &&
                 (paged ||
-                    session.mode == ReadingMode.verticalPage && maximum == 0)
+                    session.zoom == 1 &&
+                        session.mode == ReadingMode.verticalPage &&
+                        maximum == 0)
             ? (e) {
                 final v = e.primaryVelocity ?? 0;
                 if (v.abs() >= 100) _step(v < 0 ? 1 : -1);

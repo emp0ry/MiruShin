@@ -22,54 +22,56 @@ import 'downloaded_artwork_image.dart';
 /// Grid of downloaded titles for one catalog, rendered as the Library
 /// "Downloaded" tab. Tapping a title opens the offline title page.
 class DownloadedTab extends ConsumerWidget {
-  const DownloadedTab({required this.catalog, super.key});
+  const DownloadedTab({required this.catalog, this.manga = false, super.key});
 
   final CatalogMode catalog;
+  final bool manga;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(downloadsProvider);
-    final List<DownloadedTitle> titles = ref
-        .read(downloadsProvider.notifier)
-        .titlesForCatalog(catalog);
+    final titles = ref.watch(
+      downloadedTitlesProvider((catalog: catalog, manga: manga)),
+    );
     final String? rootPath = ref.read(downloadsProvider.notifier).rootPath;
-    final AsyncValue<bool> autoDelete = ref.watch(downloadSettingsProvider);
-    final bool autoDeleteEnabled = autoDelete.value ?? false;
+    final autoDelete = manga ? null : ref.watch(downloadSettingsProvider);
 
     return Column(
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.sm,
-            AppSpacing.lg,
-            AppSpacing.sm,
-          ),
-          child: GlassCard(
-            padding: EdgeInsets.zero,
-            child: CompactSwitchTile(
-              secondary: const Icon(Icons.auto_delete_outlined),
-              title: Text(context.t('Auto-delete watched episodes')),
-              subtitle: Text(
-                context.t(
-                  'Delete a downloaded episode after it is watched and the player closes.',
+        if (autoDelete != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: GlassCard(
+              padding: EdgeInsets.zero,
+              child: CompactSwitchTile(
+                secondary: const Icon(Icons.auto_delete_outlined),
+                title: Text(context.t('Auto-delete watched episodes')),
+                subtitle: Text(
+                  context.t(
+                    'Delete a downloaded episode after it is watched and the player closes.',
+                  ),
                 ),
+                value: autoDelete.value ?? false,
+                onChanged: autoDelete.isLoading
+                    ? null
+                    : (bool enabled) => ref
+                          .read(downloadSettingsProvider.notifier)
+                          .setAutoDeleteWatchedEpisodes(enabled),
               ),
-              value: autoDeleteEnabled,
-              onChanged: autoDelete.isLoading
-                  ? null
-                  : (bool enabled) => ref
-                        .read(downloadSettingsProvider.notifier)
-                        .setAutoDeleteWatchedEpisodes(enabled),
             ),
           ),
-        ),
         Expanded(
           child: titles.isEmpty
               ? NeutralPlaceholder(
                   title: context.t('No downloads yet'),
                   message: context.t(
-                    'Download episodes from a title to watch them offline.',
+                    manga
+                        ? 'Download chapters from a title to read them offline.'
+                        : 'Download episodes from a title to watch them offline.',
                   ),
                   icon: Icons.download_done_rounded,
                   height: 300,

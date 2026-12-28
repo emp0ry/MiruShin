@@ -342,7 +342,10 @@ extension _ReaderControls on _ReaderState {
 
   Widget _bottom(bool small, double w) {
     final previous = widget.previousChapter;
-    final next = canOfferNext && preview == null ? null : widget.nextChapter;
+    final hideNext =
+        (atEnd && yes(ReaderOption.autoNext)) ||
+        (canOfferNext && preview == null);
+    final next = hideNext ? null : widget.nextChapter;
     final remaining = novel && layout != null
         ? ((1 - _progress()) * layout!.lengths.last / 1000).ceil()
         : 0;
@@ -802,7 +805,6 @@ extension _ReaderControls on _ReaderState {
     _show();
     if (choice == null) return;
     if (paged) {
-      undo = _position();
       hasAdvanced = false;
       moving = true;
       _jumpScroll(layout!.stops[choice.clamp(0, layout!.stops.length - 1)]);

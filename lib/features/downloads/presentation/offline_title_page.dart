@@ -698,6 +698,13 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     );
   }
 
+  num? _chapterNumber(DownloadedEpisode row) {
+    if (row.kind != DownloadKind.manga) return null;
+    final raw =
+        row.episodeData['networkNumber'] ?? row.episodeData['trackerChapter'];
+    return raw is num && raw.isFinite ? raw : null;
+  }
+
   Widget _episodeTile(
     BuildContext context,
     DownloadController controller,
@@ -710,9 +717,13 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     final category = context.t(
       ep.kind == DownloadKind.manga ? 'Chapter' : 'Episode',
     );
-    final String numberLabel = ep.displayNumber.isNotEmpty
-        ? '$category ${ep.displayNumber}'
-        : category;
+    final chapter = _chapterNumber(ep);
+    final number = chapter == null
+        ? ep.displayNumber
+        : chapter == chapter.round()
+        ? chapter.round().toString()
+        : chapter.toString();
+    final numberLabel = number.isEmpty ? category : '$category $number';
     final EpisodeProgress? localProgress = _localProgress(ep);
     final bool watched = localProgress?.isWatched ?? false;
     final bool isContinue = complete && ep.id == continueEpisodeId;
@@ -721,7 +732,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: _OfflineEpisodeTile(
-        number: ep.episodeNumber,
+        number: chapter?.toDouble() ?? ep.episodeNumber,
         header: numberLabel,
         displayTitle: displayTitle,
         imageUrl: downloadedEpisodeImageUrl(
@@ -943,20 +954,13 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
             ? volume
             : a.episodeNumber.compareTo(b.episodeNumber);
       });
-      num? sourceNumber(DownloadedEpisode row) {
-        final raw =
-            row.episodeData['networkNumber'] ??
-            row.episodeData['trackerChapter'];
-        return raw is num && raw.isFinite ? raw : null;
-      }
-
       // Ordinals do not describe numbering gaps or duplicate translations.
       final ordinals = <(int, double), int>{};
       final numbers = <(int, num), int>{};
       for (final row in available) {
         final key = (row.seasonNumber, row.episodeNumber);
         ordinals[key] = (ordinals[key] ?? 0) + 1;
-        final number = sourceNumber(row);
+        final number = _chapterNumber(row);
         if (number == null) continue;
         final part = (row.seasonNumber, number);
         numbers[part] = (numbers[part] ?? 0) + 1;
@@ -1030,7 +1034,8 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                         ordinals[(season, other.episodeNumber)] != 1) {
                       return false;
                     }
-                    final a = sourceNumber(selected), b = sourceNumber(other);
+                    final a = _chapterNumber(selected),
+                        b = _chapterNumber(other);
                     if (b != null && numbers[(season, b)] != 1) return false;
                     return a == null ||
                         b == null ||
@@ -1601,7 +1606,11 @@ class _OfflineEpisodeThumbFallback extends StatelessWidget {
       ),
       child: Center(
         child: Text(
-          n > 0 ? n.toString().padLeft(2, '0') : '▶',
+          number != n
+              ? number.toString()
+              : n > 0
+              ? n.toString().padLeft(2, '0')
+              : '▶',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
             color: scheme.primary,
             fontWeight: FontWeight.w800,

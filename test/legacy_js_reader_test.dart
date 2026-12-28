@@ -31,9 +31,20 @@ import 'package:mirushin/features/player/application/player_settings.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/reader/reader_translation_picker.dart';
 import 'package:mirushin/features/settings/application/mirushin_backup_service.dart';
+import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/features/watch/application/resume_choice.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+// The chapter picker reads local progress. Keep these source fixtures
+// independent of the browser's SQLite worker and its startup timeout.
+final _emptyMangaLibrary = trackerLocalMangaLibraryProvider.overrideWith(
+  (_) async => const TrackerLocalAnimeLibrary(
+    canonical: true,
+    folders: [],
+    pendingMutations: [],
+  ),
+);
 
 class _Strings extends LocalizationsDelegate<AppLocalizations> {
   const _Strings();
@@ -636,6 +647,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           readerRepositoryProvider.overrideWithValue(null),
+          _emptyMangaLibrary,
           universalAddonsProvider.overrideWith(_NoNetwork.new),
           legacyJsAddonsProvider.overrideWith(() => _Installed(imported())),
           legacyJsRuntimeProvider.overrideWith((_) => runtime),
@@ -864,6 +876,7 @@ void main() {
           ProviderScope(
             overrides: [
               readerRepositoryProvider.overrideWithValue(null),
+              _emptyMangaLibrary,
               universalAddonsProvider.overrideWith(_NoNetwork.new),
               legacyJsAddonsProvider.overrideWith(() => _Installed(addon)),
               legacyJsRuntimeProvider.overrideWith((_) => catalog),

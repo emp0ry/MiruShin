@@ -312,7 +312,7 @@ class _SkipButtonsState extends ConsumerState<_SkipButtons> {
       right: 24,
       bottom: 116,
       child: FilledButton.icon(
-        style: _overlayActionButtonStyle(),
+        style: overlayActionButtonStyle(),
         onPressed: () =>
             ref.read(playbackControllerProvider.notifier).skipTo(target!),
         icon: const Icon(Icons.skip_next_rounded),

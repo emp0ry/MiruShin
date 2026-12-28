@@ -192,6 +192,13 @@ class _AniListTabViewState {
   final Future<void> Function()? onRetry;
 }
 
+bool _hasLibraryDownloads(WidgetRef ref, {required bool manga}) => ref.watch(
+  downloadedTitlesProvider((
+    catalog: CatalogMode.anilist,
+    manga: manga,
+  )).select((titles) => titles.isNotEmpty),
+);
+
 // Root page
 
 class LibraryPage extends ConsumerStatefulWidget {
@@ -407,12 +414,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         ) ??
         false;
 
-    final hasAnime = ref.watch(
-      trackerLocalAnimeLibraryProvider.select(hasTitles),
-    );
-    final hasManga = ref.watch(
-      trackerLocalMangaLibraryProvider.select(hasTitles),
-    );
+    // Add-on downloads can exist without any corresponding tracker entries.
+    final hasAnime =
+        ref.watch(trackerLocalAnimeLibraryProvider.select(hasTitles)) ||
+        _hasLibraryDownloads(ref, manga: false);
+    final hasManga =
+        ref.watch(trackerLocalMangaLibraryProvider.select(hasTitles)) ||
+        _hasLibraryDownloads(ref, manga: true);
     // Never cover cached titles. An empty local snapshot alone does not
     // mean the selected tracker has returned an empty list.
     final waitingForList = _firstRefreshPending && !hasAnime && !hasManga;
@@ -1058,7 +1066,7 @@ class _AniListDataTabState extends ConsumerState<_AniListDataTab>
 
 // AniList tab content
 
-class _AniListTabContent extends StatelessWidget {
+class _AniListTabContent extends ConsumerWidget {
   const _AniListTabContent({
     required this.state,
     required this.mediaType,
@@ -1072,7 +1080,23 @@ class _AniListTabContent extends StatelessWidget {
   final String emptyMessage;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final content = _buildContent(context);
+    if ((state.phase == _AniListTabPhase.empty ||
+            state.phase == _AniListTabPhase.offline) &&
+        _hasLibraryDownloads(ref, manga: mediaType == 'MANGA')) {
+      // Start on local files, keeping discovery or retry available under All.
+      return _AniListView(
+        folders: const [],
+        mediaType: mediaType,
+        defaultPage: defaultPage,
+        emptyView: content,
+      );
+    }
+    return content;
+  }
+
+  Widget _buildContent(BuildContext context) {
     if (state.phase == _AniListTabPhase.loading) {
       return _AniListLoadingState(
         title: state.loadingTitle!,
@@ -1393,11 +1417,13 @@ class _AniListView extends ConsumerStatefulWidget {
     required this.folders,
     required this.mediaType,
     required this.defaultPage,
+    this.emptyView,
   });
 
   final List<AniListAnimeListFolder> folders;
   final String mediaType;
   final AniListLibraryDefaultPage defaultPage;
+  final Widget? emptyView;
 
   @override
   ConsumerState<_AniListView> createState() => _AniListViewState();
@@ -1409,10 +1435,7 @@ class _AniListViewState extends ConsumerState<_AniListView>
   TabController get _tab => _tabController!;
   int _activeTabIndex = 0;
 
-  // Downloads are videos, so the Downloaded tab is only meaningful for anime.
-  bool get _showDownloads =>
-      offlineDownloadsAvailable && widget.mediaType != 'MANGA';
-  int get _extraTabCount => _showDownloads ? 1 : 0;
+  int get _extraTabCount => offlineDownloadsAvailable ? 1 : 0;
 
   List<AniListAnimeListFolder> get _viewFolders {
     final List<AniListAnimeListEntry> uniqueEntries = <AniListAnimeListEntry>[];
@@ -1465,8 +1488,10 @@ class _AniListViewState extends ConsumerState<_AniListView>
     if (_tab.length != nextLength) {
       _replaceTabController(
         length: nextLength,
-        index: defaultChanged
+        index: defaultChanged || widget.emptyView != null
             ? _defaultFolderIndex(folders, widget.defaultPage)
+            : offlineDownloadsAvailable && _tab.index == _tab.length - 1
+            ? nextLength - 1
             : _tab.index.clamp(0, nextLength - 1),
         duration: _tab.animationDuration,
       );
@@ -1516,26 +1541,28 @@ class _AniListViewState extends ConsumerState<_AniListView>
       ),
     );
 
-    int downloadCount = 0;
-    if (_showDownloads) {
-      ref.watch(downloadsProvider);
-      downloadCount = ref
-          .read(downloadsProvider.notifier)
-          .titlesForCatalog(CatalogMode.anilist)
-          .length;
-    }
+    final manga = widget.mediaType == 'MANGA';
+    final downloadCount = ref.watch(
+      downloadedTitlesProvider((
+        catalog: CatalogMode.anilist,
+        manga: manga,
+      )).select((titles) => titles.length),
+    );
 
     final List<Widget> tabs = <Widget>[
       ...folders.map((f) {
         final String name = context.t(_folderLabel(f));
         return Tab(text: '$name  ${f.entries.length}');
       }),
-      if (_showDownloads)
+      if (offlineDownloadsAvailable)
         Tab(text: '${context.t('Downloaded')}  $downloadCount'),
     ];
 
     final List<Widget> views = <Widget>[
       ...folders.asMap().entries.map((entry) {
+        if (entry.key == 0 && widget.emptyView != null) {
+          return widget.emptyView!;
+        }
         final AniListAnimeListFolder folder = entry.value;
         final String pageId = entry.key == 0
             ? 'all'
@@ -1551,7 +1578,8 @@ class _AniListViewState extends ConsumerState<_AniListView>
           enableRussianAliasLoad: entry.key == _activeTabIndex,
         );
       }),
-      if (_showDownloads) const DownloadedTab(catalog: CatalogMode.anilist),
+      if (offlineDownloadsAvailable)
+        DownloadedTab(catalog: CatalogMode.anilist, manga: manga),
     ];
 
     return Column(
@@ -1589,6 +1617,7 @@ class _AniListViewState extends ConsumerState<_AniListView>
     List<AniListAnimeListFolder> folders,
     AniListLibraryDefaultPage defaultPage,
   ) {
+    if (widget.emptyView != null) return folders.length;
     final AniListListStatus? status = defaultPage.status;
     if (status == null) return 0;
     final int index = folders.indexWhere(
@@ -4178,14 +4207,12 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
     });
     final AppThemeExtension palette = AppThemeExtension.of(context);
 
-    int downloadCount = 0;
-    if (offlineDownloadsAvailable) {
-      ref.watch(downloadsProvider);
-      downloadCount = ref
-          .read(downloadsProvider.notifier)
-          .titlesForCatalog(CatalogMode.tmdb)
-          .length;
-    }
+    final downloadCount = ref.watch(
+      downloadedTitlesProvider((
+        catalog: CatalogMode.tmdb,
+        manga: false,
+      )).select((titles) => titles.length),
+    );
     final bool hasDownloads = downloadCount > 0;
 
     if (widget.items.isEmpty && !hasDownloads) {

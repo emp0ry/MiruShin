@@ -1,14 +1,5 @@
 part of '../player_page.dart';
 
-ButtonStyle _overlayActionButtonStyle() {
-  return FilledButton.styleFrom(
-    backgroundColor: Colors.black.withValues(alpha: .85),
-    foregroundColor: Colors.white,
-    side: const BorderSide(color: Colors.white24),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-  );
-}
-
 class _PlayerLoadingIndicator extends StatelessWidget {
   const _PlayerLoadingIndicator({
     this.label = 'Preparing playback…',

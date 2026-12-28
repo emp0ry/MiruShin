@@ -10,6 +10,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/media_item.dart';
 import '../../downloads/application/downloads_provider.dart';
+import '../../downloads/domain/download_models.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
@@ -605,6 +606,8 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
   );
   ReaderTranslation? _translation;
   bool _askedForTranslation = false;
+  Set<String>? _selectedChapters;
+  bool _queueingChapters = false;
   late Future<List<AddonJson>> _chapters = _loadChapters();
   Future<List<AddonJson>> _loadChapters({bool refresh = false}) => _library
       .resource(
@@ -894,6 +897,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
   }) async {
     if (!_canUseReader(media)) return;
     final rows = _chapterRows(media, chapters);
+    final trackers = _trackerChapters(chapters);
     final index = rows.indexWhere((e) => e.$2['id'] == id);
     final variants = _variants(rows);
     var choice = _choice(variants);
@@ -924,7 +928,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               final previous = _adjacent(rows, selected, -1);
               final next = _adjacent(rows, selected, 1);
               final chapterId = chapter['id'] as String;
-              final trackerChapter = _trackerChapter(chapter, chapters);
+              final trackerChapter = trackers[chapter];
               final part = _portableChapter(chapter, chapters);
               void select(int target) {
                 if (!mounted ||
@@ -1276,41 +1280,99 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     }
   }
 
-  Future<void> _downloadChapter(
+  Future<void> _downloadChapters(
     AddonMedia media,
-    String id,
-    String label,
-    int ordinal,
-    num? sourceNumber,
-    int? trackerChapter,
-    bool? sourceAllowsDownload,
+    List<AddonJson> all,
+    List<(int, AddonJson)> rows,
+    Set<String> ids,
   ) async {
-    if (!_canUseReader(media)) return;
+    if (ids.isEmpty || _queueingChapters) return;
+    final selecting = _selectedChapters != null;
+    setState(() => _queueingChapters = true);
     try {
+      if (!_canUseReader(media)) {
+        _showError(context, 'Could not queue this download.');
+        return;
+      }
+      final trackers = _trackerChapters(all);
+      final chapters = <AddonChapterDownload>[];
+      for (final (ordinal, chapter) in rows) {
+        final id = chapter['id'] as String;
+        if (!ids.contains(id)) continue;
+        chapters.add((
+          chapterId: id,
+          chapterTitle: [
+            addonText(chapter['name']) ?? id,
+            _translationLabel(context, chapter),
+          ].where((part) => part.isNotEmpty).join(' — '),
+          ordinal: ordinal + 1,
+          sourceNumber: _part(chapter),
+          trackerChapter: trackers[chapter],
+          sourceAllowsDownload: switch (chapter['downloadAllowed']) {
+            final bool allowed => allowed,
+            _ => null,
+          },
+        ));
+      }
       final added = await ref
           .read(downloadsProvider.notifier)
-          .enqueueAddonChapter(
+          .enqueueAddonChapters(
             addon: widget.addon,
             title: media,
-            chapterId: id,
-            chapterTitle: label,
-            ordinal: ordinal,
-            sourceNumber: sourceNumber,
-            trackerChapter: trackerChapter,
-            sourceAllowsDownload: sourceAllowsDownload,
+            chapters: chapters,
             libraryManga: widget.libraryManga,
           );
-      if (mounted) {
+      if (!mounted) return;
+      if (!selecting) {
         _showError(
           context,
-          added
+          added > 0
               ? 'Added to Downloads'
               : 'This chapter is already in Downloads.',
         );
+      } else if (added == 0) {
+        _showError(context, 'No new chapters to download.');
+      } else {
+        setState(() => _selectedChapters = null);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tf('Added to Downloads · {count}', {'count': added}),
+            ),
+          ),
+        );
       }
     } on Object {
-      if (mounted) _showError(context, 'Could not queue this chapter.');
+      if (mounted) _showError(context, 'Could not queue this download.');
+    } finally {
+      if (mounted) setState(() => _queueingChapters = false);
     }
+  }
+
+  Widget _downloadStatus(BuildContext context, DownloadStatus status) {
+    final (icon, label) = switch (status) {
+      DownloadStatus.queued => (Icons.schedule_rounded, context.t('Queued')),
+      DownloadStatus.downloading => (
+        Icons.downloading_rounded,
+        context.t('Downloading'),
+      ),
+      DownloadStatus.completed => (
+        Icons.download_done_rounded,
+        context.t('Downloaded'),
+      ),
+      DownloadStatus.paused => (
+        Icons.pause_circle_outline_rounded,
+        context.t('Paused'),
+      ),
+      DownloadStatus.failed => (
+        Icons.error_outline_rounded,
+        context.t('Failed'),
+      ),
+    };
+    return Tooltip(
+      message: label,
+      child: SizedBox.square(dimension: 48, child: Icon(icon)),
+    );
   }
 
   void _showError(BuildContext context, String error) => ScaffoldMessenger.of(
@@ -1334,6 +1396,16 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       return const SizedBox.shrink();
     }
 
+    final existing = <String, DownloadStatus>{
+      if (_selectedChapters != null)
+        for (final entry in ref.watch(downloadsProvider))
+          if (entry.kind == DownloadKind.manga &&
+              entry.addonId == 'network:${widget.addon.key}' &&
+              entry.episodeData['networkTitle'] == widget.preview.id &&
+              entry.episodeData['networkType'] == widget.preview.type)
+            if (entry.episodeData['networkChapter'] case final String id)
+              id: entry.status,
+    };
     final content = FutureBuilder<AddonMedia>(
       future: _media,
       builder: (BuildContext context, AsyncSnapshot<AddonMedia> snapshot) {
@@ -1364,7 +1436,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             padding: widget.embedded
                 ? EdgeInsets.zero
                 : const EdgeInsets.all(AppSpacing.lg),
-            child: _readingList(media, policy, readerStore),
+            child: _readingList(media, policy, readerStore, existing),
           );
         }
         return ListView(
@@ -1434,6 +1506,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     AddonMedia media,
     AddonContentPolicy policy,
     ReaderRepository? readerStore,
+    Map<String, DownloadStatus> existing,
   ) => FutureBuilder<List<AddonJson>>(
     future: _chapters,
     builder: (BuildContext context, AsyncSnapshot<List<AddonJson>> snapshot) {
@@ -1490,6 +1563,30 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
           ),
         );
       }
+      final downloadable = <String>{
+        // Offline downloads require classified chapters even when a verified
+        // library title can be read online without a source classification.
+        if (offlineDownloadsAvailable &&
+            downloadableAddonId(media.id) &&
+            policy.allows([media.rating]))
+          for (final (_, chapter) in rows)
+            if (policy.allows([
+                  AddonContentPolicy.rating(chapter['classification']),
+                ]) &&
+                policy.distribution.allowsAddonDownloadClaim(
+                  sourceAllows: chapter['downloadAllowed'] == true,
+                  sourceDenies: chapter['downloadAllowed'] == false,
+                ) &&
+                downloadableAddonId(chapter['id'] as String))
+              chapter['id'] as String,
+      };
+      final available = downloadable.difference(existing.keys.toSet());
+      final selected = _selectedChapters?.intersection(available);
+      void toggle(String id) => setState(() {
+        final selection = _selectedChapters!;
+        if (!selection.add(id)) selection.remove(id);
+      });
+
       return FutureBuilder<_ChapterState>(
         future: _checkpoints(media, all, readerStore),
         builder: (context, state) {
@@ -1526,6 +1623,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
 
           final list = ChapterPickerList(
             key: ValueKey(choice),
+            showContinue: selected == null,
             item: verified ? canonical : null,
             header: !widget.embedded && media.description.isNotEmpty
                 ? Text(media.description)
@@ -1555,6 +1653,9 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             builder: (context, index, read, resume) {
               final (ordinal, chapter) = rows[index];
               final id = chapter['id'] as String;
+              final enabled = !_queueingChapters && available.contains(id);
+              final checked = selected?.contains(id) ?? false;
+              final status = existing[id];
               return SourceChapterTile(
                 label: [
                   addonText(chapter['name']) ?? id,
@@ -1569,37 +1670,32 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                         .toString(),
                 read: read,
                 resume: resume,
-                trailing:
-                    policy.distribution.allowsAddonDownloadClaim(
-                          sourceAllows: chapter['downloadAllowed'] == true,
-                          sourceDenies: chapter['downloadAllowed'] == false,
-                        ) &&
-                        !kIsWeb &&
-                        downloadableAddonId(media.id) &&
-                        downloadableAddonId(id)
+                selected: checked,
+                trailing: selected != null
+                    ? status != null
+                          ? _downloadStatus(context, status)
+                          : Checkbox(
+                              value: checked,
+                              onChanged: enabled ? (_) => toggle(id) : null,
+                            )
+                    : downloadable.contains(id)
                     ? IconButton(
                         icon: const Icon(Icons.download_outlined),
                         tooltip: context.t('Download chapter'),
-                        onPressed: () => _downloadChapter(
-                          media,
-                          id,
-                          addonText(chapter['name']) ?? id,
-                          ordinal + 1,
-                          _part(chapter),
-                          _trackerChapter(chapter, all),
-                          switch (chapter['downloadAllowed']) {
-                            final bool allowed => allowed,
-                            _ => null,
-                          },
-                        ),
+                        onPressed: enabled
+                            ? () => _downloadChapters(media, all, rows, {id})
+                            : null,
                       )
                     : null,
-
-                onTap: () => open(index),
+                onTap: selected == null
+                    ? () => open(index)
+                    : enabled
+                    ? () => toggle(id)
+                    : null,
               );
             },
           );
-          if (!variants.multiple) return list;
+          if (!variants.multiple && downloadable.isEmpty) return list;
           Future<void> choose() async {
             final value = await chooseReaderTranslation(
               context,
@@ -1609,7 +1705,8 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             if (mounted && value != null) setState(() => _translation = value);
           }
 
-          if (!_askedForTranslation &&
+          if (variants.multiple &&
+              !_askedForTranslation &&
               widget.resume == null &&
               choice == null) {
             _askedForTranslation = true;
@@ -1620,18 +1717,101 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               }
             });
           }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: AppSpacing.sm,
-            children: [
-              ReaderTranslationButton(current: choice, onPressed: choose),
-              Expanded(child: list),
-            ],
+          void cancel() => setState(() => _selectedChapters = null);
+          return PopScope(
+            canPop: selected == null,
+            onPopInvokedWithResult: (popped, _) {
+              if (!popped && selected != null && !_queueingChapters) cancel();
+            },
+            child: Column(
+              spacing: AppSpacing.sm,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: selected != null
+                            ? Text(context.t('Select chapters to download.'))
+                            : variants.multiple
+                            ? ReaderTranslationButton(
+                                current: choice,
+                                onPressed: choose,
+                              )
+                            : Text(
+                                context.t('Chapters'),
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                      ),
+                    ),
+                    if (selected != null)
+                      IconButton(
+                        onPressed: _queueingChapters ? null : cancel,
+                        tooltip: context.t('Cancel'),
+                        icon: const Icon(Icons.close_rounded),
+                      )
+                    else if (downloadable.isNotEmpty)
+                      IconButton(
+                        onPressed: _queueingChapters
+                            ? null
+                            : () => setState(
+                                () => _selectedChapters = <String>{},
+                              ),
+                        tooltip: context.t('Download'),
+                        icon: const Icon(Icons.download_rounded),
+                      ),
+                  ],
+                ),
+                Expanded(child: list),
+                if (selected != null)
+                  _chapterDownloadBar(
+                    available,
+                    selected,
+                    () => _downloadChapters(media, all, rows, selected),
+                  ),
+              ],
+            ),
           );
         },
       );
     },
   );
+
+  Widget _chapterDownloadBar(
+    Set<String> available,
+    Set<String> selected,
+    VoidCallback download,
+  ) {
+    final allSelected =
+        selected.isNotEmpty && selected.length == available.length;
+    return SafeArea(
+      top: false,
+      child: OverflowBar(
+        alignment: MainAxisAlignment.spaceBetween,
+        overflowAlignment: OverflowBarAlignment.end,
+        children: [
+          TextButton(
+            onPressed: _queueingChapters || available.isEmpty
+                ? null
+                : () => setState(() {
+                    _selectedChapters = allSelected ? <String>{} : available;
+                  }),
+            child: Text(context.t(allSelected ? 'Clear' : 'Select all')),
+          ),
+          FilledButton.icon(
+            onPressed: _queueingChapters || selected.isEmpty ? null : download,
+            icon: _queueingChapters
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.download_rounded, size: 18),
+            label: Text('${context.t('Download')} ${selected.length}'),
+          ),
+        ],
+      ),
+    );
+  }
 
   num? _part(AddonJson row) {
     final raw = row['number'] ?? row['trackerChapter'];
@@ -1649,14 +1829,20 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     return n.toDouble();
   }
 
-  int? _trackerChapter(AddonJson chapter, List<AddonJson> all) {
-    final number = chapter['trackerChapter'];
-    if (number is! int ||
-        number < 1 ||
-        all.where((row) => row['trackerChapter'] == number).length != 1) {
-      return null;
+  // A tracker number must be unique across the entire source, including
+  // translations outside the current selection.
+  Map<AddonJson, int> _trackerChapters(List<AddonJson> all) {
+    final counts = <num, int>{};
+    for (final chapter in all) {
+      final number = chapter['trackerChapter'];
+      if (number is num) counts[number] = (counts[number] ?? 0) + 1;
     }
-    return number;
+    return {
+      for (final chapter in all)
+        if (chapter['trackerChapter'] case final int n
+            when n > 0 && counts[n] == 1)
+          chapter: n,
+    };
   }
 }
 

@@ -87,6 +87,7 @@ class ChapterPickerList extends ConsumerWidget {
     required this.number,
     required this.builder,
     this.header,
+    this.showContinue = true,
   });
 
   final MediaItem? item;
@@ -97,6 +98,7 @@ class ChapterPickerList extends ConsumerWidget {
   final String? Function(int) number;
   final Widget Function(BuildContext, int, bool read, bool resume) builder;
   final Widget? header;
+  final bool showContinue;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -108,7 +110,7 @@ class ChapterPickerList extends ConsumerWidget {
       checkpoint: checkpoint,
       next: next,
     );
-    final target = state.resume;
+    final target = showContinue ? state.resume : null;
     final label = target == null ? null : number(target);
     final offset = header == null ? 0 : 1;
     return Stack(
