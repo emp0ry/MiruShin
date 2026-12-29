@@ -36,7 +36,7 @@ Git ignores this folder. The [SDK terms](https://support-dev.discord.com/hc/en-u
 Add the define to a normal build:
 
 ```bash
-flutter build apk --release --dart-define=MIRUSHIN_DISTRIBUTION=android-independent --dart-define=MIRUSHIN_DISCORD_SDK=true
+flutter build apk --release --split-per-abi --dart-define=MIRUSHIN_DISTRIBUTION=android-independent --dart-define=MIRUSHIN_DISCORD_SDK=true
 ```
 
 ```bash

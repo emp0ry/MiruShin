@@ -254,6 +254,7 @@ void main() {
             shikimoriId: 1001,
             malId: 101,
             name: 'First',
+            status: 'released',
             rating: 'pg_13',
             episodes: 12,
           ),
@@ -261,6 +262,7 @@ void main() {
             shikimoriId: 1002,
             malId: 102,
             name: 'Second',
+            status: 'anons',
             rating: 'pg_13',
             episodes: 24,
           ),
@@ -274,6 +276,14 @@ void main() {
         'Second',
       ]);
       expect(order.entries.first.media.item.externalIds['shikimori'], '1001');
+      expect(
+        order.entries.first.media.releaseStatus,
+        WatchOrderStatus.released,
+      );
+      expect(
+        (await repository.get(101)).entries.last.media.releaseStatus,
+        WatchOrderStatus.upcoming,
+      );
     },
   );
 

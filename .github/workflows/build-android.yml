@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APKs
 
 on:
   workflow_dispatch:
@@ -78,78 +78,23 @@ jobs:
         with:
           deploy-key: ${{ secrets.DISCORD_SDK_DEPLOY_KEY }}
 
-      - name: Build APK (release)
+      - name: Build one release APK per ABI
         env:
           DISCORD: ${{ steps.discord.outputs.define }}
         run: |
-          flutter build apk --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=android-independent $DISCORD \
+          flutter build apk --release --split-per-abi --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=android-independent $DISCORD \
             --build-name "${{ steps.ver.outputs.version }}" \
             --build-number "${{ steps.ver.outputs.build_number }}"
 
-      - name: Rename APK to MiruShin-android-vX.Y.Z.apk
-        id: apk
-        shell: bash
-        run: |
-          set -euo pipefail
-          SRC_APK=$(find build/app/outputs/flutter-apk -maxdepth 1 -type f -name '*.apk' | head -n 1)
-          if [ -z "$SRC_APK" ]; then
-            echo "ERROR: no APK found in build/app/outputs/flutter-apk"
-            exit 1
-          fi
-          VERSION="${{ steps.ver.outputs.version }}"
-          DEST_APK="${APP_NAME}-android-v${VERSION}.apk"
-          cp "$SRC_APK" "$DEST_APK"
-          echo "apk_path=$DEST_APK" >> "$GITHUB_OUTPUT"
+      - name: Verify and package each Android APK
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          DISCORD: ${{ steps.discord.outputs.define }}
+        run: bash .github/scripts/package-android.sh
 
-      - name: Check the APK signature and version
-        shell: bash
-        run: |
-          set -euo pipefail
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          apk="${{ steps.apk.outputs.apk_path }}"
-          # Public signing certificate fingerprint of the v3.1.1 release APK.
-          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/signer"
-          actual=$(awk '/certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/signer" | sort -u)
-          test "$actual" = "f09a3e1de4742ae892f1d15d065266ee984ca78f6d79dd681c438c6ba9bf7fbb"
-          echo "Android signing certificate matches 3.1.1"
-          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='com.emp0ry.mirushin'" "$RUNNER_TEMP/badging" | grep -F "versionName='${{ steps.ver.outputs.version }}'"
-          code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" "$RUNNER_TEMP/badging")
-          test "$code" -gt 29948940
-
-      - name: Check the Discord Social SDK in the APK
-        if: steps.discord.outputs.define != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          apk="${{ steps.apk.outputs.apk_path }}"
-          unzip -l "$apk" > "$RUNNER_TEMP/files"
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            grep -F "lib/$abi/libdiscord_partner_sdk.so" "$RUNNER_TEMP/files"
-            grep -F "lib/$abi/libmirushin_discord.so" "$RUNNER_TEMP/files"
-          done
-          # Flutter has no x86 engine. A library for it would let the app
-          # install on devices where it cannot start.
-          if grep -F "lib/x86/" "$RUNNER_TEMP/files"; then exit 1; fi
-          # MiruShin only sets the activity. Voice chat must stay out.
-          "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/manifest"
-          grep -F "com.discord.socialsdk.AuthenticationActivity" "$RUNNER_TEMP/manifest"
-          grep -F "discord-1507695411635159110" "$RUNNER_TEMP/manifest"
-          if grep -E "RECORD_AUDIO|BLUETOOTH_CONNECT|FOREGROUND_SERVICE_MICROPHONE|socialsdk\.ForegroundService" "$RUNNER_TEMP/manifest"; then
-            echo "::error::The APK contains voice chat parts of the Discord SDK."
-            exit 1
-          fi
-          # Playing on a TV needs its own service, and nothing else may have one.
-          grep -F '"android.permission.FOREGROUND_SERVICE"' "$RUNNER_TEMP/manifest"
-          grep -F '"com.emp0ry.mirushin.TvPlaybackService"' "$RUNNER_TEMP/manifest"
-          if grep -E 'permission\.FOREGROUND_SERVICE_' "$RUNNER_TEMP/manifest" | grep -vF '"android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"'; then
-            echo "::error::The APK asks for another kind of foreground service."
-            exit 1
-          fi
-
-      - name: Upload Android artifact
+      - name: Upload Android artifacts
         uses: actions/upload-artifact@v6
         with:
           name: MiruShin-android
-          path: ${{ steps.apk.outputs.apk_path }}
+          path: android-release/*.apk
+          if-no-files-found: error

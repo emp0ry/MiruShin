@@ -15,7 +15,12 @@ class NativeRelease(unittest.TestCase):
                     name = f'MiruShin-{platform}-v3.2.0{suffix}'
                     (root / name).write_bytes(b'data')
                     assets.append(dict(name=name, size=4, digest='sha256:' + hashlib.sha256(b'data').hexdigest()))
-            self.assertEqual(len(assets), 9)
+            self.assertEqual(len(assets), 11)
+            self.assertEqual({a['name'] for a in assets if a['name'].endswith('.apk')}, {
+                'MiruShin-android-v3.2.0-arm64-v8a.apk',
+                'MiruShin-android-v3.2.0-armeabi-v7a.apk',
+                'MiruShin-android-v3.2.0-x86_64.apk',
+            })
             release.verify(root, '3.2.0', assets)
             with self.assertRaises(ValueError):
                 release.verify(root, '3.2.0', assets[:-1])
@@ -24,7 +29,7 @@ class NativeRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.verify(root, '3.2.0')
             other.unlink()
-            apk = root / 'MiruShin-android-v3.2.0.apk'
+            apk = root / 'MiruShin-android-v3.2.0-arm64-v8a.apk'
             apk.write_bytes(b'edit')
             with self.assertRaises(ValueError):
                 release.verify(root, '3.2.0', assets)

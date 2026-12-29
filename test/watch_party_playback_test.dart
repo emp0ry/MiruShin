@@ -23,8 +23,7 @@ class _Decoder extends Fake implements PlayerEngine {
       duration: Duration(minutes: 20),
     ),
   );
-  @override
-  bool get supportsSeamlessRateChanges => true;
+  final seeks = <Duration>[];
   final commands = <bool>[];
   Completer<void>? pauseGate;
   Completer<void>? playGate;
@@ -50,6 +49,7 @@ class _Decoder extends Fake implements PlayerEngine {
 
   @override
   Future<void> seekTo(Duration position) async {
+    seeks.add(position);
     await seekGate?.future;
     state.value = state.value.copyWith(position: position);
   }
@@ -164,19 +164,92 @@ void main() {
       );
     }
 
-    scenario('pause is sent before a slow decoder finishes', (
+    for (final requester in ['host', 'guest']) {
+      scenario('$requester pause aligns everyone once at the host position', (
+        time,
+        host,
+        guest,
+      ) {
+        if (mode == WatchPartyConnectionMode.selfHostedRelay) {
+          final other = _Peer('other', mode);
+          host.peers.add(other);
+          other.peers.add(host);
+          other.room.debugConnect(other, WatchPartyRole.guest, mode: mode);
+          time.flushMicrotasks();
+        }
+        const position = Duration(milliseconds: 38100);
+        host.decoder.state.value = host.decoder.state.value.copyWith(
+          position: position,
+        );
+        for (final peer in host.peers) {
+          peer.decoder.state.value = peer.decoder.state.value.copyWith(
+            position: Duration(milliseconds: peer == guest ? 38500 : 21700),
+          );
+        }
+        unawaited((requester == 'host' ? host : guest).player.pause());
+        time.flushMicrotasks();
+        expect(host.decoder.seeks, isEmpty);
+        for (final peer in host.peers) {
+          expect(peer.decoder.state.value.position, position);
+          expect(peer.decoder.state.value.isPlaying, isFalse);
+          expect(
+            peer.sent.where((e) => e.type == WatchPartyEventType.seek),
+            isEmpty,
+          );
+        }
+        time.elapse(const Duration(seconds: 21));
+        for (final peer in host.peers) {
+          expect(peer.decoder.seeks, [position]);
+        }
+        unawaited(host.player.togglePlay());
+        time.flushMicrotasks();
+        for (final peer in [host, ...host.peers]) {
+          expect(peer.decoder.state.value.isPlaying, isTrue);
+        }
+      });
+    }
+
+    scenario('a new Play supersedes a pending pause alignment', (
       time,
       host,
       guest,
     ) {
-      host.decoder.pauseGate = Completer<void>();
+      guest.decoder.state.value = guest.decoder.state.value.copyWith(
+        position: const Duration(seconds: 7),
+      );
+      guest.decoder.pauseGate = Completer<void>();
+      unawaited(host.player.pause());
+      time.flushMicrotasks();
       unawaited(host.player.togglePlay());
-      time.flushMicrotasks();
-      expect(guest.decoder.state.value.isPlaying, isFalse);
-      host.decoder.pauseGate!.complete();
-      time.flushMicrotasks();
-      expect(host.decoder.state.value.isPlaying, isFalse);
+      guest.decoder.pauseGate!.complete();
+      time.elapse(const Duration(milliseconds: 500));
+      expect(guest.decoder.seeks, isEmpty);
+      expect(guest.decoder.state.value.isPlaying, isTrue);
     });
+
+    for (final requester in ['host', 'guest']) {
+      scenario(
+        '$requester pause is immediate and follows the final host frame',
+        (time, host, guest) {
+          host.decoder.pauseGate = Completer<void>();
+          unawaited((requester == 'host' ? host : guest).player.pause());
+          time.flushMicrotasks();
+          expect(guest.decoder.state.value.isPlaying, isFalse);
+          const frame = Duration(milliseconds: 450);
+          host.decoder.state.value = host.decoder.state.value.copyWith(
+            position: frame,
+          );
+          time.elapse(const Duration(milliseconds: 500));
+          expect(guest.decoder.seeks, isEmpty);
+          host.decoder.pauseGate!.complete();
+          time.elapse(const Duration(milliseconds: 500));
+          expect(host.decoder.state.value.isPlaying, isFalse);
+          expect(guest.decoder.state.value.position, frame);
+          time.elapse(const Duration(seconds: 21));
+          expect(guest.decoder.seeks, [frame]);
+        },
+      );
+    }
 
     scenario('a late native pause cannot turn into a play broadcast', (
       time,
@@ -600,6 +673,9 @@ void main() {
       host,
       guest,
     ) {
+      guest.decoder.state.value = guest.decoder.state.value.copyWith(
+        position: const Duration(milliseconds: 400),
+      );
       stall(time, host, true);
       expect(host.container.read(watchPartyProvider).waiting, isTrue);
       unawaited(host.player.pause());
@@ -608,6 +684,7 @@ void main() {
       time.elapse(const Duration(seconds: 21));
       expect(host.decoder.commands, [false]);
       expect(guest.decoder.commands, [false]);
+      expect(guest.decoder.seeks, [Duration.zero]);
     });
   }
 }

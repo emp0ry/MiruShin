@@ -426,46 +426,16 @@ class PlaybackController extends Notifier<PlaybackState> {
   // Room commands must never change the personal speed saved by MiruShin ID.
   double? _roomPlaybackSpeed;
   double? _remoteTemporaryPlaybackSpeed;
-  double? _driftBaseSpeed;
-  double? _driftRate;
-  PlayerEngine? _driftEngine;
   bool get partySeeking =>
       _partySeek != null ||
       _manualSeekOperationActive ||
       _seekInFlight ||
       _queuedSeekTarget != null;
 
-  // A drift adjustment is local to the current engine. It must not update
-  // user settings, be sent to other participants, or replace a speed hold.
-  void correctPartyDrift(double factor) {
-    final engine = state.engine;
-    if (engine != _driftEngine) {
-      _driftEngine = engine;
-      _driftBaseSpeed = null;
-      _driftRate = null;
-    }
-    // A TV changes its speed too slowly for small steps.
-    if (engine == null ||
-        engine is RemotePlayerEngine ||
-        state.temporarySpeedActive ||
-        _temporarySpeedHolds > 0) {
-      return;
-    }
-    if (factor == 1 && _driftBaseSpeed == null) return;
-    final base = _driftBaseSpeed ?? currentPlaybackSpeed;
-    final rate = (base * factor).clamp(0.25, 3.0).toDouble();
-    if (_driftRate == rate && factor != 1) return;
-    _driftBaseSpeed = factor == 1 ? null : base;
-    _driftRate = factor == 1 ? null : rate;
-    unawaited(_ignorePlaybackTeardownErrors(engine.setPlaybackSpeed(rate)));
-  }
-
   void setPlaybackSyncSink(PlaybackSyncSink? sink) {
     if (_syncSink != sink) _completePartySeek(false);
     _syncSink = sink;
     if (sink == null) {
-      correctPartyDrift(1);
-      _driftEngine = null;
       _clearRoomSpeed();
     }
   }
@@ -527,9 +497,6 @@ class PlaybackController extends Notifier<PlaybackState> {
   bool get needsGuestTap =>
       _guestNeedsTap != null && _guestNeedsTap == state.engine;
   double get currentPlaybackSpeed {
-    if (state.engine == _driftEngine && _driftBaseSpeed != null) {
-      return _driftBaseSpeed!;
-    }
     final PlayerSettings settings =
         ref.read(playerSettingsProvider).value ?? const PlayerSettings();
     final double? remoteTemporarySpeed = _remoteTemporaryPlaybackSpeed;
@@ -619,7 +586,6 @@ class PlaybackController extends Notifier<PlaybackState> {
   }
 
   Future<void> applyRemoteSpeed(double speed, {bool temporary = false}) async {
-    correctPartyDrift(1);
     if (temporary) {
       _remoteTemporaryPlaybackSpeed = speed;
       _diagnosticCommand('speed', 'watchParty.temporary', value: speed);
@@ -1534,7 +1500,6 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   Future<void> _setSpeed(double speed, {required bool remote}) async {
     if (!remote && _suppressSpeedControl) return;
-    correctPartyDrift(1);
     _remoteTemporaryPlaybackSpeed = null;
     if (remote || _guestLocked) {
       _roomPlaybackSpeed = speed;
@@ -1558,7 +1523,6 @@ class PlaybackController extends Notifier<PlaybackState> {
 
   Future<bool> beginTemporarySpeed() async {
     if (_suppressSpeedControl) return false;
-    correctPartyDrift(1);
     final PlayerEngine? engine = state.engine;
     if (engine == null) return false;
     _remoteTemporaryPlaybackSpeed = null;
@@ -1626,7 +1590,10 @@ class PlaybackController extends Notifier<PlaybackState> {
     await setVolume(current > 0 ? 0 : settings.lastAudibleVolume);
   }
 
-  Future<void> switchServer(MediaServer server) async {
+  Future<void> switchServer(
+    MediaServer server, {
+    bool localOnly = false,
+  }) async {
     if (_suppressStreamControl) return;
     final MediaPlaybackItem? item = state.item;
     final PlayerEngine? current = state.engine;
@@ -1647,8 +1614,10 @@ class PlaybackController extends Notifier<PlaybackState> {
         state.error != null) {
       return;
     }
-    _persistCurrentStreamSelection();
-    _broadcastSourceChanged(userInitiated: true);
+    if (!localOnly) {
+      _persistCurrentStreamSelection();
+      _broadcastSourceChanged(userInitiated: true);
+    }
   }
 
   Future<void> switchQuality(StreamQuality quality) async {
@@ -1744,7 +1713,10 @@ class PlaybackController extends Notifier<PlaybackState> {
     );
   }
 
-  Future<void> switchVoiceover(VoiceOverTrack voiceover) async {
+  Future<void> switchVoiceover(
+    VoiceOverTrack voiceover, {
+    bool localOnly = false,
+  }) async {
     if (_suppressStreamControl) return;
     final MediaPlaybackItem? item = state.item;
     final MediaServer? currentServer = state.server;
@@ -1757,7 +1729,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       final selected =
           matches.where((s) => s.name == currentServer?.name).firstOrNull ??
           matches.firstOrNull;
-      if (selected != null) await switchServer(selected);
+      if (selected != null) await switchServer(selected, localOnly: localOnly);
       return;
     }
     if (item == null ||
@@ -1765,7 +1737,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         voiceUrl == null ||
         voiceUrl.isEmpty) {
       state = state.copyWith(voiceover: voiceover);
-      _broadcastSourceChanged(userInitiated: true);
+      if (!localOnly) _broadcastSourceChanged(userInitiated: true);
       return;
     }
 
@@ -1804,7 +1776,7 @@ class PlaybackController extends Notifier<PlaybackState> {
         state.error != null) {
       return;
     }
-    _broadcastSourceChanged(userInitiated: true);
+    if (!localOnly) _broadcastSourceChanged(userInitiated: true);
   }
 
   Future<void> selectSubtitle(

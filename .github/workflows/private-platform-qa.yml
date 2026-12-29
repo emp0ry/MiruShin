@@ -70,8 +70,8 @@ jobs:
       - if: matrix.target == 'apk'
         run: |
           test ! -e android/key.properties
-          flutter build apk --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=android-independent
-          zip -j private-qa.zip build/app/outputs/flutter-apk/app-release.apk
+          flutter build apk --release --split-per-abi --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=android-independent
+          zip -j private-qa.zip build/app/outputs/flutter-apk/app-{arm64-v8a,armeabi-v7a,x86_64}-release.apk
       - if: matrix.target == 'ios'
         run: |
           flutter build ios --release --no-codesign --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=ios-independent

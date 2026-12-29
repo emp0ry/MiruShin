@@ -31,33 +31,51 @@ Future<void> _showStreamsMenu(BuildContext context, WidgetRef ref) async {
       state.item?.servers ?? const <MediaServer>[];
   final List<VoiceOverTrack> voiceovers =
       state.server?.voiceovers ?? const <VoiceOverTrack>[];
+  final host =
+      room.isHost &&
+      (room.isConnected ||
+          room.status == WatchPartyConnectionStatus.reconnecting);
+  final playback = ref.read(playbackControllerProvider.notifier);
   await _showMenuSheet(context, 'Streams', <Widget>[
-    const _MenuSectionHeader('Servers'),
-    for (final MediaServer server in servers)
-      ListTile(
-        selected: server.id == state.server?.id,
-        leading: const Icon(Icons.dns_rounded),
-        title: Text(server.name),
-        subtitle: Text(server.sourceName),
-        onTap: () {
-          navigator.pop();
-          ref.read(playbackControllerProvider.notifier).switchServer(server);
-        },
-      ),
-    if (voiceovers.isNotEmpty) ...<Widget>[
-      const _MenuSectionHeader('Voiceovers'),
-      for (final VoiceOverTrack track in voiceovers)
+    for (final localOnly in <bool>[if (host) true, false]) ...<Widget>[
+      if (host)
+        _MenuSectionHeader(localOnly ? 'Only for me' : 'For everyone')
+      else
+        const _MenuSectionHeader('Servers'),
+      for (final MediaServer server in servers)
         ListTile(
-          selected: track.id == state.voiceover?.id,
-          leading: const Icon(Icons.record_voice_over_rounded),
-          title: Text(track.label),
+          selected: (!host || localOnly) && server.id == state.server?.id,
+          leading: const Icon(Icons.dns_rounded),
+          title: Text(server.name),
+          trailing: host
+              ? Icon(
+                  localOnly ? Icons.headphones_rounded : Icons.groups_rounded,
+                )
+              : null,
+          subtitle: Text(server.sourceName),
           onTap: () {
             navigator.pop();
-            ref
-                .read(playbackControllerProvider.notifier)
-                .switchVoiceover(track);
+            playback.switchServer(server, localOnly: localOnly);
           },
         ),
+      if (voiceovers.isNotEmpty) ...<Widget>[
+        if (!host) const _MenuSectionHeader('Voiceovers'),
+        for (final VoiceOverTrack track in voiceovers)
+          ListTile(
+            selected: (!host || localOnly) && track.id == state.voiceover?.id,
+            leading: const Icon(Icons.record_voice_over_rounded),
+            title: Text(track.label),
+            trailing: host
+                ? Icon(
+                    localOnly ? Icons.headphones_rounded : Icons.groups_rounded,
+                  )
+                : null,
+            onTap: () {
+              navigator.pop();
+              playback.switchVoiceover(track, localOnly: localOnly);
+            },
+          ),
+      ],
     ],
   ]);
 }

@@ -45,6 +45,8 @@ class WatchOrderRelation {
   Map<String, dynamic> toJson() => {'targetId': targetId, 'type': type};
 }
 
+enum WatchOrderStatus { released, ongoing, upcoming, hiatus, cancelled }
+
 class WatchOrderMedia {
   const WatchOrderMedia({
     required this.item,
@@ -61,6 +63,25 @@ class WatchOrderMedia {
   final String format;
   final WatchOrderDate startDate;
   final List<WatchOrderRelation> relations;
+
+  /// Broadcast status comes from the catalogue, never the viewer's progress.
+  WatchOrderStatus? get releaseStatus => switch (item.statusLabel
+      .trim()
+      .toUpperCase()
+      .replaceAll(' ', '_')) {
+    'FINISHED' || 'FINISHED_AIRING' || 'RELEASED' => WatchOrderStatus.released,
+    'RELEASING' ||
+    'CURRENTLY_AIRING' ||
+    'ONGOING' ||
+    'AIRING' => WatchOrderStatus.ongoing,
+    'NOT_YET_RELEASED' ||
+    'NOT_YET_AIRED' ||
+    'ANONS' ||
+    'UPCOMING' => WatchOrderStatus.upcoming,
+    'HIATUS' || 'ON_HIATUS' => WatchOrderStatus.hiatus,
+    'CANCELLED' || 'CANCELED' => WatchOrderStatus.cancelled,
+    _ => null,
+  };
 
   factory WatchOrderMedia.fromJson(Map<String, dynamic> json) =>
       WatchOrderMedia(

@@ -234,7 +234,7 @@ class WatchOrderRepository {
         'shikimori': '${member.shikimoriId}',
       },
       episodeCount: member.episodes,
-      statusLabel: '',
+      statusLabel: member.status,
     );
   }
 
@@ -244,6 +244,10 @@ class WatchOrderRepository {
   ) {
     if (member == null) return item;
     return item.copyWith(
+      statusLabel:
+          (item.statusLabel.trim().isEmpty || item.statusLabel == 'AniList')
+          ? member.status
+          : item.statusLabel,
       genres: {...item.genres, ...member.genres}.toList(),
       externalIds: {
         ...item.externalIds,

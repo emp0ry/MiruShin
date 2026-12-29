@@ -86,9 +86,9 @@ Run these workflows manually from the latest commit on `main`. Set `version` in 
 
 | Action | GitHub Releases | Website |
 | --- | --- | --- |
-| Release No Web | Nine native packages and release notes | Optional refresh of download links |
+| Release No Web | Eleven native packages and release notes | Optional refresh of download links |
 | Release Web | Unchanged | Update `/app/` |
-| Release All | Nine native packages and release notes | Update `/app/` and download links together |
+| Release All | Eleven native packages and release notes | Update `/app/` and download links together |
 
 Release Web can reuse the current native version. Release All waits for both builds and verification, publishes the verified native draft, then updates the site. If only the website step fails, retry failed jobs or run Release Web on the same commit.
 

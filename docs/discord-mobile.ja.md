@@ -38,7 +38,7 @@ Web 版では Rich Presence を設定できません。ブラウザのページ�
 通常のビルドに次の定義を追加します。
 
 ```bash
-flutter build apk --release --dart-define=MIRUSHIN_DISTRIBUTION=android-independent --dart-define=MIRUSHIN_DISCORD_SDK=true
+flutter build apk --release --split-per-abi --dart-define=MIRUSHIN_DISTRIBUTION=android-independent --dart-define=MIRUSHIN_DISCORD_SDK=true
 ```
 
 ```bash

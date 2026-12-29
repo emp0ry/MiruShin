@@ -24,8 +24,6 @@ abstract class RemotePlayerEngine extends PlayerEngine {
   @override
   bool get managesStartupPlaybackSpeed => true;
   @override
-  bool get supportsSeamlessRateChanges => false;
-  @override
   double get maxPlaybackSpeed => 2;
 }
 

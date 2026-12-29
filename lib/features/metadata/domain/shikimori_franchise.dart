@@ -19,6 +19,7 @@ class ShikimoriFranchiseMember {
     this.episodes,
     this.score = 0,
     this.rating = '',
+    this.status = '',
     this.genres = const [],
   });
 
@@ -30,6 +31,7 @@ class ShikimoriFranchiseMember {
   final int? episodes;
   final double score;
   final String rating;
+  final String status;
   final List<String> genres;
 }
 

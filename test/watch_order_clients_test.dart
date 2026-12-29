@@ -30,6 +30,7 @@ Map<String, dynamic> anime(int malId) => {
   'idMal': malId,
   'type': 'ANIME',
   'format': 'TV',
+  'status': 'RELEASING',
   'title': {'english': 'Anime $malId'},
   'startDate': {'year': 2020, 'month': 3, 'day': 19},
   'relations': {
@@ -81,6 +82,7 @@ void main() {
               ],
             };
           }
+          expect(options.data['query'], contains('status'));
           final ids = (options.data['variables']['ids'] as String)
               .split(',')
               .map(int.parse)
@@ -97,6 +99,7 @@ void main() {
                     'russian': 'Аниме ${id - 1000}',
                     'episodes': 12,
                     'score': 8.25,
+                    'status': 'ongoing',
                     'poster': {'mainUrl': 'https://example.com/$id.jpg'},
                   },
               ],
@@ -110,6 +113,7 @@ void main() {
       expect(franchise.members.first.name, 'Anime 1');
       expect(franchise.members.first.russian, 'Аниме 1');
       expect(franchise.members.first.score, 8.25);
+      expect(franchise.members.first.status, 'ongoing');
       expect(franchise.members.first.posterUrl, contains('1001.jpg'));
       expect(batches.map((batch) => batch.length), [50, 3]);
       expect(franchise.links, hasLength(2));
@@ -264,6 +268,7 @@ void main() {
       expect(result.first.relations.single.targetId, 10002);
       expect(result.first.item.seasons, isEmpty);
       expect(result.first.item.title, 'Anime 1');
+      expect(result.first.item.statusLabel, 'RELEASING');
     },
   );
 

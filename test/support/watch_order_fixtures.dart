@@ -7,6 +7,9 @@ WatchOrderMedia watchMedia(
   int? month,
   int? day,
   String format = 'TV',
+  String status = 'FINISHED',
+  int? episodes = 12,
+  double rating = 0,
   List<WatchOrderRelation> relations = const [],
 }) => WatchOrderMedia(
   id: id,
@@ -23,7 +26,7 @@ WatchOrderMedia watchMedia(
     year: year ?? 0,
     posterUrl: '',
     backdropUrl: '',
-    rating: 0,
+    rating: rating,
     genres: const [],
     sourceProvider: 'AniList',
     externalIds: {
@@ -32,8 +35,8 @@ WatchOrderMedia watchMedia(
       'anilist_type': 'ANIME',
       'anilist_is_adult': 'false',
     },
-    statusLabel: 'FINISHED',
-    episodeCount: 12,
+    statusLabel: status,
+    episodeCount: episodes,
   ),
 );
 

@@ -29,7 +29,14 @@ class DiscordSdkTest(unittest.TestCase):
             source = (WORKFLOWS / name).read_text()
             self.assertIn('deploy-key: ${{ secrets.DISCORD_SDK_DEPLOY_KEY }}', source, name)
             self.assertIn('DISCORD: ${{ steps.discord.outputs.define }}', source, name)
-            self.assertIn('if: steps.discord.outputs.define != \'\'', source, name)
+            if name == 'build-android.yml':
+                self.assertIn('run: bash .github/scripts/package-android.sh', source)
+                script = (ROOT / '.github/scripts/package-android.sh').read_text()
+                self.assertIn('if [[ -n "${DISCORD:-}" ]]; then', script)
+                for lib in ('libdiscord_partner_sdk.so', 'libmirushin_discord.so'):
+                    self.assertIn(f'lib/$abi/{lib}', script)
+            else:
+                self.assertIn('if: steps.discord.outputs.define != \'\'', source, name)
         for name in ('release-all.yml', 'release-no-web.yml', 'publish.yml'):
             self.assertIn('DISCORD_SDK_DEPLOY_KEY: ${{ secrets.DISCORD_SDK_DEPLOY_KEY }}',
                           (WORKFLOWS / name).read_text(), name)

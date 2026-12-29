@@ -80,7 +80,7 @@
 
 | Platform | What to download |
 | --- | --- |
-| **Android / Android TV** | `.apk` |
+| **Android / Android TV** | Choose [one APK](https://mirushin.emp0ry.com/#downloads) for your device below. |
 | **iOS** | Unsigned `.ipa` for signing with a compatible installer, or add the source below |
 | **Windows** | `.exe` installer, `.msi` installer, or portable `.zip` |
 | **macOS** | `.dmg` |
@@ -88,6 +88,20 @@
 
 > [!NOTE]
 > The independent Windows packages are unsigned. The macOS app has an ad hoc signature. Download only from this repository and check the SHA-256 digest on the release page before installing. Investigate any security warnings before continuing.
+
+### Android and Android TV
+
+Download one APK for the Android system on your device.
+
+| File ending | Choose this for |
+| --- | --- |
+| `-arm64-v8a.apk` | Most recent Android phones and tablets, and TVs running 64-bit ARM Android |
+| `-armeabi-v7a.apk` | Phones and TV boxes running 32-bit ARM Android, even on some 64-bit processors |
+| `-x86_64.apk` | Intel or AMD devices and emulators running x86-64 Android |
+
+If you're unsure, run `adb shell getprop ro.product.cpu.abilist` and pick the first supported entry in that list. Older releases have one universal APK. To switch from it, install the matching newer APK over the existing GitHub build. Keep the app installed to preserve your data.
+
+At launch, MiruShin checks for updates and automatically downloads the matching APK over any connection, including mobile data. You can cancel the download or check manually in **Settings → App information → App updates**. Tap **Install** when the download is ready. Android may ask you to allow installs from MiruShin the first time. Confirm each update in the Android installer.
 
 ### iOS one-tap install
 

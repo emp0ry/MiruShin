@@ -6,7 +6,7 @@ import re
 import sys
 
 FORMATS = {
-    'android': ['.apk'],
+    'android': ['-arm64-v8a.apk', '-armeabi-v7a.apk', '-x86_64.apk'],
     'ios': ['.ipa'],
     'linux': ['.AppImage', '.deb', '.tar.gz'],
     'macos': ['.dmg'],
@@ -36,7 +36,7 @@ def verify(directory, version, draft=None):
             if (remote[name]['size'] != file.stat().st_size or
                     remote[name]['digest'] != 'sha256:' + digest):
                 raise ValueError(f'Uploaded digest or size mismatch: {name}')
-    print('Verified all nine native packages' + (' against GitHub' if draft is not None else ''))
+    print(f'Verified all {len(expected)} native packages' + (' against GitHub' if draft is not None else ''))
 
 
 if __name__ == '__main__':

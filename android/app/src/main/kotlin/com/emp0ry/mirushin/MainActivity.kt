@@ -56,6 +56,7 @@ class MainActivity : FlutterActivity() {
     private var pipActionReceiver: BroadcastReceiver? = null
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val androidUpdate = AndroidUpdateBridge(this, scope)
     private var artworkUrl = ""
     private var artworkBitmap: Bitmap? = null
     private var artworkJob: Job? = null
@@ -100,6 +101,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         bindPlatformAge(this, flutterEngine.dartExecutor.binaryMessenger)
         bindDiscord(this, flutterEngine.dartExecutor.binaryMessenger)
+        androidUpdate.bind(flutterEngine.dartExecutor.binaryMessenger)
         TvPlaybackService.bind(this, flutterEngine.dartExecutor.binaryMessenger)
         HomeWidgets.bind(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
@@ -493,6 +495,28 @@ class MainActivity : FlutterActivity() {
         session = null
         noisyReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
         noisyReceiver = null
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        androidUpdate.onForeground()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) androidUpdate.onForeground()
+    }
+
+    @Deprecated("FlutterActivity activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        androidUpdate.onActivityResult(requestCode)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        androidUpdate.unbind()
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onDestroy() {

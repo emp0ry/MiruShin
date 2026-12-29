@@ -32,6 +32,31 @@ class UpdateInfo {
   final String releaseNotes;
 }
 
+/// Match the executing ABI. A missing split must never select a different ABI.
+UpdateAsset? selectAndroidUpdateAsset(UpdateInfo update, String abi) {
+  final tag = update.tagName;
+  if (!const {'arm64-v8a', 'armeabi-v7a', 'x86_64'}.contains(abi) ||
+      !update.hasUpdate ||
+      !RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(tag)) {
+    return null;
+  }
+  final prefix = 'MiruShin-android-$tag';
+  final split = update.assets.any(
+    (a) => a.name.startsWith('$prefix-') && a.name.endsWith('.apk'),
+  );
+  final name = split ? '$prefix-$abi.apk' : '$prefix.apk';
+  final url = 'https://github.com/emp0ry/MiruShin/releases/download/$tag/$name';
+  final asset = update.assets.where((a) => a.name == name).singleOrNull;
+  if (asset == null ||
+      asset.downloadUrl != url ||
+      asset.size <= 0 ||
+      asset.size > 1024 * 1024 * 1024 ||
+      asset.sha256Digest == null) {
+    return null;
+  }
+  return asset;
+}
+
 UpdateAsset? selectDesktopUpdateAsset(
   List<UpdateAsset> assets,
   DesktopUpdatePlatform platform,

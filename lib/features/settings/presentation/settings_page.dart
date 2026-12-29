@@ -68,13 +68,16 @@ import '../../watch_party/application/watch_party_connection_settings.dart';
 import '../../watch_party/data/relay_protocol.dart';
 import '../../watch_party/domain/watch_party_models.dart';
 import '../../watch_party/presentation/self_hosted_relay_info_button.dart';
-import '../application/desktop_update_controller.dart';
+import '../application/android_updates.dart';
 import '../application/mirushin_backup_service.dart';
 import '../application/settings_state.dart';
 import '../application/update_checker_provider.dart';
+import '../application/update_install_controller.dart';
+import '../domain/update_models.dart' show selectAndroidUpdateAsset;
 import 'content_safety_section.dart';
 import 'mirushin_backup_file.dart';
 import 'platform_age_section.dart';
+import 'update_labels.dart';
 import 'widgets/library_export_section.dart';
 import 'widgets/library_sync_source_row.dart';
 import 'widgets/settings_widgets.dart';
@@ -327,103 +330,111 @@ class _UpdateSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<UpdateInfo?> update = ref.watch(updateCheckerProvider);
-    final DesktopUpdateState installState = ref.watch(
-      desktopUpdateControllerProvider,
+    final UpdateInstallState installState = ref.watch(
+      updateInstallControllerProvider,
     );
-    return update.when(
-      data: (UpdateInfo? info) {
-        if (info == null || !info.hasUpdate) return const SizedBox.shrink();
-        final bool automaticUpdate = ref
-            .read(desktopUpdateControllerProvider.notifier)
-            .canInstall(info);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            SettingsSection(
-              title: context.t('Update available'),
-              icon: Icons.system_update_alt_rounded,
-              children: <Widget>[
-                SettingsRow(
-                  title: context.t('New version available'),
-                  subtitle: _settingsUpdateSubtitle(
-                    context,
-                    info,
-                    installState,
-                  ),
-                  trailing: FilledButton.icon(
-                    onPressed: installState.isBusy
-                        ? null
-                        : () => unawaited(_installDesktopUpdate(ref, info)),
-                    icon: installState.isBusy
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.download_rounded),
-                    label: Text(
-                      _settingsUpdateButtonLabel(
-                        context,
-                        installState,
-                        automaticUpdate: automaticUpdate,
-                      ),
+    final android = ref.watch(androidUpdateInstallerProvider);
+    final info = update.asData?.value;
+    final available = info != null && info.hasUpdate;
+    if (!available && android == null) return const SizedBox.shrink();
+    final controller = ref.read(updateInstallControllerProvider.notifier);
+    return SettingsSection(
+      title: context.t(android != null ? 'App updates' : 'Update available'),
+      icon: Icons.system_update_alt_rounded,
+      children: [
+        if (available)
+          SettingsRow(
+            title: context.t('New version available'),
+            subtitle: _settingsUpdateSubtitle(
+              context,
+              info,
+              installState,
+              apkSize: android != null
+                  ? selectAndroidUpdateAsset(info, android.abi)?.size
+                  : null,
+            ),
+            trailing: Wrap(
+              spacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: installState.isBusy
+                      ? null
+                      : () => unawaited(_installUpdate(ref, info)),
+                  icon: installState.isBusy
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.download_rounded),
+                  label: Text(
+                    updateButtonLabel(
+                      context,
+                      installState,
+                      automaticUpdate: controller.canInstall(info),
                     ),
                   ),
                 ),
+                if (installState.canCancel)
+                  TextButton(
+                    onPressed: controller.cancelDownload,
+                    child: Text(context.t('Cancel')),
+                  ),
+                if (android != null && installState.phase == UpdatePhase.failed)
+                  TextButton(
+                    onPressed: () => openExternalUrl(info.releaseUrl),
+                    child: const Text('GitHub'),
+                  ),
               ],
             ),
-            const SizedBox(height: AppSpacing.lg),
-          ],
-        );
-      },
-      loading: () => const SizedBox.shrink(),
-      error: (_, _) => const SizedBox.shrink(),
+          )
+        else
+          SettingsRow(
+            title: context.t(
+              update.isLoading
+                  ? 'Checking for updates…'
+                  : info == null
+                  ? 'Could not check for updates.'
+                  : 'MiruShin is up to date.',
+            ),
+            trailing: OutlinedButton(
+              onPressed: update.isLoading
+                  ? null
+                  : () => ref.invalidate(updateCheckerProvider),
+              child: Text(context.t('Check for updates')),
+            ),
+          ),
+      ],
     );
   }
 }
 
-Future<void> _installDesktopUpdate(WidgetRef ref, UpdateInfo info) async {
+Future<void> _installUpdate(WidgetRef ref, UpdateInfo info) async {
   final bool handled = await ref
-      .read(desktopUpdateControllerProvider.notifier)
-      .installAndRestart(info);
+      .read(updateInstallControllerProvider.notifier)
+      .install(info);
   if (!handled) await openExternalUrl(info.releaseUrl);
 }
 
 String _settingsUpdateSubtitle(
   BuildContext context,
   UpdateInfo info,
-  DesktopUpdateState state,
-) {
+  UpdateInstallState state, {
+  int? apkSize,
+}) {
   final String? status = switch (state.phase) {
-    DesktopUpdatePhase.idle => null,
-    DesktopUpdatePhase.downloading =>
+    UpdatePhase.idle =>
+      apkSize == null ? null : apkDownloadHint(context, apkSize),
+    UpdatePhase.ready => context.t('Ready to install'),
+    UpdatePhase.downloading =>
       state.progress == null
           ? context.t('Downloading update')
           : '${context.t('Downloading update')} ${(state.progress! * 100).round()}%',
-    DesktopUpdatePhase.preparing => context.t('Preparing update'),
-    DesktopUpdatePhase.restarting => context.t('Restarting to finish update'),
-    DesktopUpdatePhase.failed =>
+    UpdatePhase.preparing => context.t('Preparing update'),
+    UpdatePhase.restarting => context.t('Restarting to finish update'),
+    UpdatePhase.failed =>
       '${context.t('Automatic update failed')}: ${context.t(state.error ?? 'Unknown error')}',
   };
   return status == null ? info.tagName : '${info.tagName} · $status';
-}
-
-String _settingsUpdateButtonLabel(
-  BuildContext context,
-  DesktopUpdateState state, {
-  required bool automaticUpdate,
-}) {
-  return switch (state.phase) {
-    DesktopUpdatePhase.downloading =>
-      state.progress == null
-          ? context.t('Downloading update')
-          : '${(state.progress! * 100).round()}%',
-    DesktopUpdatePhase.preparing => context.t('Preparing update'),
-    DesktopUpdatePhase.restarting => context.t('Restarting'),
-    DesktopUpdatePhase.failed => context.t('Retry'),
-    DesktopUpdatePhase.idle => context.t(
-      automaticUpdate ? 'Update' : 'Download',
-    ),
-  };
 }
 
 class _WatchPartySection extends ConsumerStatefulWidget {

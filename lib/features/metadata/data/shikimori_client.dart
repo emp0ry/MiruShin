@@ -183,7 +183,7 @@ class ShikimoriClient {
         _graphqlUrl,
         data: <String, dynamic>{
           'query':
-              r'query FranchiseIds($ids: String!) { animes(ids: $ids, limit: 50) { id malId name russian episodes score rating genres { name } poster { originalUrl mainUrl } } }',
+              r'query FranchiseIds($ids: String!) { animes(ids: $ids, limit: 50) { id malId name russian episodes score rating status genres { name } poster { originalUrl mainUrl } } }',
           'variables': <String, dynamic>{'ids': batch.join(',')},
         },
         options: options,
@@ -233,6 +233,7 @@ class ShikimoriClient {
           episodes: _parseInt(raw?['episodes']),
           score: _parseDouble(raw?['score']),
           rating: _parseString(raw?['rating']),
+          status: _parseString(raw?['status']),
           genres: (raw?['genres'] is List ? raw!['genres'] as List : const [])
               .whereType<Map>()
               .map((genre) => _parseString(genre['name']))

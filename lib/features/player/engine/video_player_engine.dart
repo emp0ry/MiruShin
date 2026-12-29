@@ -31,11 +31,6 @@ class VideoPlayerEngine extends PlayerEngine
   double _playbackSpeed = 1;
   bool _disposed = false;
 
-  // WebKit can rebuild its audio and video pipelines when crossing 1x,
-  // even with a full buffer. This affects both native video and MSE.
-  @override
-  bool get supportsSeamlessRateChanges => !ui_web.browser.isSafari;
-
   @override
   ValueListenable<PlayerEngineState> get state => _state;
 

@@ -140,17 +140,10 @@ class PartyBufferMonitor {
   }
 }
 
-enum PartyCorrection { none, faster, slower, seek }
+enum PartyCorrection { none, seek }
 
-PartyCorrection partyCorrection(Duration delta) {
-  if (delta.abs() > const Duration(seconds: 3)) return PartyCorrection.seek;
-  if (delta.abs() < const Duration(seconds: 1)) return PartyCorrection.none;
-  return delta.isNegative ? PartyCorrection.slower : PartyCorrection.faster;
-}
-
-/// Some engines have to stop and refill their render pipelines to change
-/// speed. On those engines only seek for sustained drift in one direction.
-/// Repeated local ticks extrapolating one host message are not confirmation.
+/// Seek only for sustained drift in one direction. Keep the selected playback
+/// speed unchanged. Repeated ticks on one host message are not confirmation.
 class PartyDriftMonitor {
   static const maxAnchorAge = Duration(seconds: 15);
   static const _seekThreshold = Duration(milliseconds: 1500);
@@ -164,13 +157,7 @@ class PartyDriftMonitor {
     Duration delta, {
     required Duration now,
     required int sentAt,
-    required bool supportsSeamlessRateChanges,
   }) {
-    if (supportsSeamlessRateChanges &&
-        delta.abs() <= const Duration(seconds: 3)) {
-      reset();
-      return partyCorrection(delta);
-    }
     if (delta.abs() < _seekThreshold) {
       reset();
       return PartyCorrection.none;

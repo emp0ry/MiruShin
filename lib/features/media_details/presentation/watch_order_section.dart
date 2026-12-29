@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
@@ -242,6 +243,12 @@ class _WatchOrderTile extends ConsumerWidget {
     final palette = AppThemeExtension.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final total = item.episodeCount;
+    final watched = progress?.progress ?? 0;
+    final episodeProgress = watched <= 0
+        ? ''
+        : total != null && total > 0
+        ? ' · $watched / $total'
+        : ' · $watched';
     final progressItem = progress?.mediaItem;
     final favoriteOverrides = ref.watch(anilistFavoriteProvider);
     final favorite = progressItem != null
@@ -258,7 +265,6 @@ class _WatchOrderTile extends ConsumerWidget {
       context.t(entry.isMainline ? 'Main story' : 'Extra'),
       if (media.format.isNotEmpty) context.t(mediaFormatLabel(media.format)),
       if (media.startDate.year != null) '${media.startDate.year}',
-      if (item.rating > 0) '★ ${scoreLabel(context, item.rating)}',
     ];
     Widget placeholder() => ColoredBox(
       color: palette.surfaceSoftColor,
@@ -322,20 +328,52 @@ class _WatchOrderTile extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    AppText(
-                      item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppFonts.forMediaTitle(
-                        item,
-                        Theme.of(context).textTheme.titleSmall,
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          AppText(
+                            item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppFonts.forMediaTitle(
+                              item,
+                              Theme.of(context).textTheme.titleSmall,
+                            ),
+                          ),
+                          if (media.releaseStatus case final status?)
+                            _ReleaseBadge(status),
+                        ],
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      metadata.join(' · '),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    DefaultTextStyle(
+                      style: Theme.of(context).textTheme.bodySmall!.copyWith(
                         color: palette.textSecondaryColor,
+                      ),
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.xs,
+                        children: [
+                          Text(metadata.join(' · ')),
+                          if (item.rating > 0 && item.rating <= 10)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.star_rounded,
+                                  color: AppColors.warning,
+                                  size: 14,
+                                ),
+                                const SizedBox(width: 2),
+                                Text(scoreLabel(context, item.rating)),
+                              ],
+                            ),
+                        ],
                       ),
                     ),
                     if (progress != null) ...[
@@ -346,7 +384,7 @@ class _WatchOrderTile extends ConsumerWidget {
                         runSpacing: AppSpacing.xs,
                         children: [
                           Text(
-                            '${context.t(progress!.status.label)} · ${progress!.progress}${total == null ? '' : ' / $total'}',
+                            '${context.t(progress!.status.label)}$episodeProgress',
                             key: ValueKey('watch-order-progress-${media.id}'),
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
@@ -379,6 +417,52 @@ class _WatchOrderTile extends ConsumerWidget {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReleaseBadge extends StatelessWidget {
+  const _ReleaseBadge(this.status);
+  final WatchOrderStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final (label, color) = switch (status) {
+      WatchOrderStatus.released => (
+        'Fully released',
+        AppThemeExtension.of(context).textSecondaryColor,
+      ),
+      WatchOrderStatus.ongoing => (
+        'Ongoing',
+        dark ? AppColors.success : Colors.teal.shade900,
+      ),
+      WatchOrderStatus.upcoming => (
+        'Announced',
+        dark ? AppColors.accentAqua : Colors.blue.shade900,
+      ),
+      WatchOrderStatus.hiatus => (
+        'On Hiatus',
+        dark ? AppColors.warning : Colors.brown.shade800,
+      ),
+      WatchOrderStatus.cancelled => ('Cancelled', theme.colorScheme.error),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .11),
+        borderRadius: AppRadius.all(AppRadius.sm),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        child: Text(
+          context.t(label),
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: color,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -425,7 +509,9 @@ class _WatchOrderScore extends StatelessWidget {
         Icon(
           smiley ? aniListSmileyScoreIcon(score) : Icons.star_rounded,
           size: 16,
-          color: smiley ? Theme.of(context).colorScheme.primary : Colors.amber,
+          color: smiley
+              ? Theme.of(context).colorScheme.primary
+              : AppColors.warning,
         ),
         if (!smiley) ...[
           const SizedBox(width: 2),

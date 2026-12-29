@@ -1540,6 +1540,9 @@
   "Origin": "Страна",
   "Released": "Начало",
   "Ended": "Окончание",
+  "Fully released": "Вышло",
+  "Ongoing": "Выходит",
+  "Announced": "Анонс",
   "Watch Order": "Порядок просмотра",
   "{count} ep.": "{count} эп.",
   "Side Story": "Побочная история",
@@ -2898,5 +2901,16 @@
   "Applies to all copies of this widget. macOS may take a moment to update them.": "Настройка действует на все копии этого виджета. Обновление в macOS может занять некоторое время.",
   "If a widget stays empty, open its settings below and select “Always update this widget”.": "Если виджет остаётся пустым, выберите его ниже и включите «Обновлять всегда».",
   "Always update this widget": "Обновлять всегда",
-  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "Обновлять данные, даже если macOS не видит виджет. Выключите эту настройку после удаления виджета."
+  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "Обновлять данные, даже если macOS не видит виджет. Выключите эту настройку после удаления виджета.",
+  "App updates": "Обновления приложения",
+  "Download {size} MB and confirm installation in Android.": "Размер файла — {size} МБ. Установку нужно подтвердить в Android.",
+  "Checking for updates…": "Проверяем обновления…",
+  "Could not check for updates.": "Не удалось проверить обновления.",
+  "MiruShin is up to date.": "Установлена последняя версия MiruShin.",
+  "Ready to install": "Обновление готово к установке",
+  "Allow MiruShin to install apps in Android settings and try again.": "Разрешите MiruShin устанавливать приложения в настройках Android и повторите попытку.",
+  "The APK does not match this installation or is not newer.": "APK несовместим с установленной версией или уже устарел.",
+  "Could not open the Android installer.": "Не удалось открыть установщик Android.",
+  "The downloaded update failed verification.": "Скачанное обновление не прошло проверку.",
+  "Could not download the update.": "Не удалось скачать обновление."
 }

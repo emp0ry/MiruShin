@@ -1512,6 +1512,9 @@
   "Origin": "制作国",
   "Released": "開始日",
   "Ended": "終了日",
+  "Fully released": "公開済み",
+  "Ongoing": "放送中",
+  "Announced": "公開予定",
   "Watch Order": "視聴順",
   "{count} ep.": "{count}話",
   "Side Story": "サイドストーリー",
@@ -2898,5 +2901,16 @@
   "Applies to all copies of this widget. macOS may take a moment to update them.": "この種類のウィジェットすべてに適用されます。macOSでの反映には時間がかかる場合があります。",
   "If a widget stays empty, open its settings below and select “Always update this widget”.": "追加したウィジェットが空のままの場合は、以下の設定で「常に更新する」を有効にしてください。",
   "Always update this widget": "常に更新する",
-  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "macOSがウィジェットを検出しなくてもデータを更新します。ウィジェットを削除したらオフにしてください。"
+  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "macOSがウィジェットを検出しなくてもデータを更新します。ウィジェットを削除したらオフにしてください。",
+  "App updates": "アプリの更新",
+  "Download {size} MB and confirm installation in Android.": "{size} MB をダウンロード後、Android でインストールを確認してください。",
+  "Checking for updates…": "更新を確認中…",
+  "Could not check for updates.": "更新を確認できませんでした。",
+  "MiruShin is up to date.": "MiruShin は最新です。",
+  "Ready to install": "インストールの準備ができました",
+  "Allow MiruShin to install apps in Android settings and try again.": "Android の設定で MiruShin にアプリのインストールを許可し、もう一度お試しください。",
+  "The APK does not match this installation or is not newer.": "この APK は現在のアプリと互換性がないか、古いバージョンです。",
+  "Could not open the Android installer.": "Android のインストーラを開けませんでした。",
+  "The downloaded update failed verification.": "ダウンロードした更新の検証に失敗しました。",
+  "Could not download the update.": "更新をダウンロードできませんでした。"
 }

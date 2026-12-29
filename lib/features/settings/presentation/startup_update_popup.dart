@@ -14,8 +14,11 @@ import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/app_text.dart';
-import '../application/desktop_update_controller.dart';
+import '../application/android_updates.dart';
 import '../application/update_checker_provider.dart';
+import '../application/update_install_controller.dart';
+import '../domain/update_models.dart' show selectAndroidUpdateAsset;
+import 'update_labels.dart';
 
 class StartupUpdatePopup extends ConsumerStatefulWidget {
   const StartupUpdatePopup({super.key});
@@ -67,11 +70,12 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
 
   Future<void> _download(UpdateInfo info) async {
     final bool handled = await ref
-        .read(desktopUpdateControllerProvider.notifier)
-        .installAndRestart(info);
-    if (handled) return;
+        .read(updateInstallControllerProvider.notifier)
+        .install(info);
+    if (handled || !mounted) return;
 
     if (await openExternalUrl(info.releaseUrl)) {
+      if (!mounted) return;
       // Only dismiss once the browser actually opened.
       _hideForSession(info.tagName);
       return;
@@ -94,13 +98,13 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
   Widget build(BuildContext context) {
     if (!supportsNativeUpdates) return const SizedBox.shrink();
     final AsyncValue<UpdateInfo?> update = ref.watch(updateCheckerProvider);
-    final DesktopUpdateState installState = ref.watch(
-      desktopUpdateControllerProvider,
+    final UpdateInstallState installState = ref.watch(
+      updateInstallControllerProvider,
     );
     final UpdateInfo? info = update.asData?.value;
     final bool automaticUpdate =
         info != null &&
-        ref.read(desktopUpdateControllerProvider.notifier).canInstall(info);
+        ref.read(updateInstallControllerProvider.notifier).canInstall(info);
     final bool show =
         info != null &&
         info.hasUpdate &&
@@ -110,6 +114,25 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
 
     if (info != null && info.hasUpdate) {
       _ensureDismissedVersionLoaded(info.tagName);
+    }
+
+    final android = ref.watch(androidUpdateInstallerProvider);
+    if (show &&
+        android != null &&
+        automaticUpdate &&
+        installState.canAutoDownload(info.tagName) &&
+        ref.watch(canAutoDownloadProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _hiddenForSession != info.tagName &&
+            ref.read(updateCheckerProvider).asData?.value == info) {
+          unawaited(
+            ref
+                .read(updateInstallControllerProvider.notifier)
+                .autoDownload(info),
+          );
+        }
+      });
     }
 
     // Width comes from MediaQuery rather than a LayoutBuilder: this popup sits
@@ -155,6 +178,14 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
                     info: info,
                     installState: installState,
                     automaticUpdate: automaticUpdate,
+                    apkSize: android != null
+                        ? selectAndroidUpdateAsset(info, android.abi)?.size
+                        : null,
+                    onCancel: installState.canCancel
+                        ? ref
+                              .read(updateInstallControllerProvider.notifier)
+                              .cancelDownload
+                        : null,
                     onDownload: installState.isBusy
                         ? null
                         : () => unawaited(_download(info)),
@@ -176,15 +207,19 @@ class _UpdateNotificationCard extends StatelessWidget {
     required this.installState,
     required this.automaticUpdate,
     required this.onDownload,
+    required this.apkSize,
+    required this.onCancel,
     required this.onDismissVersion,
     required this.onLater,
     super.key,
   });
 
   final UpdateInfo info;
-  final DesktopUpdateState installState;
+  final UpdateInstallState installState;
   final bool automaticUpdate;
   final VoidCallback? onDownload;
+  final int? apkSize;
+  final VoidCallback? onCancel;
   final VoidCallback onDismissVersion;
   final VoidCallback onLater;
 
@@ -291,11 +326,15 @@ class _UpdateNotificationCard extends StatelessWidget {
                                         )
                                       : const Icon(Icons.download_rounded),
                                   label: Text(
-                                    _updateButtonLabel(
-                                      context,
-                                      installState,
-                                      automaticUpdate: automaticUpdate,
-                                    ),
+                                    compact &&
+                                            installState.phase ==
+                                                UpdatePhase.preparing
+                                        ? '…'
+                                        : updateButtonLabel(
+                                            context,
+                                            installState,
+                                            automaticUpdate: automaticUpdate,
+                                          ),
                                   ),
                                   style: FilledButton.styleFrom(
                                     visualDensity: compact
@@ -312,14 +351,23 @@ class _UpdateNotificationCard extends StatelessWidget {
                               ),
                             ],
                           ),
+                          if (apkSize != null &&
+                              installState.phase == UpdatePhase.idle) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                              apkDownloadHint(context, apkSize!),
+                              style: textTheme.bodySmall,
+                            ),
+                          ],
                           if (installState.phase !=
-                              DesktopUpdatePhase.idle) ...<Widget>[
+                              UpdatePhase.idle) ...<Widget>[
                             const SizedBox(height: AppSpacing.md),
                             _UpdateProgress(state: installState),
                           ],
                           const SizedBox(height: AppSpacing.lg),
                           _UpdateActions(
                             enabled: !installState.isBusy,
+                            onCancel: onCancel,
                             onDismissVersion: onDismissVersion,
                             onLater: onLater,
                           ),
@@ -340,11 +388,13 @@ class _UpdateNotificationCard extends StatelessWidget {
 class _UpdateActions extends StatelessWidget {
   const _UpdateActions({
     required this.enabled,
+    required this.onCancel,
     required this.onDismissVersion,
     required this.onLater,
   });
 
   final bool enabled;
+  final VoidCallback? onCancel;
   final VoidCallback onDismissVersion;
   final VoidCallback onLater;
 
@@ -361,8 +411,8 @@ class _UpdateActions extends StatelessWidget {
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: _QuietUpdateButton(
-            onPressed: enabled ? onLater : null,
-            label: context.t('Later'),
+            onPressed: onCancel ?? (enabled ? onLater : null),
+            label: context.t(onCancel == null ? 'Later' : 'Cancel'),
           ),
         ),
       ],
@@ -405,22 +455,22 @@ class _QuietUpdateButton extends StatelessWidget {
 class _UpdateProgress extends StatelessWidget {
   const _UpdateProgress({required this.state});
 
-  final DesktopUpdateState state;
+  final UpdateInstallState state;
 
   @override
   Widget build(BuildContext context) {
     final AppThemeExtension palette = AppThemeExtension.of(context);
-    final bool failed = state.phase == DesktopUpdatePhase.failed;
+    final bool failed = state.phase == UpdatePhase.failed;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        if (!failed)
+        if (state.isBusy)
           LinearProgressIndicator(
             value: state.progress,
             minHeight: 3,
             borderRadius: AppRadius.all(AppRadius.xl),
           ),
-        if (!failed) const SizedBox(height: AppSpacing.sm),
+        if (state.isBusy) const SizedBox(height: AppSpacing.sm),
         Text(
           failed
               ? '${context.t('Automatic update failed')}: ${context.t(state.error ?? 'Unknown error')}'
@@ -438,31 +488,13 @@ class _UpdateProgress extends StatelessWidget {
   }
 }
 
-String _updateButtonLabel(
-  BuildContext context,
-  DesktopUpdateState state, {
-  required bool automaticUpdate,
-}) {
+String _updateStatusLabel(BuildContext context, UpdateInstallState state) {
   return switch (state.phase) {
-    DesktopUpdatePhase.downloading =>
-      state.progress == null
-          ? context.t('Downloading update')
-          : '${(state.progress! * 100).round()}%',
-    DesktopUpdatePhase.preparing => context.t('Preparing update'),
-    DesktopUpdatePhase.restarting => context.t('Restarting'),
-    DesktopUpdatePhase.failed => context.t('Retry'),
-    DesktopUpdatePhase.idle => context.t(
-      automaticUpdate ? 'Update' : 'Download',
-    ),
-  };
-}
-
-String _updateStatusLabel(BuildContext context, DesktopUpdateState state) {
-  return switch (state.phase) {
-    DesktopUpdatePhase.downloading => context.t('Downloading update'),
-    DesktopUpdatePhase.preparing => context.t('Preparing update'),
-    DesktopUpdatePhase.restarting => context.t('Restarting to finish update'),
-    DesktopUpdatePhase.failed => context.t('Automatic update failed'),
-    DesktopUpdatePhase.idle => '',
+    UpdatePhase.downloading => context.t('Downloading update'),
+    UpdatePhase.preparing => context.t('Preparing update'),
+    UpdatePhase.ready => context.t('Ready to install'),
+    UpdatePhase.restarting => context.t('Restarting to finish update'),
+    UpdatePhase.failed => context.t('Automatic update failed'),
+    UpdatePhase.idle => '',
   };
 }

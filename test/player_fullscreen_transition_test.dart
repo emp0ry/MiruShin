@@ -701,6 +701,50 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('host chooses a personal or shared server in Streams', (
+    tester,
+  ) async {
+    final engine = _FullscreenTestEngine();
+    final controller = _HostStreamPlayer(_item, engine);
+    addTearDown(engine.disposeNotifier);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          playbackControllerProvider.overrideWith(() => controller),
+          watchPartyProvider.overrideWithBuild(
+            (ref, _) => const WatchPartyRoomState(
+              role: WatchPartyRole.host,
+              status: WatchPartyConnectionStatus.connected,
+              peerConnected: true,
+            ),
+          ),
+          pipControllerProvider.overrideWithValue(
+            const UnsupportedPipController(),
+          ),
+        ],
+        child: const MaterialApp(
+          locale: Locale('en'),
+          localizationsDelegates: [AppLocalizations.delegate],
+          home: PlayerPage(item: _item),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final local in [true, false]) {
+      final streams = find.byIcon(Icons.dns_rounded);
+      await tester.ensureVisible(streams);
+      await tester.tap(streams);
+      await tester.pumpAndSettle();
+      expect(find.text('Only for me'), findsOneWidget);
+      expect(find.text('For everyone'), findsOneWidget);
+      final servers = find.widgetWithText(ListTile, 'Server');
+      expect(servers, findsNWidgets(2));
+      await tester.tap(local ? servers.first : servers.last);
+      await tester.pumpAndSettle();
+      expect(controller.localOnly, local);
+    }
+  });
+
   testWidgets('timeline hover lifetime controls auto-hide ownership', (
     WidgetTester tester,
   ) async {
@@ -1013,6 +1057,19 @@ class _FullscreenTestPlaybackController extends PlaybackController {
 
   @override
   void setNextEpisodeHandler(void Function()? handler) {}
+}
+
+class _HostStreamPlayer extends _FullscreenTestPlaybackController {
+  _HostStreamPlayer(super.item, super.engine);
+  bool? localOnly;
+
+  @override
+  Future<void> switchServer(
+    MediaServer server, {
+    bool localOnly = false,
+  }) async {
+    this.localOnly = localOnly;
+  }
 }
 
 class _FullscreenTestEngine extends PlayerEngine {

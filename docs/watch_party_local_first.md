@@ -2,11 +2,18 @@
 
 **English** · [Русский](watch_party_local_first.ru.md) · [日本語](watch_party_local_first.ja.md) · [Documentation](README.md)
 
-The host selects the title, addon and episode. Guests follow the host’s stream
-by default. In **Streams**, choose **Only for me** to remember a voiceover
-on this device for future episodes of the same title and addon. **Follow host**
-clears that choice. **For everyone** requests a room change when the host
-allows it. Each device selects its own quality.
+The host selects the title, addon and episode. In **Streams**, the host can
+choose **Only for me** to change the server or voiceover for the current
+episode on this device. **For everyone** changes the default for the room,
+including guests who join later. Guests can request this change with permission.
+
+For guests, **Only for me** remembers the voiceover for future episodes of
+the same title and addon. **Follow host** clears that choice. Each device
+selects its own quality.
+
+When the host or a guest with permission pauses, guests align to the host’s
+position. Playback stays at the chosen speed. If the players drift apart
+for a sustained period, guests seek to the host’s position.
 
 After 1.5 seconds of buffering, the room waits until all affected participants
 are ready or leave. The host can choose **Continue without waiting** to skip

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/features/media_details/application/watch_order_provider.dart';
 import 'package:mirushin/features/media_details/domain/watch_order.dart';
 import 'package:mirushin/features/media_details/domain/watch_order_resolver.dart';
@@ -55,9 +56,14 @@ class TestFavoriteController extends AniListFavoriteController {
 }
 
 WatchOrder sampleOrder() => const WatchOrderResolver().resolve([
-  watchMedia(1, year: 2000, relations: [relation(2, 'SIDE_STORY')]),
+  watchMedia(
+    1,
+    year: 2000,
+    rating: 8.1,
+    relations: [relation(2, 'SIDE_STORY')],
+  ),
   watchMedia(2, year: 2020, format: 'OVA'),
-  watchMedia(3, year: 2010),
+  watchMedia(3, year: 2010, status: 'RELEASING'),
 ]);
 
 WatchOrderMedia malWatchMedia(int malId, {String? title}) => WatchOrderMedia(
@@ -151,6 +157,17 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Released'), findsNWidgets(2));
+      expect(find.text('Ongoing'), findsOneWidget);
+      expect(find.text('8.1'), findsOneWidget);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.star_rounded)).color,
+        AppColors.warning,
+      );
+      library.setProgress(0, AniListListStatus.current);
+      await tester.pumpAndSettle();
+      expect(find.text('Watching'), findsOneWidget);
+      expect(find.textContaining('Watching · 0'), findsNothing);
       library.setProgress(7, AniListListStatus.current);
       await tester.pumpAndSettle();
       expect(find.text('Watching · 7 / 12'), findsOneWidget);
@@ -197,6 +214,63 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('provider release labels remain independent of viewer progress', () {
+    for (final (raw, expected) in [
+      ('FINISHED_AIRING', WatchOrderStatus.released),
+      ('released', WatchOrderStatus.released),
+      ('ongoing', WatchOrderStatus.ongoing),
+      ('CURRENTLY_AIRING', WatchOrderStatus.ongoing),
+      ('NOT_YET_AIRED', WatchOrderStatus.upcoming),
+      ('anons', WatchOrderStatus.upcoming),
+      ('HIATUS', WatchOrderStatus.hiatus),
+      ('CANCELLED', WatchOrderStatus.cancelled),
+      ('AniList', null),
+      ('', null),
+    ]) {
+      expect(watchMedia(1, status: raw).releaseStatus, expected, reason: raw);
+    }
+  });
+
+  testWidgets('unknown episode count hides zero but keeps watched episodes', (
+    tester,
+  ) async {
+    final library = TestLibrary();
+    final pending = watchMedia(
+      1,
+      year: null,
+      status: 'NOT_YET_RELEASED',
+      episodes: null,
+    );
+    final order = const WatchOrderResolver().resolve([
+      pending,
+      watchMedia(2, status: ''),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          watchOrderProvider(101).overrideWith((ref) async => order),
+          anilistAnimeListProvider.overrideWith(() => library),
+          anilistAnimePreviewListProvider.overrideWith((ref) async => []),
+          anilistFavoriteProvider.overrideWith(TestFavoriteController.new),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: const [AppLocalizations.delegate],
+          home: Scaffold(body: WatchOrderSection(item: pending.item)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    library.setProgress(0, AniListListStatus.current);
+    await tester.pumpAndSettle();
+    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('Watching'), findsOneWidget);
+    expect(find.byIcon(Icons.star_rounded), findsNothing);
+    library.setProgress(2, AniListListStatus.current);
+    await tester.pumpAndSettle();
+    expect(find.text('Watching · 2'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('entry opens existing media-details route with AniList media', (
     tester,

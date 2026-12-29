@@ -79,11 +79,6 @@ class _Downloads extends DownloadController {
 }
 
 class _Engine extends Fake implements PlayerEngine, PausedBufferProbe {
-  _Engine({this.supportsSeamlessRateChanges = true});
-
-  @override
-  final bool supportsSeamlessRateChanges;
-
   final rates = <double>[];
   @override
   Future<void> setPlaybackSpeed(double speed) async {
@@ -300,7 +295,7 @@ void main() {
     "duplicate seeks never move the playhead twice",
     () => fakeAsync((time) {
       SharedPreferences.setMockInitialValues({});
-      final e = _Engine(supportsSeamlessRateChanges: false);
+      final e = _Engine();
       e.state.value = const PlayerEngineState(
         isInitialized: true,
         isPlaying: true,
@@ -556,7 +551,7 @@ void main() {
         '$mode frozen timestamps never rewind a moving guest at ${speed}x',
         () => fakeAsync((time) {
           SharedPreferences.setMockInitialValues({});
-          final engine = _Engine(supportsSeamlessRateChanges: false);
+          final engine = _Engine();
           final player = _Playback(engine: engine);
           final container = ProviderContainer.test(
             overrides: [
@@ -607,10 +602,10 @@ void main() {
     }
 
     test(
-      '$mode WebKit guest keeps a steady rate between host commands',
+      '$mode guest keeps a steady rate between host commands',
       () => fakeAsync((time) {
         SharedPreferences.setMockInitialValues({});
-        final engine = _Engine(supportsSeamlessRateChanges: false);
+        final engine = _Engine();
         final player = _Playback(engine: engine);
         final container = ProviderContainer.test(
           overrides: [

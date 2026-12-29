@@ -41,7 +41,7 @@ jobs:
         with:
           pattern: MiruShin-{android,linux,windows,ios,macos}
           path: inputs
-      - name: Validate all nine independent packages
+      - name: Validate all independent packages
         run: |
           set -euo pipefail
           for platform in linux windows; do

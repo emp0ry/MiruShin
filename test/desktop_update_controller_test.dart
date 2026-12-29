@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mirushin/features/settings/application/desktop_update_controller.dart';
+import 'package:mirushin/features/settings/application/update_install_controller.dart';
 import 'package:mirushin/features/settings/data/desktop_update_installer_base.dart';
 import 'package:mirushin/features/settings/domain/update_models.dart';
 
@@ -44,25 +44,25 @@ void main() {
       overrides: [desktopUpdateInstallerProvider.overrideWithValue(installer)],
     );
     addTearDown(container.dispose);
-    final controller = container.read(desktopUpdateControllerProvider.notifier);
-    DesktopUpdateState state() =>
-        container.read(desktopUpdateControllerProvider);
+    final controller = container.read(updateInstallControllerProvider.notifier);
+    UpdateInstallState state() =>
+        container.read(updateInstallControllerProvider);
 
     // The test binding answers "cancel" at once, as Flutter does on Windows.
-    final done = controller.installAndRestart(update);
+    final done = controller.install(update);
     await t.pump(const Duration(seconds: 1));
-    expect(state().phase, DesktopUpdatePhase.restarting);
+    expect(state().phase, UpdatePhase.restarting);
 
     // Nothing can start a second updater meanwhile.
     await t.pump(const Duration(seconds: 30));
-    expect(state().phase, DesktopUpdatePhase.restarting);
-    expect(await controller.installAndRestart(update), isTrue);
+    expect(state().phase, UpdatePhase.restarting);
+    expect(await controller.install(update), isTrue);
     expect(installer.launches, 1);
 
     // The updater has given up by now.
     await t.pump(const Duration(minutes: 3));
     expect(await done, isTrue);
-    expect(state().phase, DesktopUpdatePhase.failed);
+    expect(state().phase, UpdatePhase.failed);
     expect(state().error, 'The app could not close to finish the update.');
   });
 }

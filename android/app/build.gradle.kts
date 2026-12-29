@@ -32,6 +32,7 @@ if (gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = tr
     }
 }
 val usesPlayAgeSignals = miruProfile == "google-play"
+val usesAndroidUpdate = miruProfile == "android-independent"
 val discordPresence = rootProject.findProject(":discord_presence")
 if (hasReleaseKeystore) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
@@ -47,6 +48,13 @@ android {
     sourceSets.getByName("main").java.srcDir(
         if (discordPresence != null) "src/discord/kotlin" else "src/noDiscord/kotlin"
     )
+
+    sourceSets.getByName("main").java.srcDir(
+        if (usesAndroidUpdate) "src/androidUpdate/kotlin" else "src/noAndroidUpdate/kotlin"
+    )
+    if (usesAndroidUpdate) {
+        sourceSets.getByName("main").res.srcDir("src/androidUpdate/res")
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -105,9 +113,14 @@ android {
     }
 }
 
-if (discordPresence != null) {
-    androidComponents {
-        onVariants { it.sources.manifests.addStaticManifestFile("src/discord/AndroidManifest.xml") }
+androidComponents {
+    onVariants {
+        if (discordPresence != null) {
+            it.sources.manifests.addStaticManifestFile("src/discord/AndroidManifest.xml")
+        }
+        if (usesAndroidUpdate) {
+            it.sources.manifests.addStaticManifestFile("src/androidUpdate/AndroidManifest.xml")
+        }
     }
 }
 

@@ -302,7 +302,6 @@ void main() {
       Duration(milliseconds: drift),
       now: Duration(milliseconds: ms),
       sentAt: sentAt,
-      supportsSeamlessRateChanges: false,
     );
     expect(sample(0, 0, 1700), PartyCorrection.none);
     expect(sample(250, 250, 1700), PartyCorrection.none);
@@ -318,22 +317,19 @@ void main() {
     expect(sample(33000, 33000, -1600), PartyCorrection.seek);
   });
 
-  test('drift boundaries and adjustment directions', () {
+  test('small drift in either direction never changes speed or seeks', () {
+    final monitor = PartyDriftMonitor();
     for (final sign in [1, -1]) {
-      expect(
-        partyCorrection(Duration(milliseconds: sign * 999)),
-        PartyCorrection.none,
-      );
-      for (final ms in [1000, 2300, 3000]) {
+      for (var i = 0; i < 8; i++) {
         expect(
-          partyCorrection(Duration(milliseconds: sign * ms)),
-          sign > 0 ? PartyCorrection.faster : PartyCorrection.slower,
+          monitor.sample(
+            Duration(milliseconds: sign * 1499),
+            now: Duration(seconds: i),
+            sentAt: i * 1000,
+          ),
+          PartyCorrection.none,
         );
       }
-      expect(
-        partyCorrection(Duration(milliseconds: sign * 3001)),
-        PartyCorrection.seek,
-      );
     }
   });
 }
