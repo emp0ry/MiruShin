@@ -1,4 +1,12 @@
 {
+  "Web Push is also connected. To avoid duplicate alerts, disconnect it or choose different events.": "Web Pushも接続されています。通知の重複を防ぐには、接続を解除するか別のイベントを選択してください。",
+  "Notifications on this device": "このデバイスの通知",
+  "Allow notifications": "通知を許可",
+  "Open iOS Settings": "iOSの設定を開く",
+  "Allow notifications for MiruShin in iOS Settings.": "iOSの設定でMiruShinの通知を許可してください。",
+  "iOS can deliver scheduled episode reminders even when MiruShin is closed.": "MiruShinを閉じていても、予定されているエピソードの通知はiOSから届きます。",
+  "Checks every 5 minutes while open, when you return and when iOS allows background refresh.": "アプリの使用中は5分ごと、再開時とiOSがバックグラウンド更新を許可したときにも確認します。",
+  "Could not update device notifications. Try again.": "デバイスの通知を更新できませんでした。もう一度お試しください。",
   "Background notifications": "バックグラウンド通知",
   "Unable to check your Worker. Check the connection and try again.": "Worker を確認できませんでした。接続を確認して再試行してください。",
   "Set up your personal Worker to receive Web Push while MiruShin is closed.": "個人用 Worker を設定すると、MiruShin を閉じている間も Web Push を受け取れます。",
