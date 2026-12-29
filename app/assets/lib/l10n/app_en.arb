@@ -1512,6 +1512,9 @@
   "Origin": "Origin",
   "Released": "Released",
   "Ended": "Ended",
+  "Fully released": "Released",
+  "Ongoing": "Ongoing",
+  "Announced": "Upcoming",
   "Watch Order": "Watch Order",
   "{count} ep.": "{count} ep.",
   "Side Story": "Side Story",
@@ -2898,5 +2901,17 @@
   "Applies to all copies of this widget. macOS may take a moment to update them.": "Applies to all copies of this widget. macOS may take a moment to update them.",
   "If a widget stays empty, open its settings below and select “Always update this widget”.": "If a widget stays empty, open its settings below and select “Always update this widget”.",
   "Always update this widget": "Always update this widget",
-  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget."
+  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.",
+  "App updates": "App updates",
+  "Download {size} MB and confirm installation in Android.": "Download {size} MB and confirm installation in Android.",
+  "Checking for updates…": "Checking for updates…",
+  "Could not check for updates.": "Could not check for updates.",
+  "MiruShin is up to date.": "MiruShin is up to date.",
+  "Ready to install": "Ready to install",
+  "Allow MiruShin to install apps in Android settings and try again.": "Allow MiruShin to install apps in Android settings and try again.",
+  "The APK does not match this installation or is not newer.": "The APK does not match this installation or is not newer.",
+  "Open on GitHub": "Open on GitHub",
+  "Could not open the Android installer.": "Could not open the Android installer.",
+  "The downloaded update failed verification.": "The downloaded update failed verification.",
+  "Could not download the update.": "Could not download the update."
 }
