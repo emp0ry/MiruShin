@@ -40,10 +40,12 @@ import '../../player/presentation/player_host_layer.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
 import '../../reader/reader_tracking.dart';
+import '../../watch/application/resume_choice.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../application/download_episode_availability.dart';
 import '../application/download_episode_display.dart';
 import '../application/download_settings.dart';
+import '../application/downloaded_reading.dart';
 import '../application/downloads_provider.dart';
 import '../application/offline_playback.dart';
 import '../domain/download_identity.dart';
@@ -223,10 +225,21 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
         : selectedStreamEpisodes
               .where((DownloadedEpisode e) => e.seasonNumber == selectedSeason)
               .toList(growable: false);
-    final DownloadedEpisode? continueEpisode = offlineContinueEpisode(
-      visibleEpisodes,
-      isWatched: (DownloadedEpisode e) => _localProgress(e)?.isWatched == true,
-    );
+    final manga = visibleEpisodes.firstOrNull?.kind == DownloadKind.manga;
+    final reading = manga
+        ? ref
+              .watch(offlineReadingProvider((widget.mediaId, selected)))
+              .asData
+              ?.value
+        : null;
+    final continueEpisode = manga
+        ? visibleEpisodes
+              .where((e) => e.isComplete && e.id == reading?.resume)
+              .firstOrNull
+        : offlineContinueEpisode(
+            visibleEpisodes,
+            isWatched: (e) => _localProgress(e)?.isWatched == true,
+          );
 
     return Stack(
       children: <Widget>[
@@ -325,14 +338,26 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                               : 'Downloaded episodes play offline.',
                         ),
                       ),
-                      ..._buildEpisodeRows(
-                        context,
-                        controller,
-                        media,
-                        selectedStreamEpisodes,
-                        selectedSeason,
-                        continueEpisode?.id,
-                      ),
+                      if (manga)
+                        for (final row in visibleEpisodes)
+                          _episodeTile(
+                            context,
+                            controller,
+                            media,
+                            row,
+                            selectedStreamEpisodes,
+                            continueEpisode?.id,
+                            reading: reading,
+                          )
+                      else
+                        ..._buildEpisodeRows(
+                          context,
+                          controller,
+                          media,
+                          selectedStreamEpisodes,
+                          selectedSeason,
+                          continueEpisode?.id,
+                        ),
                     ],
                   ),
                 ),
@@ -698,37 +723,40 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     );
   }
 
-  num? _chapterNumber(DownloadedEpisode row) {
-    if (row.kind != DownloadKind.manga) return null;
-    final raw =
-        row.episodeData['networkNumber'] ?? row.episodeData['trackerChapter'];
-    return raw is num && raw.isFinite ? raw : null;
-  }
-
   Widget _episodeTile(
     BuildContext context,
     DownloadController controller,
     MediaItem media,
     DownloadedEpisode ep,
     List<DownloadedEpisode> moduleEpisodes,
-    String? continueEpisodeId,
-  ) {
+    String? continueEpisodeId, {
+    OfflineReading? reading,
+  }) {
     final bool complete = ep.isComplete;
     final category = context.t(
       ep.kind == DownloadKind.manga ? 'Chapter' : 'Episode',
     );
-    final chapter = _chapterNumber(ep);
+    final chapter = ep.chapterNumber;
     final number = chapter == null
         ? ep.displayNumber
         : chapter == chapter.round()
         ? chapter.round().toString()
         : chapter.toString();
     final numberLabel = number.isEmpty ? category : '$category $number';
-    final EpisodeProgress? localProgress = _localProgress(ep);
-    final bool watched = localProgress?.isWatched ?? false;
+    final manga = ep.kind == DownloadKind.manga;
+    final localProgress = manga ? null : _localProgress(ep);
+    final watched = manga
+        ? reading?.done.contains(ep.id) == true
+        : localProgress?.isWatched == true;
     final bool isContinue = complete && ep.id == continueEpisodeId;
     final String displayTitle = downloadedEpisodeDisplayTitle(ep);
-    final String status = _statusLabel(context, ep, localProgress, isContinue);
+    final String status = _statusLabel(
+      context,
+      ep,
+      localProgress,
+      isContinue,
+      reading?.pages[ep.id],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: _OfflineEpisodeTile(
@@ -745,6 +773,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
         localProgress: localProgress,
         isEnabled: complete,
         isWatched: watched,
+        isChapter: manga,
         isContinue: isContinue,
         onTap: complete ? () => _play(ep, moduleEpisodes) : null,
         trailing: Row(
@@ -859,16 +888,30 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     DownloadedEpisode ep,
     EpisodeProgress? localProgress,
     bool isContinue,
+    int? page,
   ) {
     switch (ep.status) {
       case DownloadStatus.completed:
         final List<String> parts = <String>[];
-        final String playbackStatus = _playbackStatusLabel(
-          context,
-          localProgress,
-          isContinue,
-        );
-        if (playbackStatus.isNotEmpty) parts.add(playbackStatus);
+        if (ep.kind == DownloadKind.manga) {
+          if (page != null) {
+            parts.add(
+              ep.totalSegments > page
+                  ? context.tf('page {page} of {pages}', {
+                      'page': page + 1,
+                      'pages': ep.totalSegments,
+                    })
+                  : "${context.t('Page')} ${page + 1}",
+            );
+          }
+        } else {
+          final status = _playbackStatusLabel(
+            context,
+            localProgress,
+            isContinue,
+          );
+          if (status.isNotEmpty) parts.add(status);
+        }
         final String quality = downloadedEpisodeQualityLabel(ep);
         if (quality.isNotEmpty) parts.add(quality);
         final String voiceover = downloadedEpisodeVoiceoverLabel(ep);
@@ -918,6 +961,12 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
     }
     final controller = ref.read(downloadsProvider.notifier);
     if (ep.kind == DownloadKind.manga) {
+      final progress = offlineReadingProvider((ep.mediaId, ep.addonId));
+      final owner = ref.read(readerRepositoryProvider);
+      final reading = await ref.read(progress.future);
+      if (!mounted || !identical(owner, ref.read(readerRepositoryProvider))) {
+        return;
+      }
       final chapter = await controller.chapterForReading(ep);
       if (!mounted) return;
       if (chapter == null) {
@@ -934,37 +983,10 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       }
       final preferences = await SharedPreferences.getInstance();
       if (!mounted) return;
-      final available = moduleEpisodes
-          .where(
-            (row) =>
-                row.kind == DownloadKind.manga &&
-                row.mediaId == ep.mediaId &&
-                row.addonId == ep.addonId &&
-                row.episodeData['networkType'] ==
-                    ep.episodeData['networkType'] &&
-                row.episodeData['networkTitle'] ==
-                    ep.episodeData['networkTitle'] &&
-                row.status == DownloadStatus.completed,
-          )
-          .toList();
-      if (!available.any((e) => e.id == ep.id)) available.add(ep);
-      available.sort((a, b) {
-        final volume = a.seasonNumber.compareTo(b.seasonNumber);
-        return volume != 0
-            ? volume
-            : a.episodeNumber.compareTo(b.episodeNumber);
-      });
-      // Ordinals do not describe numbering gaps or duplicate translations.
-      final ordinals = <(int, double), int>{};
-      final numbers = <(int, num), int>{};
-      for (final row in available) {
-        final key = (row.seasonNumber, row.episodeNumber);
-        ordinals[key] = (ordinals[key] ?? 0) + 1;
-        final number = _chapterNumber(row);
-        if (number == null) continue;
-        final part = (row.seasonNumber, number);
-        numbers[part] = (numbers[part] ?? 0) + 1;
-      }
+      if (!identical(owner, ref.read(readerRepositoryProvider))) return;
+      final chapters = OfflineChapters(moduleEpisodes, ep);
+      final available = chapters.rows;
+      final edition = ep.edition;
       var position = available.indexWhere((e) => e.id == ep.id);
       var opened = chapter;
       var generation = 0;
@@ -976,7 +998,6 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                 builder: (context, ref, _) {
                   final current = position;
                   final selected = available[current];
-                  final key = 'downloads.reader.v1.${selected.id}';
                   if (!ref
                       .watch(metadataContentPolicyProvider)
                       .allowsRecordedSource(selected.media)) {
@@ -1022,26 +1043,13 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                     });
                   }
 
-                  // The local list omits missing and incomplete downloads.
-                  // A neighbour in that list need not be the next chapter.
-                  bool adjacent(int delta) {
-                    final i = current + delta;
-                    if (i < 0 || i >= available.length) return false;
-                    final other = available[i];
-                    final season = selected.seasonNumber;
-                    if (other.seasonNumber != season ||
-                        other.episodeNumber != selected.episodeNumber + delta ||
-                        ordinals[(season, other.episodeNumber)] != 1) {
-                      return false;
-                    }
-                    final a = _chapterNumber(selected),
-                        b = _chapterNumber(other);
-                    if (b != null && numbers[(season, b)] != 1) return false;
-                    return a == null ||
-                        b == null ||
-                        ((b - a) * delta > 0 && (b - a).abs() <= 1);
-                  }
-
+                  final previous = chapters.adjacent(current, -1);
+                  final next = chapters.adjacent(current, 1);
+                  final choices =
+                      edition != null && !selected.mediaId.startsWith('addon:')
+                      ? ref.watch(resumeChoicesProvider)
+                      : null;
+                  final pageCount = opened.sizes.length;
                   final chapterNumber = selected.episodeData['trackerChapter'];
                   final tracking = readerTracking(
                     ref,
@@ -1057,12 +1065,12 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                         : const ReaderAutoProgressSwitch(),
                     repository: repository,
                     source: ReaderSourceAdapter(
-                      identity: ['offline', ep.mediaId, ep.addonId],
+                      identity: edition?.identity ?? ep.oldIdentity,
                       title: ep.media.title,
                       chapters: [
                         for (final row in available)
                           ReaderChapter(
-                            row.id,
+                            row.sourceChapter,
                             row.episodeTitle,
                             downloaded: true,
                           ),
@@ -1071,30 +1079,44 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                       select: select,
                       offline: true,
                     ),
-                    previousChapter: adjacent(-1)
+                    previousChapter: previous
                         ? () => select(current - 1)
                         : null,
-                    nextChapter: adjacent(1) ? () => select(current + 1) : null,
+                    nextChapter: next ? () => select(current + 1) : null,
                     prefetch: true,
                     title: selected.episodeTitle,
-                    count: opened.sizes.length,
+                    count: pageCount,
                     rtl: opened.rtl,
                     initialPage:
-                        preferences.getInt(
-                          repository?.checkpointKey(preferences, key) ?? key,
-                        ) ??
+                        (repository != null && identical(repository, owner)
+                            ? reading.pages[selected.id]
+                            : null) ??
+                        selected.savedPage(preferences, repository) ??
                         0,
                     read: opened.readPage,
-                    onPage: (index) async {
-                      if (repository != null) {
-                        await preferences.setInt(repository.scoped(key), index);
-                        await preferences.setString(
-                          '$key.owner',
-                          repository.owner,
-                        );
-                      }
-                      await preferences.setInt(key, index);
-                    },
+                    onPosition: choices == null
+                        ? null
+                        : (page, fraction) {
+                            final choice = selected.readingChoice(
+                              page: page,
+                              pages: pageCount,
+                              progress: fraction,
+                              next: next
+                                  ? available[current + 1].episodeTitle
+                                  : '',
+                            );
+                            if (choice != null) {
+                              choices
+                                  .save(
+                                    selected.media.type,
+                                    selected.mediaId,
+                                    choice,
+                                  )
+                                  .ignore();
+                            }
+                          },
+                    onPage: (index) =>
+                        selected.savePage(preferences, repository, index),
                   );
                 },
               ),
@@ -1102,6 +1124,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
           ),
         ),
       );
+      if (mounted) ref.invalidate(progress);
       return;
     }
     await _playVideo(
@@ -1429,6 +1452,7 @@ class _OfflineEpisodeTile extends StatelessWidget {
     required this.localProgress,
     required this.isEnabled,
     required this.isWatched,
+    required this.isChapter,
     required this.isContinue,
     required this.trailing,
     this.onTap,
@@ -1442,7 +1466,7 @@ class _OfflineEpisodeTile extends StatelessWidget {
   final double downloadProgress;
   final EpisodeProgress? localProgress;
   final bool isEnabled;
-  final bool isWatched;
+  final bool isWatched, isChapter;
   final bool isContinue;
   final Widget trailing;
   final VoidCallback? onTap;
@@ -1488,7 +1512,10 @@ class _OfflineEpisodeTile extends StatelessWidget {
                             ),
                           ),
                     if (number != 0 && (isWatched || isContinue))
-                      _OfflineWatchedBadge(isContinue: isContinue),
+                      _OfflineWatchedBadge(
+                        isContinue: isContinue,
+                        isChapter: isChapter,
+                      ),
                     if (showPlaybackProgress || showDownloadProgress)
                       Positioned(
                         left: 0,
@@ -1551,7 +1578,12 @@ class _OfflineEpisodeTile extends StatelessWidget {
 }
 
 class _OfflineWatchedBadge extends StatelessWidget {
-  const _OfflineWatchedBadge({required this.isContinue});
+  const _OfflineWatchedBadge({
+    required this.isContinue,
+    required this.isChapter,
+  });
+
+  final bool isChapter;
 
   final bool isContinue;
 
@@ -1559,7 +1591,7 @@ class _OfflineWatchedBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final String text = isContinue
         ? context.t('Continue')
-        : context.t('Watched');
+        : context.t(isChapter ? 'Chapter read' : 'Watched');
     return Align(
       alignment: Alignment.bottomLeft,
       child: ClipRRect(

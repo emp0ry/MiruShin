@@ -5,6 +5,24 @@ import '../protocol/addon_urls.dart';
 import 'addon_capabilities.dart';
 import 'universal_addons.dart';
 
+num? addonChapterNumber(AddonJson row) {
+  final raw = row['number'] ?? row['trackerChapter'];
+  return raw is num ? raw : double.tryParse('$raw');
+}
+
+/// Only unique numbers can be compared with a tracker, even when the
+/// user has downloaded a single translation.
+double? portableChapterNumber(AddonJson chapter, List<AddonJson> all) {
+  final n = addonChapterNumber(chapter);
+  if (n == null ||
+      !n.isFinite ||
+      n < 0 ||
+      all.where((row) => addonChapterNumber(row) == n).length != 1) {
+    return null;
+  }
+  return n.toDouble();
+}
+
 Future<List<Uri>> addonChapterPages(
   AddonLibrary library,
   AddonMedia media,

@@ -137,6 +137,9 @@ void main() {
                       'id': id,
                       'downloadAllowed': offer,
                       'classification': id == 'c7' ? 'mature' : 'general',
+                      'number': id == 'c2' ? 2 : 7,
+                      'language': 'RU',
+                      'translation': 'Team',
                     },
                 ],
               },
@@ -268,6 +271,9 @@ void main() {
     ]);
     for (final entry in saved) {
       expect(entry.status, DownloadStatus.completed, reason: entry.error);
+      expect(entry.episodeData['portableChapter'], entry.episodeNumber);
+      expect(entry.episodeData['networkLanguage'], 'ru');
+      expect(entry.episodeData['networkTranslation'], 'Team');
       final chapter = await reader.chapterForReading(entry);
       final id = entry.episodeData['networkChapter'];
       for (final page in [1, 2]) {

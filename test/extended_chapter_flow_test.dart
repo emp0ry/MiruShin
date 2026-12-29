@@ -18,6 +18,7 @@ import 'package:mirushin/features/addons/presentation/chapter_picker_list.dart';
 import 'package:mirushin/features/addons/protocol/addon_media.dart';
 import 'package:mirushin/features/addons/protocol/addon_protocol.dart';
 import 'package:mirushin/features/addons/protocol/addon_urls.dart';
+import 'package:mirushin/features/downloads/application/downloaded_reading.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
@@ -157,8 +158,16 @@ void main() {
     WidgetTester t, {
     List<AddonJson>? translations,
     _Downloads? downloads,
+    DownloadedEpisode? offlineChapter,
   }) async {
     SharedPreferences.setMockInitialValues({});
+    if (offlineChapter != null) {
+      await offlineChapter.savePage(
+        await SharedPreferences.getInstance(),
+        null,
+        3,
+      );
+    }
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(480, 820);
     addTearDown(t.view.resetPhysicalSize);
@@ -441,6 +450,39 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'Find Sources resumes a downloaded chapter and saves the new page back',
+    (t) async {
+      final copy = DownloadedEpisode.fromJson({
+        'id': 'file-3',
+        'mediaId': item.id,
+        'media': item.toJson(),
+        'kind': 'manga',
+        'addonId': 'network:book',
+        'episodeData': {
+          'networkTitle': 'one',
+          'networkType': 'manga',
+          'networkChapter': 'c3',
+        },
+        'status': 'completed',
+      });
+      await openSource(t, offlineChapter: copy);
+      await t.tap(find.text('Continue Ch. 3'));
+      await t.pumpAndSettle();
+      final reader = t.widget<AddonPageReader>(find.byType(AddonPageReader));
+      expect(reader.title, 'Chapter 3');
+      expect(reader.initialPage, 3);
+      expect(reader.source!.offline, isFalse);
+      expect(reader.source!.book, copy.edition!.book);
+      await reader.onPage(1);
+      final local = await OfflineReading.load([copy], null);
+      expect(local.resume, copy.id);
+      expect(local.pages[copy.id], 1);
+      await t.pageBack();
+      await t.pumpAndSettle();
+    },
+  );
 
   testWidgets('Find Sources opens Extended chapters and the reader', (t) async {
     await openSource(t);

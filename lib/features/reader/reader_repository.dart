@@ -160,10 +160,11 @@ class ReaderRepository {
     String kind, {
     String? slot,
     int limit = 5000,
+    bool includeChanged = false,
   }) async {
     final rows = await db
         .customSelect(
-          'SELECT slot,payload FROM reader_state WHERE owner=? AND book=? AND kind=? '
+          'SELECT slot,payload,changed FROM reader_state WHERE owner=? AND book=? AND kind=? '
           '${slot == null ? '' : 'AND slot=? '}ORDER BY changed DESC LIMIT ?',
           variables: [
             Variable(owner),
@@ -179,7 +180,11 @@ class ReaderRepository {
       try {
         final value = jsonDecode(row.read<String>('payload'));
         if (value is ReaderMap) {
-          out.add({...value, 'slot': row.read<String>('slot')});
+          out.add({
+            ...value,
+            'slot': row.read<String>('slot'),
+            if (includeChanged) 'changed': row.read<int>('changed'),
+          });
         }
       } on FormatException {
         continue;
@@ -187,6 +192,71 @@ class ReaderRepository {
     }
     return out;
   }
+
+  /// Older downloads used a book per library item and a slot per local file.
+  /// Only move rows whose original chapter can be identified. Preserve their
+  /// timestamps so opening a download cannot overwrite a more recent reread.
+  Future<void> adoptDownloadedChapters({
+    required String oldBook,
+    required String book,
+    required Map<String, String> Function() chapterSlots,
+  }) => _writes.run(() async {
+    if (_closed || oldBook == book) return;
+    await db.transaction(() async {
+      final rows = await db
+          .customSelect(
+            "SELECT kind,slot,payload,changed FROM reader_state WHERE owner=? AND book=? "
+            "AND kind IN ('position','history','done','bookmark','options')",
+            variables: [Variable(owner), Variable(oldBook)],
+          )
+          .get();
+      if (rows.isEmpty || _closed) return;
+      final slots = chapterSlots();
+      if (slots.isEmpty) return;
+      // A library item may contain several editions under the old key. Only
+      // transfer book-wide settings if the existing chapters all match.
+      final positions = rows.where((r) => r.read<String>('kind') == 'position');
+      final transferOptions =
+          positions.isNotEmpty &&
+          positions.every((r) => slots.containsKey(r.read<String>('slot')));
+      for (final row in rows) {
+        final kind = row.read<String>('kind');
+        final oldSlot = row.read<String>('slot');
+        var slot = slots[oldSlot];
+        var data = row.read<String>('payload');
+        try {
+          final payload = jsonDecode(data);
+          if (payload is! ReaderMap) continue;
+          if ((kind == 'position' || kind == 'history') &&
+              ReaderPosition.parse(payload) == null) {
+            continue;
+          }
+          if (kind == 'bookmark') {
+            final chapter = slots[payload['chapter']];
+            if (chapter == null) continue;
+            data = jsonEncode({...payload, 'chapter': chapter});
+            slot = oldSlot;
+          } else if (kind == 'options' && transferOptions) {
+            slot = oldSlot;
+          }
+        } on FormatException {
+          continue;
+        }
+        if (slot == null) continue;
+        await db.customStatement(
+          'INSERT INTO reader_state(owner,book,kind,slot,payload,changed) VALUES(?,?,?,?,?,?) '
+          'ON CONFLICT(owner,book,kind,slot) DO UPDATE SET '
+          'payload=excluded.payload,changed=excluded.changed '
+          'WHERE excluded.changed > reader_state.changed',
+          [owner, book, kind, slot, data, row.read<int>('changed')],
+        );
+        await db.customStatement(
+          'DELETE FROM reader_state WHERE owner=? AND book=? AND kind=? AND slot=?',
+          [owner, oldBook, kind, oldSlot],
+        );
+      }
+    });
+  });
 
   Future<Set<String>> completedChapters(String book) async => {
     for (final row in await list(book, 'done')) row['slot'] as String,

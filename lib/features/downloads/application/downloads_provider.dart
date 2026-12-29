@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +25,7 @@ import '../../addons/protocol/media_identity.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../player/domain/player_models.dart';
+import '../../reader/reader_translations.dart';
 import '../../watch/domain/normalized_models.dart';
 import '../data/download_engine.dart';
 import '../data/download_integrity.dart';
@@ -378,9 +377,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
     await ensureLoaded();
     if (!ref.mounted || _closing) return 0;
     final addonId = 'network:${addon.key}';
-    final titleHash = sha256
-        .convert(utf8.encode(jsonEncode([addon.key, title.type, title.id])))
-        .toString();
+    final titleHash = downloadTitleHash(addon.key, title.type, title.id);
     final local = MediaItem.fromJson({
       'id': 'addon:$titleHash',
       'title': title.title,
@@ -423,9 +420,7 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
           )) {
         continue;
       }
-      final chapterHash = sha256
-          .convert(utf8.encode(jsonEncode([titleHash, chapter.chapterId])))
-          .toString();
+      final chapterHash = downloadChapterId(titleHash, chapter.chapterId);
       if (!knownIds.add(chapterHash)) continue;
 
       added.add(
@@ -1278,9 +1273,25 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
             ratings.addAll(labels.map((label) => label.name)),
       );
       check();
+      final portable = portableChapterNumber(matches.single, chapters);
+      final translation = readerTranslation(
+        matches.single['language'],
+        matches.single['translation'],
+      );
       _updateById(
         item.id,
         (entry) => entry.copyWith(
+          episodeData: {
+            ...Map.of(entry.episodeData)
+              ..remove('portableChapter')
+              ..remove('networkLanguage')
+              ..remove('networkTranslation'),
+            'portableChapter': ?portable,
+            if (translation.language.isNotEmpty)
+              'networkLanguage': translation.language,
+            if (translation.team.isNotEmpty)
+              'networkTranslation': translation.team,
+          },
           media: entry.media.copyWith(
             externalIds: {
               ...entry.media.externalIds,

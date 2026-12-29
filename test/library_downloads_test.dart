@@ -14,6 +14,7 @@ import 'package:mirushin/features/library/application/local_library_provider.dar
 import 'package:mirushin/features/library/presentation/library_page.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
+import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/library_item.dart';
@@ -124,6 +125,7 @@ Future<void> _openLibrary(
       overrides: [
         downloadsProvider.overrideWith(() => downloads),
         localLibraryProvider.overrideWith(_Library.new),
+        readerRepositoryProvider.overrideWithValue(null),
         mediaDetailsProvider.overrideWith((ref, id) async => null),
         mediaEpisodeProgressProvider.overrideWith(
           (ref, id) => Stream.value({}),

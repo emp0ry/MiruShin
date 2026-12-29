@@ -664,6 +664,8 @@ class _ReaderState extends State<AddonPageReader>
     return PopScope(
       canPop: !fullscreen || originalFullscreen,
       onPopInvokedWithResult: (popped, _) {
+        // The parent can reload its Continue button before route disposal.
+        if (popped) _flush();
         if (!popped && fullscreen) _full(false);
       },
       child: Scaffold(

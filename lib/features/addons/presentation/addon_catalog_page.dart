@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +10,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/media_item.dart';
+import '../../downloads/application/downloaded_reading.dart';
 import '../../downloads/application/downloads_provider.dart';
 import '../../downloads/domain/download_models.dart';
 import '../../metadata/application/metadata_content_policy.dart';
@@ -682,7 +681,7 @@ bool _matchesLibraryReadingTitle(
       id: item.id,
     ).matches(MediaIdentity(media.externalIds, scope: addon.key, id: media.id));
 
-typedef _ChapterState = ({List<String>? saved, bool exact, Set<String> done});
+typedef _ChapterState = ({List<String>? saved, int? changed, Set<String> done});
 
 class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
   final AddonCancellation _cancellation = AddonCancellation();
@@ -747,23 +746,36 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     }
     final chapters = await _chapters;
     if (!mounted) return;
-    final local = await _checkpoints(
-      media,
-      chapters,
-      ref.read(readerRepositoryProvider),
-    );
-    if (!mounted) return;
+    final owner = ref.read(readerRepositoryProvider);
+    final local = await _checkpoints(media, chapters, owner);
+    if (!mounted || !identical(owner, ref.read(readerRepositoryProvider))) {
+      return;
+    }
     final saved = local.saved;
     final rows = _chapterRows(media, chapters);
+    // Older offline readers did not update the title card. A newer exact
+    // checkpoint can supersede that card, never an explicit tracker or
+    // other-device target.
+    final useCheckpoint =
+        saved != null &&
+        local.changed != null &&
+        choice.hint == null &&
+        choice.entry.isNotEmpty &&
+        !choice.isEntry(resumeEntryKey(saved.first)) &&
+        local.changed! ~/ Duration.microsecondsPerMinute >= choice.saved;
     final match = chapters.where((chapter) {
       final id = chapter['id'];
+      if (useCheckpoint) return id == saved.first;
       return choice.entry.isEmpty
-          ? _part(chapter) == choice.number
+          ? addonChapterNumber(chapter) == choice.number
           : id is String && choice.isEntry(resumeEntryKey(id));
     }).singleOrNull;
     final index = rows.indexWhere((e) => identical(e.$2, match));
     if (index < 0) return;
-    final target = choice.chapterFinished ? _adjacent(rows, index, 1) : index;
+    final finished = useCheckpoint
+        ? local.done.contains(readerId(saved.first))
+        : choice.chapterFinished;
+    final target = finished ? _adjacent(rows, index, 1) : index;
     if (target == null) return;
     final chapter = rows[target].$2;
     final id = chapter['id'] as String;
@@ -779,7 +791,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
       media,
       id,
       addonText(chapter['name']) ?? id,
-      choice.chapterFinished
+      finished
           ? 0
           : saved?.length == 2 && saved!.first == id
           ? int.tryParse(saved.last) ?? page
@@ -821,17 +833,22 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
 
   Future<_ChapterState>? _checkpoint;
   ReaderRepository? _checkpointRepo;
+  ReaderTranslation? _checkpointTranslation;
 
-  String get _checkpointKey =>
-      'network_addon_reader.${base64Url.encode(utf8.encode(jsonEncode([widget.addon.key, widget.preview.type, widget.preview.id])))}';
+  ReaderEdition _edition(AddonMedia media) =>
+      (addon: widget.addon.key, type: media.type, title: media.id);
+
+  String get _checkpointKey => _edition(widget.preview).checkpointKey;
 
   Future<_ChapterState> _checkpoints(
     AddonMedia media,
     List<AddonJson> chapters,
     ReaderRepository? repo,
   ) {
-    if (!identical(repo, _checkpointRepo)) {
+    if (!identical(repo, _checkpointRepo) ||
+        _checkpointTranslation != _translation) {
       _checkpointRepo = repo;
+      _checkpointTranslation = _translation;
       _checkpoint = null;
     }
     return _checkpoint ??= _readCheckpoint(media, chapters, repo);
@@ -843,33 +860,58 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     ReaderRepository? repo,
   ) async {
     Set<String> done = const {};
+    final edition = _edition(media);
+    final key = edition.checkpointKey;
     if (repo != null) {
-      final book = readerId([
-        'extended',
-        widget.addon.key,
-        media.type,
-        media.id,
-      ]);
+      final book = edition.book;
+      final rows = _chapterRows(media, chapters);
+      final variants = _variants(rows);
+      final visible = variants.indices(_choice(variants));
       try {
+        if (offlineDownloadsAvailable) {
+          final libraryId = widget.libraryManga?.id;
+          // Entering through the addon catalog provides no library ID. Read
+          // the local registry without starting the download queue.
+          List<DownloadedEpisode> registered = const [];
+          if (libraryId == null) {
+            try {
+              registered = await ref.read(downloadStoreProvider).load();
+            } on Object {
+              // The original addon and file keys are still deterministic.
+            }
+          }
+          await edition.adoptDownloads(
+            repo,
+            libraryId,
+            chapters.map((row) => row['id']).whereType<String>(),
+            registered: registered,
+          );
+        }
         await repo.prepareForReading(book);
         await repo.ready();
         done = await repo.completedChapters(book);
-        final latest = await repo.read(book, 'position');
-        final point = ReaderPosition.parse(latest);
-        if (point != null) {
-          final match = chapters
-              .where(
-                (row) =>
-                    row['id'] is String &&
-                    readerId(row['id'] as String) == latest?['slot'],
-              )
-              .singleOrNull;
-          if (match != null && identical(repo, _checkpointRepo)) {
-            return (
-              saved: [match['id'] as String, '${point.page}'],
-              exact: true,
-              done: done,
-            );
+        // A different translation may have been read more recently. Offer
+        // the last position among the chapters that can actually be opened.
+        final positions = await repo.list(
+          book,
+          'position',
+          includeChanged: true,
+        );
+        if (positions.isNotEmpty && identical(repo, _checkpointRepo)) {
+          final ids = {
+            for (final i in visible)
+              readerId(rows[i].$2['id'] as String): rows[i].$2['id'] as String,
+          };
+          for (final row in positions) {
+            final id = ids[row['slot']];
+            final point = ReaderPosition.parse(row);
+            if (id != null && point != null) {
+              return (
+                saved: [id, '${point.page}'],
+                changed: row['changed'] as int,
+                done: done,
+              );
+            }
           }
         }
       } on Object {
@@ -878,10 +920,18 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     }
     final preferences = await SharedPreferences.getInstance();
     return (
-      saved: preferences.getStringList(
-        repo?.checkpointKey(preferences, _checkpointKey) ?? _checkpointKey,
-      ),
-      exact: false,
+      saved:
+          preferences.getStringList(
+            repo?.checkpointKey(preferences, key) ?? key,
+          ) ??
+          (offlineDownloadsAvailable
+              ? edition.legacyPage(
+                  preferences,
+                  repo,
+                  chapters.map((c) => c['id']).whereType<String>(),
+                )
+              : null),
+      changed: null,
       done: done,
     );
   }
@@ -943,7 +993,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
   }
 
   Object _chapterKey(AddonJson row) {
-    final part = _part(row);
+    final part = addonChapterNumber(row);
     return part != null && part.isFinite
         ? (row['volume']?.toString() ?? '', part)
         : row['id'] as String;
@@ -963,7 +1013,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
     final current = rows[index].$2;
     final start = _chapterKey(current);
     final variant = _variant(current);
-    final a = _part(current);
+    final a = addonChapterNumber(current);
     Object? next;
     int? candidate;
     for (var i = index + step; i >= 0 && i < rows.length; i += step) {
@@ -975,7 +1025,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         if (_variant(row) == variant) return null;
         continue;
       }
-      final b = _part(row);
+      final b = addonChapterNumber(row);
       if (a != null &&
           b != null &&
           ((b - a) * step <= 0 || (b - a).abs() > 1)) {
@@ -1030,7 +1080,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               final next = _adjacent(rows, selected, 1);
               final chapterId = chapter['id'] as String;
               final trackerChapter = trackers[chapter];
-              final part = _portableChapter(chapter, chapters);
+              final part = portableChapterNumber(chapter, chapters);
               void select(int target) {
                 if (!mounted ||
                     !route.mounted ||
@@ -1073,12 +1123,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                 media: media,
                 chapter: chapterId,
                 source: ReaderSourceAdapter(
-                  identity: [
-                    'extended',
-                    widget.addon.key,
-                    media.type,
-                    media.id,
-                  ],
+                  identity: _edition(media).identity,
                   title: media.title,
                   chapters: [for (final i in visible) entries[i]],
                   index: visible.indexOf(selected),
@@ -1407,7 +1452,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
             _translationLabel(context, chapter),
           ].where((part) => part.isNotEmpty).join(' — '),
           ordinal: ordinal + 1,
-          sourceNumber: _part(chapter),
+          sourceNumber: addonChapterNumber(chapter),
           trackerChapter: trackers[chapter],
           sourceAllowsDownload: switch (chapter['downloadAllowed']) {
             final bool allowed => allowed,
@@ -1695,13 +1740,13 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               ? state.data
               : null;
           var saved = local?.saved;
-          if (local != null && !local.exact && verified) {
+          if (local != null && local.changed == null && verified) {
             final point = ref
                 .read(mirushinIdProvider)
                 ?.resumePoint(resumeKey(canonical.type, canonical.externalIds));
             if (point != null) {
               final match = all
-                  .where((c) => _part(c) == point.part)
+                  .where((c) => addonChapterNumber(c) == point.part)
                   .singleOrNull;
               if (match != null) saved = ['${match["id"]}', '${point.offset}'];
             }
@@ -1912,22 +1957,6 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         ],
       ),
     );
-  }
-
-  num? _part(AddonJson row) {
-    final raw = row['number'] ?? row['trackerChapter'];
-    return raw is num ? raw : double.tryParse('$raw');
-  }
-
-  double? _portableChapter(AddonJson chapter, List<AddonJson> all) {
-    final n = _part(chapter);
-    if (n == null ||
-        !n.isFinite ||
-        n < 0 ||
-        all.where((row) => _part(row) == n).length != 1) {
-      return null;
-    }
-    return n.toDouble();
   }
 
   // A tracker number must be unique across the entire source, including

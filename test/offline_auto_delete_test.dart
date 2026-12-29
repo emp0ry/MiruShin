@@ -22,6 +22,7 @@ import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/application/player_host.dart';
 import 'package:mirushin/features/player/data/pip_controller.dart';
 import 'package:mirushin/features/player/domain/player_models.dart';
+import 'package:mirushin/features/reader/reader_document.dart';
 import 'package:mirushin/features/reader/reader_page.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
@@ -87,7 +88,7 @@ class _Downloads extends DownloadController {
 }
 
 class _Chapter extends DownloadedChapter {
-  const _Chapter() : super('', const [1], false);
+  _Chapter([int pages = 1]) : super('', List.filled(pages, 1), false);
   @override
   Future<Uint8List> readPage(int index) async => base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
@@ -135,7 +136,36 @@ class _Books extends _Downloads {
   @override
   Future<DownloadedChapter?> chapterForReading(
     DownloadedEpisode episode,
-  ) async => episode.episodeNumber == 2 && damaged ? null : const _Chapter();
+  ) async => episode.episodeNumber == 2 && damaged ? null : _Chapter();
+}
+
+class _Edition extends _Downloads {
+  @override
+  List<DownloadedEpisode> build() => [
+    for (var i = 1; i <= 2; i++)
+      DownloadedEpisode.fromJson({
+        'id': 'copy-$i',
+        'mediaId': _manga.id,
+        'media': _manga.toJson(),
+        'kind': 'manga',
+        'addonId': 'network:books',
+        'episodeNumber': i,
+        'episodeTitle': 'Part $i',
+        'episodeData': {
+          'networkType': 'manga',
+          'networkTitle': 'moon',
+          'networkChapter': 'ch$i',
+          'networkNumber': i,
+        },
+        'status': 'completed',
+        'totalSegments': 20,
+      }),
+  ];
+
+  @override
+  Future<DownloadedChapter?> chapterForReading(
+    DownloadedEpisode episode,
+  ) async => _Chapter(20);
 }
 
 class _Playback extends PlaybackController {
@@ -165,6 +195,47 @@ class _Library extends LocalLibraryController {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => AppLocalizations.load(const Locale('en')));
+
+  testWidgets(
+    'Continue reading opens page 12 of the second downloaded chapter',
+    (t) async {
+      SharedPreferences.setMockInitialValues({
+        'downloads.reader.v1.copy-2': 11,
+      });
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            downloadsProvider.overrideWith(_Edition.new),
+            localLibraryProvider.overrideWith(_Library.new),
+            readerRepositoryProvider.overrideWithValue(null),
+            mediaDetailsProvider.overrideWith((ref, id) async => _manga),
+            mediaEpisodeProgressProvider.overrideWith(
+              (ref, id) => Stream.value({}),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: const [AppLocalizations.delegate],
+            theme: EditorialTheme.fromLegacy(AppTheme.light()),
+            home: Scaffold(body: OfflineTitlePage(mediaId: _manga.id)),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Continue reading'), findsOneWidget);
+      await t.tap(find.text('Continue reading'));
+      await t.pumpAndSettle();
+      final reader = t.widget<AddonPageReader>(find.byType(AddonPageReader));
+      expect(reader.title, 'Part 2');
+      expect(reader.initialPage, 11);
+      expect(
+        reader.source!.book,
+        readerId(['extended', 'books', 'manga', 'moon']),
+      );
+      expect(reader.source!.chapter.id, readerId('ch2'));
+      expect(reader.source!.offline, isTrue);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 
   for (final gap in _Gap.values) {
     testWidgets(

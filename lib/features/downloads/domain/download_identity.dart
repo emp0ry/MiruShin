@@ -96,3 +96,10 @@ String downloadEpisodeRecordId({
   ].join('|');
   return 'download:${sha256.convert(utf8.encode(raw))}';
 }
+
+/// Stable registry IDs are also used to find checkpoints from older readers.
+String downloadTitleHash(String addon, String type, String title) =>
+    sha256.convert(utf8.encode(jsonEncode([addon, type, title]))).toString();
+
+String downloadChapterId(String titleHash, String chapter) =>
+    sha256.convert(utf8.encode(jsonEncode([titleHash, chapter]))).toString();
