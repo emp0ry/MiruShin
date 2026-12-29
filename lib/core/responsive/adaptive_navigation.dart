@@ -127,7 +127,7 @@ class AdaptiveNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return switch (sizeClass) {
+    final Widget navigation = switch (sizeClass) {
       WindowSizeClass.compact => _BottomNavigation(
         items: items,
         currentLocation: currentLocation,
@@ -154,6 +154,19 @@ class AdaptiveNavigation extends StatelessWidget {
         navFocusNode: navFocusNode,
       ),
     };
+    if (sizeClass == WindowSizeClass.compact) return navigation;
+
+    final Color surface = AppThemeExtension.of(context).surfaceColor;
+    return ColoredBox(
+      color: sizeClass == WindowSizeClass.medium
+          ? surface
+          : Color.lerp(
+              Theme.of(context).scaffoldBackgroundColor,
+              surface,
+              0.55,
+            )!,
+      child: SafeArea(child: navigation),
+    );
   }
 }
 
@@ -415,7 +428,6 @@ class _NavigationRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final AppThemeExtension palette = AppThemeExtension.of(context);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         // Keep every TV destination directly reachable with the D-pad instead
@@ -440,9 +452,8 @@ class _NavigationRail extends StatelessWidget {
             ? visibleSelectedIndex
             : selectedIndex.clamp(0, visibleItems.length - 1);
 
-        return Container(
+        return SizedBox(
           width: 76,
-          decoration: BoxDecoration(color: palette.surfaceColor),
           child: NavigationRail(
             scrollable: true,
             leading: Padding(
@@ -516,7 +527,6 @@ class _SidebarNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Color accent = Theme.of(context).colorScheme.primary;
-    final AppThemeExtension palette = AppThemeExtension.of(context);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double contentHeight =
@@ -561,13 +571,6 @@ class _SidebarNavigation extends StatelessWidget {
         return Container(
           width: isTv ? 224 : 192,
           padding: const EdgeInsets.fromLTRB(12, 20, 12, 16),
-          decoration: BoxDecoration(
-            color: Color.lerp(
-              Theme.of(context).scaffoldBackgroundColor,
-              palette.surfaceColor,
-              0.55,
-            ),
-          ),
           child: CustomScrollView(
             slivers: <Widget>[
               SliverToBoxAdapter(

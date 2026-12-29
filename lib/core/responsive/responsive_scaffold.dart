@@ -166,6 +166,12 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
           );
         }
 
+        // Let side navigation paint behind the bottom inset. Its controls
+        // and the page each consume the inset inside their own column.
+        if (sizeClass != WindowSizeClass.compact) {
+          content = SafeArea(child: content);
+        }
+
         final Widget bodyRow = Row(
           children: <Widget>[
             if (sizeClass != WindowSizeClass.compact)
@@ -204,7 +210,7 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
             child: Scaffold(
               backgroundColor: Colors.transparent,
               body: SafeArea(
-                bottom: sizeClass != WindowSizeClass.compact,
+                bottom: false,
                 // Keep content inside the TV-safe (overscan) area so nothing is
                 // clipped by the bezel on televisions that still overscan.
                 child: isTv
