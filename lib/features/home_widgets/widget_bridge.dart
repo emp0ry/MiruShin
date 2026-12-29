@@ -43,10 +43,40 @@ final widgetRefreshProvider = NotifierProvider<WidgetRefresh, int>(
 class WidgetRefresh extends Notifier<int> {
   @override
   int build() => 0;
-  void refresh() {
+  final _sinceRefresh = Stopwatch()..start();
+  void refresh({bool force = true}) {
+    if (force || _sinceRefresh.elapsed >= const Duration(minutes: 1)) {
+      _refreshSources(ref);
+      _sinceRefresh.reset();
+    }
     ref.invalidate(activeWidgetsProvider);
     ref.invalidate(homeSnapshotProvider);
-    state++;
+    if (force) state++;
+  }
+}
+
+void _refreshSources(Ref ref) {
+  final pinned = ref.read(activeWidgetsProvider).asData?.value;
+  if (pinned == null || pinned.isEmpty) return;
+  final prefs = ref.read(widgetPrefsProvider).asData?.value;
+  if (prefs == null) return;
+  WidgetOptions options(HomeKind k) => prefs[k] ?? const WidgetOptions();
+  final active = pinned.where((k) => !options(k).private);
+  if (active.any((k) => k.isStats || k.isActivity || k == HomeKind.history)) {
+    ref.invalidate(widgetEventsProvider);
+  }
+  if (active.any((k) => options(k).needsProfile(k)) &&
+      ref.read(aniListSignedInProvider)) {
+    ref.invalidate(aniListViewerProfileProvider);
+  }
+  if (active.contains(HomeKind.feed)) ref.invalidate(aniListActivitiesProvider);
+  if (active.any((k) => k.favouriteKind != null)) {
+    ref.invalidate(widgetFavouritePageProvider);
+  }
+  if (active.any(
+    (k) => k.isSchedule && options(k).schedule == WidgetSchedule.all,
+  )) {
+    ref.invalidate(widgetCalendarProvider);
   }
 }
 
@@ -79,30 +109,16 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
 
   void _resume() {
     _scheduleClock();
-    ref.invalidate(activeWidgetsProvider);
-    ref.invalidate(homeSnapshotProvider);
+    ref.read(widgetRefreshProvider.notifier).refresh(force: false);
   }
 
   void _scheduleClock() {
     _clock?.cancel();
     _clock = Timer.periodic(const Duration(minutes: 15), (_) {
       if (ref.read(activeWidgetsProvider).asData?.value.isNotEmpty ?? false) {
-        ref.invalidate(homeSnapshotProvider);
-        ref.invalidate(widgetEventsProvider);
-        _refreshSocial();
+        ref.read(widgetRefreshProvider.notifier).refresh(force: false);
       }
     });
-  }
-
-  void _refreshSocial() {
-    final active = ref.read(activeWidgetsProvider).asData?.value;
-    if (active == null) return;
-    if (active.contains(HomeKind.feed)) {
-      ref.invalidate(aniListActivitiesProvider);
-    }
-    if (active.contains(HomeKind.character)) {
-      ref.invalidate(aniListProfileFavouritesProvider);
-    }
   }
 
   void _hide() {
@@ -226,6 +242,7 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
       ref.watch(libraryWorkspaceScopeProvider),
       ref.watch(resumeChoicesProvider).owner,
       ref.watch(aniListSignedInProvider),
+      ref.watch(aniListViewerIdProvider),
       ref.watch(metadataContentPolicyProvider),
       forPrivacy: HomeKind.values.fold<int>(
         0,

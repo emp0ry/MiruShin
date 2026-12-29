@@ -87,6 +87,7 @@ class _ProfileOverview extends ConsumerWidget {
                         ? '${AppRoutes.library}?type=manga'
                         : _route('manga-list'),
                   ),
+                  if (own) ('History', AppRoutes.profileHistory),
                   ('Favourites', _route('favourites')),
                   if (own) ('Feed', AppRoutes.profileFeed),
                   ('Statistics', _route('statistics')),

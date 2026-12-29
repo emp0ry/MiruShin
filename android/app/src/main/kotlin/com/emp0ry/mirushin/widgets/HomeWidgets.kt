@@ -34,13 +34,25 @@ internal enum class Kind(
     Library("library", R.string.widget_library, R.drawable.widget_icon_library, LibraryWidget::class.java),
     Shortcuts("shortcuts", R.string.widget_shortcuts, R.drawable.widget_icon_shortcuts, ShortcutsWidget::class.java),
     Stats("stats", R.string.widget_stats, R.drawable.widget_icon_stats, StatsWidget::class.java),
+    AnimeStats("animeStats", R.string.widget_anime_stats, R.drawable.widget_icon_anime_stats, AnimeStatsWidget::class.java),
+    MangaStats("mangaStats", R.string.widget_manga_stats, R.drawable.widget_icon_manga_stats, MangaStatsWidget::class.java),
     Activity("activity", R.string.widget_activity, R.drawable.widget_icon_activity, ActivityWidget::class.java),
     History("history", R.string.widget_history, R.drawable.widget_icon_history, HistoryWidget::class.java),
     Streak("streak", R.string.widget_streak, R.drawable.widget_icon_streak, StreakWidget::class.java),
     Feed("feed", R.string.widget_feed, R.drawable.widget_icon_feed, FeedWidget::class.java),
     Weekly("weekly", R.string.widget_weekly, R.drawable.widget_icon_weekly, WeeklyWidget::class.java),
     Character("character", R.string.widget_character, R.drawable.widget_icon_character, CharacterWidget::class.java),
-    Countdown("countdown", R.string.widget_countdown, R.drawable.widget_icon_countdown, CountdownWidget::class.java)
+    FavouriteAnime("favouriteAnime", R.string.widget_favourite_anime, R.drawable.widget_icon_favourite_anime, FavouriteAnimeWidget::class.java),
+    FavouriteManga("favouriteManga", R.string.widget_favourite_manga, R.drawable.widget_icon_favourite_manga, FavouriteMangaWidget::class.java),
+    FavouriteStaff("favouriteStaff", R.string.widget_favourite_staff, R.drawable.widget_icon_favourite_staff, FavouriteStaffWidget::class.java),
+    FavouriteStudio("favouriteStudio", R.string.widget_favourite_studio, R.drawable.widget_icon_favourite_studio, FavouriteStudioWidget::class.java),
+    Countdown("countdown", R.string.widget_countdown, R.drawable.widget_icon_countdown, CountdownWidget::class.java);
+
+    val isStats: Boolean get() = this == Stats || this == AnimeStats || this == MangaStats
+    val isFavourite: Boolean get() = when (this) {
+        Character, FavouriteAnime, FavouriteManga, FavouriteStaff, FavouriteStudio -> true
+        else -> false
+    }
 }
 
 // Each provider has its own launcher entry, with as many resizable instances as desired.
@@ -51,12 +63,18 @@ class UpdatesWidget : WidgetProvider(Kind.Updates)
 class LibraryWidget : WidgetProvider(Kind.Library)
 class ShortcutsWidget : WidgetProvider(Kind.Shortcuts)
 class StatsWidget : WidgetProvider(Kind.Stats)
+class AnimeStatsWidget : WidgetProvider(Kind.AnimeStats)
+class MangaStatsWidget : WidgetProvider(Kind.MangaStats)
 class ActivityWidget : WidgetProvider(Kind.Activity)
 class HistoryWidget : WidgetProvider(Kind.History)
 class StreakWidget : WidgetProvider(Kind.Streak)
 class FeedWidget : WidgetProvider(Kind.Feed)
 class WeeklyWidget : WidgetProvider(Kind.Weekly)
 class CharacterWidget : WidgetProvider(Kind.Character)
+class FavouriteAnimeWidget : WidgetProvider(Kind.FavouriteAnime)
+class FavouriteMangaWidget : WidgetProvider(Kind.FavouriteManga)
+class FavouriteStaffWidget : WidgetProvider(Kind.FavouriteStaff)
+class FavouriteStudioWidget : WidgetProvider(Kind.FavouriteStudio)
 class CountdownWidget : WidgetProvider(Kind.Countdown) {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != AIRING) return super.onReceive(context, intent)

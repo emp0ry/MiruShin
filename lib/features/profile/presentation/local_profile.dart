@@ -42,7 +42,7 @@ class _LocalProfile extends ConsumerWidget {
           : _ProfileActivityHistory(days: days);
       final history = _ProfileBlock(
         title: 'History',
-        onOpen: () => context.push(AppRoutes.librarySync),
+        onOpen: () => context.push(AppRoutes.profileHistory),
         child: Column(
           children: [
             for (final entry in recent.take(_historyLength))
@@ -110,6 +110,9 @@ class _LocalProfile extends ConsumerWidget {
       child: ListView(
         children: [
           PageHeading(context.t('Profile'), showBackIfPushed: true),
+          const _ProfileNavigation(
+            routes: [('History', AppRoutes.profileHistory)],
+          ),
           const SizedBox(height: AppSpacing.lg),
           const _ConnectAniListCard(),
           const SizedBox(height: AppSpacing.xl),

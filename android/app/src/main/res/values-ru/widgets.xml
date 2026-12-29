@@ -14,6 +14,10 @@
     <string name="widget_shortcuts_description">Поиск, библиотека, история и загрузки</string>
     <string name="widget_stats">Статистика</string>
     <string name="widget_stats_description">Итоги просмотра и чтения</string>
+    <string name="widget_anime_stats">Статистика аниме</string>
+    <string name="widget_anime_stats_description">Время просмотра, серии и завершённые аниме</string>
+    <string name="widget_manga_stats">Статистика манги</string>
+    <string name="widget_manga_stats_description">Прочитанные главы, тома и завершённая манга</string>
     <string name="widget_activity">Календарь активности</string>
     <string name="widget_activity_description">Карта активности по дням</string>
     <string name="widget_history">История</string>
@@ -26,6 +30,14 @@
     <string name="widget_weekly_description">Сравнить последние семь дней с прошлой неделей</string>
     <string name="widget_character">Любимый персонаж</string>
     <string name="widget_character_description">Любимый персонаж на главном экране</string>
+    <string name="widget_favourite_anime">Любимое аниме</string>
+    <string name="widget_favourite_anime_description">Постер аниме из избранного на AniList</string>
+    <string name="widget_favourite_manga">Любимая манга</string>
+    <string name="widget_favourite_manga_description">Обложка манги из избранного на AniList</string>
+    <string name="widget_favourite_staff">Любимый автор</string>
+    <string name="widget_favourite_staff_description">Портрет автора из избранного на AniList</string>
+    <string name="widget_favourite_studio">Любимая студия</string>
+    <string name="widget_favourite_studio_description">Студия из избранного на AniList</string>
     <string name="widget_countdown">До выхода серии</string>
     <string name="widget_within_hour">Менее часа</string>
     <string name="widget_countdown_description">Сколько осталось до новой серии</string>

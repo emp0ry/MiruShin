@@ -89,7 +89,11 @@ void main() {
       _links.accept('$_base/history');
       _expectGo(router, AppRoutes.board);
       _links.markNavigationReady(router);
-      _expectGo(router, '/library/history');
+      _expectGo(router, AppRoutes.profileHistory);
+      expect(
+        AppRoutes.parentOf(Uri.parse(AppRoutes.profileHistory)),
+        AppRoutes.profile,
+      );
       for (final entry in {
         'downloads': '/library/downloaded',
         'search': '/discovery?focus=search',

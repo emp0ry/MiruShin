@@ -6,11 +6,13 @@ import 'package:go_router/go_router.dart';
 import '../../app/app_routes.dart';
 import '../../app/localization/app_localizations.dart';
 import '../../core/widgets/adaptive_page.dart';
+import '../../core/widgets/custom_color_picker.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/page_heading.dart';
-import '../../core/widgets/poster_image.dart';
 import '../catalog/application/catalog_mode.dart';
 import '../downloads/presentation/downloaded_tab.dart';
+import '../profile/application/anilist_profile_provider.dart';
+import '../profile/domain/anilist_profile_models.dart';
 import 'widget_bridge.dart';
 import 'widget_kind.dart';
 import 'widget_sources.dart';
@@ -128,7 +130,28 @@ class HomeWidgetSettingsPage extends ConsumerWidget {
           const SizedBox(height: 14),
           if (options.isLoading) const LinearProgressIndicator(),
           if (options.asData case final prefs?)
-            for (final kind in HomeKind.values) ...[
+            for (final kind in const [
+              HomeKind.watch,
+              HomeKind.read,
+              HomeKind.schedule,
+              HomeKind.countdown,
+              HomeKind.updates,
+              HomeKind.library,
+              HomeKind.shortcuts,
+              HomeKind.stats,
+              HomeKind.animeStats,
+              HomeKind.mangaStats,
+              HomeKind.activity,
+              HomeKind.streak,
+              HomeKind.weekly,
+              HomeKind.history,
+              HomeKind.feed,
+              HomeKind.favouriteAnime,
+              HomeKind.favouriteManga,
+              HomeKind.character,
+              HomeKind.favouriteStaff,
+              HomeKind.favouriteStudio,
+            ]) ...[
               _KindPanel(
                 key: ValueKey(kind),
                 kind: kind,
@@ -175,6 +198,12 @@ class _KindState extends ConsumerState<_KindPanel> {
       HomeKind.updates => Icons.auto_awesome_rounded,
       HomeKind.shortcuts => Icons.bolt_rounded,
       HomeKind.stats => Icons.bar_chart_rounded,
+      HomeKind.animeStats => Icons.video_library_rounded,
+      HomeKind.mangaStats => Icons.auto_stories_rounded,
+      HomeKind.favouriteAnime => Icons.movie_rounded,
+      HomeKind.favouriteManga => Icons.collections_bookmark_rounded,
+      HomeKind.favouriteStaff => Icons.draw_rounded,
+      HomeKind.favouriteStudio => Icons.apartment_rounded,
       HomeKind.activity => Icons.calendar_month_rounded,
       HomeKind.history => Icons.history_rounded,
       HomeKind.streak => Icons.local_fire_department_rounded,
@@ -183,13 +212,15 @@ class _KindState extends ConsumerState<_KindPanel> {
       HomeKind.feed => Icons.people_rounded,
       HomeKind.countdown => Icons.hourglass_bottom_rounded,
     };
-    final favourites = _open && kind == HomeKind.character && !o.private
-        ? ref.watch(widgetCharactersProvider)
-        : null;
-    final characters = <String, String>{
-      if (favourites != null)
-        for (final media in favourites) media.id: media.title,
-    };
+    final category = kind.favouriteKind;
+    final hint = Theme.of(context).textTheme.bodySmall;
+    Widget toggle(String label, bool value, ValueChanged<bool> onChanged) =>
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: Text(label),
+          value: value,
+          onChanged: onChanged,
+        );
     return GlassCard(
       padding: EdgeInsets.zero,
       child: ExpansionTile(
@@ -221,6 +252,34 @@ class _KindState extends ConsumerState<_KindPanel> {
             },
             onChanged: (v) => _set(o.copyWith(theme: v)),
           ),
+          _Choice(
+            label: ru ? 'Фон' : 'Background',
+            value: o.background,
+            values: {
+              WidgetBackground.artwork: ru ? 'Автоматически' : 'Automatic',
+              WidgetBackground.solid: ru ? 'Сплошной цвет' : 'Solid colour',
+              WidgetBackground.transparent:
+                  defaultTargetPlatform == TargetPlatform.iOS
+                  ? (ru ? 'Прозрачный · iOS' : 'Clear · iOS')
+                  : (ru ? 'Прозрачный' : 'Transparent'),
+            },
+            onChanged: (v) => _set(o.copyWith(background: v)),
+          ),
+          if (o.background == WidgetBackground.solid)
+            _WidgetPalette(
+              value: o.color,
+              onSelected: (rgb) {
+                if (mounted) _set(widget.options.copyWith(color: rgb));
+              },
+            ),
+          if (o.background == WidgetBackground.transparent &&
+              defaultTargetPlatform == TargetPlatform.iOS)
+            Text(
+              ru
+                  ? 'В iOS 26 и новее удерживайте главный экран, затем выберите «Изменить» → «Настроить» → «Прозрачные». Этот режим применяется ко всему экрану.'
+                  : 'On iOS 26 or later, hold the Home Screen and choose Edit → Customize → Clear. This applies to the whole Home Screen.',
+              style: hint,
+            ),
           if (kind.supportsFilter)
             _Choice(
               label: ru ? 'Показывать' : 'Show',
@@ -232,7 +291,62 @@ class _KindState extends ConsumerState<_KindPanel> {
               },
               onChanged: (v) => _set(o.copyWith(media: v)),
             ),
-          if (kind == HomeKind.stats) ...[
+          if (kind.isSchedule)
+            _Choice(
+              label: ru ? 'Источник' : 'Source',
+              value: o.schedule,
+              values: {
+                WidgetSchedule.library: ru
+                    ? 'Только библиотека'
+                    : 'My library only',
+                WidgetSchedule.watching: ru ? 'Только смотрю' : 'Watching only',
+                WidgetSchedule.all: ru
+                    ? 'Все релизы AniList'
+                    : 'All AniList airings',
+              },
+              onChanged: (v) => _set(o.copyWith(schedule: v)),
+            ),
+          if (kind == HomeKind.library)
+            _Choice(
+              label: ru ? 'Список' : 'List',
+              value: o.shelf,
+              values: {
+                WidgetShelf.all: ru ? 'Все' : 'All',
+                WidgetShelf.current: ru ? 'Смотрю и читаю' : 'In progress',
+                WidgetShelf.planning: ru ? 'В планах' : 'Planning',
+                WidgetShelf.paused: ru ? 'Отложено' : 'Paused',
+                WidgetShelf.completed: ru ? 'Завершено' : 'Completed',
+                WidgetShelf.dropped: ru ? 'Брошено' : 'Dropped',
+              },
+              onChanged: (v) => _set(o.copyWith(shelf: v)),
+            ),
+          if (kind == HomeKind.shortcuts)
+            _Choice(
+              label: ru ? 'Первым' : 'First action',
+              value: o.shortcut,
+              values: {
+                WidgetShortcut.search: ru ? 'Поиск' : 'Search',
+                WidgetShortcut.library: ru ? 'Библиотека' : 'Library',
+                WidgetShortcut.history: ru ? 'История' : 'History',
+                WidgetShortcut.downloads: ru ? 'Загрузки' : 'Downloads',
+              },
+              onChanged: (v) => _set(o.copyWith(shortcut: v)),
+            ),
+          if (kind == HomeKind.watch ||
+              kind == HomeKind.read ||
+              kind == HomeKind.feed)
+            toggle(
+              ru ? 'Только из моей библиотеки' : 'My library only',
+              o.libraryOnly,
+              (v) => _set(o.copyWith(libraryOnly: v)),
+            ),
+          if (kind == HomeKind.updates)
+            toggle(
+              ru ? 'Включить отложенные' : 'Include paused titles',
+              o.includePaused,
+              (v) => _set(o.copyWith(includePaused: v)),
+            ),
+          if (kind.isStats || kind == HomeKind.history)
             _Choice(
               label: ru ? 'Период' : 'Period',
               value: o.period,
@@ -244,30 +358,33 @@ class _KindState extends ConsumerState<_KindPanel> {
               },
               onChanged: (v) => _set(o.copyWith(period: v)),
             ),
+          if (kind.isActivity && o.media == WidgetMedia.both ||
+              kind.isStats && o.period == WidgetPeriod.all)
+            toggle(
+              ru ? 'Учитывать профиль AniList' : 'Use AniList profile',
+              o.useProfile,
+              (v) => _set(o.copyWith(useProfile: v)),
+            ),
+          if (kind.isActivity)
+            Text(
+              o.media == WidgetMedia.both && o.useProfile
+                  ? (ru
+                        ? 'Дни активности из профиля AniList и журнала MiruShin. Совпадающие дни учитываются один раз.'
+                        : 'Uses your AniList activity history and local progress. Each day counts once.')
+                  : (ru
+                        ? 'Учитывается прогресс на этом устройстве. AniList не делит календарь по типам.'
+                        : 'Uses progress on this device. AniList does not split activity days by media type.'),
+              style: hint,
+            ),
+          if (kind.isStats && o.period != WidgetPeriod.all)
             Text(
               ru
-                  ? 'Время рассчитано по длительности серий. За выбранный период учитывается прогресс, отмеченный на этом устройстве.'
-                  : 'Time is estimated from episode lengths. Period totals use progress recorded on this device.',
-              style: Theme.of(context).textTheme.bodySmall,
+                  ? 'За период учитывается прогресс на этом устройстве. Время рассчитано по длительности серий.'
+                  : 'Period totals use progress on this device. Watch time is estimated from episode lengths.',
+              style: hint,
             ),
-          ],
-          if (kind == HomeKind.character && !o.private)
-            if (characters.isNotEmpty)
-              _Choice(
-                label: ru ? 'Персонаж' : 'Character',
-                value: characters.containsKey(o.character) ? o.character : '',
-                values: {
-                  '': ru ? 'Первый в избранном' : 'First favourite',
-                  ...characters,
-                },
-                onChanged: (v) => _set(o.copyWith(character: v)),
-              )
-            else
-              Text(
-                ru
-                    ? 'Добавьте персонажа в избранное AniList.'
-                    : 'Add a favourite character on AniList.',
-              ),
+          if (_open && category != null && !o.private)
+            _FavouritePicker(category: category, options: o, onChanged: _set),
           if (kind != HomeKind.shortcuts)
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
@@ -277,6 +394,191 @@ class _KindState extends ConsumerState<_KindPanel> {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _WidgetPalette extends StatelessWidget {
+  const _WidgetPalette({required this.value, required this.onSelected});
+  final int value;
+  final ValueChanged<int> onSelected;
+  static const _presets = [
+    0x101014,
+    0x191933,
+    0x392249,
+    0x592536,
+    0x123d37,
+    0x214568,
+    0xe0d4ff,
+    0xbcefe9,
+    0xffd6b3,
+    0xf8f7f4,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final current = Color(0xff000000 | value);
+    final hex = '#${value.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final rgb in _presets)
+                Semantics(
+                  selected: value == rgb,
+                  child: IconButton.filled(
+                    tooltip:
+                        '#${rgb.toRadixString(16).padLeft(6, '0').toUpperCase()}',
+                    onPressed: () => onSelected(rgb),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Color(0xff000000 | rgb),
+                      foregroundColor: current.computeLuminance() > .179
+                          ? Colors.black
+                          : Colors.white,
+                      side: BorderSide(color: colors.outlineVariant),
+                    ),
+                    icon: Icon(
+                      value == rgb ? Icons.check_rounded : null,
+                      size: 20,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => showCustomColorPicker(
+              context,
+              initialColor: current,
+              onChanged: (color) => onSelected(color.toARGB32() & 0xffffff),
+            ),
+            icon: Icon(Icons.circle, color: current),
+            label: Text('${context.t('Custom color')} · $hex'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FavouritePicker extends ConsumerStatefulWidget {
+  const _FavouritePicker({
+    required this.category,
+    required this.options,
+    required this.onChanged,
+  });
+  final AniListFavouriteKind category;
+  final WidgetOptions options;
+  final ValueChanged<WidgetOptions> onChanged;
+
+  @override
+  ConsumerState<_FavouritePicker> createState() => _FavouritePickerState();
+}
+
+class _FavouritePickerState extends ConsumerState<_FavouritePicker> {
+  int? _page;
+
+  @override
+  Widget build(BuildContext context) {
+    final ru = _ru(context);
+    final viewer = ref.watch(aniListViewerIdProvider);
+    if (viewer == null || !ref.watch(aniListSignedInProvider)) {
+      return Text(
+        ru
+            ? 'Подключите AniList в профиле.'
+            : 'Connect AniList in your profile.',
+      );
+    }
+    final options = widget.options;
+    final page = _page ?? options.favouritePage;
+    final provider = widgetFavouritePageProvider((
+      viewer: viewer,
+      kind: widget.category,
+      page: page,
+    ));
+    final result = ref.watch(provider);
+    if (result.isLoading) return const LinearProgressIndicator();
+    if (result.hasError) {
+      return TextButton.icon(
+        icon: const Icon(Icons.refresh_rounded),
+        onPressed: () => ref.invalidate(provider),
+        label: Text(ru ? 'Повторить загрузку' : 'Retry loading favourites'),
+      );
+    }
+    final data = result.requireValue;
+    final entries = {for (final item in data.items) item.id: item.title};
+    final value = options.rotate ? 'daily' : options.favourite;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Choice(
+          label: ru ? 'Избранное' : 'Favourite',
+          value: value,
+          values: {
+            '': ru ? 'Первое в списке' : 'First favourite',
+            'daily': ru ? 'Менять каждый день' : 'Rotate daily',
+            if (options.favourite.isNotEmpty &&
+                !entries.containsKey(options.favourite))
+              options.favourite: page == options.favouritePage
+                  ? (ru ? 'Выберите заново' : 'Select again')
+                  : (ru
+                        ? 'Выбрано на стр. ${options.favouritePage}'
+                        : 'Selected on page ${options.favouritePage}'),
+            ...entries,
+          },
+          onChanged: (id) {
+            final automatic = id == 'daily' || id.isEmpty;
+            if (automatic) setState(() => _page = 1);
+            widget.onChanged(
+              options.copyWith(
+                favourite: automatic ? '' : id,
+                rotate: id == 'daily',
+                favouritePage: automatic ? 1 : page,
+              ),
+            );
+          },
+        ),
+        if (page > 1 || data.hasNextPage)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                onPressed: page == 1
+                    ? null
+                    : () => setState(() => _page = page - 1),
+                tooltip: ru ? 'Назад' : 'Previous page',
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Text(ru ? 'Страница $page' : 'Page $page'),
+              IconButton(
+                onPressed: !data.hasNextPage
+                    ? null
+                    : () => setState(() => _page = page + 1),
+                tooltip: ru ? 'Далее' : 'Next page',
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          )
+        else if (entries.isEmpty)
+          Text(
+            ru
+                ? 'Добавьте избранное на AniList.'
+                : 'Add a favourite on AniList.',
+          ),
+        if (options.rotate)
+          Text(
+            ru
+                ? 'Выбор меняется при обновлении MiruShin из первых 25 в списке.'
+                : 'Rotates among the first 25 when MiruShin refreshes.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+      ],
     );
   }
 }
@@ -346,60 +648,4 @@ class WidgetDownloadsPage extends StatelessWidget {
       ),
     ),
   );
-}
-
-class WidgetHistoryPage extends ConsumerWidget {
-  const WidgetHistoryPage({super.key});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ru = _ru(context);
-    final options =
-        ref.watch(widgetPrefsProvider).asData?.value[HomeKind.history] ??
-        const WidgetOptions();
-    final snapshot = ref.watch(
-      homeSnapshotProvider((mask: 1 << HomeKind.history.index, russian: ru)),
-    );
-    final rows = snapshot.history(options);
-    return AdaptivePage(
-      child: ListView.builder(
-        itemCount: rows.isEmpty ? 2 : rows.length + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return PageHeading(
-              HomeKind.history.label(ru),
-              showBackIfPushed: true,
-            );
-          }
-          if (rows.isEmpty) {
-            return Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(ru ? 'Пока пусто' : 'Nothing here yet'),
-            );
-          }
-          final row = rows[index - 1];
-          final id = Uri.parse(row['link'] as String).pathSegments.last;
-          final url = snapshot.artwork[row['image']];
-          return ListTile(
-            leading: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                width: 40,
-                height: 54,
-                child: url == null
-                    ? const Icon(Icons.history)
-                    : PosterImage(imageUrl: url),
-              ),
-            ),
-            title: Text(
-              row['title'] as String,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text("${row['subtitle']}  ·  ${row['detail']}"),
-            onTap: () => context.push(AppRoutes.mediaDetailsPath(id)),
-          );
-        },
-      ),
-    );
-  }
 }

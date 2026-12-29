@@ -143,6 +143,20 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_stats" />
         </receiver>
+        <receiver android:name=".widgets.AnimeStatsWidget"
+            android:label="@string/widget_anime_stats" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_anime_stats" />
+        </receiver>
+        <receiver android:name=".widgets.MangaStatsWidget"
+            android:label="@string/widget_manga_stats" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_manga_stats" />
+        </receiver>
         <receiver android:name=".widgets.ActivityWidget"
             android:label="@string/widget_activity" android:exported="false">
             <intent-filter>
@@ -184,6 +198,34 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_character" />
+        </receiver>
+        <receiver android:name=".widgets.FavouriteAnimeWidget"
+            android:label="@string/widget_favourite_anime" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_favourite_anime" />
+        </receiver>
+        <receiver android:name=".widgets.FavouriteMangaWidget"
+            android:label="@string/widget_favourite_manga" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_favourite_manga" />
+        </receiver>
+        <receiver android:name=".widgets.FavouriteStaffWidget"
+            android:label="@string/widget_favourite_staff" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_favourite_staff" />
+        </receiver>
+        <receiver android:name=".widgets.FavouriteStudioWidget"
+            android:label="@string/widget_favourite_studio" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_favourite_studio" />
         </receiver>
         <receiver android:name=".widgets.CountdownWidget"
             android:label="@string/widget_countdown" android:exported="false">

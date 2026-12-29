@@ -8,16 +8,36 @@ import '../../app/app_routes.dart';
 import '../../core/content/content_safety_policy.dart';
 import '../../shared/models/anilist_models.dart';
 import '../../shared/models/anime_airing.dart';
+import '../../shared/models/calendar_item.dart';
 import '../../shared/models/media_item.dart';
 import '../notifications/airing_notification_scope.dart';
 import '../profile/domain/anilist_profile_models.dart';
 import '../profile/domain/local_statistics.dart';
+import '../tracking/domain/tracking_sync_models.dart' show MediaIdentity;
 import '../watch/application/episode_resume.dart';
 import '../watch/application/resume_choice.dart';
 import '../watch/domain/normalized_models.dart';
 import 'widget_kind.dart';
 
-typedef WidgetEvent = ({String id, DateTime at, int progress, bool completed});
+typedef WidgetEvent = ({
+  String id,
+  DateTime at,
+  int progress,
+  int volumes,
+  double part,
+  bool completed,
+});
+typedef HistoryVisit = ({
+  MediaItem media,
+  DateTime date,
+  double part,
+  bool completed,
+  bool resume,
+  int? page,
+  double? fraction,
+  AniListActivity? activity,
+});
+
 typedef Checkpoints = Map<(int, double), EpisodeProgress>;
 typedef WidgetData = Map<String, Object>;
 typedef WidgetMetric = ({String value, String label});
@@ -35,14 +55,35 @@ bool widgetSafe(MediaItem item, ContentSafetyPolicy policy) =>
     policy.allowsRecommendation(item) &&
     _public.allowsRecommendation(item);
 
-/// AniList character nodes have a name and an image but no work rating.
-/// Accept only actual character entities and their own AniList portraits.
-bool widgetCharacter(MediaItem item) {
+// Named entities aren't rated works. Require the exact AniList entity kind
+// and id, and allow only its own CDN artwork (studios have no portrait).
+bool widgetFavourite(
+  MediaItem item,
+  AniListFavouriteKind kind,
+  ContentSafetyPolicy policy,
+) {
   final ids = item.externalIds;
-  return ids['anilist_kind'] == 'CHARACTER' &&
-      item.id == 'anilist:character:${ids['anilist']}' &&
-      RegExp(r'^anilist:character:[1-9][0-9]*$').hasMatch(item.id) &&
-      ContentSafetyPolicy.allowsPublicPresence(ids);
+  final id = ids['anilist'] ?? '';
+  if (!RegExp(r'^[1-9][0-9]{0,9}$').hasMatch(id) ||
+      int.parse(id) > 2147483647 ||
+      !ContentSafetyPolicy.allowsPublicPresence(ids)) {
+    return false;
+  }
+  final entity = switch (kind) {
+    AniListFavouriteKind.characters => 'character',
+    AniListFavouriteKind.staff => 'staff',
+    AniListFavouriteKind.studios => 'studio',
+    _ => null,
+  };
+  if (entity != null) {
+    return ids['anilist_kind'] == entity.toUpperCase() &&
+        item.id == 'anilist:$entity:$id';
+  }
+  return (kind == AniListFavouriteKind.manga
+          ? item.isReading && item.id == 'anilist:manga:$id'
+          : item.type == MediaType.anime &&
+                (item.id == 'anilist:$id' || item.id == 'anilist:anime:$id')) &&
+      widgetSafe(item, policy);
 }
 
 /// Compact data only. No raw media objects, private notes, access tokens,
@@ -58,7 +99,14 @@ class HomeSnapshot {
     this.extra = const {},
     this.checkpoints = const {},
     this.friends = const [],
-    this.characters = const [],
+    this.favourites = const {},
+    this.calendar = const [],
+    this.profile,
+    this.loadingProfile = false,
+    this.loadingLocal = false,
+    this.profileUnavailable = false,
+    this.libraryError = false,
+    this.eventsError = false,
     this.signedIn = false,
   });
 
@@ -71,7 +119,14 @@ class HomeSnapshot {
   final Map<String, MediaItem> extra;
   final Map<String, Checkpoints> checkpoints;
   final List<AniListActivity> friends;
-  final List<MediaItem> characters;
+  final Map<AniListFavouriteKind, List<MediaItem>> favourites;
+  final List<CalendarItem> calendar;
+  final AniListUserProfile? profile;
+  final bool loadingProfile,
+      loadingLocal,
+      profileUnavailable,
+      libraryError,
+      eventsError;
   final Map<String, String> artwork = {};
 
   String _t(String en, String ru) => russian ? ru : en;
@@ -84,22 +139,45 @@ class HomeSnapshot {
   static String _short(String text) =>
       String.fromCharCodes(text.trim().runes.take(100));
 
+  // A private title can arrive under another tracker's ID in the public
+  // calendar or favourites. Keep anime, manga and named entities distinct.
+  static Iterable<String> _keys(MediaItem item) sync* {
+    yield item.id;
+    if (!AppRoutes.isCatalogTitle(item.id) || item.id.startsWith('tmdb:')) {
+      return;
+    }
+    final ids = MediaIdentity.fromExternalIds(
+      item.externalIds,
+      mediaId: item.id,
+    );
+    final type = item.isReading ? 'manga' : 'anime';
+    if (ids.anilistId != null) yield 'anilist:$type:${ids.anilistId}';
+    if (ids.malId != null) yield 'mal:$type:${ids.malId}';
+    if (ids.shikimoriId != null) yield 'shikimori:$type:${ids.shikimoriId}';
+  }
+
   late final _hidden = {
     for (final entry in entries)
       if (entry.private ||
           entry.hiddenFromStatusLists ||
           !widgetSafe(entry.mediaItem, policy))
-        entry.mediaItem.id,
+        ..._keys(entry.mediaItem),
   };
+  bool _isHidden(MediaItem item) => _keys(item).any(_hidden.contains);
+  late final _saved = {
+    for (final entry in _library.values) ..._keys(entry.mediaItem),
+  };
+  bool _isSaved(MediaItem item) => _keys(item).any(_saved.contains);
+
   late final _library = {
     for (final entry in entries)
-      if (!_hidden.contains(entry.mediaItem.id)) entry.mediaItem.id: entry,
+      if (!_isHidden(entry.mediaItem)) entry.mediaItem.id: entry,
   };
   late final _ordered = _library.values.toList()
     ..sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
   late final _titles = <String, MediaItem>{
     for (final item in extra.values)
-      if (!_hidden.contains(item.id) && widgetSafe(item, policy)) item.id: item,
+      if (!_isHidden(item) && widgetSafe(item, policy)) item.id: item,
     for (final entry in _ordered) entry.mediaItem.id: entry.mediaItem,
   };
   static int _day(DateTime date) =>
@@ -120,8 +198,16 @@ class HomeSnapshot {
         policy.artworkFor(media, backdrop: backdrop) ==
             ArtworkVisibility.normal;
     final backdrop = hero && media.backdropUrl.isNotEmpty && permitted(true);
-    final character = widgetCharacter(media);
-    if (!character && !backdrop && !permitted(false)) return '';
+    final portrait = switch (media.externalIds['anilist_kind']) {
+      'CHARACTER' => 'character',
+      'STAFF' => 'staff',
+      'STUDIO' => 'studio',
+      _ => null,
+    };
+    if (portrait == 'studio' ||
+        (portrait == null && !backdrop && !permitted(false))) {
+      return '';
+    }
     final url = backdrop ? media.backdropUrl : media.posterUrl;
     final uri = Uri.tryParse(url);
     if (uri == null ||
@@ -130,9 +216,9 @@ class HomeSnapshot {
         uri.hasPort ||
         uri.hasQuery ||
         uri.hasFragment ||
-        (character &&
+        (portrait != null &&
             (!const {'s4.anilist.co', 's3.anilist.co'}.contains(uri.host) ||
-                !uri.path.startsWith('/file/anilistcdn/character/'))) ||
+                !uri.path.startsWith('/file/anilistcdn/$portrait/'))) ||
         !const {
           's4.anilist.co',
           's3.anilist.co',
@@ -240,53 +326,93 @@ class HomeSnapshot {
     );
   }
 
-  Iterable<WidgetData> _resumes(bool reading) sync* {
+  Iterable<WidgetData> _resumes(bool reading, WidgetOptions options) sync* {
     for (final e in choices.entries) {
       final media = _titles[e.key];
       if (media == null || media.isReading != reading) continue;
+      if (options.libraryOnly && !_isSaved(media)) continue;
       final item = _continue(media, e.value);
       if (item != null) yield item;
     }
   }
 
-  List<WidgetData> _airings() {
-    final list = <WidgetData>[];
+  List<WidgetData> _airings(WidgetOptions options) {
+    final events = <(String, int), (MediaItem, DateTime)>{};
+    final scope = options.schedule == WidgetSchedule.watching
+        ? AiringNotificationScope.watchingAndRewatching
+        : AiringNotificationScope.all;
     for (final entry in _ordered) {
-      if (!AiringNotificationScope.all.includesStatus(entry.status)) continue;
+      if (!scope.includesStatus(entry.status)) continue;
       final media = entry.mediaItem;
+      if (!AppRoutes.isCatalogTitle(media.id)) continue;
       final schedule = AnimeAiringSchedule.forLibrary(
         media,
         nextEpisode: entry.nextEpisode,
         airingAt: entry.airingAt,
         now: now,
       );
-      if (!schedule.isUpcoming(now)) continue;
-      final at = schedule.airingAt!;
-      list.add(
+      if (schedule.isUpcoming(now)) {
+        events[(
+          media.externalIds['anilist'] ?? media.id,
+          schedule.nextEpisode!,
+        )] = (
+          media,
+          schedule.airingAt!,
+        );
+      }
+    }
+    if (options.schedule == WidgetSchedule.all) {
+      for (final event in calendar) {
+        final media = event.mediaItem;
+        if (event.type != CalendarItemType.animeAiring ||
+            !event.date.isAfter(now) ||
+            !AppRoutes.isCatalogTitle(media.id) ||
+            _isHidden(media) ||
+            !widgetSafe(media, policy)) {
+          continue;
+        }
+        final number = int.tryParse(event.id.split(':').last);
+        if (number == null || number <= 0) continue;
+        events[(media.externalIds['anilist'] ?? media.id, number)] = (
+          media,
+          event.date,
+        );
+      }
+    }
+    final sorted = events.entries.toList()
+      ..sort((a, b) => a.value.$2.compareTo(b.value.$2));
+    return [
+      for (final event in sorted.take(12))
         _item(
-          media: media,
-          subtitle: _episode(schedule.nextEpisode!),
-          detail: _date(at),
-          at: at,
+          media: event.value.$1,
+          subtitle: _episode(event.key.$2),
+          detail: _date(event.value.$2),
+          at: event.value.$2,
           hero: true,
         ),
-      );
-    }
-    list.sort((a, b) => (a['time'] as int).compareTo(b['time'] as int));
-    return list.take(12).toList();
+    ];
   }
+
+  bool _inShelf(AniListListStatus status, WidgetShelf shelf) =>
+      shelf == WidgetShelf.all ||
+      status.name == shelf.name ||
+      shelf == WidgetShelf.current && status == AniListListStatus.repeating;
 
   Iterable<WidgetData> _cards(HomeKind kind, WidgetOptions options) sync* {
     switch (kind) {
       case HomeKind.watch:
       case HomeKind.read:
-        yield* _resumes(kind == HomeKind.read);
+        yield* _resumes(kind == HomeKind.read, options);
       case HomeKind.countdown:
       case HomeKind.schedule:
-        yield* _airings();
+        yield* _airings(options);
       case HomeKind.library:
       case HomeKind.updates:
         for (final entry in _ordered) {
+          if (kind == HomeKind.library &&
+              !_inShelf(entry.status, options.shelf)) {
+            continue;
+          }
           final media = entry.mediaItem;
           if (!_matches(media, options.media) ||
               !AppRoutes.isCatalogTitle(media.id)) {
@@ -295,7 +421,9 @@ class HomeSnapshot {
           final total = media.episodeCount ?? 0;
           if (kind == HomeKind.updates) {
             if (entry.status != AniListListStatus.current &&
-                entry.status != AniListListStatus.repeating) {
+                entry.status != AniListListStatus.repeating &&
+                !(options.includePaused &&
+                    entry.status == AniListListStatus.paused)) {
               continue;
             }
             final known =
@@ -330,47 +458,36 @@ class HomeSnapshot {
           }
         }
       case HomeKind.shortcuts:
-        for (final action in [
-          ('search', _t('Search', 'Поиск')),
-          ('library', _t('Library', 'Моё')),
-          ('history', _t('History', 'История')),
-          ('downloads', _t('Downloads', 'Загрузки')),
-        ]) {
-          yield _item(title: action.$2, link: widgetUrl(action.$1));
+        for (final action in {options.shortcut, ...WidgetShortcut.values}) {
+          final label = switch (action) {
+            WidgetShortcut.search => _t('Search', 'Поиск'),
+            WidgetShortcut.library => _t('Library', 'Моё'),
+            WidgetShortcut.history => _t('History', 'История'),
+            WidgetShortcut.downloads => _t('Downloads', 'Загрузки'),
+          };
+          yield _item(title: label, link: widgetUrl(action.name));
         }
       case HomeKind.history:
-        final latest = <String, int>{
-          for (final e in choices.entries) e.key: e.value.saved * 60000,
-        };
-        for (final event in events) {
-          latest[event.id] = math.max(
-            latest[event.id] ?? 0,
-            event.at.millisecondsSinceEpoch,
-          );
-        }
-        final rows = latest.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-        for (final row in rows) {
-          final media = _titles[row.key];
-          if (media == null ||
-              !_matches(media, options.media) ||
-              !AppRoutes.isCatalogTitle(media.id)) {
+        final seen = <String>{};
+        for (final row in history()) {
+          final media = row.media;
+          if (!_matches(media, options.media) || !seen.add(media.id)) continue;
+          if (options.period != WidgetPeriod.all &&
+              _today - _day(row.date) >= options.period.days) {
             continue;
           }
-          final date = DateTime.fromMillisecondsSinceEpoch(row.value);
-          final n =
-              choices[row.key]?.number.toInt() ??
-              _library[row.key]?.progress ??
-              0;
+          final n = row.part == row.part.truncate()
+              ? row.part.toInt()
+              : row.part;
           yield _item(
             media: media,
-            at: date,
+            at: row.date,
             subtitle: n <= 0
                 ? media.type.name
                 : media.isReading
                 ? _chapter(n)
                 : _episode(n),
-            detail: _date(date),
+            detail: _date(row.date),
           );
         }
       case HomeKind.feed:
@@ -378,7 +495,8 @@ class HomeSnapshot {
           final media = activity.media;
           if (media == null ||
               activity.isPrivate ||
-              _hidden.contains(media.id) ||
+              (options.libraryOnly && !_isSaved(media)) ||
+              _isHidden(media) ||
               !_matches(media, options.media) ||
               !AppRoutes.isCatalogTitle(media.id) ||
               !widgetSafe(media, policy)) {
@@ -394,21 +512,31 @@ class HomeSnapshot {
           );
         }
       case HomeKind.character:
-        for (final media in characters) {
-          if (options.character.isNotEmpty && media.id != options.character) {
-            continue;
-          }
-          if (widgetCharacter(media)) {
-            yield _item(
-              media: media,
-              link: widgetUrl('media', media.id),
-              subtitle: _t('AniList favourite', 'Избранное AniList'),
-            );
-          }
-        }
+      case HomeKind.favouriteAnime:
+      case HomeKind.favouriteManga:
+      case HomeKind.favouriteStaff:
+      case HomeKind.favouriteStudio:
+        if (!signedIn) return;
+        final category = kind.favouriteKind!;
+        final choices = [
+          for (final media in favourites[category] ?? const <MediaItem>[])
+            if (!_isHidden(media) &&
+                widgetFavourite(media, category, policy) &&
+                (options.favourite.isEmpty || media.id == options.favourite))
+              media,
+        ];
+        if (choices.isEmpty) return;
+        final selected = choices[options.rotate ? _today % choices.length : 0];
+        yield _item(
+          media: selected,
+          subtitle: _t('AniList favourite', 'Избранное AniList'),
+          detail: selected.year > 0 ? selected.year.toString() : '',
+        );
+      case HomeKind.animeStats:
+      case HomeKind.mangaStats:
       case HomeKind.stats:
         final hero = _ordered
-            .where((entry) => _matches(entry.mediaItem, options.media))
+            .where((entry) => _matches(entry.mediaItem, options.filter(kind)))
             .firstOrNull;
         if (hero != null) {
           yield _item(
@@ -429,22 +557,22 @@ class HomeSnapshot {
     WidgetOptions options,
   ) {
     final days = List.filled(161, 0);
-    int episodes = 0, chapters = 0, minutes = 0, completed = 0;
-    final cutoff = switch (options.period) {
-      WidgetPeriod.all => 0,
-      WidgetPeriod.week => 7,
-      WidgetPeriod.month => 30,
-      WidgetPeriod.year => 365,
-    };
+    int episodes = 0, chapters = 0, volumes = 0, minutes = 0, completed = 0;
+    final filter = options.filter(kind);
+    final viewer = signedIn && options.needsProfile(kind) ? profile : null;
+    final titles = <String>{};
+    final cutoff = options.period.days;
     for (final e in events) {
       final media = _titles[e.id];
-      if (media == null || !_matches(media, options.media)) continue;
+      if (media == null || !_matches(media, filter)) continue;
       final offset = _today - _day(e.at.toLocal());
       if (offset < 0) continue;
       if (offset < days.length) days[days.length - 1 - offset]++;
       if (offset < cutoff) {
+        titles.add(media.id);
         if (media.isReading) {
           chapters += e.progress;
+          volumes += e.volumes;
         } else {
           episodes += e.progress;
           minutes += e.progress * (media.runtimeMinutes ?? 0);
@@ -452,39 +580,72 @@ class HomeSnapshot {
         if (e.completed) completed++;
       }
     }
+    // AniList gives daily totals, not media IDs. Apply them only to the
+    // combined calendar. An action synced from this device may be in both
+    // sources, so take the larger daily count rather than adding them.
+    if (viewer != null && filter == WidgetMedia.both) {
+      final history = <int, int>{};
+      for (final day in viewer.activityHistory) {
+        if (day.count <= 0) continue;
+        final date = DateTime.fromMillisecondsSinceEpoch(day.date * 1000);
+        final index = days.length - 1 - (_today - _day(date));
+        if (index < 0 || index >= days.length) continue;
+        history[index] = (history[index] ?? 0) + day.count;
+      }
+      history.forEach(
+        (index, count) => days[index] = math.max(days[index], count),
+      );
+    }
     final metrics = <WidgetMetric>[];
     void metric(Object value, String en, String ru) =>
         metrics.add((value: value.toString(), label: _t(en, ru)));
-    if (kind == HomeKind.stats) {
+    if (kind.isStats) {
+      int count = titles.length;
       if (cutoff == 0) {
-        final subset = _ordered.where(
-          (e) => _matches(e.mediaItem, options.media),
-        );
-        final anime = localLibraryStatistics(
-          subset.where((e) => !e.mediaItem.isReading),
-          manga: false,
-        );
-        final manga = localLibraryStatistics(
-          subset.where((e) => e.mediaItem.isReading),
-          manga: true,
-        );
+        final subset = _ordered.where((e) => _matches(e.mediaItem, filter));
+        final anime =
+            viewer?.animeStats ??
+            localLibraryStatistics(
+              subset.where((e) => !e.mediaItem.isReading),
+              manga: false,
+            );
+        final manga =
+            viewer?.mangaStats ??
+            localLibraryStatistics(
+              subset.where((e) => e.mediaItem.isReading),
+              manga: true,
+            );
         episodes = anime.episodesWatched;
         minutes = anime.minutesWatched;
         chapters = manga.chaptersRead;
-        completed = subset
-            .where((e) => e.status == AniListListStatus.completed)
-            .length;
+        volumes = manga.volumesRead;
+        count = filter == WidgetMedia.manga ? manga.count : anime.count;
+        completed = viewer == null
+            ? subset
+                  .where((e) => e.status == AniListListStatus.completed)
+                  .length
+            : [
+                    if (filter != WidgetMedia.manga) anime,
+                    if (filter != WidgetMedia.anime) manga,
+                  ]
+                  .expand((s) => s.statuses)
+                  .where((s) => s.label.toUpperCase() == 'COMPLETED')
+                  .fold(0, (sum, s) => sum + s.count);
       }
-      final duration = minutes < 60
-          ? '$minutes ${_t("min", "мин")}'
-          : '${(minutes / 60).round()} ${_t("h", "ч")}';
-      metric(
-        episodes > 0 && minutes == 0 ? '—' : '≈ $duration',
-        'Watched',
-        'Просмотрено',
-      );
-      metric(episodes, 'Episodes', 'Эпизоды');
-      metric(chapters, 'Chapters', 'Главы');
+      if (filter != WidgetMedia.manga) {
+        final duration = minutes < 60
+            ? '$minutes ${_t("min", "мин")}'
+            : '${(minutes / 60).round()} ${_t("h", "ч")}';
+        metric(
+          episodes > 0 && minutes == 0 ? '—' : '≈ $duration',
+          'Watched',
+          'Просмотрено',
+        );
+        metric(episodes, 'Episodes', 'Эпизоды');
+      }
+      if (filter != WidgetMedia.anime) metric(chapters, 'Chapters', 'Главы');
+      if (filter == WidgetMedia.manga) metric(volumes, 'Volumes', 'Тома');
+      if (filter != WidgetMedia.both) metric(count, 'Titles', 'Тайтлы');
       metric(completed, 'Completed', 'Завершено');
     } else if (kind == HomeKind.weekly) {
       int week(int skip) =>
@@ -512,35 +673,56 @@ class HomeSnapshot {
 
   WidgetData _widget(HomeKind kind, WidgetOptions options) {
     final hidden = options.private;
-    final numeric = const {
-      HomeKind.stats,
-      HomeKind.weekly,
-      HomeKind.activity,
-      HomeKind.streak,
-    }.contains(kind);
-    final numbers = numeric && !hidden ? _numbers(kind, options) : null;
+    final numeric = kind.isStats || kind.isActivity;
+    final usesProfile = signedIn && options.needsProfile(kind);
+    final pending =
+        numeric &&
+        (loadingLocal && !(usesProfile && profile != null) ||
+            usesProfile && loadingProfile);
+    final unavailable =
+        numeric &&
+        !(usesProfile && profile != null) &&
+        (libraryError ||
+            eventsError &&
+                (kind.isActivity || options.period != WidgetPeriod.all) ||
+            usesProfile &&
+                profileUnavailable &&
+                (kind.isActivity ? events.isEmpty : _ordered.isEmpty));
+    final numbers = numeric && !hidden && !pending && !unavailable
+        ? _numbers(kind, options)
+        : null;
     final target = switch (kind) {
+      HomeKind.animeStats ||
+      HomeKind.mangaStats ||
       HomeKind.stats ||
       HomeKind.streak ||
       HomeKind.weekly ||
       HomeKind.activity => 'profile',
       HomeKind.feed => 'feed',
-      HomeKind.character => 'favourites',
+      HomeKind.shortcuts => options.shortcut.name,
+      _ when kind.favouriteKind != null => 'favourites',
       HomeKind.history => 'history',
       HomeKind.schedule || HomeKind.countdown => 'calendar',
-      HomeKind.shortcuts => 'search',
       _ => 'library',
     };
     final empty = hidden
         ? _t('Hidden for privacy', 'Данные скрыты')
         : switch (kind) {
-            HomeKind.feed || HomeKind.character when !signedIn => _t(
-              'Connect AniList in MiruShin',
-              'Подключите AniList в MiruShin',
+            _ when pending => _t('Updating…', 'Обновление…'),
+            _ when unavailable => _t(
+              'Refresh widgets in MiruShin',
+              'Обновите виджеты в MiruShin',
             ),
-            HomeKind.character => _t(
-              'Add a favourite character on AniList',
-              'Добавьте персонажа в избранное AniList',
+            _
+                when !signedIn &&
+                    (kind == HomeKind.feed || kind.favouriteKind != null) =>
+              _t(
+                'Connect AniList in MiruShin',
+                'Подключите AniList в MiruShin',
+              ),
+            _ when kind.favouriteKind != null => _t(
+              'Choose an AniList favourite in MiruShin',
+              'Выберите избранное AniList в MiruShin',
             ),
             HomeKind.watch => _t(
               'Start watching in MiruShin',
@@ -560,7 +742,7 @@ class HomeSnapshot {
             ),
             _ => _t('Nothing here yet', 'Пока пусто'),
           };
-    final period = kind != HomeKind.stats
+    final period = !kind.isStats
         ? ''
         : switch (options.period) {
             WidgetPeriod.all => '',
@@ -573,7 +755,9 @@ class HomeSnapshot {
       'empty': empty,
       'link': widgetUrl(hidden ? 'settings' : target),
       'theme': options.theme.name,
-      'items': hidden
+      'background': options.background.name,
+      'color': options.color,
+      'items': hidden || pending || unavailable
           ? const <WidgetData>[]
           : _cards(kind, options).take(12).toList(),
       if (numbers != null)
@@ -588,8 +772,102 @@ class HomeSnapshot {
     };
   }
 
-  List<WidgetData> history(WidgetOptions options) =>
-      _cards(HomeKind.history, options).take(60).toList();
+  // The profile keeps one visit per title per local day. The small home
+  // widget uses just the latest visit for each title. Never attach today's
+  // chapter number or resume action to an older visit.
+  List<HistoryVisit> history([Iterable<AniListActivity> remote = const []]) {
+    final rows = <(int, String), HistoryVisit>{};
+    void add(HistoryVisit visit) {
+      final media = visit.media;
+      if (!AppRoutes.isCatalogTitle(media.id) || visit.date.isAfter(now)) {
+        return;
+      }
+      final key = (
+        _day(visit.date),
+        media.externalIds['anilist'] == null
+            ? media.id
+            : 'anilist:${media.isReading ? "manga" : "anime"}:${media.externalIds["anilist"]}',
+      );
+      final old = rows[key];
+      if (old == null ||
+          visit.date.isAfter(old.date) ||
+          visit.date == old.date && visit.resume) {
+        rows[key] = visit;
+      }
+    }
+
+    for (final event in events) {
+      final media = _titles[event.id];
+      if (media == null) continue;
+      add((
+        media: media,
+        date: event.at.toLocal(),
+        part: event.part,
+        completed: event.completed,
+        resume: false,
+        page: null,
+        fraction: null,
+        activity: null,
+      ));
+    }
+    for (final entry in choices.entries) {
+      final media = _titles[entry.key];
+      if (media == null) continue;
+      final choice = entry.value;
+      final checkpoint =
+          checkpoints[entry.key]?[(choice.season, choice.number)];
+      final saved = choice.saved * Duration.millisecondsPerMinute;
+      final time = math.max(
+        saved,
+        checkpoint?.updatedAt.millisecondsSinceEpoch ?? 0,
+      );
+      if (time <= 0) continue;
+      final fraction = media.isReading ? choice.read : checkpoint?.fraction;
+      add((
+        media: media,
+        date: DateTime.fromMillisecondsSinceEpoch(time),
+        part: choice.number,
+        completed: false,
+        resume: _continue(media, choice) != null,
+        page: media.isReading && choice.pages > 0 ? choice.page + 1 : null,
+        fraction: fraction != null && fraction.isFinite && fraction > 0
+            ? fraction.clamp(0.0, 1.0)
+            : null,
+        activity: null,
+      ));
+    }
+    if (signedIn && !loadingLocal && !libraryError) {
+      for (final record in remote) {
+        final media = record.media;
+        final date = record.createdAt;
+        if (record.isPrivate ||
+            media == null ||
+            date == null ||
+            _isHidden(media) ||
+            !widgetSafe(media, policy) ||
+            !const {
+              'watched episode',
+              'rewatched episode',
+              'read chapter',
+              'reread chapter',
+              'completed',
+            }.contains(record.statusLabel?.trim().toLowerCase())) {
+          continue;
+        }
+        add((
+          media: media,
+          date: date.toLocal(),
+          part: 0,
+          completed: false,
+          resume: false,
+          page: null,
+          fraction: null,
+          activity: record,
+        ));
+      }
+    }
+    return rows.values.toList()..sort((a, b) => b.date.compareTo(a.date));
+  }
 
   WidgetData build(Set<HomeKind> active, WidgetPrefs prefs) => {
     for (final kind in HomeKind.values)

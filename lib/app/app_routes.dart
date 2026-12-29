@@ -19,6 +19,7 @@ abstract final class AppRoutes {
   static const String addonsSources = '/addons/sources';
   static const String profile = '/profile';
   static const String notifications = '/profile/notifications';
+  static const String profileHistory = '/profile/history';
   static const String profileActivities = '/profile/activities';
   static const String profileFavourites = '/profile/favourites';
   static const String profileFeed = '/profile/feed';

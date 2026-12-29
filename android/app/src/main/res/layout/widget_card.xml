@@ -2,7 +2,6 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
     android:clipToOutline="true">
 
     <ImageView
@@ -14,8 +13,13 @@
         android:id="@+id/widget_scrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitXY"
-        android:src="@drawable/widget_scrim" />
+        android:scaleType="fitXY" />
+    <ImageView
+        android:id="@+id/widget_emblem"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0.24"
+        android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/widget_column"

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
+import '../../../app/router.dart' show ContinueRouteArgs;
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../app/theme/app_radius.dart';
@@ -34,6 +35,9 @@ import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/anilist_markup.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../catalog/application/catalog_mode.dart';
+import '../../home_widgets/widget_data.dart';
+import '../../home_widgets/widget_kind.dart';
+import '../../home_widgets/widget_sources.dart';
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/presentation/library_collection.dart';
 import '../../library/presentation/library_collection_controls.dart';
@@ -65,6 +69,7 @@ import 'widgets/anilist_rich_text.dart';
 part 'activities_page.dart';
 part 'favourites_page.dart';
 part 'local_profile.dart';
+part 'profile_history.dart';
 part 'profile_collection_widgets.dart';
 part 'profile_media_list_page.dart';
 part 'profile_overview.dart';
@@ -183,6 +188,11 @@ class _ProfileLoader extends ConsumerWidget {
                       ),
                     Expanded(child: PageHeading(context.t('Profile'))),
                     if (own) ...[
+                      IconButton(
+                        tooltip: context.t('History'),
+                        icon: const Icon(Icons.history_rounded),
+                        onPressed: () => context.push(AppRoutes.profileHistory),
+                      ),
                       const InboxButton(),
                       IconButton(
                         tooltip: context.t('AniList Settings'),

@@ -1,0 +1,4 @@
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/MiruWidgetPreview"
+    android:drawableTop="@drawable/widget_icon_favourite_anime"
+    android:text="@string/widget_favourite_anime" />

@@ -1,8 +1,10 @@
 import Foundation
 
 enum WidgetKind: String, CaseIterable {
-  case watch, read, schedule, updates, library, shortcuts, stats, activity, history
-  case streak, feed, weekly, character, countdown
+  case watch, read, schedule, updates, library, shortcuts, stats, animeStats, mangaStats
+  case activity, history, streak, feed, weekly, character
+  case favouriteAnime, favouriteManga, favouriteStaff, favouriteStudio
+  case countdown
 }
 
 struct WidgetItem: Codable, Equatable {
@@ -23,6 +25,15 @@ struct WidgetContent: Codable, Equatable {
   let days: [Int]
   var asOf: Int? = nil
   let metrics: [WidgetMetric]
+  var background: String? = nil
+  var color: Int? = nil
+
+  var usesArtwork: Bool { background != "solid" && background != "transparent" }
+  var solidRGB: Int? {
+    guard background == "solid" else { return nil }
+    guard let color, (0...0xFFFFFF).contains(color) else { return 0x191933 }
+    return color
+  }
 }
 
 // One atomic, protected file. Image IDs are dictionary keys, never file paths.

@@ -14,6 +14,10 @@
     <string name="widget_shortcuts_description">Jump to search, library, history or downloads</string>
     <string name="widget_stats">Statistics</string>
     <string name="widget_stats_description">View your watch and reading totals</string>
+    <string name="widget_anime_stats">Anime statistics</string>
+    <string name="widget_anime_stats_description">Check viewing time, episodes and completed anime</string>
+    <string name="widget_manga_stats">Manga statistics</string>
+    <string name="widget_manga_stats_description">Check chapters, volumes and completed manga</string>
     <string name="widget_activity">Activity calendar</string>
     <string name="widget_activity_description">Explore activity on a daily heatmap</string>
     <string name="widget_history">History</string>
@@ -26,6 +30,14 @@
     <string name="widget_weekly_description">Compare the last seven days to the previous week</string>
     <string name="widget_character">Favourite character</string>
     <string name="widget_character_description">Keep a favorite character nearby</string>
+    <string name="widget_favourite_anime">Favourite anime</string>
+    <string name="widget_favourite_anime_description">Show a poster from your AniList anime favourites</string>
+    <string name="widget_favourite_manga">Favourite manga</string>
+    <string name="widget_favourite_manga_description">Show a cover from your AniList manga favourites</string>
+    <string name="widget_favourite_staff">Favourite staff</string>
+    <string name="widget_favourite_staff_description">Feature a creator from your AniList favourites</string>
+    <string name="widget_favourite_studio">Favourite studio</string>
+    <string name="widget_favourite_studio_description">Feature a studio from your AniList favourites</string>
     <string name="widget_countdown">Next episode</string>
     <string name="widget_within_hour">Within 1 h</string>
     <string name="widget_countdown_description">Count down to the next episode</string>

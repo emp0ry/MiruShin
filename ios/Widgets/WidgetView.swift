@@ -10,26 +10,30 @@ extension WidgetKind {
     case .updates: return "bell.fill"
     case .library: return "books.vertical.fill"
     case .shortcuts: return "square.grid.2x2.fill"
-    case .stats: return "chart.bar.fill"
+    case .stats, .animeStats, .mangaStats: return "chart.bar.fill"
     case .activity: return "square.grid.3x3.fill"
     case .history: return "clock.arrow.circlepath"
     case .streak: return "flame.fill"
     case .feed: return "person.2.fill"
     case .weekly: return "chart.line.uptrend.xyaxis"
     case .character: return "heart.fill"
+    case .favouriteAnime: return "film.fill"
+    case .favouriteManga: return "book.closed.fill"
+    case .favouriteStaff: return "person.crop.circle.fill"
+    case .favouriteStudio: return "building.2.fill"
     case .countdown: return "timer"
     }
   }
 
   func accent(light: Bool) -> Color {
     switch self {
-    case .read, .activity, .library:
+    case .read, .activity, .library, .favouriteManga, .mangaStats:
       return light ? Color(rgb: 0x046C61) : Color(rgb: 0x74F5D6)
     case .streak, .countdown, .updates:
       return light ? Color(rgb: 0xA83C24) : Color(rgb: 0xFF9A7D)
-    case .schedule, .weekly, .history:
+    case .schedule, .weekly, .history, .favouriteStudio:
       return light ? Color(rgb: 0x2354AC) : Color(rgb: 0x8DCAFF)
-    case .character, .feed:
+    case .character, .feed, .favouriteStaff:
       return light ? Color(rgb: 0xA92464) : Color(rgb: 0xFFACD8)
     default:
       return light ? Color(rgb: 0x6137BA) : Color(rgb: 0xCCB8FF)
@@ -41,6 +45,15 @@ extension Color {
   init(rgb: Int) {
     self.init(red: Double(rgb >> 16) / 255, green: Double(rgb >> 8 & 255) / 255,
               blue: Double(rgb & 255) / 255)
+  }
+
+  // Choose the higher contrast of black or white using linear sRGB luminance.
+  static func prefersBlackInk(on rgb: Int) -> Bool {
+    func linear(_ component: Int) -> Double {
+      let c = Double(component & 255) / 255
+      return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(rgb >> 16) + 0.7152 * linear(rgb >> 8) + 0.0722 * linear(rgb) > 0.179
   }
 }
 
@@ -64,20 +77,33 @@ struct WidgetView: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.colorScheme) private var scheme
   @Environment(\.redactionReasons) private var redaction
+  @Environment(\.showsWidgetContainerBackground) private var showsBackground
   private var kind: WidgetKind { entry.kind }
   private var content: WidgetContent? { entry.content }
   private var small: Bool { family == .systemSmall }
   private var large: Bool { family == .systemLarge }
+  private var solid: Int? { showsBackground ? content?.solidRGB : nil }
   private var light: Bool {
-    content?.theme == "light" || (content?.theme != "dark" && scheme == .light)
+    if let solid { return Color.prefersBlackInk(on: solid) }
+    return content?.theme == "light" || (content?.theme != "dark" && scheme == .light)
   }
-  private var ink: Color { light ? Color(rgb: 0x16152C) : .white }
+  private var ink: Color {
+    if !showsBackground { return .primary }
+    if solid != nil { return light ? .black : .white }
+    return light ? Color(rgb: 0x16152C) : .white
+  }
   private var paper: Color { light ? Color(rgb: 0xF6F5FF) : Color(rgb: 0x101022) }
-  private var accent: Color { kind.accent(light: light) }
+  private var accent: Color { tint(kind) }
+  private func tint(_ kind: WidgetKind) -> Color {
+    solid == nil && showsBackground ? kind.accent(light: light) : ink
+  }
+  private func secondaryInk(_ opacity: Double) -> Color {
+    solid == nil ? ink.opacity(opacity) : ink
+  }
   private var inset: CGFloat { small ? 13 : large ? 19 : 15 }
   private var first: WidgetItem? { content?.items.first }
   private var hero: Bool {
-    small || [.watch, .read, .character, .countdown].contains(kind)
+    small || kind.isFavourite || [.watch, .read, .countdown].contains(kind)
   }
   private var destination: URL {
     if hero && !kind.isChart { return MiruEntry.link(first?.link) ?? entry.destination }
@@ -128,18 +154,31 @@ struct WidgetView: View {
       Spacer(minLength: 0)
       if !small {
         Text("MIRUSHIN").tracking(1.5).font(.system(size: 9, weight: .heavy))
-          .foregroundColor(ink.opacity(0.67)).accessibilityHidden(true)
+          .foregroundColor(secondaryInk(0.67)).accessibilityHidden(true)
       }
     }
   }
 
   @ViewBuilder private var backdrop: some View {
+    if !showsBackground {
+      Color.clear
+    } else if let solid {
+      Color(rgb: solid)
+    } else if content?.background == "transparent" {
+      // WidgetKit removes the container in Clear mode. Other hosts need an opaque fallback.
+      paper
+    } else {
+      artwork
+    }
+  }
+
+  private var artwork: some View {
     ZStack {
       paper
-      if redaction.isEmpty, (hero || kind == .stats), let first,
+      if redaction.isEmpty, (hero || kind.isStats), let first,
          let image = entry.images[first.image] {
         Cover(image: image)
-        if kind == .stats {
+        if kind.isStats {
           paper.opacity(0.82)
         } else {
           LinearGradient(
@@ -185,8 +224,28 @@ struct WidgetView: View {
   }
 
   @ViewBuilder private func heroText(_ item: WidgetItem, items: [WidgetItem]) -> some View {
-    Spacer(minLength: 1)
+    if solid != nil, kind.isFavourite, redaction.isEmpty, entry.images[item.image] != nil {
+      if small || large {
+        thumbnail(item, radius: small ? 7 : 13)
+          .aspectRatio(0.8, contentMode: .fit).layoutPriority(-1)
+        heroDetails(item)
+      } else {
+        HStack(spacing: 14) {
+          thumbnail(item, radius: 10).aspectRatio(0.8, contentMode: .fit)
+          heroDetails(item)
+        }
+      }
+    } else {
+      Spacer(minLength: 1)
+      heroDetails(item)
+    }
     let secondary = large && items.count > 1 && (kind == .read || kind == .watch)
+    if secondary {
+      list(Array(items.dropFirst()), limit: 2).frame(height: 104)
+    }
+  }
+
+  private func heroDetails(_ item: WidgetItem) -> some View {
     VStack(alignment: .leading, spacing: small ? 3 : 5) {
       if kind == .countdown && item.date > entry.date {
         Group {
@@ -206,14 +265,11 @@ struct WidgetView: View {
       let details = [item.subtitle, item.detail].filter { !$0.isEmpty }.joined(separator: "  ·  ")
       if !details.isEmpty {
         Text(details).font(.system(size: small ? 11 : 13, weight: .medium))
-          .lineLimit(small || large ? 2 : 1).minimumScaleFactor(0.78).foregroundColor(ink.opacity(0.88))
+          .lineLimit(small || large ? 2 : 1).minimumScaleFactor(0.78).foregroundColor(secondaryInk(0.88))
       }
       if item.progress >= 0 {
         progress(item.progress).padding(.top, 3)
       }
-    }
-    if secondary {
-      list(Array(items.dropFirst()), limit: 2).frame(height: 104)
     }
   }
 
@@ -249,7 +305,7 @@ struct WidgetView: View {
               Text(item.title).font(.system(size: 14, weight: .bold, design: .rounded))
                 .lineLimit(1)
               if !item.subtitle.isEmpty {
-                Text(item.subtitle).font(.system(size: 12)).lineLimit(1).foregroundColor(ink.opacity(0.78))
+                Text(item.subtitle).font(.system(size: 12)).lineLimit(1).foregroundColor(secondaryInk(0.78))
               }
               if item.progress >= 0 { progress(item.progress) }
             }
@@ -289,13 +345,23 @@ struct WidgetView: View {
     }
   }
 
+  private func actionStyle(_ item: WidgetItem) -> (symbol: String, color: Color) {
+    switch MiruEntry.link(item.link)?.path {
+    case "/search": return ("magnifyingglass", accent)
+    case "/library": return (WidgetKind.library.symbol, tint(.library))
+    case "/history": return (WidgetKind.history.symbol, tint(.history))
+    case "/downloads": return ("arrow.down.circle.fill", tint(.updates))
+    default: return (kind.symbol, accent)
+    }
+  }
+
   @ViewBuilder private func actions(_ items: [WidgetItem]) -> some View {
-    let symbols = ["magnifyingglass", "books.vertical.fill", "clock.arrow.circlepath", "arrow.down.circle.fill"]
-    let colors = [WidgetKind.watch, .library, .history, .updates]
     if small {
+      let style = actionStyle(items[0])
       Spacer()
-      Image(systemName: symbols[0]).font(.system(size: 32, weight: .medium)).foregroundColor(accent)
+      Image(systemName: style.symbol).font(.system(size: 32, weight: .medium)).foregroundColor(style.color)
       Text(items[0].title).font(.system(size: 22, weight: .bold, design: .rounded))
+        .lineLimit(1).minimumScaleFactor(0.68)
     } else {
       VStack(spacing: 8) {
         ForEach(0..<(large ? 2 : 1), id: \.self) { row in
@@ -304,16 +370,16 @@ struct WidgetView: View {
               let index = row * 2 + column
               if items.indices.contains(index) {
                 let item = items[index]
-                let color = colors[index].accent(light: light)
+                let style = actionStyle(item)
                 Link(destination: MiruEntry.link(item.link) ?? entry.destination) {
                   VStack(spacing: 8) {
-                    Image(systemName: symbols[index]).font(.system(size: large ? 32 : 22, weight: .semibold))
-                      .foregroundColor(color)
+                    Image(systemName: style.symbol).font(.system(size: large ? 32 : 22, weight: .semibold))
+                      .foregroundColor(style.color)
                     Text(item.title).font(.system(size: large ? 15 : 11, weight: .semibold))
                       .lineLimit(1).minimumScaleFactor(0.7).foregroundColor(ink)
                   }
                   .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  .background(RoundedRectangle(cornerRadius: 16).fill(color.opacity(0.14)))
+                  .background(RoundedRectangle(cornerRadius: 16).fill(style.color.opacity(solid == nil ? 0.14 : 0)))
                 }
               }
             }

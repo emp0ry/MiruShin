@@ -176,7 +176,9 @@ class MiruShinWidgetDeepLink extends MiruShinDeepLink {
     final id = parts[1];
     if (!_title.hasMatch(id) &&
         !(parts.first == 'media' &&
-            RegExp(r'^anilist:character:[1-9][0-9]*$').hasMatch(id))) {
+            RegExp(
+              r'^anilist:(?:character|staff|studio):[1-9][0-9]*$',
+            ).hasMatch(id))) {
       return null;
     }
     if (!_isValidMediaId(int.tryParse(id.split(':').last))) return null;

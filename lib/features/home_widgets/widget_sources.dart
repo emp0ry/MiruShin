@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_routes.dart';
 import '../../shared/models/anilist_models.dart';
+import '../../shared/models/calendar_item.dart';
 import '../../shared/models/media_item.dart';
 import '../library/application/canonical_library_repository.dart';
 import '../library/application/episode_progress_provider.dart';
@@ -26,13 +27,16 @@ final widgetEventsProvider = StreamProvider.autoDispose<List<WidgetEvent>>((
 ) {
   final db = ref.watch(canonicalLibraryRepositoryProvider).database;
   final from = clock.now().subtract(const Duration(days: 366));
-  return db
-      .customSelect(
-        r'''
+  final query = db.customSelect(
+    r'''
     SELECT json_extract(m.media_json, '$.id') AS media_id,
       o.occurred_at_ms AS at_ms,
+      CAST(COALESCE(json_extract(o.after_json, '$.episode.episode'),
+                    json_extract(o.after_json, '$.state.progress'), 0) AS REAL) AS part,
       MAX(0, COALESCE(json_extract(o.after_json, '$.state.progress'), 0)
           - COALESCE(json_extract(o.before_json, '$.state.progress'), 0)) AS delta,
+      MAX(0, COALESCE(json_extract(o.after_json, '$.state.progressVolumes'), 0)
+          - COALESCE(json_extract(o.before_json, '$.state.progressVolumes'), 0)) AS volume_delta,
       CASE WHEN json_extract(o.after_json, '$.state.status') = 'completed'
          AND COALESCE(json_extract(o.before_json, '$.state.status'),'') != 'completed'
          THEN 1 ELSE 0 END AS finished
@@ -41,13 +45,14 @@ final widgetEventsProvider = StreamProvider.autoDispose<List<WidgetEvent>>((
     WHERE o.visible_in_log = 1 AND o.origin_kind IN ('user','player')
       AND o.occurred_at_ms >= ? AND json_valid(o.after_json)
       AND json_valid(o.before_json) AND json_valid(m.media_json)
-    AND (delta > 0 OR finished = 1 OR o.intent = 'episodeCompleted')
+    AND (delta > 0 OR volume_delta > 0 OR finished = 1 OR o.intent = 'episodeCompleted')
     ORDER BY o.occurred_at_ms DESC
   ''',
-        variables: [Variable<int>(from.millisecondsSinceEpoch)],
-        readsFrom: {db.libraryOperationRecords, db.canonicalMediaRecords},
-      )
-      .watch()
+    variables: [Variable<int>(from.millisecondsSinceEpoch)],
+    readsFrom: {db.libraryOperationRecords, db.canonicalMediaRecords},
+  );
+  return db
+      .trackReadStream(query.watch())
       .map(
         (rows) => [
           for (final row in rows)
@@ -56,6 +61,8 @@ final widgetEventsProvider = StreamProvider.autoDispose<List<WidgetEvent>>((
                 id: id,
                 at: DateTime.fromMillisecondsSinceEpoch(row.read<int>('at_ms')),
                 progress: row.read<int>('delta'),
+                volumes: row.read<int>('volume_delta'),
+                part: row.read<double>('part'),
                 completed: row.read<int>('finished') == 1,
               ),
         ],
@@ -86,17 +93,38 @@ final _choices = StreamProvider.autoDispose((ref) async* {
   }
 });
 
-final widgetCharactersProvider = Provider.autoDispose<List<MediaItem>>((ref) {
-  final id = ref.watch(aniListViewerIdProvider);
-  if (id == null || !ref.watch(aniListSignedInProvider)) return const [];
-  final result = ref.watch(aniListProfileFavouritesProvider(id));
-  return [
-    if (!result.isLoading && result.asData != null)
-      for (final item
-          in result.requireValue[AniListFavouriteKind.characters]?.items ??
-              const <MediaItem>[])
-        if (widgetCharacter(item)) item,
-  ];
+// The profile overview only loads four favourites per category. Fetch the
+// selected page so a pinned favourite can be outside that preview.
+typedef FavouritePage = ({int viewer, AniListFavouriteKind kind, int page});
+final widgetFavouritePageProvider = FutureProvider.autoDispose
+    .family<AniListPagedChunk<MediaItem>, FavouritePage>((ref, key) async {
+      if (!ref.watch(aniListSignedInProvider) ||
+          ref.watch(aniListViewerIdProvider) != key.viewer) {
+        return const AniListPagedChunk(items: [], hasNextPage: false);
+      }
+      final policy = ref.watch(metadataContentPolicyProvider);
+      final result = await ref
+          .watch(aniListProfileClientProvider)
+          .fetchFavouritePage(
+            userId: key.viewer,
+            kind: key.kind,
+            page: key.page,
+          );
+      return AniListPagedChunk(
+        items: result.items
+            .where((item) => widgetFavourite(item, key.kind, policy))
+            .toList(),
+        hasNextPage: result.hasNextPage,
+      );
+    });
+
+final widgetCalendarProvider = FutureProvider.autoDispose<List<CalendarItem>>((
+  ref,
+) {
+  final from = clock.now();
+  return ref
+      .watch(aniListProfileClientProvider)
+      .getAiringSchedule(from: from, to: from.add(const Duration(days: 7)));
 });
 
 final _feed = Provider.autoDispose<List<AniListActivity>>((ref) {
@@ -121,18 +149,39 @@ final _feed = Provider.autoDispose<List<AniListActivity>>((ref) {
 final homeSnapshotProvider = Provider.autoDispose
     .family<HomeSnapshot, ({int mask, bool russian})>((ref, key) {
       bool needs(HomeKind kind) => key.mask & (1 << kind.index) != 0;
+      final prefs = ref.watch(widgetPrefsProvider).asData?.value;
+      WidgetOptions options(HomeKind kind) =>
+          prefs?[kind] ?? const WidgetOptions();
+      final requested = HomeKind.values.where(needs).toSet();
+      final signedIn = ref.watch(aniListSignedInProvider);
+      final viewer = signedIn ? ref.watch(aniListViewerIdProvider) : null;
       final wantsHistory = needs(HomeKind.history);
       final wantsChoices =
           needs(HomeKind.watch) || needs(HomeKind.read) || wantsHistory;
       final wantsActivity =
           wantsHistory ||
-          needs(HomeKind.streak) ||
-          needs(HomeKind.stats) ||
-          needs(HomeKind.activity) ||
-          needs(HomeKind.weekly);
+          requested.any((kind) => kind.isActivity || kind.isStats);
+      final wantsProfile =
+          viewer != null &&
+          requested.any((kind) => options(kind).needsProfile(kind));
+      final profileState = wantsProfile
+          ? ref.watch(aniListViewerProfileProvider)
+          : null;
+      final profile = profileState?.value;
+      final viewerProfile = viewer != null && profile?.id == viewer
+          ? profile
+          : null;
+      final wantsAllAirings = requested.any(
+        (kind) =>
+            kind.isSchedule && options(kind).schedule == WidgetSchedule.all,
+      );
+      final wantsFavourites = requested.any(
+        (kind) => kind.favouriteKind != null,
+      );
       final library =
           wantsChoices ||
               wantsActivity ||
+              wantsFavourites ||
               needs(HomeKind.library) ||
               needs(HomeKind.feed) ||
               needs(HomeKind.schedule) ||
@@ -179,7 +228,7 @@ final homeSnapshotProvider = Provider.autoDispose
             books++;
           } else {
             videos++;
-            if (!needs(HomeKind.watch)) continue;
+            if (!needs(HomeKind.watch) && !wantsHistory) continue;
             final id = e.value.progressId.isEmpty
                 ? media.id
                 : e.value.progressId;
@@ -194,6 +243,28 @@ final homeSnapshotProvider = Provider.autoDispose
         }
       }
       final activity = wantsActivity ? ref.watch(widgetEventsProvider) : null;
+      final libraryError =
+          wantsActivity &&
+          library == null &&
+          (ref.watch(trackerLocalAnimeLibraryProvider).hasError ||
+              ref.watch(trackerLocalMangaLibraryProvider).hasError);
+      final favourites = <AniListFavouriteKind, List<MediaItem>>{};
+      if (viewer != null && library != null && wantsFavourites) {
+        for (final kind in requested) {
+          final category = kind.favouriteKind;
+          if (category == null) continue;
+          final page = ref.watch(
+            widgetFavouritePageProvider((
+              viewer: viewer,
+              kind: category,
+              page: options(kind).favouritePage,
+            )),
+          );
+          if (!page.isLoading && page.asData != null) {
+            favourites[category] = page.requireValue.items;
+          }
+        }
+      }
       return HomeSnapshot(
         russian: key.russian,
         policy: ref.watch(metadataContentPolicyProvider),
@@ -208,9 +279,23 @@ final homeSnapshotProvider = Provider.autoDispose
         friends: library != null && needs(HomeKind.feed)
             ? ref.watch(_feed)
             : const [],
-        characters: needs(HomeKind.character)
-            ? ref.watch(widgetCharactersProvider)
+        profile: viewerProfile,
+        loadingProfile:
+            viewerProfile == null && profileState?.isLoading == true,
+        profileUnavailable:
+            wantsProfile &&
+            viewerProfile == null &&
+            profileState?.isLoading != true,
+        loadingLocal:
+            wantsActivity &&
+            (library == null && !libraryError ||
+                activity?.isLoading == true && activity?.hasError != true),
+        libraryError: libraryError,
+        eventsError: activity?.hasError == true,
+        favourites: favourites,
+        calendar: library != null && wantsAllAirings
+            ? ref.watch(widgetCalendarProvider).asData?.value ?? const []
             : const [],
-        signedIn: ref.watch(aniListSignedInProvider),
+        signedIn: signedIn,
       );
     });

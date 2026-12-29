@@ -126,7 +126,11 @@ Tap the logo at the top left, or **More** on a phone, to switch between AniList 
 
 Add MiruShin from the widget gallery on your phone, then open the app once to populate the widgets. On iOS, pick a small, medium or large size for each widget. On Android, drag the resize handles on launchers that support them. In **Settings → Preferences → Home screen widgets**, choose the theme, visibility and available filters for each widget type. Copies of the same type share these options.
 
-When installing through SideStore, keep the single **MiruShinWidgets** extension and register its own App ID. All 14 widgets share that extension. If data is missing, check that the app and extension have the same App Group after signing.
+Pick a solid background from the palette or enter a hex colour. Android also supports a transparent background per widget type. On iOS 26 and later, select **Clear** in the Home Screen customisation menu to use the system-wide transparent appearance. iOS decides when to hide the widget background.
+
+**Profile → History** groups watching and reading by day. The combined activity calendar includes daily totals from your AniList profile by default. Separate anime and manga calendars use local activity because AniList supplies a single daily total. Upcoming episodes and the countdown can show your library, titles you’re watching, or all upcoming AniList airings.
+
+When installing through SideStore, keep the single **MiruShinWidgets** extension and register its own App ID. All 20 widgets share that extension. If data is missing, check that the app and extension have the same App Group after signing.
 
 ### Need more?
 

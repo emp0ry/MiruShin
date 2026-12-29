@@ -15,7 +15,7 @@ struct WidgetCharts: View {
   var body: some View {
     VStack(alignment: .leading, spacing: small ? 5 : 10) {
       switch kind {
-      case .stats:
+      case .stats, .animeStats, .mangaStats:
         HStack(spacing: 8) { metric(0); metric(1) }
         HStack(spacing: 8) { metric(2); metric(3) }
         if large { heatmap }
@@ -54,7 +54,7 @@ struct WidgetCharts: View {
           .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
         Text(value.label)
           .font(.system(size: small ? 10 : 11, weight: .medium))
-          .foregroundColor(ink.opacity(0.76))
+          .foregroundColor(content.solidRGB == nil ? ink.opacity(0.76) : ink)
           .lineLimit(small || large ? 2 : 1).minimumScaleFactor(0.74)
       }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
     }
@@ -127,7 +127,7 @@ struct WidgetCharts: View {
             Circle().fill(active ? accent : ink.opacity(0.11))
             if active {
               Image(systemName: "checkmark").font(.system(size: small ? 8 : 11, weight: .heavy))
-                .foregroundColor(Color(rgb: 0x271426))
+                .foregroundColor(Color(rgb: content.solidRGB ?? 0x271426))
             }
           }.frame(maxHeight: small ? 16 : 29)
           Text(day(index)).font(.system(size: 10, weight: .semibold))

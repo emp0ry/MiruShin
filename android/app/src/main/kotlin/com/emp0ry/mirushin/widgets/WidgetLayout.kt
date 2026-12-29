@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -36,25 +37,41 @@ internal class WidgetLayout(
 ) {
     private val card = snapshot.cards.optJSONObject(kind.key) ?: JSONObject()
     private val now = System.currentTimeMillis()
-    private val items = card.rows("items").filter {
-        kind != Kind.Schedule && kind != Kind.Countdown || it.optLong("time") > now / 1000
+    private val items = card.rows("items").let { rows ->
+        when {
+            kind.isFavourite -> rows.take(1)
+            kind == Kind.Schedule || kind == Kind.Countdown -> rows.filter { it.optLong("time") > now / 1000 }
+            else -> rows
+        }
     }
     val nextAiringMillis = items.firstOrNull()?.optLong("time")?.times(1000)
     private val metrics = card.rows("metrics")
     private val link = card.optString("link")
     private val config = context.resources.configuration
-    private val light = when (card.optString("theme")) {
+    private val background = card.optString("background")
+    private val artwork = background != "solid" && background != "transparent"
+    private val solid = if (background == "solid") {
+        val rgb = card.optInt("color", -1).takeIf { it in 0..0xFFFFFF } ?: 0x191933
+        rgb or 0xFF000000.toInt()
+    } else null
+    // Above this relative luminance, black has better contrast than white.
+    private val light = solid?.let { Color.luminance(it) > 0.179f } ?: when (card.optString("theme")) {
         "light" -> true
         "dark" -> false
         else -> config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_NO
     }
-    private val ink = if (light) 0xFF17152B.toInt() else 0xFFFAF9FF.toInt()
-    private val muted = if (light) 0xFF534F66.toInt() else 0xFFD8D5E8.toInt()
-    private val accent = when (kind) {
-        Kind.Read, Kind.Activity, Kind.Library -> if (light) 0xFF046C61 else 0xFF74F5D6
+    private val ink = when {
+        solid != null -> if (light) Color.BLACK else Color.WHITE
+        light -> 0xFF17152B.toInt()
+        else -> 0xFFFAF9FF.toInt()
+    }
+    private val muted = if (solid != null) ink else if (light) 0xFF534F66.toInt() else 0xFFD8D5E8.toInt()
+    private val accent = if (solid != null) ink else when (kind) {
+        Kind.Read, Kind.Activity, Kind.Library, Kind.FavouriteManga, Kind.MangaStats ->
+            if (light) 0xFF046C61 else 0xFF74F5D6
         Kind.Streak, Kind.Countdown, Kind.Updates -> if (light) 0xFFA83C24 else 0xFFFF9A7D
-        Kind.Schedule, Kind.Weekly, Kind.History -> if (light) 0xFF2354AC else 0xFF8DCAFF
-        Kind.Character, Kind.Feed -> if (light) 0xFFA92464 else 0xFFFFACD8
+        Kind.Schedule, Kind.Weekly, Kind.History, Kind.FavouriteStudio -> if (light) 0xFF2354AC else 0xFF8DCAFF
+        Kind.Character, Kind.Feed, Kind.FavouriteStaff -> if (light) 0xFFA92464 else 0xFFFFACD8
         else -> if (light) 0xFF6137BA else 0xFFCCB8FF
     }.toInt()
     private val images = mutableMapOf<Pair<String, Int>, Bitmap?>()
@@ -122,8 +139,9 @@ internal class WidgetLayout(
         }
     }
 
-    private fun icon(resource: Int): Bitmap {
-        val side = dp(20)
+    private val emblem by lazy { icon(kind.icon, 144) }
+
+    private fun icon(resource: Int, side: Int = dp(20)): Bitmap {
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         context.getDrawable(resource)?.mutate()?.apply {
             setTint(accent)
@@ -147,15 +165,35 @@ internal class WidgetLayout(
         val shelf = wide && kind == Kind.Library && items.size > 1 && body >= 68
         val list = wide && rowCount >= 2 && items.size > 1 &&
             kind in setOf(Kind.Schedule, Kind.History, Kind.Updates, Kind.Feed)
-        val cover = !list && !shelf && kind != Kind.Shortcuts
+        val cover = artwork && !list && !shelf && kind != Kind.Shortcuts
         val showHeader = kind != Kind.Shortcuts || height >= 148 || wide
         val countdown = kind == Kind.Countdown && first != null
+        // Set all layers on every update because launchers can reapply an existing view.
+        setInt(R.id.widget_root, "setBackgroundResource", when {
+            artwork -> R.drawable.widget_background
+            solid != null -> R.drawable.widget_solid
+            else -> 0
+        })
         setViewPadding(R.id.widget_column, edge, edge, edge, edge)
-        setImageViewBitmap(R.id.widget_cover, if (cover) image(first, 512) else null)
-        setImageViewResource(R.id.widget_scrim,
-            if (light) R.drawable.widget_scrim_light else R.drawable.widget_scrim)
-        val dim = kind == Kind.Stats || (cover && items.size > 1 && body >= 158)
+        val art = if (cover) image(first, 512) else null
+        setImageViewBitmap(R.id.widget_cover, art)
+        // AniList studios have no poster. Keep a visible motif even without artwork.
+        val showEmblem = artwork && kind.isFavourite && first != null && art == null
+        show(R.id.widget_emblem, showEmblem)
+        if (showEmblem) {
+            val side = minOf(width, height) / 2
+            setViewPadding(R.id.widget_emblem, dp(width - side - padding), dp(padding + 10),
+                edge, dp(height - side - padding - 10))
+            setImageViewBitmap(R.id.widget_emblem, emblem)
+        }
+        setImageViewResource(R.id.widget_scrim, when {
+            !artwork -> 0
+            light -> R.drawable.widget_scrim_light
+            else -> R.drawable.widget_scrim
+        })
+        val dim = kind.isStats || (cover && items.size > 1 && body >= 158)
         setInt(R.id.widget_column, "setBackgroundColor", when {
+            !artwork -> solid ?: 0
             !dim -> 0
             light -> 0xB3FCFBFF.toInt()
             else -> 0xB30D1229.toInt()
@@ -191,8 +229,7 @@ internal class WidgetLayout(
             shelf -> shelf(width, body)
             list -> items.take(rowCount).forEach { addView(R.id.widget_body, row(it)) }
             else -> {
-                val extra = if (kind == Kind.Character) 0 else
-                    ((body - 105) / 48).coerceIn(0, minOf(5, items.size - 1))
+                val extra = ((body - 105) / 48).coerceIn(0, minOf(5, items.size - 1))
                 addView(R.id.widget_body, hero(first, wide, body - extra * 48))
                 items.drop(1).take(extra).forEach { addView(R.id.widget_body, row(it)) }
             }
@@ -224,6 +261,11 @@ internal class WidgetLayout(
             else -> 17
         }
         tap(R.id.widget_hero, item.optString("link"))
+        if (kind.isFavourite && solid != null) {
+            val poster = image(item, 320)
+            show(R.id.widget_hero_art, poster != null)
+            setImageViewBitmap(R.id.widget_hero_art, poster)
+        }
         text(R.id.widget_name, item.optString("title"), font)
         setInt(R.id.widget_name, "setMaxLines", if (body >= (if (wide) 92 else 98)) 2 else 1)
         text(R.id.widget_info, if (split) subtitle else join(subtitle, detail),
@@ -265,16 +307,23 @@ internal class WidgetLayout(
     }
 
     private fun RemoteViews.shortcuts(wide: Boolean, height: Int) {
-        val symbols = listOf(R.drawable.widget_icon_search, R.drawable.widget_icon_library,
-            R.drawable.widget_icon_history, R.drawable.widget_icon_downloads)
         val columns = if (wide && height < 200) 4 else 2
-        items.take(4).withIndex().chunked(columns).forEach { actions ->
+        items.take(4).chunked(columns).forEach { actions ->
             val line = views(R.layout.widget_line)
-            actions.forEach { (index, item) ->
+            actions.forEach { item ->
+                val link = item.optString("link")
+                val symbol = when (Uri.parse(link).path) {
+                    "/search" -> R.drawable.widget_icon_search
+                    "/library" -> R.drawable.widget_icon_library
+                    "/history" -> R.drawable.widget_icon_history
+                    "/downloads" -> R.drawable.widget_icon_downloads
+                    else -> kind.icon
+                }
                 val action = views(R.layout.widget_shortcut).apply {
-                    setImageViewBitmap(R.id.widget_symbol, icon(symbols[index]))
+                    if (!artwork) setInt(R.id.widget_shortcut, "setBackgroundColor", 0)
+                    setImageViewBitmap(R.id.widget_symbol, icon(symbol))
                     text(R.id.widget_label, item.optString("title"), if (wide && columns == 2) 13 else 10)
-                    tap(R.id.widget_shortcut, item.optString("link"))
+                    tap(R.id.widget_shortcut, link)
                 }
                 line.addView(R.id.widget_line, action)
             }
@@ -283,7 +332,7 @@ internal class WidgetLayout(
     }
 
     private fun RemoteViews.numbers(width: Int, height: Int) {
-        val stats = kind == Kind.Stats
+        val stats = kind.isStats
         val columns = when {
             stats && width >= 310 && height < 100 -> 4
             stats && width >= 156 -> 2

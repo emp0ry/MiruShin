@@ -5,6 +5,14 @@
     android:layout_weight="1"
     android:orientation="vertical"
     android:gravity="bottom">
+    <ImageView
+        android:id="@+id/widget_hero_art"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginBottom="6dp"
+        android:scaleType="fitStart"
+        android:visibility="gone" />
     <TextView
         style="@style/MiruWidgetText"
         android:id="@+id/widget_name"

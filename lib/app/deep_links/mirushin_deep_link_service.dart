@@ -105,7 +105,7 @@ class MiruShinDeepLinkService {
             'search' => AppRoutes.discoverySearch,
             'library' => AppRoutes.library,
             'downloads' => AppRoutes.widgetDownloads,
-            'history' => AppRoutes.widgetHistory,
+            'history' => AppRoutes.profileHistory,
             'profile' => AppRoutes.profile,
             'calendar' => AppRoutes.calendar,
             'feed' => '${AppRoutes.profileFeed}?tab=following',

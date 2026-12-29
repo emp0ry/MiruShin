@@ -211,8 +211,7 @@ GoRouter _createRouter(String initialLocation) => GoRouter(
         ),
         GoRoute(
           path: AppRoutes.widgetHistory,
-          pageBuilder: (context, state) =>
-              _appPage(state, const WidgetHistoryPage()),
+          redirect: (_, _) => AppRoutes.profileHistory,
         ),
         GoRoute(
           path: AppRoutes.settings,
@@ -260,6 +259,15 @@ GoRouter _createRouter(String initialLocation) => GoRouter(
           path: AppRoutes.notifications,
           pageBuilder: (context, state) =>
               _appPage(state, const NotificationInbox()),
+        ),
+        GoRoute(
+          path: AppRoutes.profileHistory,
+          pageBuilder: (context, state) => _appPage(
+            state,
+            ProfileHistoryPage(
+              initialCategory: state.uri.queryParameters['category'],
+            ),
+          ),
         ),
         GoRoute(
           path: AppRoutes.profileActivities,

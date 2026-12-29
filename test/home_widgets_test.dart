@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -23,11 +24,15 @@ import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
 import 'package:mirushin/features/profile/domain/anilist_profile_models.dart';
+import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/features/watch/application/resume_choice.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
+import 'package:mirushin/shared/models/calendar_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/library_test_labels.dart';
 
 const anime = MediaItem(
   id: 'anilist:21',
@@ -84,85 +89,112 @@ const character = MediaItem(
   statusLabel: 'AniList',
 );
 
+MediaItem entity(String kind, int id) => MediaItem.fromJson({
+  ...character.toJson(),
+  'id': 'anilist:$kind:$id',
+  'title': '$kind $id',
+  'posterUrl': kind == 'studio'
+      ? ''
+      : 'https://s4.anilist.co/file/anilistcdn/$kind/large/$id.jpg',
+  'externalIds': {'anilist': '$id', 'anilist_kind': kind.toUpperCase()},
+});
+
 final now = DateTime(2026, 12, 29, 12);
-HomeSnapshot fixture({MediaItem video = anime, bool hidden = false}) =>
-    HomeSnapshot(
-      now: now,
-      russian: true,
-      policy: const ContentSafetyPolicy(),
-      signedIn: true,
-      entries: [
-        AniListAnimeListEntry(
-          id: 1,
-          status: AniListListStatus.current,
-          progress: 5,
-          nextEpisode: 8,
-          airingAt: now.add(const Duration(hours: 2)),
-          mediaItem: video,
-          private: hidden,
-          notes: 'secret notes',
-        ),
-        const AniListAnimeListEntry(
-          id: 2,
-          status: AniListListStatus.current,
-          progress: 15,
-          mediaItem: manga,
-        ),
-      ],
-      extra: {video.id: video},
-      choices: {
-        anime.id: const ResumeChoice(
-          addon: 'secret addon',
-          addonName: 'x',
-          number: 6,
-          stream: 'secret transport',
-        ),
-        manga.id: const ResumeChoice(
-          addon: 'x',
-          addonName: 'x',
-          number: 16,
-          label: 'Глава 16',
-          page: 12,
-          pages: 20,
-          read: 0.6,
-        ),
-      },
-      checkpoints: {
-        anime.id: {
-          (1, 6.0): EpisodeProgress(
-            positionSeconds: 480,
-            durationSeconds: 1440,
-            updatedAt: now,
-          ),
-        },
-      },
-      events: [
-        (id: anime.id, at: now, progress: 2, completed: false),
-        (
-          id: manga.id,
-          at: now.subtract(const Duration(days: 1)),
-          progress: 3,
-          completed: true,
-        ),
-        (
-          id: anime.id,
-          at: now.subtract(const Duration(days: 8)),
-          progress: 1,
-          completed: false,
-        ),
-      ],
-      characters: const [character],
-      friends: const [
-        AniListActivity(
-          id: 1,
-          type: 'ANIME_LIST',
-          primaryUser: AniListUserSnippet(id: 123, name: 'Haru'),
-          media: anime,
-          text: 'secret message',
-          progressLabel: '5',
-        ),
-      ],
-    );
+HomeSnapshot fixture({
+  MediaItem video = anime,
+  bool hidden = false,
+  AniListUserProfile? profile,
+  List<CalendarItem> calendar = const [],
+  bool signedIn = true,
+}) => HomeSnapshot(
+  now: now,
+  russian: true,
+  policy: const ContentSafetyPolicy(),
+  profile: profile,
+  signedIn: signedIn,
+  calendar: calendar,
+  entries: [
+    AniListAnimeListEntry(
+      id: 1,
+      status: AniListListStatus.current,
+      progress: 5,
+      nextEpisode: 8,
+      airingAt: now.add(const Duration(hours: 2)),
+      mediaItem: video,
+      private: hidden,
+      notes: 'secret notes',
+    ),
+    const AniListAnimeListEntry(
+      id: 2,
+      status: AniListListStatus.current,
+      progress: 15,
+      mediaItem: manga,
+    ),
+  ],
+  extra: {video.id: video},
+  choices: {
+    anime.id: const ResumeChoice(
+      addon: 'secret addon',
+      addonName: 'x',
+      number: 6,
+      stream: 'secret transport',
+    ),
+    manga.id: const ResumeChoice(
+      addon: 'x',
+      addonName: 'x',
+      number: 16,
+      label: 'Глава 16',
+      page: 12,
+      pages: 20,
+      read: 0.6,
+    ),
+  },
+  checkpoints: {
+    anime.id: {
+      (1, 6.0): EpisodeProgress(
+        positionSeconds: 480,
+        durationSeconds: 1440,
+        updatedAt: now,
+      ),
+    },
+  },
+  events: [
+    (id: anime.id, at: now, progress: 2, volumes: 0, part: 5, completed: false),
+    (
+      id: manga.id,
+      at: now.subtract(const Duration(days: 1)),
+      progress: 3,
+      volumes: 1,
+      part: 15,
+      completed: true,
+    ),
+    (
+      id: anime.id,
+      at: now.subtract(const Duration(days: 8)),
+      progress: 1,
+      volumes: 0,
+      part: 3,
+      completed: false,
+    ),
+  ],
+  favourites: {
+    AniListFavouriteKind.characters: [character, entity('character', 9)],
+    AniListFavouriteKind.anime: [video],
+    AniListFavouriteKind.manga: const [manga],
+    AniListFavouriteKind.staff: [entity('staff', 33)],
+    AniListFavouriteKind.studios: [entity('studio', 12)],
+  },
+  friends: const [
+    AniListActivity(
+      id: 1,
+      type: 'ANIME_LIST',
+      primaryUser: AniListUserSnippet(id: 123, name: 'Haru'),
+      media: anime,
+      text: 'secret message',
+      progressLabel: '5',
+    ),
+  ],
+);
 
 List cards(WidgetData data, String kind) =>
     (data[kind] as Map)['items'] as List;
@@ -179,7 +211,7 @@ void main() {
     () async {
       final snapshot = fixture();
       final data = snapshot.build(HomeKind.values.toSet(), {});
-      expect(data.length, 14);
+      expect(data.length, 20);
       final access = WidgetResumeAccess(await SharedPreferences.getInstance());
       access.attach('account', data);
       for (final card in data.values.cast<WidgetData>()) {
@@ -275,7 +307,7 @@ void main() {
         HomeKind.history: const WidgetOptions(private: true),
       });
       expect((data['stats'] as Map)['theme'], 'dark');
-      expect(values(data, 'stats'), ['≈ 48 мин', '2', '0', '0']);
+      expect(values(data, 'stats'), ['≈ 48 мин', '2', '1', '0']);
       expect(values(data, 'streak'), ['0', '1', '1']);
       expect(cards(data, 'history'), isEmpty);
       expect(cards(data, 'read'), isNotEmpty);
@@ -289,6 +321,394 @@ void main() {
         expect(card['metrics'], isEmpty);
       }
       expect(locked.artwork, isEmpty);
+    },
+  );
+
+  test(
+    'AniList profile days merge once with local days, only for the current viewer',
+    () {
+      AniListActivityDay day(int offset, int count) => (
+        date:
+            DateTime(
+              now.year,
+              now.month,
+              now.day - offset,
+              10,
+            ).millisecondsSinceEpoch ~/
+            1000,
+        count: count,
+        level: 1,
+      );
+      final profile = AniListUserProfile(
+        id: 42,
+        name: 'private viewer',
+        activityHistory: [
+          day(0, 1),
+          day(1, 2),
+          day(1, 3),
+          day(2, 4),
+          day(-1, 8),
+          day(161, 7),
+        ],
+      );
+      const kinds = {HomeKind.activity, HomeKind.weekly, HomeKind.streak};
+      final data = fixture(profile: profile).build(kinds, {});
+      expect(values(data, 'activity'), ['3', '4', '3']);
+      expect(values(data, 'weekly'), ['10', '1', '+9']);
+      expect(jsonEncode(data), isNot(contains(profile.name)));
+      expect(
+        (data['streak'] as Map)['days'],
+        (data['activity'] as Map)['days'],
+      );
+      final filtered = fixture(profile: profile).build(kinds, {
+        HomeKind.streak: const WidgetOptions(media: WidgetMedia.manga),
+        HomeKind.activity: const WidgetOptions(useProfile: false),
+        HomeKind.weekly: const WidgetOptions(private: true),
+      });
+      expect(values(filtered, 'streak'), ['0', '1', '1']);
+      expect(values(filtered, 'activity'), ['2', '3', '2']);
+      expect(values(filtered, 'weekly'), isEmpty);
+      expect(
+        values(
+          fixture(profile: profile, signedIn: false).build(kinds, {}),
+          'activity',
+        ),
+        ['2', '3', '2'],
+      );
+    },
+  );
+
+  test(
+    'an empty device uses the signed-in activity calendar after loading',
+    () async {
+      const empty = TrackerLocalAnimeLibrary(folders: [], pendingMutations: []);
+      final completer = Completer<AniListUserProfile?>();
+      int viewer = 42;
+      final container = ProviderContainer(
+        overrides: [
+          aniListSignedInProvider.overrideWithValue(true),
+          aniListViewerIdProvider.overrideWith((ref) => viewer),
+          aniListViewerProfileProvider.overrideWith((ref) => completer.future),
+          trackerLocalAnimeLibraryProvider.overrideWith((ref) async => empty),
+          trackerLocalMangaLibraryProvider.overrideWith((ref) async => empty),
+          widgetEventsProvider.overrideWith((ref) => Stream.value([])),
+          metadataContentPolicyProvider.overrideWithValue(
+            const ContentSafetyPolicy(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(widgetPrefsProvider.future);
+      final source = homeSnapshotProvider((
+        mask: 1 << HomeKind.activity.index,
+        russian: false,
+      ));
+      final listener = container.listen(source, (_, _) {});
+      addTearDown(listener.close);
+      WidgetData read() => listener.read().build({HomeKind.activity}, {});
+      expect(values(read(), 'activity'), isEmpty);
+      expect((read()['activity'] as Map)['empty'], 'Updating…');
+      completer.complete(
+        AniListUserProfile(
+          id: 42,
+          name: 'Test viewer',
+          activityHistory: [
+            (
+              date: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+              count: 3,
+              level: 1,
+            ),
+          ],
+        ),
+      );
+      await container.read(aniListViewerProfileProvider.future);
+      await container.pump();
+      expect(values(read(), 'activity'), ['1', '1', '1']);
+      viewer = 43;
+      container.invalidate(aniListViewerIdProvider);
+      await container.pump();
+      expect(values(read(), 'activity'), isEmpty);
+    },
+  );
+
+  test(
+    'separate anime and manga stats use independent periods and all-time profile totals',
+    () {
+      const profile = AniListUserProfile(
+        id: 42,
+        name: 'Guest',
+        animeStats: AniListUserStatistics(
+          count: 17,
+          episodesWatched: 82,
+          minutesWatched: 180,
+          statuses: [AniListStatisticValue(label: 'COMPLETED', count: 8)],
+        ),
+        mangaStats: AniListUserStatistics(
+          count: 22,
+          chaptersRead: 613,
+          volumesRead: 57,
+          statuses: [AniListStatisticValue(label: 'COMPLETED', count: 12)],
+        ),
+      );
+      const kinds = {HomeKind.stats, HomeKind.animeStats, HomeKind.mangaStats};
+      final data = fixture(profile: profile).build(kinds, {});
+      expect(values(data, 'animeStats'), ['≈ 3 ч', '82', '17', '8']);
+      expect(values(data, 'mangaStats'), ['613', '57', '22', '12']);
+      expect(values(data, 'stats'), ['≈ 3 ч', '82', '613', '20']);
+      final local = fixture(profile: profile).build(kinds, {
+        HomeKind.animeStats: const WidgetOptions(period: WidgetPeriod.week),
+        HomeKind.mangaStats: const WidgetOptions(period: WidgetPeriod.month),
+        HomeKind.stats: const WidgetOptions(useProfile: false),
+      });
+      expect(values(local, 'animeStats'), ['≈ 48 мин', '2', '1', '0']);
+      expect(values(local, 'mangaStats'), ['3', '1', '1', '1']);
+      expect(values(local, 'stats'), ['≈ 2 ч', '5', '15', '0']);
+    },
+  );
+
+  test('favourite selection, migration, privacy and typed links', () {
+    final options = WidgetOptions.decode({'character': 'anilist:character:9'});
+    expect(WidgetOptions.decode(options.toJson()).favourite, options.favourite);
+    final snapshot = fixture();
+    final kinds = HomeKind.values.where((k) => k.favouriteKind != null).toSet();
+    final data = snapshot.build(kinds, {HomeKind.character: options});
+    expect(cards(data, 'character').single['title'], 'character 9');
+    expect(cards(data, 'favouriteStaff').single['title'], 'staff 33');
+    expect(cards(data, 'favouriteStudio').single['image'], '');
+    expect(snapshot.artwork.values, contains(entity('staff', 33).posterUrl));
+    expect(cards(data, 'favouriteManga').single['title'], 'Cloud');
+    expect(
+      cards(fixture(hidden: true).build(kinds, {}), 'favouriteAnime'),
+      isEmpty,
+    );
+    expect(
+      cards(fixture(signedIn: false).build(kinds, {}), 'favouriteStaff'),
+      isEmpty,
+    );
+    expect(
+      widgetFavourite(
+        character,
+        AniListFavouriteKind.staff,
+        const ContentSafetyPolicy(),
+      ),
+      isFalse,
+    );
+    for (final kind in ['staff', 'studio']) {
+      expect(
+        MiruShinDeepLink.tryParse('mirushin://widget/resume/anilist:$kind:2'),
+        isNull,
+      );
+    }
+  });
+
+  test(
+    'calendar can include AniList events without duplicates or hidden titles',
+    () {
+      final other = MediaItem.fromJson({
+        ...anime.toJson(),
+        'id': 'anilist:61',
+        'title': 'Another series',
+        'externalIds': {...anime.externalIds, 'anilist': '61'},
+      });
+      CalendarItem airing(MediaItem item, int episode, int minutes) =>
+          CalendarItem(
+            id: 'anilist-calendar:${item.externalIds['anilist']}:$episode',
+            mediaItem: item,
+            date: now.add(Duration(minutes: minutes)),
+            title: item.title,
+            description: '',
+            type: CalendarItemType.animeAiring,
+            isFromLibrary: false,
+          );
+      final calendar = [
+        airing(other, 2, 10),
+        airing(anime, 8, 60),
+        airing(other, 1, -15),
+      ];
+      const kinds = {
+        HomeKind.schedule,
+        HomeKind.countdown,
+        HomeKind.library,
+        HomeKind.shortcuts,
+      };
+      const prefs = {
+        HomeKind.schedule: WidgetOptions(schedule: WidgetSchedule.all),
+        HomeKind.countdown: WidgetOptions(schedule: WidgetSchedule.watching),
+        HomeKind.library: WidgetOptions(shelf: WidgetShelf.paused),
+        HomeKind.shortcuts: WidgetOptions(shortcut: WidgetShortcut.downloads),
+      };
+      final data = fixture(calendar: calendar).build(kinds, prefs);
+      expect(cards(data, 'schedule').map((v) => v['title']), [
+        'Another series',
+        'Sky',
+      ]);
+      expect(cards(data, 'countdown').single['title'], 'Sky');
+      expect(cards(data, 'library'), isEmpty);
+      expect(cards(data, 'shortcuts').first['link'], widgetUrl('downloads'));
+      expect(cards(data, 'shortcuts'), hasLength(4));
+      expect(
+        cards(
+          fixture(calendar: calendar, hidden: true).build(kinds, prefs),
+          'schedule',
+        ).single['title'],
+        'Another series',
+      );
+    },
+  );
+
+  test(
+    'a private library alias cannot resurface in the calendar, favourites or feed',
+    () {
+      final alias = MediaItem.fromJson({
+        ...anime.toJson(),
+        'id': 'mal:382',
+        'externalIds': {...anime.externalIds, 'mal': '382'},
+      });
+      final hidden = fixture(video: alias, hidden: true);
+      final snapshot = HomeSnapshot(
+        now: now,
+        russian: false,
+        policy: hidden.policy,
+        signedIn: true,
+        events: const [],
+        entries: hidden.entries,
+        friends: fixture().friends,
+        favourites: {
+          AniListFavouriteKind.anime: const [anime],
+          AniListFavouriteKind.characters: [entity('character', 21)],
+        },
+        calendar: [
+          CalendarItem(
+            id: 'anilist-calendar:21:8',
+            mediaItem: anime,
+            date: now.add(const Duration(hours: 1)),
+            title: 'Sky',
+            description: '',
+            type: CalendarItemType.animeAiring,
+            isFromLibrary: false,
+          ),
+        ],
+      );
+      final data = snapshot.build(
+        {
+          HomeKind.favouriteAnime,
+          HomeKind.feed,
+          HomeKind.schedule,
+          HomeKind.character,
+        },
+        {HomeKind.schedule: const WidgetOptions(schedule: WidgetSchedule.all)},
+      );
+      expect(cards(data, 'character').single['title'], 'character 21');
+      for (final key in ['feed', 'schedule', 'favouriteAnime']) {
+        expect(cards(data, key), isEmpty);
+      }
+      expect(snapshot.artwork.values, isNot(contains(anime.posterUrl)));
+      final visible = HomeSnapshot(
+        now: now,
+        russian: false,
+        policy: hidden.policy,
+        entries: fixture(video: alias).entries,
+        friends: fixture().friends,
+        events: const [],
+      );
+      expect(
+        cards(
+          visible.build(
+            {HomeKind.feed},
+            {HomeKind.feed: const WidgetOptions(libraryOnly: true)},
+          ),
+          'feed',
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
+  test('unavailable sources are distinct from a genuinely empty calendar', () {
+    for (final failed in [true, false]) {
+      final snapshot = HomeSnapshot(
+        now: now,
+        russian: false,
+        policy: const ContentSafetyPolicy(),
+        events: const [],
+        entries: const [],
+        eventsError: failed,
+      );
+      final data = snapshot.build({HomeKind.activity}, {});
+      if (failed) {
+        expect(values(data, 'activity'), isEmpty);
+        expect(
+          (data['activity'] as Map)['empty'],
+          'Refresh widgets in MiruShin',
+        );
+      } else {
+        expect(values(data, 'activity'), ['0', '0', '0']);
+      }
+    }
+  });
+
+  test(
+    'only installed sources are requested and a selection beyond the first page persists',
+    () async {
+      const empty = TrackerLocalAnimeLibrary(folders: [], pendingMutations: []);
+      final requests = <FavouritePage>[];
+      int calendarLoads = 0;
+      final container = ProviderContainer(
+        overrides: [
+          aniListSignedInProvider.overrideWithValue(true),
+          aniListViewerIdProvider.overrideWithValue(42),
+          trackerLocalAnimeLibraryProvider.overrideWith((ref) async => empty),
+          trackerLocalMangaLibraryProvider.overrideWith((ref) async => empty),
+          metadataContentPolicyProvider.overrideWithValue(
+            const ContentSafetyPolicy(),
+          ),
+          widgetCalendarProvider.overrideWith((ref) async {
+            calendarLoads++;
+            return const [];
+          }),
+          widgetFavouritePageProvider.overrideWith((ref, key) async {
+            requests.add(key);
+            return AniListPagedChunk(
+              items: [entity('staff', 27)],
+              hasNextPage: false,
+            );
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(widgetPrefsProvider.future);
+      final settings = container.read(widgetPrefsProvider.notifier);
+      await settings.save(
+        HomeKind.favouriteStaff,
+        const WidgetOptions(favourite: 'anilist:staff:27', favouritePage: 2),
+      );
+      container.invalidate(widgetPrefsProvider);
+      final prefs = await container.read(widgetPrefsProvider.future);
+      await container.read(trackerLocalAnimeLibraryProvider.future);
+      await container.read(trackerLocalMangaLibraryProvider.future);
+      final source = homeSnapshotProvider((
+        mask:
+            (1 << HomeKind.favouriteStaff.index) |
+            (1 << HomeKind.countdown.index),
+        russian: true,
+      ));
+      final listener = container.listen(source, (_, _) {});
+      addTearDown(listener.close);
+      await container.pump();
+      expect(requests, [
+        (kind: AniListFavouriteKind.staff, viewer: 42, page: 2),
+      ]);
+      final data = listener.read().build({HomeKind.favouriteStaff}, prefs);
+      expect(cards(data, 'favouriteStaff').single['title'], 'staff 27');
+      expect(calendarLoads, 0);
+      await container
+          .read(widgetPrefsProvider.notifier)
+          .save(
+            HomeKind.countdown,
+            const WidgetOptions(schedule: WidgetSchedule.all),
+          );
+      await container.pump();
+      expect(calendarLoads, 1);
     },
   );
 
@@ -352,7 +772,7 @@ void main() {
   });
 
   test(
-    'all 14 platform providers use the same identifiers, in a single iOS extension',
+    'all 20 platform providers use the same identifiers, in a single iOS extension',
     () {
       final ios = File('ios/Widgets/MiruShinWidgets.swift').readAsStringSync();
       final android = File(
@@ -377,9 +797,13 @@ void main() {
       for (final key in HomeKind.values.map((k) => k.name)) {
         expect(ios, contains('let kind = WidgetKind.$key }'));
         expect(android, contains('("$key", R.string.widget_'));
-        expect(manifest, contains('@xml/widget_$key"'));
+        final resource = key.replaceAllMapped(
+          RegExp('[A-Z]'),
+          (m) => '_${m[0]!.toLowerCase()}',
+        );
+        expect(manifest, contains('@xml/widget_$resource"'));
         final xml = File(
-          'android/app/src/main/res/xml/widget_$key.xml',
+          'android/app/src/main/res/xml/widget_$resource.xml',
         ).readAsStringSync();
         expect(xml, contains('android:resizeMode="horizontal|vertical"'));
       }
@@ -426,6 +850,7 @@ void main() {
           ),
         ),
         aniListSignedInProvider.overrideWithValue(true),
+        aniListViewerIdProvider.overrideWithValue(42),
         metadataContentPolicyProvider.overrideWithValue(
           const ContentSafetyPolicy(),
         ),
@@ -454,6 +879,73 @@ void main() {
     expect(writes.last, isNot(contains(token)));
     await tester.pumpWidget(const SizedBox());
   });
+
+  test(
+    'history preserves earlier visits, excludes private rows and keeps one row per day',
+    () {
+      final snapshot = fixture();
+      final visits = snapshot.history([
+        AniListActivity(
+          id: 9,
+          type: 'ANIME_LIST',
+          primaryUser: const AniListUserSnippet(id: 2, name: 'Me'),
+          media: anime,
+          statusLabel: 'Watched episode',
+          progressLabel: '3',
+          createdAt: now.subtract(const Duration(days: 5)),
+        ),
+        AniListActivity(
+          id: 10,
+          type: 'ANIME_LIST',
+          primaryUser: const AniListUserSnippet(id: 2, name: 'Me'),
+          media: anime,
+          statusLabel: 'Watched episode',
+          isPrivate: true,
+          createdAt: now.subtract(const Duration(days: 4)),
+        ),
+      ]);
+      expect(visits, hasLength(4));
+      expect(visits.first.resume, isTrue);
+      expect(visits.first.part, 6);
+      expect(visits.first.fraction, closeTo(1 / 3, .001));
+      expect(visits.last.part, 3);
+      expect(visits.last.resume, isFalse);
+      expect(visits[2].activity?.id, 9);
+      expect(
+        cards(snapshot.build({HomeKind.history}, {}), 'history'),
+        hasLength(2),
+      );
+    },
+  );
+
+  test(
+    'solid and transparent backgrounds are stored per widget and sent to both hosts',
+    () {
+      final settings = WidgetOptions.decode(
+        const WidgetOptions(
+          background: WidgetBackground.solid,
+          color: 0x002233,
+        ).toJson(),
+      );
+      final data = fixture().build(
+        {HomeKind.read, HomeKind.watch, HomeKind.activity},
+        {
+          HomeKind.read: settings,
+          HomeKind.watch: const WidgetOptions(
+            background: WidgetBackground.transparent,
+          ),
+        },
+      );
+      expect((data['read'] as Map)['color'], 0x002233);
+      expect((data['read'] as Map)['background'], 'solid');
+      expect((data['watch'] as Map)['background'], 'transparent');
+      expect((data['activity'] as Map)['background'], 'artwork');
+      expect(
+        WidgetOptions.decode({'color': -1}).color,
+        const WidgetOptions().color,
+      );
+    },
+  );
 
   testWidgets('widget settings persist independently across restarts', (
     tester,
@@ -488,6 +980,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: const MaterialApp(
+          localizationsDelegates: [LibraryTestLabels()],
           home: Scaffold(body: HomeWidgetSettingsPage()),
         ),
       ),
@@ -497,11 +990,53 @@ void main() {
     await tester.tap(find.text('Continue watching'));
     await tester.pumpAndSettle();
     expect(find.text('Hide personal data'), findsOneWidget);
-    await tester.tap(find.byType(Switch).first);
+    Future<void> tapVisible(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+    }
+
+    await tapVisible(find.text('My library only'));
+    await tester.pumpAndSettle();
+    await tapVisible(find.text('Hide personal data'));
     await tester.pumpAndSettle();
     expect(
       container.read(widgetPrefsProvider).requireValue[HomeKind.watch]!.private,
       isFalse,
     );
+    expect(
+      container
+          .read(widgetPrefsProvider)
+          .requireValue[HomeKind.watch]!
+          .libraryOnly,
+      isTrue,
+    );
+    await tapVisible(find.text('Automatic'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Solid colour').last);
+    await tester.pumpAndSettle();
+    await tapVisible(find.textContaining('Custom color'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '#123456');
+    await tapVisible(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(widgetPrefsProvider).requireValue[HomeKind.watch]!.color,
+      0x123456,
+    );
+    await tapVisible(find.text('Continue watching'));
+    await tester.pumpAndSettle();
+    await tapVisible(find.text('Upcoming episodes'));
+    await tester.pumpAndSettle();
+    await tapVisible(find.text('My library only'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All AniList airings').last);
+    await tester.pumpAndSettle();
+    container.invalidate(widgetPrefsProvider);
+    final restored = await container.read(widgetPrefsProvider.future);
+    expect(restored[HomeKind.schedule]!.schedule, WidgetSchedule.all);
+    expect(restored[HomeKind.countdown], isNull);
+    expect(restored[HomeKind.watch]!.libraryOnly, isTrue);
+    await tester.pumpAndSettle();
   });
 }
