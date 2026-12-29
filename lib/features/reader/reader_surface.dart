@@ -1,5 +1,38 @@
 part of 'reader_page.dart';
 
+/// Pinch updates project onto the *next* canvas. A normal jumpTo would start
+/// a spring back towards the old bounds before the viewport is laid out.
+class _ReaderScrollController extends ScrollController {
+  _ReaderScrollController() : super(keepScrollOffset: false);
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _ReaderScrollPosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+  );
+
+  void project(double offset) =>
+      (position as _ReaderScrollPosition).project(offset);
+}
+
+class _ReaderScrollPosition extends ScrollPositionWithSingleContext {
+  _ReaderScrollPosition({
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+  }) : super(keepScrollOffset: false);
+
+  void project(double offset) {
+    goIdle();
+    if (pixels != offset) forcePixels(offset);
+  }
+}
+
 extension _ReadingSurface on _ReaderState {
   Color _paper(BuildContext context) => switch (opt(ReaderOption.paper)) {
     1 => const Color(0xfffcfcfa),
@@ -44,7 +77,7 @@ extension _ReadingSurface on _ReaderState {
     if (session.rects.isEmpty || index >= session.rects.length) {
       return ReaderPosition(index);
     }
-    final r = session.rects[index];
+    final r = session.positionBounds;
     if (r.isEmpty) return ReaderPosition(index, zoom: session.zoom);
     if (novel && layout != null) {
       final l = layout!;
@@ -94,8 +127,7 @@ extension _ReadingSurface on _ReaderState {
           session.rects.isEmpty) {
         return;
       }
-      final r = session.rects[index];
-      final zoom = _pendingZoom;
+      final r = session.positionBounds;
       double main, across;
       if (novel) {
         final l = layout!;
@@ -105,18 +137,6 @@ extension _ReadingSurface on _ReaderState {
         );
         if (paged) main = l.stops[l.page(main)];
         across = 0;
-      } else if (zoom != null && zoom.anchor.page == index) {
-        // Reproject the same pixel into the newly laid out page. A spread
-        // can become a single page and both centering margins can change.
-        final fraction = zoom.anchor.fraction;
-        final left = r.left + r.width * fraction.dx - zoom.focal.dx;
-        final top = r.top + r.height * fraction.dy - zoom.focal.dy;
-        main = !horizontal
-            ? top
-            : reverse
-            ? session.canvas.width - session.viewport.width - left
-            : left;
-        across = horizontal ? top : left;
       } else {
         final y = r.top + r.height * point.y;
         final x =
@@ -140,10 +160,6 @@ extension _ReadingSurface on _ReaderState {
       moving = false;
       _pageTimer.value = usePageTimer;
       restore = null;
-      if (zoom != null) {
-        _pendingZoom = null;
-        if (session.continuous) session.index = session.at(pixels, reverse);
-      }
       if (novel) {
         session.index = session.at(pixels + layout!.rects.first.top, false);
         rendered.add(index);
@@ -154,12 +170,28 @@ extension _ReadingSurface on _ReaderState {
     });
   }
 
+  // A zoomed spread can pan entirely onto its other page. Keep the
+  // bookmark and the page used after rotating to portrait on that page.
+  int _pageInView() {
+    if (image && !session.continuous && session.shown.length == 2) {
+      final v = screen;
+      if (!session.rects[index].overlaps(v)) {
+        return session.shown
+                .where((i) => session.rects[i].overlaps(v))
+                .firstOrNull ??
+            index;
+      }
+      return index;
+    }
+    final start = pixels + (novel ? layout!.rects.first.top : 0);
+    return session.at(start, reverse);
+  }
+
   void _scrolled() {
     if (moving || !mounted || session.rects.isEmpty) return;
     if (_resizeOnScroll) geometry = null;
     awaitingSize = null;
-    final start = pixels + (novel ? layout!.rects.first.top : 0);
-    final next = session.at(start, reverse);
+    final next = _pageInView();
     _hasInteraction = true;
     if (autoHide &&
         visible &&
@@ -355,12 +387,53 @@ extension _ReadingSurface on _ReaderState {
     final f = focal ?? session.viewport.center(Offset.zero);
     final focus = anchor ?? _anchorAt(f);
     if (focus == null) return;
-    _rebuild(() {
-      session.index = focus.page;
-      _pendingZoom = (anchor: focus, focal: f);
-      restore = ReaderPosition(focus.page, zoom: value);
-      session.zoom = value;
-      geometry = null;
+    // Combine both fingers' moves into a single projection before paint.
+    if (_pendingZoom == null) {
+      SchedulerBinding.instance.scheduleFrameCallback((_) => _applyZoom());
+    }
+    _pendingZoom = (anchor: focus, focal: f);
+    session.zoom = value;
+  }
+
+  void _applyZoom() {
+    final zoom = _pendingZoom;
+    _pendingZoom = null;
+    if (!mounted || zoom == null || !scroll.hasClients || !cross.hasClients) {
+      return;
+    }
+    final s = session;
+    final anchor = zoom.anchor;
+    // Do not let a provisional size or an older restore overwrite this gesture.
+    epoch++;
+    restore = null;
+    awaitingSize = null;
+    moving = true;
+    s.index = anchor.page;
+    s.layoutImages(s.viewport, rtl);
+    final r = s.rects[anchor.page];
+    final dx = r.left + r.width * anchor.fraction.dx - zoom.focal.dx;
+    final dy = r.top + r.height * anchor.fraction.dy - zoom.focal.dy;
+    final maxX = s.canvas.width - s.viewport.width;
+    final maxY = s.canvas.height - s.viewport.height;
+    final targetX = reverse ? maxX - dx : dx;
+    final x = targetX.clamp(0.0, maxX);
+    final y = dy.clamp(0.0, maxY);
+    scroll.project(horizontal ? x : y);
+    cross.project(horizontal ? y : x);
+    s.index = _pageInView();
+    // After hitting a boundary, reversing direction must move immediately.
+    if (x != targetX || y != dy) {
+      if (_pointers.length == 2) _pinchAnchor = _anchorAt(zoom.focal);
+      if (_trackpadZooming) _trackpadAnchor = _anchorAt(zoom.focal);
+    }
+    _rebuild(() {});
+    final id = epoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || id != epoch) return;
+      moving = false;
+      _pageTimer.value = usePageTimer;
+      _savePage();
+      if (pinch == 0) _rebuild(() {});
     });
   }
 
@@ -708,6 +781,7 @@ extension _ReadingSurface on _ReaderState {
           bytes: s.requireData,
           resources: resources,
           visible: area,
+          decodeWidth: _pinchWidths[i],
           rendered: (band) {
             if (busyPages[i] == request) _seen(i, band);
           },
@@ -835,6 +909,21 @@ extension _ReadingSurface on _ReaderState {
   }
 
   Widget _gestures(Widget child) {
+    void beginPinch() {
+      _tap = null;
+      initialScale = session.zoom;
+      final a = _pointers.values.first, b = _pointers.values.last;
+      _pinchAnchor = _anchorAt((a + b) / 2);
+      // Reuse the decoded pages throughout the gesture. Request a sharper
+      // image once at release instead of on every intermediate zoom step.
+      if (!session.continuous && _pinchWidths.isEmpty) {
+        for (final i in session.shown) {
+          _pinchWidths[i] = session.rects[i].width;
+        }
+      }
+      _rebuild(() => pinch = math.max(1, (a - b).distance));
+    }
+
     void down(PointerDownEvent e) {
       _tap = e.localPosition;
       if (e.buttons != kMiddleMouseButton || opt(ReaderOption.mouse) != 1) {
@@ -852,25 +941,17 @@ extension _ReadingSurface on _ReaderState {
         }
       }
       _pointers[e.pointer] = e.localPosition;
-      if (image && _pointers.length == 2) {
-        _tap = null;
-        initialScale = session.zoom;
-        // Lock the content anchor at pointer-down, before the midpoint moves.
-        _pinchAnchor = _anchorAt(
-          (_pointers.values.first + _pointers.values.last) / 2,
-        );
-        _rebuild(() {
-          pinch = math.max(
-            1,
-            (_pointers.values.first - _pointers.values.last).distance,
-          );
-        });
-      }
+      if (image && _pointers.length == 2) beginPinch();
     }
 
     void end(PointerEvent e) {
       _pointers.remove(e.pointer);
-      if (_pointers.length < 2) _pinchAnchor = null;
+      if (_pointers.length < 2) {
+        _pinchAnchor = null;
+        _pinchWidths.clear();
+      } else if (image && _pointers.length == 2) {
+        beginPinch();
+      }
       // Keep page turns suspended until the last finger is lifted.
       if (_pointers.isEmpty) {
         if (pinch > 0) _rebuild(() => pinch = 0);
@@ -882,7 +963,8 @@ extension _ReadingSurface on _ReaderState {
 
     return Listener(
       key: _surfaceKey,
-      onPointerPanZoomStart: (_) {
+      onPointerPanZoomStart: (e) {
+        _trackpadAnchor = _anchorAt(e.localPosition);
         _trackpadStart = session.zoom;
         _trackpadZooming = false;
       },
@@ -890,7 +972,15 @@ extension _ReadingSurface on _ReaderState {
         // Native trackpads report cumulative scale, including 1 for plain pans.
         if (e.scale == 1 && !_trackpadZooming) return;
         _trackpadZooming = true;
-        _zoom(_trackpadStart * e.scale, focal: e.localPosition);
+        _zoom(
+          _trackpadStart * e.scale,
+          focal: e.localPosition + e.localPan,
+          anchor: _trackpadAnchor,
+        );
+      },
+      onPointerPanZoomEnd: (_) {
+        _trackpadZooming = false;
+        _trackpadAnchor = null;
       },
       onPointerDown: down,
       onPointerCancel: end,

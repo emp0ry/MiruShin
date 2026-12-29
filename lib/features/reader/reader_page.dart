@@ -85,8 +85,8 @@ class _ReaderState extends State<AddonPageReader>
   final actions = ReaderBindings();
   final _focus = FocusNode(debugLabel: 'Reader');
   final _writes = SerialAsyncExecutor();
-  final scroll = ScrollController(keepScrollOffset: false);
-  final cross = ScrollController(keepScrollOffset: false);
+  final scroll = _ReaderScrollController();
+  final cross = _ReaderScrollController();
   late final _ReaderWindow display;
   late final bool ownsDisplay;
   bool get fullscreen => display.value;
@@ -115,6 +115,7 @@ class _ReaderState extends State<AddonPageReader>
   int? _prefetchTarget;
   bool _resizeOnScroll = false;
   final _pointers = <int, Offset>{};
+  final _pinchWidths = <int, double>{};
   Timer? hideTimer, saveTimer, turnTimer;
   Duration elapsed = Duration.zero;
   ReaderPosition? restore, checkpoint, awaitingSize;
@@ -138,7 +139,7 @@ class _ReaderState extends State<AddonPageReader>
   VoidCallback? _stopBrowserZoom;
   double pinch = 0, initialScale = 1;
   double _trackpadStart = 1;
-  _ZoomAnchor? _pinchAnchor;
+  _ZoomAnchor? _pinchAnchor, _trackpadAnchor;
   ({_ZoomAnchor anchor, Offset focal})? _pendingZoom;
   bool _trackpadZooming = false;
   bool _turnOnRelease = false;

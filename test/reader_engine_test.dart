@@ -48,6 +48,9 @@ void main() {
     WidgetTester t,
     Size size, {
     ReaderSourceAdapter? source,
+    int count = 3,
+    bool rtl = true,
+    Uint8List? bytes,
   }) async {
     SharedPreferences.setMockInitialValues({});
     t.view.physicalSize = size;
@@ -60,11 +63,11 @@ void main() {
         home: AddonPageReader(
           title: 'Manga',
           source: source,
-          count: 3,
+          count: count,
           initialPage: 1,
-          rtl: true,
+          rtl: rtl,
           document: const ReaderDocument(sizes: {1: Size(600, 900)}),
-          read: (_) async => throw StateError('offline'),
+          read: (_) async => bytes ?? (throw StateError('offline')),
           onPage: (_) async {},
           previousChapter: () {},
           nextChapter: () {},
@@ -346,7 +349,11 @@ void main() {
           .widgetList<SingleChildScrollView>(find.byType(SingleChildScrollView))
           .singleWhere((v) => v.scrollDirection == Axis.horizontal)
           .controller!;
-      expect(across.offset, closeTo(200, 0.01));
+      // The view now scales the fitted margins as well as the page.
+      final rect = t.getRect(find.byKey(const ValueKey(1)));
+      expect(rect.width, closeTo(1200, .01));
+      expect((rect.center - center).distance, lessThan(.01));
+      expect(across.offset, closeTo(across.position.maxScrollExtent / 2, .01));
       await t.tap(find.text('300%'));
       await t.pumpAndSettle();
       expect(across.offset, 0);
@@ -390,6 +397,144 @@ void main() {
         await t.pumpWidget(const SizedBox());
       },
     );
+  }
+
+  testWidgets(
+    'a pinch moves the image before painting even inside the letterbox',
+    (t) async {
+      await openManga(t, const Size(390, 844));
+      final page = find.byKey(const ValueKey(1));
+      const start = Offset(155, 290);
+      final before = t.getRect(page);
+      final a = await t.startGesture(start - const Offset(50, 0));
+      final b = await t.startGesture(start + const Offset(50, 0));
+      await t.pump();
+      for (final scale in [1.2, 1.4, 1.6, 2.0, 1.3]) {
+        await a.moveTo(start - Offset(50 * scale, 0));
+        await b.moveTo(start + Offset(50 * scale, 0));
+        late Rect painted;
+        t.binding.addPostFrameCallback((_) => painted = t.getRect(page));
+        await t.pump();
+        final pixel = painted.topLeft + (start - before.topLeft) * scale;
+        expect(
+          (pixel - start).distance,
+          lessThan(.1),
+          reason: 'first frame at $scale',
+        );
+        expect(t.getRect(page).topLeft, painted.topLeft);
+      }
+      await a.up();
+      await b.up();
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('a pinch reverses at the edge without a dead zone', (t) async {
+    await openManga(t, const Size(390, 844));
+    final page = find.byKey(const ValueKey(1));
+    final a = await t.startGesture(const Offset(60, 360));
+    final b = await t.startGesture(const Offset(120, 360));
+    await t.pump();
+    await a.moveTo(const Offset(190, 360));
+    await b.moveTo(const Offset(310, 360));
+    await t.pump();
+    expect(t.getTopLeft(page).dx, closeTo(0, .01));
+    await a.moveBy(const Offset(-15, 0));
+    await b.moveBy(const Offset(-15, 0));
+    await t.pump();
+    expect(t.getTopLeft(page).dx, closeTo(-15, .01));
+    await a.up();
+    await b.up();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.pumpWidget(const SizedBox());
+  });
+
+  for (final rtl in [false, true]) {
+    testWidgets('pinch and double tap zoom the whole spread, RTL=$rtl', (
+      t,
+    ) async {
+      const size = Size(900, 600);
+      final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
+      );
+      await openManga(t, size, count: 5, rtl: rtl, bytes: bytes);
+      for (var i = 0; i < ReadingMode.spread.index; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await t.pumpAndSettle();
+      }
+      Rect page(int n) => t.getRect(
+        find.byWidgetPredicate((w) => w is ReaderImage && w.index == n),
+      );
+      final first = page(1);
+      final second = page(2);
+      expect(first.left < second.left, !rtl);
+      final center = size.center(Offset.zero);
+      final a = await t.startGesture(center - const Offset(50, 0));
+      final b = await t.startGesture(center + const Offset(50, 0));
+      await t.pump();
+      await a.moveBy(const Offset(-45, 20));
+      await b.moveBy(const Offset(55, 20));
+      await t.pump();
+      for (final (i, old) in [(1, first), (2, second)]) {
+        final expected =
+            center + const Offset(5, 20) + (old.topLeft - center) * 2;
+        expect(page(i).width, closeTo(old.width * 2, .01));
+        expect((page(i).topLeft - expected).distance, lessThan(.1));
+        expect(page(i).overlaps(Offset.zero & size), isTrue);
+      }
+      final left = page(1).left;
+      for (final image in t.widgetList<ReaderImage>(find.byType(ReaderImage))) {
+        expect(image.decodeWidth, closeTo(first.width, .01));
+      }
+      await b.up();
+      await a.moveBy(const Offset(-80, 0));
+      await t.pump();
+      expect(page(1).left, closeTo(left - 80, .1));
+      expect(
+        page(2).center.dx - page(1).center.dx,
+        closeTo((second.center.dx - first.center.dx) * 2, .1),
+      );
+      await a.up();
+      await t.pumpAndSettle();
+      final panned = page(1);
+      for (final image in t.widgetList<ReaderImage>(find.byType(ReaderImage))) {
+        expect(image.decodeWidth, isNull);
+      }
+      await t.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await t.pumpAndSettle();
+      expect(page(1), panned);
+      await t.sendKeyEvent(LogicalKeyboardKey.digit0);
+      await t.pumpAndSettle();
+      expect(page(1), first);
+      expect(page(2), second);
+      final focus = second.center;
+      await t.tapAt(focus);
+      await t.pump(const Duration(milliseconds: 80));
+      await t.tapAt(focus);
+      await t.pumpAndSettle();
+      expect(page(1).width, closeTo(first.width * 2, .01));
+      expect((page(2).center - focus).distance, lessThan(.1));
+      await t.sendKeyEvent(LogicalKeyboardKey.digit0);
+      await t.pumpAndSettle();
+      await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await t.pumpAndSettle();
+      expect(page(3).left < page(4).left, !rtl);
+      expect(find.byKey(const ValueKey(1)), findsNothing);
+      for (int j = 0; j < 5; ++j) {
+        await t.sendKeyEvent(LogicalKeyboardKey.equal);
+      }
+      await t.pumpAndSettle();
+      await t.dragFrom(center, Offset(rtl ? 700 : -700, 0));
+      await t.pumpAndSettle();
+      expect(page(3).overlaps(Offset.zero & size), isFalse);
+      expect(page(4).overlaps(Offset.zero & size), isTrue);
+      t.view.physicalSize = const Size(600, 900);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey(3)), findsNothing);
+      expect(page(4).overlaps(const Rect.fromLTWH(0, 0, 600, 900)), isTrue);
+      await t.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets('pinch keeps the original page pixel under a moving midpoint', (

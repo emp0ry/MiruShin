@@ -36,7 +36,6 @@ class ReaderSessionController {
   List<int> group(int page, double width) {
     if (mode != ReadingMode.spread ||
         width < 680 ||
-        zoom > 1 ||
         (page == 0 && prefs.has(ReaderOption.cover))) {
       return [page];
     }
@@ -54,16 +53,23 @@ class ReaderSessionController {
   Size canvas = Size.zero;
   Size viewport = Size.zero;
   List<int> shown = [];
+  // A zoomed spread has one scroll position. Saving it relative to either
+  // page would clip coordinates when the viewport straddles the gutter.
+  Rect get positionBounds => !continuous && document.blocks.isEmpty && zoom > 1
+      ? Offset.zero & canvas
+      : rects[index];
+
   void layoutImages(Size view, bool reverse) {
     viewport = view;
-    final gap = mode == ReadingMode.webtoon
+    final spacing = mode == ReadingMode.webtoon
         ? 0.0
         : prefs[ReaderOption.spacing].toDouble();
     shown = continuous
         ? List.generate(count, (i) => i)
         : group(index, view.width);
     final pair = !continuous && shown.length == 2;
-    final width = pair ? (view.width - gap) / 2 : view.width;
+    final width = pair ? (view.width - spacing) / 2 : view.width;
+    final gap = pair ? spacing * zoom : spacing;
     final height = view.height;
     var main = 0.0, cross = 0.0;
     final boxes = <Size>[];
@@ -94,9 +100,16 @@ class ReaderSessionController {
     }
     final side = horizontal || pair;
     main -= gap;
+    // Like a poster, scale the fitted scene including its letterboxing.
+    // Limit the margins so a pan cannot leave the whole image off screen.
+    double extent(double viewport, double content) {
+      if (continuous) return math.max(viewport, content);
+      return math.max(content, math.min(viewport * zoom, content + viewport));
+    }
+
     canvas = Size(
-      math.max(view.width, side ? main : cross),
-      math.max(view.height, side ? cross : main),
+      extent(view.width, side ? main : cross),
+      extent(view.height, side ? cross : main),
     );
     double start = ((side ? canvas.width : canvas.height) - main) / 2;
     rects = List.filled(count, Rect.zero);

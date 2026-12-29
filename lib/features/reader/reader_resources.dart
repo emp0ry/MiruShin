@@ -328,6 +328,7 @@ class ReaderImage extends StatelessWidget {
     super.key,
     required this.index,
     this.crop = false,
+    this.decodeWidth,
     required this.bytes,
     required this.resources,
     required this.visible,
@@ -337,6 +338,7 @@ class ReaderImage extends StatelessWidget {
   });
   final int index;
   final bool crop;
+  final double? decodeWidth;
   final Uint8List bytes;
   final ReaderResourceManager resources;
   final Rect visible;
@@ -351,7 +353,10 @@ class ReaderImage extends StatelessWidget {
       final dpr = MediaQuery.devicePixelRatioOf(context);
       final target = math.min(
         size.width.ceil(),
-        ((c.maxWidth * dpr / 128).ceil() * 128).clamp(128, 4096),
+        (((decodeWidth ?? c.maxWidth) * dpr / 128).ceil() * 128).clamp(
+          128,
+          4096,
+        ),
       );
       Widget image(
         Uint8List data, {

@@ -353,6 +353,12 @@ void main() {
       await _waitUntil(t, () => seen.contains(1));
       final button = find.byKey(const ValueKey('reader-next-chapter'));
       expect(button, findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.equal);
+      await t.pumpAndSettle();
+      expect(button, findsNothing);
+      await t.sendKeyEvent(LogicalKeyboardKey.digit0);
+      await t.pumpAndSettle();
+      expect(button, findsOneWidget);
       for (final label in ['Mark chapter read', 'Next chapter']) {
         final action = find.ancestor(
           of: find.text(label),
