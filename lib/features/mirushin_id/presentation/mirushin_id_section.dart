@@ -82,8 +82,14 @@ class MirushinIdSection extends ConsumerWidget {
   }
 }
 
-Future<void> openMirushinAccount(BuildContext context) =>
-    context.push<void>(AppRoutes.account);
+Future<void> openMirushinAccount(BuildContext context) {
+  final router = GoRouter.maybeOf(context);
+  if (router != null) return router.push<void>(AppRoutes.account);
+  // The account section can also be embedded in a standalone MaterialApp.
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(builder: (_) => const MirushinAccountPage()),
+  );
+}
 
 class MirushinAccountPage extends ConsumerWidget {
   const MirushinAccountPage({super.key});
