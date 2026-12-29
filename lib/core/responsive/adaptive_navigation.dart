@@ -30,6 +30,7 @@ Future<void> _showMoreDestinations(
   final AppNavigationItem? selected =
       await showModalBottomSheet<AppNavigationItem>(
         context: context,
+        isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
         backgroundColor: AppThemeExtension.of(context).surfaceColor,

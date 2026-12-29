@@ -360,6 +360,52 @@ void main() {
   });
 
   testWidgets(
+    'a scrolled notification can be dismissed by dragging its heading',
+    (tester) async {
+      final client = _InboxClient(
+        (_) async => (
+          items: [
+            {
+              ..._mediaNotification(1, title: 'First anime'),
+              'type': 'MEDIA_DATA_CHANGE',
+              'reason': 'A long message. ' * 100,
+            },
+          ],
+          more: false,
+        ),
+      );
+      await _pumpInbox(tester, client);
+      await tester.tap(find.text('First anime'));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(568, 320);
+      await tester.pumpAndSettle();
+      final sheet = find.byType(BottomSheet);
+      final heading = find.descendant(
+        of: sheet,
+        matching: find.text('First anime'),
+      );
+      final scroll = find
+          .descendant(of: sheet, matching: find.byType(Scrollable))
+          .first;
+      final before = tester.getCenter(heading);
+      await tester.drag(scroll, const Offset(0, -124));
+      await tester.pumpAndSettle();
+      expect(
+        tester.state<ScrollableState>(scroll).position.pixels,
+        greaterThan(0),
+      );
+      expect(tester.getCenter(heading), before);
+      final drag = await tester.startGesture(before);
+      await tester.pump(const Duration(milliseconds: 650));
+      await drag.moveBy(const Offset(0, 25));
+      await drag.moveBy(const Offset(0, 188));
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+    },
+  );
+
+  testWidgets(
     'reads a single message, remembers it and keeps accounts separate',
     (tester) async {
       const reason =

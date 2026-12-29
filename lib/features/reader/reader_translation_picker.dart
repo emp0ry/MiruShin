@@ -174,23 +174,6 @@ Future<ReaderTranslation?> chooseReaderTranslation(
         final filters = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.translate_rounded),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    context.t('Language and translation'),
-                    style: theme.textTheme.titleLarge,
-                  ),
-                ),
-                IconButton(
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
             section(context.t('Language'), [
               for (final code in languages)
                 choice(
@@ -210,14 +193,16 @@ Future<ReaderTranslation?> chooseReaderTranslation(
               ]),
           ],
         );
+        final compact = MediaQuery.sizeOf(context).height < 480;
         return SafeArea(
           top: false,
           child: Container(
             constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * .88,
+              maxHeight:
+                  MediaQuery.sizeOf(context).height * (compact ? .96 : .88),
             ),
-            margin: const EdgeInsets.all(AppSpacing.md),
-            padding: const EdgeInsets.all(AppSpacing.lg),
+            margin: EdgeInsets.all(compact ? AppSpacing.sm : AppSpacing.md),
+            padding: EdgeInsets.all(compact ? AppSpacing.sm : AppSpacing.lg),
             decoration: BoxDecoration(
               color: palette.surfaceColor,
               borderRadius: AppRadius.all(AppRadius.xxl),
@@ -227,6 +212,27 @@ Future<ReaderTranslation?> chooseReaderTranslation(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Row(
+                  children: [
+                    const Icon(Icons.translate_rounded),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Text(
+                        context.t('Language and translation'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).closeButtonTooltip,
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
                 Flexible(child: SingleChildScrollView(child: filters)),
                 const SizedBox(height: AppSpacing.md),
                 Text(

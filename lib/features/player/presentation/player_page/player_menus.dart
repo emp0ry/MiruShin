@@ -370,46 +370,76 @@ Future<void> _showMenuSheet(
     context: context,
     backgroundColor: sheetTheme.backgroundColor,
     shape: sheetTheme.shape,
-    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 600),
-    showDragHandle: true,
+    constraints: const BoxConstraints(maxWidth: 560),
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: false,
     builder: (BuildContext sheetContext) {
-      Widget content = SafeArea(
-        top: false,
-        child: ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      sheetContext.t(title),
-                      style: theme.textTheme.headlineMedium,
+      final size = MediaQuery.sizeOf(sheetContext);
+      final compact = size.height < 600 || size.width < 480;
+      final maxHeight = size.height * .92;
+      Widget content = SheetList(
+        header: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 20),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        sheetContext.t(title),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: compact
+                            ? theme.textTheme.headlineMedium?.copyWith(
+                                fontSize: 18,
+                              )
+                            : theme.textTheme.headlineMedium,
+                      ),
                     ),
                   ),
-                ),
-                IconButton(
-                  tooltip: MaterialLocalizations.of(
-                    sheetContext,
-                  ).closeButtonTooltip,
-                  onPressed: () => Navigator.of(sheetContext).pop(),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(
+                      sheetContext,
+                    ).closeButtonTooltip,
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 8),
-            const Divider(),
-            const SizedBox(height: 8),
-            ...children,
+            const Divider(height: 1),
           ],
         ),
+        padding: compact
+            ? const EdgeInsets.fromLTRB(8, 4, 8, 12)
+            : const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        children: children,
       );
       if (TvPlatform.isAndroidTv) {
         content = _TvMenuSheetFocus(child: content);
       }
-      return Theme(data: theme, child: content);
+      // Give long labels and descriptions more room beside switches.
+      return Theme(
+        data: size.width < 400
+            ? theme.copyWith(
+                listTileTheme: theme.listTileTheme.copyWith(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                  horizontalTitleGap: 8,
+                  minLeadingWidth: 24,
+                ),
+              )
+            : theme,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: compact ? maxHeight : math.min(600, maxHeight),
+          ),
+          child: SafeArea(top: false, child: content),
+        ),
+      );
     },
   );
 }

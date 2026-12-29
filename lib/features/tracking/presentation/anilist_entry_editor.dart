@@ -13,6 +13,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/utils/score_label.dart';
@@ -326,6 +327,7 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
   return showModalBottomSheet<AniListEntryEditDraft>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: 0.62),
     builder: (BuildContext sheetContext) {
@@ -430,7 +432,6 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                     padding: EdgeInsets.only(
                       left: AppSpacing.lg,
                       right: AppSpacing.lg,
-                      top: AppSpacing.md,
                       bottom:
                           MediaQuery.viewInsetsOf(sheetContext).bottom +
                           AppSpacing.lg,
@@ -440,52 +441,36 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                         maxHeight:
                             MediaQuery.sizeOf(sheetContext).height * 0.86,
                       ),
-                      child: ListView(
-                        shrinkWrap: true,
-                        children: <Widget>[
-                          Center(
-                            child: Container(
-                              width: 42,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: AppThemeExtension.of(
-                                  context,
-                                ).textMutedColor.withValues(alpha: 0.7),
-                                borderRadius: AppRadius.all(2),
+                      child: SheetList(
+                        header: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Consumer(
+                                builder: (context, ref, _) {
+                                  final policy = ref.watch(
+                                    metadataContentPolicyProvider,
+                                  );
+                                  final title = policy
+                                      .forDisplay(entry.mediaItem)
+                                      .title;
+                                  return Text(
+                                    title == 'Age-restricted title'
+                                        ? context.t(title)
+                                        : title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  );
+                                },
                               ),
                             ),
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Row(
-                            children: <Widget>[
-                              Expanded(
-                                child: Consumer(
-                                  builder: (context, ref, _) {
-                                    final policy = ref.watch(
-                                      metadataContentPolicyProvider,
-                                    );
-                                    final title = policy
-                                        .forDisplay(entry.mediaItem)
-                                        .title;
-                                    return Text(
-                                      title == 'Age-restricted title'
-                                          ? context.t(title)
-                                          : title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    );
-                                  },
-                                ),
-                              ),
-                              AniListFavoriteButton(item: entry.mediaItem),
-                            ],
-                          ),
+                            AniListFavoriteButton(item: entry.mediaItem),
+                          ],
+                        ),
+                        children: <Widget>[
                           const SizedBox(height: AppSpacing.md),
                           _EntryEditorField(
                             label: sheetContext.t('Status'),

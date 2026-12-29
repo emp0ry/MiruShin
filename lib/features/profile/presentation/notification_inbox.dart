@@ -16,6 +16,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_refresh_indicator.dart';
 import '../../../core/widgets/poster_image.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../metadata/application/metadata_providers.dart';
 import '../../notifications/inbox_event.dart';
 import '../../settings/application/settings_state.dart';
@@ -714,8 +715,9 @@ class _NotificationTile extends StatelessWidget {
             isScrollControlled: true,
             useRootNavigator: true,
             useSafeArea: true,
-            showDragHandle: true,
-            builder: (context) => _NotificationMessage(notice: notice),
+            showDragHandle: false,
+            builder: (context) =>
+                _NotificationMessage(notice: notice, sheet: true),
           );
     if (await action == true && context.mounted) {
       notice.openDestination(context);
@@ -793,8 +795,9 @@ class _NotificationTile extends StatelessWidget {
 }
 
 class _NotificationMessage extends StatelessWidget {
-  const _NotificationMessage({required this.notice});
+  const _NotificationMessage({required this.notice, this.sheet = false});
   final _InboxNotice notice;
+  final bool sheet;
 
   @override
   Widget build(BuildContext context) {
@@ -803,63 +806,83 @@ class _NotificationMessage extends StatelessWidget {
     final event = notice.event(context);
     final date = notice.date(context);
     final details = notice.details(context);
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.all(AppSpacing.lg),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                notice.artwork(),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Semantics(
-                        header: true,
+    final header = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        notice.artwork(),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: sheet
+                    ? Tooltip(
+                        message: title ?? event,
+                        triggerMode: TooltipTriggerMode.tap,
+                        excludeFromSemantics: true,
                         child: AppText(
                           title ?? event,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleLarge,
                         ),
+                      )
+                    : AppText(
+                        title ?? event,
+                        style: theme.textTheme.titleLarge,
                       ),
-                      if (date != null) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(date, style: theme.textTheme.bodySmall),
-                      ],
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: context.t('Close'),
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-            if (title != null) ...[
-              const SizedBox(height: AppSpacing.lg),
-              Text(event, style: theme.textTheme.titleSmall),
-            ],
-            for (final detail in details) ...[
-              const SizedBox(height: AppSpacing.sm),
-              SelectableText(detail, style: theme.textTheme.bodyMedium),
-            ],
-            const SizedBox(height: AppSpacing.lg),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(context.t(notice.action)),
               ),
-            ),
-          ],
+              if (date != null) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(date, style: theme.textTheme.bodySmall),
+              ],
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: context.t('Close'),
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.close_rounded),
+        ),
+      ],
+    );
+    final body = <Widget>[
+      if (title != null) ...[
+        const SizedBox(height: AppSpacing.lg),
+        Text(event, style: theme.textTheme.titleSmall),
+      ],
+      for (final detail in details) ...[
+        const SizedBox(height: AppSpacing.sm),
+        SelectableText(detail, style: theme.textTheme.bodyMedium),
+      ],
+      const SizedBox(height: AppSpacing.lg),
+      Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(context.t(notice.action)),
         ),
       ),
+    ];
+    return SafeArea(
+      top: false,
+      minimum: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        sheet ? 0 : AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+      ),
+      child: sheet
+          ? SheetList(header: header, children: body)
+          : SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [header, ...body],
+              ),
+            ),
     );
   }
 }

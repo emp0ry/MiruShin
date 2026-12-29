@@ -5,6 +5,7 @@ import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../../shared/utils/score_label.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
@@ -76,6 +77,7 @@ class LibraryCollectionActions extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.62),
       builder: (ctx) {
@@ -98,8 +100,7 @@ class LibraryCollectionActions extends StatelessWidget {
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
               ),
-              child: ListView(
-                shrinkWrap: true,
+              child: SheetList(
                 children: [
                   if (orderLabel case final order?)
                     tile(null, context.t(order)),

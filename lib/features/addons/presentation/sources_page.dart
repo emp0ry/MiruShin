@@ -20,6 +20,7 @@ import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
@@ -590,7 +591,8 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
+      useSafeArea: true,
+      showDragHandle: false,
       builder: (BuildContext sheetContext) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setSheetState) {
@@ -600,59 +602,64 @@ class _SourceModulesPageState extends ConsumerState<SourceModulesPage> {
             }
 
             return SafeArea(
-              child: SingleChildScrollView(
+              child: Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.lg,
                   0,
                   AppSpacing.lg,
                   AppSpacing.lg,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            context.t('Filters'),
-                            style: Theme.of(context).textTheme.titleLarge,
+                child: SheetList(
+                  header: OverflowBar(
+                    alignment: MainAxisAlignment.spaceBetween,
+                    spacing: AppSpacing.sm,
+                    overflowAlignment: OverflowBarAlignment.end,
+                    children: <Widget>[
+                      Text(
+                        context.t('Filters'),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        alignment: WrapAlignment.end,
+                        children: [
+                          OutlinedButton(
+                            onPressed: () => updateSheet(() {
+                              tmpLanguageFilters.clear();
+                              tmpLanguageExcludes.clear();
+                              tmpTypeFilters.clear();
+                              tmpTypeExcludes.clear();
+                              tmpDownloadSupportFilter = null;
+                            }),
+                            child: Text(context.t('Clear all')),
                           ),
-                        ),
-                        OutlinedButton(
-                          onPressed: () => updateSheet(() {
-                            tmpLanguageFilters.clear();
-                            tmpLanguageExcludes.clear();
-                            tmpTypeFilters.clear();
-                            tmpTypeExcludes.clear();
-                            tmpDownloadSupportFilter = null;
-                          }),
-                          child: Text(context.t('Clear all')),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        FilledButton(
-                          onPressed: () {
-                            setState(() {
-                              _languageFilters
-                                ..clear()
-                                ..addAll(tmpLanguageFilters);
-                              _languageExcludes
-                                ..clear()
-                                ..addAll(tmpLanguageExcludes);
-                              _typeFilters
-                                ..clear()
-                                ..addAll(tmpTypeFilters);
-                              _typeExcludes
-                                ..clear()
-                                ..addAll(tmpTypeExcludes);
-                              _downloadSupportFilter = tmpDownloadSupportFilter;
-                            });
-                            Navigator.pop(sheetContext);
-                          },
-                          child: Text(context.t('Apply')),
-                        ),
-                      ],
-                    ),
+                          FilledButton(
+                            onPressed: () {
+                              setState(() {
+                                _languageFilters
+                                  ..clear()
+                                  ..addAll(tmpLanguageFilters);
+                                _languageExcludes
+                                  ..clear()
+                                  ..addAll(tmpLanguageExcludes);
+                                _typeFilters
+                                  ..clear()
+                                  ..addAll(tmpTypeFilters);
+                                _typeExcludes
+                                  ..clear()
+                                  ..addAll(tmpTypeExcludes);
+                                _downloadSupportFilter =
+                                    tmpDownloadSupportFilter;
+                              });
+                              Navigator.pop(sheetContext);
+                            },
+                            child: Text(context.t('Apply')),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  children: <Widget>[
                     if (languages.isNotEmpty) ...<Widget>[
                       const SizedBox(height: AppSpacing.md),
                       Text(

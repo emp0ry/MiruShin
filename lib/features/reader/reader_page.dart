@@ -15,6 +15,7 @@ import '../../core/utils/app_wakelock.dart';
 import '../../core/utils/serial_async_executor.dart';
 import '../../core/widgets/compact_switch.dart';
 import '../../core/widgets/overlay_action_button.dart';
+import '../../core/widgets/sheet_drag_handle.dart';
 import '../player/data/browser_display.dart';
 import 'novel_layout.dart';
 import 'reader_actions.dart';

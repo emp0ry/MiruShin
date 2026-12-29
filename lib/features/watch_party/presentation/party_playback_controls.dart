@@ -11,6 +11,7 @@ import '../domain/watch_party_models.dart';
 Future<void> showPartyStreams(BuildContext context) =>
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (_) => const _PartyStreams(),

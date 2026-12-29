@@ -582,6 +582,9 @@ class _LibraryAddonEpisodePickerState
     }
     final server = await showModalBottomSheet<MediaServer>(
       context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
       builder: (sheet) => SafeArea(
         child: ListView(
           shrinkWrap: true,

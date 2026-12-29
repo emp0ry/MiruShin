@@ -1728,7 +1728,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         barrierColor: Colors.black54,
         elevation: 0,
         showDragHandle: false,
-        useSafeArea: false,
+        useSafeArea: true,
         clipBehavior: Clip.none,
 
         shape: const RoundedRectangleBorder(
@@ -3505,7 +3505,7 @@ class _EpisodePickerSectionState extends ConsumerState<_EpisodePickerSection> {
           barrierColor: Colors.black54,
           elevation: 0,
           showDragHandle: false,
-          useSafeArea: false,
+          useSafeArea: true,
           clipBehavior: Clip.none,
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.zero,

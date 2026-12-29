@@ -4,6 +4,7 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../player/domain/player_models.dart';
 import '../../watch/domain/normalized_models.dart';
 
@@ -17,6 +18,7 @@ Future<MediaPlaybackItem?> chooseAddonStream(
   final chosen = await showModalBottomSheet<MediaServer>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black54,
     elevation: 0,
@@ -133,134 +135,140 @@ class StreamReadySheetState extends State<StreamReadySheet> {
         ? const <NormalizedQuality>[]
         : widget.bundle!.availableServers[_selectedIndex].qualities;
 
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width < 480 || size.height < 600;
     return Container(
-      margin: const EdgeInsets.all(AppSpacing.lg),
-      padding: const EdgeInsets.all(AppSpacing.xl),
+      margin: EdgeInsets.all(compact ? AppSpacing.sm : AppSpacing.lg),
+      padding: EdgeInsets.all(compact ? AppSpacing.md : AppSpacing.xl),
       decoration: BoxDecoration(
         color: palette.surfaceColor,
         borderRadius: AppRadius.all(AppRadius.xxl),
         border: Border.all(color: palette.borderColor),
       ),
       child: SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: SheetList(
+          showDragHandle: false,
+          header: Row(
             children: <Widget>[
-              Row(
-                children: <Widget>[
-                  const Icon(Icons.play_circle_outline_rounded),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Text(
-                      context.t('Choose Stream'),
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
+              const Icon(Icons.play_circle_outline_rounded),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  context.t('Choose Stream'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
               ),
-              if (labels.isNotEmpty) ...<Widget>[
-                const SizedBox(height: AppSpacing.lg),
-                if (labels.length > 1) ...<Widget>[
-                  const SizedBox(height: AppSpacing.sm),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: <Widget>[
-                      for (int i = 0; i < labels.length; i++)
-                        ChoiceChip(
-                          label: Text(labels[i], softWrap: true),
-                          selected: _selectedIndex == i,
-                          onSelected: (_) => _selectServer(i),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-                if (qualities.length > 1) ...<Widget>[
-                  Text(
-                    context.t('Quality'),
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: <Widget>[
-                      for (int i = 0; i < qualities.length; i++)
-                        ChoiceChip(
-                          label: Text(qualities[i].label),
-                          selected: _selectedQualityIndex == i,
-                          onSelected: (_) =>
-                              setState(() => _selectedQualityIndex = i),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-                if (voiceovers.length > 1) ...<Widget>[
-                  Text(
-                    context.t('Soundtrack'),
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: <Widget>[
-                      for (int i = 0; i < voiceovers.length; i++)
-                        ChoiceChip(
-                          label: Text(voiceovers[i].label),
-                          selected: _selectedVoiceOverIndex == i,
-                          onSelected: (_) => _selectVoiceOver(i),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                ],
-                const SizedBox(height: AppSpacing.xl),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      final bundle = widget.bundle!;
-                      var selected = bundle.withServer(
-                        bundle.availableServers[_selectedIndex],
-                      );
-                      if (qualities.isNotEmpty) {
-                        final int qualityIndex =
-                            _selectedQualityIndex < qualities.length
-                            ? _selectedQualityIndex
-                            : 0;
-                        selected = selected.withQuality(
-                          qualities[qualityIndex],
-                        );
-                      }
-                      if (voiceovers.length > 1) {
-                        selected = selected.withVoiceOver(
-                          voiceovers[_selectedVoiceOverIndex],
-                        );
-                      }
-                      widget.onPlay!(selected);
-                    },
-                    icon: Icon(widget.actionIcon),
-                    label: Text(widget.actionLabel ?? context.t('Play')),
-                  ),
-                ),
-              ] else ...<Widget>[
-                const SizedBox(height: AppSpacing.lg),
-                Text(
-                  context.t('No streams available for this source.'),
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded),
+              ),
             ],
           ),
+          footer: labels.isEmpty
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.sm),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        final bundle = widget.bundle!;
+                        var selected = bundle.withServer(
+                          bundle.availableServers[_selectedIndex],
+                        );
+                        if (qualities.isNotEmpty) {
+                          final int qualityIndex =
+                              _selectedQualityIndex < qualities.length
+                              ? _selectedQualityIndex
+                              : 0;
+                          selected = selected.withQuality(
+                            qualities[qualityIndex],
+                          );
+                        }
+                        if (voiceovers.length > 1) {
+                          selected = selected.withVoiceOver(
+                            voiceovers[_selectedVoiceOverIndex],
+                          );
+                        }
+                        widget.onPlay!(selected);
+                      },
+                      icon: Icon(widget.actionIcon),
+                      label: Text(widget.actionLabel ?? context.t('Play')),
+                    ),
+                  ),
+                ),
+          children: [
+            if (labels.isNotEmpty) ...<Widget>[
+              if (!compact) const SizedBox(height: AppSpacing.lg),
+              if (labels.length > 1) ...<Widget>[
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: <Widget>[
+                    for (int i = 0; i < labels.length; i++)
+                      ChoiceChip(
+                        label: Text(labels[i], softWrap: true),
+                        selected: _selectedIndex == i,
+                        onSelected: (_) => _selectServer(i),
+                      ),
+                  ],
+                ),
+                SizedBox(height: compact ? AppSpacing.sm : AppSpacing.lg),
+              ],
+              if (qualities.length > 1) ...<Widget>[
+                Text(
+                  context.t('Quality'),
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: <Widget>[
+                    for (int i = 0; i < qualities.length; i++)
+                      ChoiceChip(
+                        label: Text(qualities[i].label),
+                        selected: _selectedQualityIndex == i,
+                        onSelected: (_) =>
+                            setState(() => _selectedQualityIndex = i),
+                      ),
+                  ],
+                ),
+                SizedBox(height: compact ? AppSpacing.sm : AppSpacing.lg),
+              ],
+              if (voiceovers.length > 1) ...<Widget>[
+                Text(
+                  context.t('Soundtrack'),
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: <Widget>[
+                    for (int i = 0; i < voiceovers.length; i++)
+                      ChoiceChip(
+                        label: Text(voiceovers[i].label),
+                        selected: _selectedVoiceOverIndex == i,
+                        onSelected: (_) => _selectVoiceOver(i),
+                      ),
+                  ],
+                ),
+                SizedBox(height: compact ? AppSpacing.sm : AppSpacing.lg),
+              ],
+              if (!compact) const SizedBox(height: AppSpacing.lg),
+            ] else ...<Widget>[
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                context.t('No streams available for this source.'),
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+          ],
         ),
       ),
     );

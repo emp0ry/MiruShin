@@ -21,6 +21,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/compact_switch.dart';
 import '../../../core/widgets/overlay_action_button.dart';
 import '../../../core/widgets/poster_image.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../shared/models/media_item.dart' show MediaType;
 import '../../addons/presentation/stream_ready_sheet.dart';

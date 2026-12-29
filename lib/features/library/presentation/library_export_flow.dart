@@ -21,13 +21,15 @@ Future<void> showLibraryExportSheet(
 
   final bool? anime = await showModalBottomSheet<bool>(
     context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
     showDragHandle: true,
     builder: (BuildContext context) {
       return SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: ListView(
+            shrinkWrap: true,
             children: <Widget>[
               ListTile(
                 leading: const Icon(Icons.live_tv_rounded),

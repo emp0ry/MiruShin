@@ -43,7 +43,11 @@ void main() {
     expect(prefs.panelMode, ReaderPanelMode.autoHide);
   });
 
-  Future<void> openManga(WidgetTester t, Size size) async {
+  Future<void> openManga(
+    WidgetTester t,
+    Size size, {
+    ReaderSourceAdapter? source,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
@@ -54,6 +58,7 @@ void main() {
         localizationsDelegates: const [_Strings()],
         home: AddonPageReader(
           title: 'Manga',
+          source: source,
           count: 3,
           initialPage: 1,
           rtl: true,
@@ -121,6 +126,64 @@ void main() {
         expect(events, enabled ? [true] : isEmpty);
       },
     );
+  }
+
+  testWidgets('a mobile reader panel drags down from its fixed title', (
+    t,
+  ) async {
+    await openManga(t, const Size(320, 568));
+    await t.tap(find.byTooltip('Reader settings'));
+    await t.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    final title = find.text('Reader settings');
+    final top = t.getTopLeft(title);
+    final list = find.descendant(of: sheet, matching: find.byType(ListView));
+    await t.drag(list, const Offset(0, -200));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(title), top);
+    expect(find.text('Page overview').hitTestable(), findsNothing);
+    await t.drag(title, const Offset(0, 350));
+    await t.pumpAndSettle();
+    expect(sheet, findsNothing);
+    expect(find.byType(AddonPageReader), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  for (final (size, keyboard) in [
+    (const Size(320, 568), 300.0),
+    (const Size(568, 320), 176.0),
+  ]) {
+    testWidgets('chapter search leaves results above the keyboard at $size', (
+      t,
+    ) async {
+      await openManga(
+        t,
+        size,
+        source: ReaderSourceAdapter(
+          identity: 'test',
+          title: 'Manga',
+          chapters: [ReaderChapter('1', 'First'), ReaderChapter('2', 'Second')],
+          index: 0,
+          select: (_) {},
+        ),
+      );
+      await t.tap(find.byTooltip('Reader settings'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Chapters').hitTestable().first);
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'Sec');
+      t.view.padding = const FakeViewPadding(top: 24);
+      t.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      addTearDown(t.view.reset);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.text('Second').hitTestable(), findsOneWidget);
+      expect(
+        t.getBottomLeft(find.text('Second')).dy,
+        lessThanOrEqualTo(size.height - keyboard),
+      );
+      await t.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets('settings follow reading mode and actual scrolling', (t) async {

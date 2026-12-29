@@ -12,6 +12,7 @@ import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/navigation/overlay_observer.dart';
 import 'package:mirushin/core/platform/tv_platform.dart';
+import 'package:mirushin/core/widgets/sheet_drag_handle.dart';
 import 'package:mirushin/features/player/application/playback_controller.dart';
 import 'package:mirushin/features/player/application/player_host.dart';
 import 'package:mirushin/features/player/application/player_settings.dart';
@@ -306,6 +307,65 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  for (final (size, fromHandle) in [
+    (const Size(1392, 495), false),
+    (const Size(320, 568), true),
+    (const Size(568, 320), true),
+  ]) {
+    on(TargetPlatform.android, 'drag scrolled player settings on $size', (
+      t,
+    ) async {
+      final app = _App();
+      await app.start(t, size: size);
+      t.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+      await app.open(t, 1);
+      await t.tap(find.byIcon(Icons.settings_rounded));
+      await settle(t);
+
+      final sheet = find.byType(BottomSheet);
+      final title = find.text('Player Settings');
+      final list = find.descendant(of: sheet, matching: find.byType(ListView));
+      final header = t.getRect(title);
+      final body = t.getRect(list);
+      expect(t.getTopLeft(sheet).dy, greaterThanOrEqualTo(24));
+      expect(body.bottom, lessThanOrEqualTo(size.height - 16));
+      expect(body.height, greaterThan(size.height * .90 - 96));
+      expect(find.text('Player engine').hitTestable(), findsOneWidget);
+      if (size.width > 1000) {
+        expect(find.text('Keyboard shortcuts').hitTestable(), findsOneWidget);
+      }
+
+      await t.drag(list, const Offset(0, -240));
+      await settle(t);
+      expect(find.text('Player engine').hitTestable(), findsNothing);
+      expect(t.getRect(title), header);
+      final target = fromHandle ? find.byType(SheetDragHandle) : title;
+      final drag = await t.startGesture(t.getCenter(target));
+      await drag.moveBy(const Offset(0, 24)); // Cross the drag threshold.
+      await drag.moveBy(const Offset(0, 60));
+      await t.pump();
+      expect(t.getRect(title).top, greaterThan(header.top));
+      await drag.moveBy(Offset(0, size.height * .5));
+      await drag.up();
+      await settle(t);
+      expect(sheet, findsNothing);
+      expect(find.byType(PlayerPage), findsOneWidget);
+    });
+  }
+
+  on(TargetPlatform.iOS, 'a short quality menu fits its one choice', (t) async {
+    final app = _App();
+    await app.start(t, size: const Size(844, 390));
+    await app.open(t, 1);
+    await t.tap(find.byIcon(Icons.high_quality_rounded));
+    await settle(t);
+    final sheet = find.byType(BottomSheet);
+    expect(t.getSize(sheet).height, lessThan(200));
+    await t.tap(find.descendant(of: sheet, matching: find.byTooltip('Close')));
+    await settle(t);
+    expect(sheet, findsNothing);
   });
 
   on(TargetPlatform.macOS, 'holding Space speeds up as far as the engine can', (

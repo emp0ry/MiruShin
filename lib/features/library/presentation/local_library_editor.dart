@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 
@@ -21,7 +22,7 @@ Future<LocalLibraryEditResult?> showLocalLibraryEditor(
   return showModalBottomSheet<LocalLibraryEditResult>(
     context: context,
     isScrollControlled: true,
-    showDragHandle: true,
+    useSafeArea: true,
     builder: (_) => _LocalEditorSheet(item: item, current: current),
   );
 }
@@ -63,22 +64,20 @@ class _LocalEditorSheetState extends State<_LocalEditorSheet> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
-          AppSpacing.sm,
+          0,
           AppSpacing.lg,
           AppSpacing.xl,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: SheetList(
+          header: AppText(
+            widget.item.title,
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
           children: <Widget>[
-            AppText(
-              widget.item.title,
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
             const SizedBox(height: AppSpacing.lg),
             Text(
               context.t('Status'),

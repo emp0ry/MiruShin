@@ -11,56 +11,41 @@ extension _ReaderPanels on _ReaderState {
     menu = true;
     hideTimer?.cancel();
     final small = MediaQuery.sizeOf(context).width < 680;
-    await showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: context.t('Close'),
-      transitionDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 180),
-      transitionBuilder: (_, a, _, child) => SlideTransition(
-        position: Tween(
-          begin: small ? const Offset(0, 1) : const Offset(1, 0),
-          end: Offset.zero,
-        ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
-        child: child,
-      ),
-      pageBuilder: (dialog, _, _) => Align(
-        alignment: small ? Alignment.bottomCenter : Alignment.centerRight,
-        child: Material(
-          clipBehavior: Clip.antiAlias,
-          borderRadius: small
-              ? const BorderRadius.vertical(top: Radius.circular(22))
-              : BorderRadius.zero,
-          color: Theme.of(dialog).colorScheme.surface,
-          child: SizedBox(
-            width: small ? double.infinity : 416,
-            height: MediaQuery.sizeOf(dialog).height * (small ? 0.87 : 1),
-            child: SafeArea(
-              child: Padding(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.viewInsetsOf(
-                    dialog,
-                  ).bottom.clamp(0, MediaQuery.sizeOf(dialog).height * .55),
-                ),
-                child: Column(
+    Widget panel(BuildContext dialog) {
+      final height = MediaQuery.sizeOf(dialog).height;
+      final keyboard = MediaQuery.viewInsetsOf(dialog).bottom;
+      final panelHeight = small && keyboard == 0 ? height * .87 : height;
+      return SizedBox(
+        width: small ? double.infinity : 416,
+        height: panelHeight,
+        child: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: keyboard.clamp(0, height * .55)),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // Keep search and its first result above a landscape keyboard.
+                final compact =
+                    small && keyboard > 0 && constraints.maxHeight < 240;
+                return Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              dialog.t(title),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(dialog).textTheme.titleLarge,
+                    if (small) const SheetDragHandle(),
+                    if (!compact)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(20, small ? 0 : 8, 8, 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                dialog.t(title),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(dialog).textTheme.titleLarge,
+                              ),
                             ),
-                          ),
-                          const CloseButton(),
-                        ],
+                            const CloseButton(),
+                          ],
+                        ),
                       ),
-                    ),
                     Expanded(
                       child: StatefulBuilder(
                         builder: (ctx, set) => mounted
@@ -69,13 +54,55 @@ extension _ReaderPanels on _ReaderState {
                       ),
                     ),
                   ],
-                ),
-              ),
+                );
+              },
             ),
           ),
         ),
-      ),
-    );
+      );
+    }
+
+    final noAnimation = MediaQuery.disableAnimationsOf(context);
+    if (small) {
+      await showModalBottomSheet<void>(
+        context: context,
+        useRootNavigator: true,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: false,
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        barrierLabel: context.t('Close'),
+        clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        sheetAnimationStyle: noAnimation ? AnimationStyle.noAnimation : null,
+        builder: panel,
+      );
+    } else {
+      await showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: context.t('Close'),
+        transitionDuration: noAnimation
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        transitionBuilder: (_, a, _, child) => SlideTransition(
+          position: Tween(
+            begin: const Offset(1, 0),
+            end: Offset.zero,
+          ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
+          child: child,
+        ),
+        pageBuilder: (dialog, _, _) => Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: Theme.of(dialog).colorScheme.surface,
+            child: panel(dialog),
+          ),
+        ),
+      );
+    }
     if (!mounted || id != panelId) return;
     menu = false;
     _focus.requestFocus();
@@ -550,131 +577,151 @@ extension _ReaderPanels on _ReaderState {
             };
       }).toList();
       final chapters = reverseOrder ? rows.reversed.toList() : rows;
-      return Column(
-        children: [
-          Row(
+      return _searchPanel(
+        field: Row(
+          children: [
+            Expanded(
+              child: _field(ctx, (s) => update(() => query = s.toLowerCase())),
+            ),
+            IconButton(
+              icon: const Icon(Icons.swap_vert_rounded),
+              onPressed: () => update(() => reverseOrder = !reverseOrder),
+            ),
+          ],
+        ),
+        actions: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
             children: [
-              Expanded(
-                child: _field(
-                  ctx,
-                  (s) => update(() => query = s.toLowerCase()),
+              if (src.translations case final menu?)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: ReaderTranslationButton(
+                    current: menu.current,
+                    onPressed: () async {
+                      final choice = await chooseReaderTranslation(
+                        ctx,
+                        options: menu.options,
+                        current: menu.current,
+                      );
+                      if (!mounted ||
+                          !ctx.mounted ||
+                          choice == null ||
+                          choice == menu.current) {
+                        return;
+                      }
+                      Navigator.pop(ctx);
+                      _chapter(() => menu.select(choice));
+                    },
+                  ),
                 ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.swap_vert_rounded),
-                onPressed: () => update(() => reverseOrder = !reverseOrder),
-              ),
+              for (final x in [
+                'All',
+                'Chapter read',
+                'Unread',
+                'Bookmarks',
+                'Downloaded',
+              ].asMap().entries)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(ctx.t(x.value)),
+                    selected: filter == x.key,
+                    onSelected: (_) => update(() => filter = x.key),
+                  ),
+                ),
             ],
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
+        ),
+        results: ListView.builder(
+          itemCount: chapters.length,
+          itemBuilder: (context, i) {
+            final e = chapters[i], ch = e.value;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (src.translations case final menu?)
+                if (ch.gapBefore case final message?
+                    when !reverseOrder && filter == 0 && query.isEmpty)
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 8),
-                    child: ReaderTranslationButton(
-                      current: menu.current,
-                      onPressed: () async {
-                        final choice = await chooseReaderTranslation(
-                          ctx,
-                          options: menu.options,
-                          current: menu.current,
-                        );
-                        if (!mounted ||
-                            !ctx.mounted ||
-                            choice == null ||
-                            choice == menu.current) {
-                          return;
-                        }
-                        Navigator.pop(ctx);
-                        _chapter(() => menu.select(choice));
-                      },
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(
+                      message,
+                      style: Theme.of(ctx).textTheme.bodySmall,
                     ),
                   ),
-                for (final x in [
-                  'All',
-                  'Chapter read',
-                  'Unread',
-                  'Bookmarks',
-                  'Downloaded',
-                ].asMap().entries)
+                if (ch.group.isNotEmpty &&
+                    (i == 0 || chapters[i - 1].value.group != ch.group))
                   Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(ctx.t(x.value)),
-                      selected: filter == x.key,
-                      onSelected: (_) => update(() => filter = x.key),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                    child: Text(
+                      "${ctx.t('Volume')} ${ch.group}",
+                      style: Theme.of(ctx).textTheme.titleSmall,
                     ),
                   ),
+                ListTile(
+                  selected: e.key == src.index,
+                  title: Text(ch.title),
+                  subtitle: ch.translation.isEmpty
+                      ? null
+                      : Text(ch.translation),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (ch.downloaded)
+                        const Icon(Icons.download_done_rounded),
+                      if (bookmarks.any((m) => m['chapter'] == ch.id))
+                        const Icon(Icons.bookmark_rounded),
+                      if (readChapters.contains(ch.id))
+                        const Icon(Icons.check_circle_outline_rounded),
+                      if (e.key == src.index)
+                        const Icon(Icons.menu_book_rounded),
+                    ],
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    if (e.key != src.index) {
+                      _chapter(() => src.select(e.key));
+                    }
+                  },
+                ),
               ],
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              itemCount: chapters.length,
-              itemBuilder: (context, i) {
-                final e = chapters[i], ch = e.value;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (ch.gapBefore case final message?
-                        when !reverseOrder && filter == 0 && query.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                        child: Text(
-                          message,
-                          style: Theme.of(ctx).textTheme.bodySmall,
-                        ),
-                      ),
-                    if (ch.group.isNotEmpty &&
-                        (i == 0 || chapters[i - 1].value.group != ch.group))
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                        child: Text(
-                          "${ctx.t('Volume')} ${ch.group}",
-                          style: Theme.of(ctx).textTheme.titleSmall,
-                        ),
-                      ),
-                    ListTile(
-                      selected: e.key == src.index,
-                      title: Text(ch.title),
-                      subtitle: ch.translation.isEmpty
-                          ? null
-                          : Text(ch.translation),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (ch.downloaded)
-                            const Icon(Icons.download_done_rounded),
-                          if (bookmarks.any((m) => m['chapter'] == ch.id))
-                            const Icon(Icons.bookmark_rounded),
-                          if (readChapters.contains(ch.id))
-                            const Icon(Icons.check_circle_outline_rounded),
-                          if (e.key == src.index)
-                            const Icon(Icons.menu_book_rounded),
-                        ],
-                      ),
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        if (e.key != src.index) {
-                          _chapter(() => src.select(e.key));
-                        }
-                      },
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       );
     });
   }
 
+  // A landscape keyboard may leave room for only one row above the results.
+  // Keep the field in the same place in the tree so it retains focus.
+  Widget _searchPanel({
+    required Widget field,
+    required Widget? actions,
+    required Widget results,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      final inline = constraints.maxHeight < 160;
+      return Column(
+        children: [
+          Row(
+            children: [
+              Expanded(child: field),
+              if (inline && actions != null) Expanded(child: actions),
+            ],
+          ),
+          if (!inline && actions != null) actions,
+          Expanded(child: results),
+        ],
+      );
+    },
+  );
+
   Widget _field(BuildContext ctx, ValueChanged<String> change) => Padding(
-    padding: const EdgeInsets.all(12),
+    padding: EdgeInsets.symmetric(
+      horizontal: 12,
+      vertical: MediaQuery.viewInsetsOf(ctx).bottom > 0 ? 0 : 12,
+    ),
     child: TextField(
       decoration: InputDecoration(
         prefixIcon: const Icon(Icons.search),
@@ -784,45 +831,42 @@ extension _ReaderPanels on _ReaderState {
           if (matches.length >= 5000) break;
         }
       }
-      return Column(
-        children: [
-          _field(ctx, (v) => update(() => query = v)),
-          if (search.isNotEmpty)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _anchor();
-                _update(() {
-                  search = '';
-                  geometry = null;
-                });
-              },
-              child: Text(ctx.t('Clear search')),
-            ),
-          Expanded(
-            child: matches.isEmpty
-                ? Center(child: Text(ctx.t('No results')))
-                : ListView.builder(
-                    itemCount: matches.length,
-                    itemBuilder: (context, n) {
-                      final (i, c) = matches[n];
-                      return ListTile(
-                        selected: i == index,
-                        title: Text(
-                          blocks[i].text.substring(math.max(0, c - 36)),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: () {
-                          Navigator.pop(ctx);
-                          search = query;
-                          _go(ReaderPosition(i, character: c));
-                        },
-                      );
+      return _searchPanel(
+        field: _field(ctx, (v) => update(() => query = v)),
+        actions: search.isEmpty
+            ? null
+            : TextButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _anchor();
+                  _update(() {
+                    search = '';
+                    geometry = null;
+                  });
+                },
+                child: Text(ctx.t('Clear search')),
+              ),
+        results: matches.isEmpty
+            ? Center(child: Text(ctx.t('No results')))
+            : ListView.builder(
+                itemCount: matches.length,
+                itemBuilder: (context, n) {
+                  final (i, c) = matches[n];
+                  return ListTile(
+                    selected: i == index,
+                    title: Text(
+                      blocks[i].text.substring(math.max(0, c - 36)),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      search = query;
+                      _go(ReaderPosition(i, character: c));
                     },
-                  ),
-          ),
-        ],
+                  );
+                },
+              ),
       );
     });
   }

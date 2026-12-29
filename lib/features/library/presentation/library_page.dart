@@ -25,6 +25,7 @@ import '../../../core/widgets/neutral_placeholder.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/page_refresh_indicator.dart';
 import '../../../core/widgets/poster_image.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../../core/widgets/tv_focusable.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -3880,12 +3881,13 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
     ];
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.62),
       builder: (BuildContext ctx) => AniListSheetSurface(
         child: SafeArea(
-          child: ListView(
-            shrinkWrap: true,
+          child: SheetList(
             children: opts
                 .map(
                   (LibrarySort s) => ListTile(

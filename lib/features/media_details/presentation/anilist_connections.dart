@@ -14,6 +14,7 @@ import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/poster_image.dart';
+import '../../../core/widgets/sheet_list.dart';
 
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_status_formatter.dart';
@@ -56,18 +57,20 @@ class ServiceButtons extends StatelessWidget {
     }
     showModalBottomSheet<void>(
       context: context,
-      showDragHandle: true,
+      isScrollControlled: true,
+      showDragHandle: false,
       useSafeArea: true,
       builder: (sheet) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-              title: Text(
-                choices.first.site,
-                style: Theme.of(sheet).textTheme.titleLarge,
-              ),
+        child: SheetList(
+          header: ListTile(
+            title: Text(
+              choices.first.site,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(sheet).textTheme.titleLarge,
             ),
+          ),
+          children: [
             for (final link in choices)
               ListTile(
                 title: Text(
@@ -918,6 +921,7 @@ class _CreditCard extends ConsumerWidget {
                         ),
                         onPressed: () => showModalBottomSheet<void>(
                           context: context,
+                          isScrollControlled: true,
                           showDragHandle: true,
                           useSafeArea: true,
                           builder: (sheet) => SafeArea(

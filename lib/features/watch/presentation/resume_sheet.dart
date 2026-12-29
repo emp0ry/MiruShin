@@ -10,6 +10,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/poster_image.dart';
+import '../../../core/widgets/sheet_list.dart';
 import '../../../shared/models/anime_airing.dart';
 import '../../../shared/models/media_item.dart';
 import '../../addons/application/addon_capabilities.dart';
@@ -235,6 +236,7 @@ Future<bool> showResumeSheet(
   final accepted = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black54,
     elevation: 0,
@@ -303,130 +305,127 @@ class ResumeSheet extends ConsumerWidget {
           borderRadius: AppRadius.all(AppRadius.xxl),
           border: Border.all(color: palette.borderColor),
         ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: SheetList(
+          showDragHandle: false,
+          header: Row(
             children: [
-              Row(
-                children: [
-                  Icon(
-                    reading
-                        ? Icons.menu_book_outlined
-                        : Icons.play_circle_outline_rounded,
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Text(
-                      context.t(
-                        reading ? 'Continue Reading' : 'Continue Watching',
-                      ),
-                      style: theme.textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: context.t('Close'),
-                    onPressed: () => Navigator.of(context).pop(false),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
+              Icon(
+                reading
+                    ? Icons.menu_book_outlined
+                    : Icons.play_circle_outline_rounded,
               ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (item.posterUrl.isNotEmpty) ...[
-                    ClipRRect(
-                      borderRadius: AppRadius.all(AppRadius.md),
-                      child: SizedBox(
-                        width: 64,
-                        height: 94,
-                        child: PosterImage(
-                          imageUrl: item.posterUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, _, _) =>
-                              ColoredBox(color: palette.surfaceSoftColor),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        AppText(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        if (label.isNotEmpty) ...[
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            label,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: palette.textSecondaryColor,
-                            ),
-                          ),
-                        ],
-                        if (progress case final value?) ...[
-                          const SizedBox(height: AppSpacing.sm),
-                          ExcludeSemantics(
-                            child: LinearProgressIndicator(
-                              value: value.clamp(0.0, 1.0),
-                              minHeight: 4,
-                              borderRadius: BorderRadius.circular(2),
-                              backgroundColor: palette.borderColor,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                decoration: BoxDecoration(
-                  color: palette.surfaceSoftColor,
-                  borderRadius: AppRadius.all(AppRadius.lg),
-                ),
-                child: Column(
-                  children: [
-                    for (final (icon, name, value) in details)
-                      _ResumeDetail(icon: icon, name: name, value: value),
-                  ],
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  context.t(reading ? 'Continue Reading' : 'Continue Watching'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleLarge,
                 ),
               ),
-              const SizedBox(height: AppSpacing.lg),
-              SizedBox(
-                height: 48,
-                child: FilledButton.icon(
-                  autofocus: true,
-                  onPressed: () => Navigator.of(context).pop(true),
-                  icon: Icon(
-                    reading
-                        ? Icons.auto_stories_outlined
-                        : Icons.play_arrow_rounded,
-                  ),
-                  label: Text(context.t('Continue')),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              SizedBox(
-                height: 48,
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: Text(context.t('Choose manually')),
-                ),
+              IconButton(
+                tooltip: context.t('Close'),
+                onPressed: () => Navigator.of(context).pop(false),
+                icon: const Icon(Icons.close_rounded),
               ),
             ],
           ),
+          children: [
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (item.posterUrl.isNotEmpty) ...[
+                  ClipRRect(
+                    borderRadius: AppRadius.all(AppRadius.md),
+                    child: SizedBox(
+                      width: 64,
+                      height: 94,
+                      child: PosterImage(
+                        imageUrl: item.posterUrl,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, _, _) =>
+                            ColoredBox(color: palette.surfaceSoftColor),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppText(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      if (label.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          label,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: palette.textSecondaryColor,
+                          ),
+                        ),
+                      ],
+                      if (progress case final value?) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        ExcludeSemantics(
+                          child: LinearProgressIndicator(
+                            value: value.clamp(0.0, 1.0),
+                            minHeight: 4,
+                            borderRadius: BorderRadius.circular(2),
+                            backgroundColor: palette.borderColor,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                color: palette.surfaceSoftColor,
+                borderRadius: AppRadius.all(AppRadius.lg),
+              ),
+              child: Column(
+                children: [
+                  for (final (icon, name, value) in details)
+                    _ResumeDetail(icon: icon, name: name, value: value),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            SizedBox(
+              height: 48,
+              child: FilledButton.icon(
+                autofocus: true,
+                onPressed: () => Navigator.of(context).pop(true),
+                icon: Icon(
+                  reading
+                      ? Icons.auto_stories_outlined
+                      : Icons.play_arrow_rounded,
+                ),
+                label: Text(context.t('Continue')),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              height: 48,
+              child: TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(context.t('Choose manually')),
+              ),
+            ),
+          ],
         ),
       ),
     );
