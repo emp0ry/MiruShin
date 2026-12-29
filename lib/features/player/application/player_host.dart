@@ -168,7 +168,9 @@ class PlayerHost extends Notifier<PlayerHostState> {
         ref.read(isAndroidTvProvider) ||
         isYoutubeTrailerItem(direct.item)) {
       return await (router ?? _router)?.push<Object?>(
-        AppRoutes.watchPlay,
+        AppRoutes.playbackPath(
+          (direct.pickedFor ?? direct.item.contentMedia)?.id,
+        ),
         extra: args,
       );
     }
@@ -344,7 +346,7 @@ class PlayerHost extends Notifier<PlayerHostState> {
     if (_anchor != null) return;
     unawaited(
       _router?.push<Object?>(
-        AppRoutes.watchPlay,
+        AppRoutes.playbackPath(state.session?._title?.id),
         extra: const PlayerAnchorArgs(),
       ),
     );

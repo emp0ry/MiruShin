@@ -99,7 +99,7 @@ class _LocalProfile extends ConsumerWidget {
         icon: Icons.insights_rounded,
         height: 260,
         action: FilledButton.tonal(
-          onPressed: () => context.go(AppRoutes.discovery),
+          onPressed: () => context.push(AppRoutes.discovery),
           child: Text(context.t('Discovery')),
         ),
       );
@@ -109,7 +109,7 @@ class _LocalProfile extends ConsumerWidget {
       maxWidth: 1360,
       child: ListView(
         children: [
-          PageHeading(context.t('Profile')),
+          PageHeading(context.t('Profile'), showBackIfPushed: true),
           const SizedBox(height: AppSpacing.lg),
           const _ConnectAniListCard(),
           const SizedBox(height: AppSpacing.xl),

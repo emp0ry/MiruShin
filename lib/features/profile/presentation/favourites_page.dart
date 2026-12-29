@@ -18,7 +18,6 @@ class ProfileFavouritesPage extends ConsumerWidget {
       key: ValueKey((
         target,
         viewerId,
-        initialCategory,
         policy.adultEligible,
         policy.allowsAniListAdult,
       )),
@@ -97,6 +96,8 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
     for (final kind in AniListFavouriteKind.values)
       kind: _FavouriteCollection(),
   };
+  late final AniListFavouriteKind? _defaultKind;
+  AniListFavouriteKind? _requestedKind;
   AniListFavouriteKind? _shownKind;
   bool _refreshing = true;
 
@@ -104,12 +105,21 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    if (widget.initialCategory != null) {
-      _preferences.kind = widget.initialCategory;
-    }
+    _defaultKind = _preferences.kind;
+    _requestedKind = _preferences.kind = widget.initialCategory ?? _defaultKind;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_refresh());
     });
+  }
+
+  @override
+  void didUpdateWidget(_FavouritesView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialCategory == widget.initialCategory) return;
+    final kind = widget.initialCategory ?? _defaultKind;
+    if (kind == _requestedKind) return;
+    _requestedKind = _preferences.kind = kind;
+    _scheduleSelectionUpdate();
   }
 
   @override
@@ -246,8 +256,8 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
 
   AniListFavouriteKind? _selectedKind(
     Map<AniListFavouriteKind, List<MediaItem>> visible,
-  ) => visible.containsKey(_preferences.kind)
-      ? _preferences.kind
+  ) => visible.containsKey(_requestedKind)
+      ? _requestedKind
       : visible.keys.firstOrNull;
 
   void _updateVisibleCategory() {
@@ -313,8 +323,9 @@ class _FavouritesViewState extends ConsumerState<_FavouritesView> {
   }
 
   void _select(AniListFavouriteKind kind) {
-    setState(() => _preferences.kind = kind);
+    setState(() => _requestedKind = _preferences.kind = kind);
     _updateVisibleCategory();
+    updatePageQuery(context, {'category': kind.name});
   }
 
   void _onScroll() {

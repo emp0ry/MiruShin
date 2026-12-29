@@ -3,10 +3,15 @@ part of 'profile_page.dart';
 enum _ProfileMenuAction { settings, anilist, signOut }
 
 class _ProfileOverview extends ConsumerWidget {
-  const _ProfileOverview({required this.profile, required this.own});
+  const _ProfileOverview({
+    required this.profile,
+    required this.own,
+    required this.showBack,
+  });
 
   final AniListUserProfile profile;
   final bool own;
+  final bool showBack;
 
   String _route(String section) => own
       ? '/profile/$section'
@@ -63,6 +68,7 @@ class _ProfileOverview extends ConsumerWidget {
                 key: ValueKey(profile.id),
                 profile: profile,
                 own: own,
+                showBack: showBack,
                 socialRoute: _route('social'),
               ),
             ),
@@ -151,12 +157,14 @@ class _ProfileIdentity extends ConsumerStatefulWidget {
   const _ProfileIdentity({
     required this.profile,
     required this.own,
+    required this.showBack,
     required this.socialRoute,
     super.key,
   });
 
   final AniListUserProfile profile;
   final bool own;
+  final bool showBack;
   final String socialRoute;
 
   @override
@@ -412,7 +420,7 @@ class _ProfileIdentityState extends ConsumerState<_ProfileIdentity> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!own)
+              if (widget.showBack)
                 Align(alignment: AlignmentDirectional.centerStart, child: back),
               Padding(
                 padding: EdgeInsetsDirectional.fromSTEB(inset, 6, inset, 0),
@@ -490,7 +498,7 @@ class _ProfileIdentityState extends ConsumerState<_ProfileIdentity> {
                       ),
                     ),
                   ),
-                  if (!own)
+                  if (widget.showBack)
                     PositionedDirectional(
                       top: 7,
                       start: 7,

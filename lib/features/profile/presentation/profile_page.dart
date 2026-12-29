@@ -77,8 +77,11 @@ class ProfilePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final CatalogMode mode = ref.watch(catalogModeProvider);
     final SettingsState settings = ref.watch(settingsProvider);
+    final showBack = ModalRoute.canPopOf(context) == true;
     if (mode != CatalogMode.anilist) {
-      return AdaptivePage(
+      return _profilePlaceholder(
+        context,
+        showBack: showBack,
         child: NeutralPlaceholder(
           title: context.t('Profile'),
           message: context.t(
@@ -87,7 +90,7 @@ class ProfilePage extends ConsumerWidget {
           icon: Icons.person_off_rounded,
           height: 340,
           action: FilledButton(
-            onPressed: () => context.go(AppRoutes.settings),
+            onPressed: () => context.push(AppRoutes.settingsConnections),
             child: Text(context.t('Settings')),
           ),
         ),
@@ -96,7 +99,7 @@ class ProfilePage extends ConsumerWidget {
 
     if (!settings.hasAniListSession) return const _LocalProfile();
 
-    return const _ProfileLoader();
+    return _ProfileLoader(showBack: showBack);
   }
 }
 
@@ -111,13 +114,32 @@ class ProfileUserPage extends ConsumerWidget {
       return const _SignedOutProfilePage(title: 'Profile');
     }
     final own = ref.watch(aniListViewerIdProvider) == userId;
-    return _ProfileLoader(userId: own ? null : userId);
+    return _ProfileLoader(userId: own ? null : userId, showBack: true);
   }
 }
 
+Widget _profilePlaceholder(
+  BuildContext context, {
+  required bool showBack,
+  required Widget child,
+}) => AdaptivePage(
+  child: showBack
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PageBackButton(
+              onPressed: () => goBackOrGo(context, AppRoutes.profile),
+            ),
+            Expanded(child: child),
+          ],
+        )
+      : child,
+);
+
 class _ProfileLoader extends ConsumerWidget {
-  const _ProfileLoader({this.userId});
+  const _ProfileLoader({this.userId, required this.showBack});
   final int? userId;
+  final bool showBack;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -131,15 +153,23 @@ class _ProfileLoader extends ConsumerWidget {
         .when(
           skipLoadingOnRefresh: true,
           data: (profile) => profile == null
-              ? const AdaptivePage(
-                  child: _EmptyPlaceholder(
+              ? _profilePlaceholder(
+                  context,
+                  showBack: showBack,
+                  child: const _EmptyPlaceholder(
                     title: 'User not found',
                     message: 'AniList did not return a profile for this user.',
                   ),
                 )
-              : _ProfileOverview(profile: profile, own: own),
-          loading: () => const AdaptivePage(
-            child: Center(child: CircularProgressIndicator()),
+              : _ProfileOverview(
+                  profile: profile,
+                  own: own,
+                  showBack: showBack,
+                ),
+          loading: () => _profilePlaceholder(
+            context,
+            showBack: showBack,
+            child: const Center(child: CircularProgressIndicator()),
           ),
           error: (_, _) => AdaptivePage(
             child: Column(
@@ -147,7 +177,7 @@ class _ProfileLoader extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    if (!own)
+                    if (showBack)
                       PageBackButton(
                         onPressed: () => goBackOrGo(context, AppRoutes.profile),
                       ),
@@ -176,7 +206,9 @@ class _ProfileLoader extends ConsumerWidget {
 }
 
 class ProfileFeedPage extends ConsumerStatefulWidget {
-  const ProfileFeedPage({super.key});
+  const ProfileFeedPage({this.initialTab, super.key});
+
+  final String? initialTab;
 
   @override
   ConsumerState<ProfileFeedPage> createState() => _ProfileFeedPageState();
@@ -189,7 +221,7 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
   int _loadEpoch = 0;
   bool _loading = false;
   bool _hasMore = true;
-  bool _followingOnly = false;
+  late bool _followingOnly = widget.initialTab == 'following';
   bool _useBroadGlobalFeed = false;
   Object? _error;
 
@@ -200,6 +232,14 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _loadPage(1, reset: true),
     );
+  }
+
+  @override
+  void didUpdateWidget(ProfileFeedPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTab != widget.initialTab) {
+      _setFollowingOnly(widget.initialTab == 'following');
+    }
   }
 
   @override
@@ -349,6 +389,9 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
                       selected: <bool>{_followingOnly},
                       onSelectionChanged: (Set<bool> values) {
                         _setFollowingOnly(values.first);
+                        updatePageQuery(context, {
+                          'tab': values.first ? 'following' : null,
+                        });
                       },
                     ),
                     FilledButton.icon(
@@ -382,17 +425,19 @@ class _ProfileFeedPageState extends ConsumerState<ProfileFeedPage> {
 }
 
 class ProfileSocialPage extends ConsumerStatefulWidget {
-  const ProfileSocialPage({this.userId, this.followers = false, super.key});
+  const ProfileSocialPage({this.userId, this.initialTab, super.key});
 
   final int? userId;
-  final bool followers;
+  final String? initialTab;
 
   @override
   ConsumerState<ProfileSocialPage> createState() => _ProfileSocialPageState();
 }
 
 class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
-  late int _tab = widget.followers ? 1 : 0;
+  static const _tabs = ['following', 'followers', 'threads', 'comments'];
+  int get _initialTab => math.max(0, _tabs.indexOf(widget.initialTab ?? ''));
+  late int _tab = _initialTab;
   final _startedTabs = <int>{};
   final _failedTabs = <int>{};
 
@@ -443,6 +488,18 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
       if (!mounted) return;
       _loadTab(_tab, reset: true);
     });
+  }
+
+  @override
+  void didUpdateWidget(ProfileSocialPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTab != widget.initialTab) _selectTab(_initialTab);
+  }
+
+  void _selectTab(int tab) {
+    if (_tab == tab) return;
+    setState(() => _tab = tab);
+    if (!_startedTabs.contains(tab)) _loadTab(tab, reset: true);
   }
 
   Future<void> _loadFollowing(int page, {bool reset = false}) async {
@@ -585,7 +642,7 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
   Widget build(BuildContext context) {
     final int? viewerId = ref.watch(aniListViewerIdProvider);
     if (viewerId == null) {
-      return const _SignedOutProfilePage(title: 'Social');
+      return _SignedOutProfilePage(title: 'Social', userId: widget.userId);
     }
     return _ProfileSubpage(
       title: 'Social',
@@ -624,8 +681,8 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
               selected: <int>{_tab},
               onSelectionChanged: (Set<int> value) {
                 final tab = value.first;
-                setState(() => _tab = tab);
-                if (!_startedTabs.contains(tab)) _loadTab(tab, reset: true);
+                _selectTab(tab);
+                updatePageQuery(context, {'tab': tab == 0 ? null : _tabs[tab]});
               },
             ),
           ),
@@ -674,17 +731,37 @@ class _ProfileSocialPageState extends ConsumerState<ProfileSocialPage> {
 }
 
 class ProfileReviewsPage extends ConsumerStatefulWidget {
-  const ProfileReviewsPage({this.userId, super.key});
+  const ProfileReviewsPage({
+    this.userId,
+    this.initialType,
+    this.initialSort,
+    super.key,
+  });
 
   final int? userId;
+  final String? initialType;
+  final String? initialSort;
 
   @override
   ConsumerState<ProfileReviewsPage> createState() => _ProfileReviewsPageState();
 }
 
 class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
-  String _sort = 'CREATED_AT_DESC';
-  String? _mediaType;
+  static const _sorts = {
+    'newest': 'CREATED_AT_DESC',
+    'oldest': 'CREATED_AT',
+    'highest': 'RATING_DESC',
+    'lowest': 'RATING',
+  };
+  String get _initialSort =>
+      _sorts.containsKey(widget.initialSort) ? widget.initialSort! : 'newest';
+  String? get _initialType => switch (widget.initialType) {
+    'anime' => 'ANIME',
+    'manga' => 'MANGA',
+    _ => null,
+  };
+  late String _sort = _initialSort;
+  late String? _mediaType = _initialType;
 
   final List<AniListReviewItem> _items = <AniListReviewItem>[];
   int _currentPage = 0;
@@ -702,6 +779,15 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
       _viewerId = widget.userId ?? ref.read(aniListViewerIdProvider);
       if (_viewerId != null) _loadPage(1, reset: true);
     });
+  }
+
+  @override
+  void didUpdateWidget(ProfileReviewsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialType != widget.initialType ||
+        oldWidget.initialSort != widget.initialSort) {
+      _setFilters(_initialSort, _initialType, fromRoute: true);
+    }
   }
 
   Future<void> _loadPage(int page, {bool reset = false}) async {
@@ -722,7 +808,7 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
           .read(aniListProfileClientProvider)
           .fetchUserReviews(
             userId: userId,
-            sort: _sort,
+            sort: _sorts[_sort]!,
             mediaType: _mediaType,
             page: page,
           );
@@ -743,21 +829,26 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
     }
   }
 
-  void _setSort(String sort) {
-    setState(() => _sort = sort);
-    _loadPage(1, reset: true);
-  }
-
-  void _setMediaType(String? type) {
-    setState(() => _mediaType = type);
-    _loadPage(1, reset: true);
+  void _setFilters(String sort, String? type, {bool fromRoute = false}) {
+    if (_sort == sort && _mediaType == type) return;
+    setState(() {
+      _sort = sort;
+      _mediaType = type;
+    });
+    unawaited(_loadPage(1, reset: true));
+    if (!fromRoute) {
+      updatePageQuery(context, {
+        'sort': sort == 'newest' ? null : sort,
+        'type': type?.toLowerCase(),
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final int? viewerId = ref.watch(aniListViewerIdProvider);
     if (viewerId == null) {
-      return const _SignedOutProfilePage(title: 'Reviews');
+      return _SignedOutProfilePage(title: 'Reviews', userId: widget.userId);
     }
     return _ProfileSubpage(
       title: 'Reviews',
@@ -777,24 +868,24 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
                 value: _sort,
                 items: <DropdownMenuItem<String>>[
                   DropdownMenuItem<String>(
-                    value: 'CREATED_AT_DESC',
+                    value: 'newest',
                     child: Text(context.t('Newest')),
                   ),
                   DropdownMenuItem<String>(
-                    value: 'CREATED_AT',
+                    value: 'oldest',
                     child: Text(context.t('Oldest')),
                   ),
                   DropdownMenuItem<String>(
-                    value: 'RATING_DESC',
+                    value: 'highest',
                     child: Text(context.t('Highest Rated')),
                   ),
                   DropdownMenuItem<String>(
-                    value: 'RATING',
+                    value: 'lowest',
                     child: Text(context.t('Lowest Rated')),
                   ),
                 ],
                 onChanged: (String? value) {
-                  if (value != null) _setSort(value);
+                  if (value != null) _setFilters(value, _mediaType);
                 },
               ),
               SegmentedButton<String>(
@@ -818,7 +909,7 @@ class _ProfileReviewsPageState extends ConsumerState<ProfileReviewsPage> {
                 selected: <String>{_mediaType ?? 'ALL'},
                 onSelectionChanged: (Set<String> value) {
                   final String next = value.first;
-                  _setMediaType(next == 'ALL' ? null : next);
+                  _setFilters(_sort, next == 'ALL' ? null : next);
                 },
               ),
             ],
@@ -2026,14 +2117,18 @@ class _ReviewTile extends StatelessWidget {
 }
 
 class _SignedOutProfilePage extends StatelessWidget {
-  const _SignedOutProfilePage({required this.title});
+  const _SignedOutProfilePage({required this.title, this.userId});
 
   final String title;
+  final int? userId;
 
   @override
   Widget build(BuildContext context) {
     return _ProfileSubpage(
       title: title,
+      backTo: userId == null
+          ? AppRoutes.profile
+          : AppRoutes.profileUserPath(userId!),
       subtitle: context.t('Sign in to AniList to use this profile section.'),
       child: const _SignedOutBody(),
     );

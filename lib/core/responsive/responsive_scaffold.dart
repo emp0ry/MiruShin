@@ -22,6 +22,7 @@ class ResponsiveScaffold extends ConsumerStatefulWidget {
   const ResponsiveScaffold({
     required this.child,
     required this.currentLocation,
+    this.backLocation = AppRoutes.board,
     required this.onDestinationSelected,
     required this.topOverlay,
     super.key,
@@ -29,6 +30,7 @@ class ResponsiveScaffold extends ConsumerStatefulWidget {
 
   final Widget child;
   final String currentLocation;
+  final String backLocation;
   final ValueChanged<String> onDestinationSelected;
   final Widget topOverlay;
 
@@ -58,7 +60,9 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
   String get _highlightedDestination {
     final String location = widget.currentLocation;
     if (location.startsWith('/downloads/')) return AppRoutes.library;
-    if (location.startsWith('/media/') || location.startsWith('/watch/')) {
+    if (location.startsWith('/media/') ||
+        location.startsWith('/watch/') ||
+        location.startsWith('/anilist/')) {
       return _lastCatalogDestination;
     }
     return location;
@@ -152,7 +156,7 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
             if (router.canPop()) {
               router.pop();
             } else if (!atHome) {
-              onDestinationSelected(AppRoutes.board);
+              onDestinationSelected(widget.backLocation);
             }
           },
           child: content,
@@ -192,7 +196,7 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
         return PopScope<void>(
           // Only let the system pop (which exits the app) when we are on the
           // home tab with nothing pushed on top. Everywhere else, BACK navigates
-          // within the app. Pop a pushed route or return to the home tab instead
+          // within the app. Pop a pushed route or return to the parent instead
           // of jumping directly to the Android TV launcher.
           canPop: atHome && !router.canPop(),
           onPopInvokedWithResult: (bool didPop, void result) {
@@ -200,7 +204,7 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
             if (router.canPop()) {
               router.pop();
             } else if (!atHome) {
-              onDestinationSelected(AppRoutes.board);
+              onDestinationSelected(widget.backLocation);
             }
           },
           child: DecoratedBox(

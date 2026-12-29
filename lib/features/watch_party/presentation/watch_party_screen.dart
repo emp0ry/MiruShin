@@ -70,8 +70,10 @@ class WatchPartyScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 28),
                       FilledButton.icon(
-                        onPressed: () =>
-                            context.push(AppRoutes.watchPartyCreate),
+                        onPressed: () {
+                          ref.read(watchPartyProvider.notifier).createRoom();
+                          context.push(AppRoutes.watchPartyCreate);
+                        },
                         icon: const Icon(Icons.add_rounded),
                         label: Text(context.t('Create a room')),
                       ),

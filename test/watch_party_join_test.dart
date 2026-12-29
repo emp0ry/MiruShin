@@ -14,6 +14,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/library_test_labels.dart';
 
 class _JoiningGuest extends WatchPartyController {
+  int roomsCreated = 0;
+
+  @override
+  Future<void> createRoom() async {
+    roomsCreated++;
+    state = const WatchPartyRoomState(
+      role: WatchPartyRole.host,
+      status: WatchPartyConnectionStatus.signaling,
+    );
+  }
+
   @override
   WatchPartyRoomState build() => WatchPartyRoomState.idle;
 
@@ -57,6 +68,28 @@ Future<_JoiningGuest> _open(WidgetTester tester, String location) async {
 }
 
 void main() {
+  testWidgets('a restored host URL requires an explicit create action', (
+    tester,
+  ) async {
+    final party = await _open(tester, AppRoutes.watchPartyCreate);
+    expect(party.roomsCreated, 0);
+    await tester.tap(find.widgetWithText(FilledButton, 'Create a room'));
+    await tester.pump();
+    expect(party.roomsCreated, 1);
+  });
+
+  testWidgets('the host shortcut starts exactly one room', (tester) async {
+    final party = await _open(tester, AppRoutes.watchParty);
+    await tester.tap(find.text('Create a room'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(party.roomsCreated, 1);
+    expect(
+      find.text('Share this code or QR with your friend.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('a direct invite opens the active party without a back stack', (
     tester,
   ) async {

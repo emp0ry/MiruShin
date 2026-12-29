@@ -73,12 +73,12 @@ class _CloseOnNavigationState extends State<_CloseOnNavigation> {
     super.didChangeDependencies();
     if (_delegate != null) return;
     _delegate = GoRouter.maybeOf(context)?.routerDelegate;
-    _opened = _delegate?.currentConfiguration.uri;
+    _opened = _delegate?.state.uri;
     _delegate?.addListener(_close);
   }
 
   void _close() {
-    if (_delegate?.currentConfiguration.uri == _opened) return;
+    if (_delegate?.state.uri == _opened) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && ModalRoute.isCurrentOf(context) == true) {
         Navigator.of(context).pop();

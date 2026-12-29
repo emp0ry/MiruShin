@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../../../core/constants/app_constants.dart';
@@ -146,6 +148,9 @@ class _AppLogPageState extends State<AppLogPage> {
     final entries = _visible;
     return Scaffold(
       appBar: AppBar(
+        leading: BackButton(
+          onPressed: () => goBackOrGo(context, AppRoutes.settingsData),
+        ),
         title: Text(context.t('App log')),
         actions: [
           PopupMenuButton<VoidCallback>(

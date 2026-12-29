@@ -349,7 +349,9 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
         children: [
           Row(
             children: [
-              Expanded(child: PageHeading(context.t('Addons'))),
+              Expanded(
+                child: PageHeading(context.t('Addons'), showBackIfPushed: true),
+              ),
               FilledButton.icon(
                 key: const ValueKey('add-addon'),
                 onPressed: _busy ? null : () => showAddAddonDialog(context),
@@ -716,13 +718,7 @@ class _AddonsPageState extends ConsumerState<AddonsPage> {
                             entry.capabilities.contains(
                               AddonCapability.metadata,
                             )))
-                      _menu('Browse', () async {
-                        await Navigator.of(context).push<void>(
-                          MaterialPageRoute(
-                            builder: (_) => AddonCatalogPage(addon: network),
-                          ),
-                        );
-                      }),
+                      _menu('Browse', () => openAddonCatalog(context, network)),
                     if (allowReading)
                       _menu(
                         'Browse',

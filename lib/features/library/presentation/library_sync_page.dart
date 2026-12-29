@@ -55,7 +55,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
             Row(
               children: [
                 PageBackButton(
-                  onPressed: () => goBackOrGo(context, AppRoutes.settings),
+                  onPressed: () => goBackOrGo(context, AppRoutes.settingsData),
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
@@ -94,7 +94,7 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               PageBackButton(
-                onPressed: () => goBackOrGo(context, AppRoutes.settings),
+                onPressed: () => goBackOrGo(context, AppRoutes.settingsData),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(child: SectionHeader(title: context.t('Library Log'))),

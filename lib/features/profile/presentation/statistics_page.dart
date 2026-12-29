@@ -1,9 +1,10 @@
 part of 'profile_page.dart';
 
 class ProfileStatisticsPage extends ConsumerStatefulWidget {
-  const ProfileStatisticsPage({this.userId, super.key});
+  const ProfileStatisticsPage({this.userId, this.initialType, super.key});
 
   final int? userId;
+  final String? initialType;
 
   @override
   ConsumerState<ProfileStatisticsPage> createState() =>
@@ -11,7 +12,20 @@ class ProfileStatisticsPage extends ConsumerStatefulWidget {
 }
 
 class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
-  bool _anime = true;
+  late bool _anime = widget.initialType != 'manga';
+
+  @override
+  void didUpdateWidget(ProfileStatisticsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialType != widget.initialType) {
+      _anime = widget.initialType != 'manga';
+    }
+  }
+
+  void _selectType(bool anime) {
+    setState(() => _anime = anime);
+    updatePageQuery(context, {'type': anime ? null : 'manga'});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,9 +51,7 @@ class _ProfileStatisticsPageState extends ConsumerState<ProfileStatisticsPage> {
                 backTo: userId == null
                     ? AppRoutes.profile
                     : AppRoutes.profileUserPath(userId),
-                onChanged: profile.asData?.value == null
-                    ? null
-                    : (anime) => setState(() => _anime = anime),
+                onChanged: profile.asData?.value == null ? null : _selectType,
               ),
               const SizedBox(height: 20),
               profile.when(

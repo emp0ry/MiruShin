@@ -13,6 +13,7 @@ abstract final class AppRoutes {
   static const String library = '/library';
   static const String calendar = '/calendar';
   static const String addons = '/addons';
+  static const String addonCatalog = '/addons/catalog/:key';
   static const String addonsSources = '/addons/sources';
   static const String profile = '/profile';
   static const String notifications = '/profile/notifications';
@@ -26,8 +27,15 @@ abstract final class AppRoutes {
   static const String profileUser = '/profile/user/:id';
   static const String profileUserSection = '/profile/user/:id/:section';
   static const String settings = '/settings';
+  static const String settingsData = '$settings?section=data';
+  static const String settingsConnections = '$settings?section=connections';
+  static const String settingsApp = '$settings?section=app';
+  static const String appLog = '/settings/app-log';
+  static const String licenses = '/settings/licenses';
+  static const String account = '/settings/account';
   static const String librarySync = '/settings/library-sync';
   static const String libraryImport = '/settings/library-import';
+  static const String credits = '/anilist/:kind/:id/credits/:section';
   static const String entity = '/anilist/:kind/:id';
   static const String mediaDetails = '/media/:id';
   static const String watch = '/watch/:id';
@@ -36,6 +44,47 @@ abstract final class AppRoutes {
   static const String watchPartyCreate = '/watch-party/create';
   static const String watchPartyJoin = '/watch-party/join';
   static const String offlineTitle = '/downloads/:id';
+
+  /// Only used when a deep link opened without an existing page to pop.
+  static String parentOf(Uri uri) {
+    final parts = uri.pathSegments;
+    return switch (uri.path) {
+      librarySync || libraryImport || appLog => settingsData,
+      licenses =>
+        uri.queryParameters.containsKey('package') ? licenses : settingsApp,
+      account => settingsConnections,
+      addonsSources =>
+        uri.queryParameters.containsKey('source') ? addonsSources : addons,
+      _ when uri.path.startsWith('/addons/catalog/') =>
+        switch (uri.queryParameters['title']) {
+          final id? when isCatalogTitle(id) => watchPath(id),
+          _ => addons,
+        },
+      _ when parts.length == 4 && parts[0] == 'profile' && parts[1] == 'user' =>
+        '$profile/user/${Uri.encodeComponent(parts[2])}',
+      _ when uri.path.startsWith('$profile/') => profile,
+      _ when uri.path.startsWith('/downloads/') => library,
+      _ when parts.length == 2 && parts.first == 'watch' => mediaDetailsPath(
+        parts.last,
+      ),
+      _
+          when parts.length == 5 &&
+              parts.first == 'anilist' &&
+              parts[3] == 'credits' =>
+        parts[1] == 'media'
+            ? mediaDetailsPath(
+                uri.queryParameters['type'] == 'manga'
+                    ? 'anilist:manga:${parts[2]}'
+                    : 'anilist:${parts[2]}',
+              )
+            : Uri(pathSegments: ['', ...parts.take(3)]).toString(),
+      _
+          when uri.path.startsWith('/media/') ||
+              uri.path.startsWith('/anilist/') =>
+        discovery,
+      _ => board,
+    };
+  }
 
   static String discoveryPath({
     MediaType? type,
@@ -69,6 +118,14 @@ abstract final class AppRoutes {
 
   static String profileUserSectionPath(int id, String section) =>
       '${profileUserPath(id)}/$section';
+
+  static bool isCatalogTitle(String id) => RegExp(
+    r'^(?:(?:anilist|mal|shikimori):(?:(?:manga|anime):)?|tmdb:(?:movie|tv):)\d+$',
+  ).hasMatch(id);
+
+  static String playbackPath(String? id) => id != null && isCatalogTitle(id)
+      ? Uri(path: watchPlay, queryParameters: {'title': id}).toString()
+      : watchPlay;
 
   static String watchPath(String id) {
     return '/watch/${Uri.encodeComponent(id)}';

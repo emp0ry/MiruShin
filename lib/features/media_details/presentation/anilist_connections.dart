@@ -379,6 +379,42 @@ typedef _Source = ({
   CreditSection section,
 });
 
+typedef _CreditSnapshot = ({CreditPage first, int page});
+
+Widget creditsPage(GoRouterState state) {
+  final params = state.pathParameters;
+  final kind = EntityKind.values
+      .where((k) => k.name == params['kind'])
+      .firstOrNull;
+  final section = CreditSection.values
+      .where((s) => s.name == params['section'])
+      .firstOrNull;
+  final id = int.tryParse(params['id'] ?? '');
+  if (id == null ||
+      id <= 0 ||
+      section == null ||
+      (kind == null && params['kind'] != 'media')) {
+    return const EntityProfilePage(entityKey: null);
+  }
+  final snapshot = state.extra is _CreditSnapshot
+      ? state.extra! as _CreditSnapshot
+      : null;
+  return AdaptivePage(
+    maxWidth: 1200,
+    child: _CreditShelf(
+      source: (
+        id: id,
+        kind: kind,
+        manga: state.uri.queryParameters['type'] == 'manga',
+        section: section,
+      ),
+      first: snapshot?.first ?? const CreditPage([], more: true),
+      startPage: snapshot?.page ?? 0,
+      full: true,
+    ),
+  );
+}
+
 class _CreditShelf extends ConsumerStatefulWidget {
   const _CreditShelf({
     required this.source,
@@ -416,7 +452,10 @@ class _CreditShelfState extends ConsumerState<_CreditShelf> {
   @override
   void didUpdateWidget(_CreditShelf oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.first != oldWidget.first || widget.source != oldWidget.source) {
+    // A full list owns its loaded pages. History restoration can discard
+    // the optional first batch without changing the source.
+    if (widget.source != oldWidget.source ||
+        (!widget.full && widget.first != oldWidget.first)) {
       _reset();
     }
   }
@@ -502,6 +541,15 @@ class _CreditShelfState extends ConsumerState<_CreditShelf> {
     final source = widget.source;
     final first = CreditPage(List.of(items), more: more);
     final startPage = page;
+    if (GoRouter.maybeOf(context) != null) {
+      final kind = source.kind?.name ?? 'media';
+      final path = '/anilist/$kind/${source.id}/credits/${section.name}';
+      context.push(
+        source.manga ? '$path?type=manga' : path,
+        extra: (first: first, page: startPage),
+      );
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => Scaffold(
@@ -586,7 +634,17 @@ class _CreditShelfState extends ConsumerState<_CreditShelf> {
         final row = Row(
           children: [
             if (widget.full)
-              PageBackButton(onPressed: () => Navigator.pop(context)),
+              PageBackButton(
+                onPressed: () {
+                  final router = GoRouter.maybeOf(context);
+                  goBackOrGo(
+                    context,
+                    router == null
+                        ? AppRoutes.discovery
+                        : AppRoutes.parentOf(router.state.uri),
+                  );
+                },
+              ),
             Expanded(child: heading),
             if (!small) actions,
           ],

@@ -177,7 +177,17 @@ class NotificationInbox extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(settingsProvider.select((s) => s.hasAniListSession))) {
       return AdaptivePage(
-        child: Center(child: Text(context.t('AniList not connected'))),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            PageBackButton(
+              onPressed: () => goBackOrGo(context, AppRoutes.profile),
+            ),
+            Expanded(
+              child: Center(child: Text(context.t('AniList not connected'))),
+            ),
+          ],
+        ),
       );
     }
 
@@ -661,7 +671,7 @@ class _InboxNotice {
     } else if (user?['id'] case final int id) {
       context.push(AppRoutes.profileUserPath(id));
     } else {
-      context.go(
+      context.push(
         item['type'] == 'MEDIA_DELETION'
             ? AppRoutes.library
             : AppRoutes.profile,

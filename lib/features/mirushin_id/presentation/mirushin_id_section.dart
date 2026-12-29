@@ -5,9 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase/supabase.dart';
 
+import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/url_opener.dart';
@@ -58,7 +61,7 @@ class MirushinIdSection extends ConsumerWidget {
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: FilledButton.icon(
-              onPressed: () => openMirushinAccount(context, account),
+              onPressed: () => openMirushinAccount(context),
               icon: const Icon(Icons.manage_accounts_outlined),
               label: Text(
                 context.t(account.user == null ? 'Sign in' : 'Manage account'),
@@ -79,31 +82,46 @@ class MirushinIdSection extends ConsumerWidget {
   }
 }
 
-Future<void> openMirushinAccount(
-  BuildContext context,
-  MirushinIdController account,
-) => Navigator.of(context).push<void>(
-  MaterialPageRoute(
-    builder: (context) => Scaffold(
-      appBar: AppBar(title: const Text('MiruShin ID')),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 580),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-              child: ListenableBuilder(
-                listenable: account,
-                builder: (context, _) => _AccountForm(account: account),
+Future<void> openMirushinAccount(BuildContext context) =>
+    context.push<void>(AppRoutes.account);
+
+class MirushinAccountPage extends ConsumerWidget {
+  const MirushinAccountPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(mirushinIdProvider);
+    return Scaffold(
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () => goBackOrGo(context, AppRoutes.settingsConnections),
+        ),
+        title: const Text('MiruShin ID'),
+      ),
+      body: account == null
+          ? Center(
+              child: Text(context.t('MiruShin ID is unavailable. Try again.')),
+            )
+          : !PrivateQa.allowAccountCallback
+          ? const SafeArea(child: MirushinIdSection())
+          : SafeArea(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 580),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    child: ListenableBuilder(
+                      listenable: account,
+                      builder: (context, _) => _AccountForm(account: account),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
-    ),
-  ),
-);
+    );
+  }
+}
 
 enum _FormMode { signIn, register, verify, recover, recoveryCode, password }
 

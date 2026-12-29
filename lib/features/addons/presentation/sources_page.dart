@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
@@ -34,11 +35,22 @@ import 'addons_page.dart';
 import 'legacy_js_message.dart';
 
 class SourcesPage extends ConsumerWidget {
-  const SourcesPage({super.key});
+  const SourcesPage({this.sourceId, super.key});
+
+  final String? sourceId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AddonSourcesState state = ref.watch(addonSourcesProvider);
+    if (sourceId != null) {
+      final source = state.sources.where((s) => s.id == sourceId).firstOrNull;
+      if (source != null) {
+        return SourceModulesPage(key: ValueKey(source.id), source: source);
+      }
+      if (state.loading) {
+        return const Center(child: CircularProgressIndicator());
+      }
+    }
     return AdaptivePage(
       child: SingleChildScrollView(
         child: Column(
@@ -1120,6 +1132,11 @@ void _showSnack(BuildContext context, String message) {
 
 extension _OpenSourceModules on BuildContext {
   void openSourceModules(AddonSource source) {
+    if (GoRouter.maybeOf(this) != null &&
+        RegExp(r'^src-[a-f0-9]{8}$').hasMatch(source.id)) {
+      push('${AppRoutes.addonsSources}?source=${source.id}');
+      return;
+    }
     Navigator.of(this).push(
       appPageRoute<void>(
         (BuildContext context) => SourceModulesPage(source: source),

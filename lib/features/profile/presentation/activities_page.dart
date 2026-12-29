@@ -3,21 +3,27 @@ part of 'profile_page.dart';
 const double _activityActionExtent = 36;
 
 class ProfileActivitiesPage extends ConsumerWidget {
-  const ProfileActivitiesPage({this.userId, super.key});
+  const ProfileActivitiesPage({this.userId, this.initialCategory, super.key});
 
   final int? userId;
+  final String? initialCategory;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final viewerId = ref.watch(aniListViewerIdProvider);
     if (viewerId == null) {
-      return const _SignedOutProfilePage(title: 'Activities');
+      return _SignedOutProfilePage(title: 'Activities', userId: userId);
     }
     final target = userId ?? viewerId;
     return _ActivitiesTimeline(
       key: ValueKey((target, viewerId)),
       userId: target,
       own: target == viewerId,
+      initialCategory:
+          _ActivityCategory.values
+              .where((category) => category.name == initialCategory)
+              .firstOrNull ??
+          _ActivityCategory.all,
     );
   }
 }
@@ -46,11 +52,13 @@ class _ActivitiesTimeline extends ConsumerStatefulWidget {
   const _ActivitiesTimeline({
     required this.userId,
     required this.own,
+    required this.initialCategory,
     super.key,
   });
 
   final int userId;
   final bool own;
+  final _ActivityCategory initialCategory;
 
   @override
   ConsumerState<_ActivitiesTimeline> createState() =>
@@ -62,7 +70,7 @@ class _ActivitiesTimelineState extends ConsumerState<_ActivitiesTimeline> {
   final _search = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: 'Activity search');
   final _items = <int, AniListActivity>{};
-  _ActivityCategory _category = _ActivityCategory.all;
+  late _ActivityCategory _category = widget.initialCategory;
   bool _loading = true;
   bool _hasMore = true;
   Object? _error;
@@ -76,6 +84,14 @@ class _ActivitiesTimelineState extends ConsumerState<_ActivitiesTimeline> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_load(reset: true));
     });
+  }
+
+  @override
+  void didUpdateWidget(_ActivitiesTimeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialCategory != widget.initialCategory) {
+      _selectCategory(widget.initialCategory);
+    }
   }
 
   @override
@@ -180,7 +196,14 @@ class _ActivitiesTimelineState extends ConsumerState<_ActivitiesTimeline> {
               sliver: SliverToBoxAdapter(
                 child: _ActivityToolbar(
                   category: _category,
-                  onCategory: _selectCategory,
+                  onCategory: (category) {
+                    _selectCategory(category);
+                    updatePageQuery(context, {
+                      'category': category == _ActivityCategory.all
+                          ? null
+                          : category.name,
+                    });
+                  },
                   onCompose: widget.own ? _compose : null,
                   backTo: widget.own
                       ? AppRoutes.profile

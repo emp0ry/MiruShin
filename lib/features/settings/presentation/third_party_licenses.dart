@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/platform/url_opener.dart';
 
@@ -25,7 +28,8 @@ Future<LicenseIndex> indexLicenses(Stream<LicenseEntry> source) async {
 }
 
 class ThirdPartyLicenses extends StatefulWidget {
-  const ThirdPartyLicenses({super.key});
+  const ThirdPartyLicenses({this.package, super.key});
+  final String? package;
   @override
   State<ThirdPartyLicenses> createState() => _ThirdPartyLicensesState();
 }
@@ -51,8 +55,36 @@ class _ThirdPartyLicensesState extends State<ThirdPartyLicenses> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final package = widget.package;
+    if (package != null) {
+      return FutureBuilder<LicenseIndex>(
+        future: _licenses,
+        builder: (context, snapshot) {
+          final entries = snapshot.data?[package];
+          if (entries != null) return _LicenseDetail(package, entries);
+          return Scaffold(
+            appBar: AppBar(
+              leading: BackButton(
+                onPressed: () => goBackOrGo(context, AppRoutes.licenses),
+              ),
+              title: Text(context.t('Third-party licenses')),
+            ),
+            body: Center(
+              child: snapshot.connectionState == ConnectionState.done
+                  ? Text(context.t('No matching packages'))
+                  : const CircularProgressIndicator(),
+            ),
+          );
+        },
+      );
+    }
     return Scaffold(
-      appBar: AppBar(title: Text(context.t('Third-party licenses'))),
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () => goBackOrGo(context, AppRoutes.settingsApp),
+        ),
+        title: Text(context.t('Third-party licenses')),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -159,8 +191,7 @@ class _ThirdPartyLicensesState extends State<ThirdPartyLicenses> {
                           itemCount: names.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
                           itemBuilder: (context, index) {
-                            final name = names[index],
-                                entries = licenses[name]!;
+                            final name = names[index];
                             return ListTile(
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 4,
@@ -187,10 +218,11 @@ class _ThirdPartyLicensesState extends State<ThirdPartyLicenses> {
                               ),
                               title: Text(name),
                               trailing: const Icon(Icons.chevron_right_rounded),
-                              onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => _LicenseDetail(name, entries),
-                                ),
+                              onTap: () => context.push(
+                                Uri(
+                                  path: AppRoutes.licenses,
+                                  queryParameters: {'package': name},
+                                ).toString(),
                               ),
                             );
                           },
@@ -215,7 +247,12 @@ class _LicenseDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(name)),
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () => goBackOrGo(context, AppRoutes.licenses),
+        ),
+        title: Text(name),
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

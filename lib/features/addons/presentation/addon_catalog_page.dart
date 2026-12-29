@@ -3,15 +3,19 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../shared/models/media_item.dart';
 import '../../downloads/application/downloads_provider.dart';
 import '../../downloads/domain/download_models.dart';
 import '../../metadata/application/metadata_content_policy.dart';
+import '../../metadata/application/metadata_providers.dart';
 import '../../mirushin_id/application/mirushin_id_controller.dart';
 import '../../mirushin_id/application/portable_journal.dart';
 import '../../player/application/player_host.dart';
@@ -41,6 +45,97 @@ import 'chapter_picker_list.dart';
 import 'source_selection_widgets.dart';
 import 'stream_ready_sheet.dart';
 import 'torrent_playback_consent.dart';
+
+/// Only the installation key and a public title ID may leave this screen.
+/// Configured manifest URLs, addon result IDs and requests can contain secrets.
+Future<void> openAddonCatalog(
+  BuildContext context,
+  NetworkAddon addon, {
+  MediaItem? item,
+  bool reading = false,
+}) {
+  if (GoRouter.maybeOf(context) != null &&
+      RegExp(r'^[a-f0-9]{64}$').hasMatch(addon.key) &&
+      (item == null || AppRoutes.isCatalogTitle(item.id))) {
+    final uri = Uri(
+      path: '/addons/catalog/${addon.key}',
+      queryParameters: item == null
+          ? null
+          : {'title': item.id, if (reading) 'reading': '1'},
+    );
+    return context.push<void>(uri.toString(), extra: item);
+  }
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => AddonCatalogPage(
+        addon: addon,
+        readingOnly: reading,
+        libraryManga: reading ? item : null,
+        searchFor: reading ? null : item,
+      ),
+    ),
+  );
+}
+
+class InstalledCatalogPage extends ConsumerWidget {
+  const InstalledCatalogPage({
+    super.key,
+    required this.addonKey,
+    required this.titleId,
+    required this.reading,
+    this.initialItem,
+  });
+
+  final String addonKey;
+  final String? titleId;
+  final bool reading;
+  final MediaItem? initialItem;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final installed = ref.watch(universalAddonsProvider);
+    final addon = installed.value
+        ?.where((a) => a.enabled && a.key == addonKey)
+        .firstOrNull;
+    final id = titleId;
+    final fallback = id != null && AppRoutes.isCatalogTitle(id)
+        ? AppRoutes.watchPath(id)
+        : AppRoutes.addons;
+    final details =
+        addon != null &&
+            id != null &&
+            AppRoutes.isCatalogTitle(id) &&
+            initialItem?.id != id
+        ? ref.watch(mediaDetailsProvider(id))
+        : null;
+    final item = initialItem?.id == id ? initialItem : details?.value;
+    if (addon == null || (id != null && item == null)) {
+      return Scaffold(
+        appBar: AppBar(
+          leading: BackButton(onPressed: () => goBackOrGo(context, fallback)),
+        ),
+        body: Center(
+          child: installed.isLoading || details?.isLoading == true
+              ? const CircularProgressIndicator()
+              : Text(
+                  context.t(
+                    addon == null
+                        ? 'No matching addons'
+                        : 'Details unavailable',
+                  ),
+                ),
+        ),
+      );
+    }
+    return AddonCatalogPage(
+      key: ValueKey((addon.key, id, reading)),
+      addon: addon,
+      readingOnly: reading,
+      libraryManga: reading ? item : null,
+      searchFor: reading ? null : item,
+    );
+  }
+}
 
 class AddonCatalogPage extends ConsumerStatefulWidget {
   const AddonCatalogPage({
@@ -284,13 +379,19 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
 
   @override
   Widget build(BuildContext context) {
+    final back = BackButton(
+      onPressed: () => goBackOrGo(
+        context,
+        _subject == null ? AppRoutes.addons : AppRoutes.watchPath(_subject!.id),
+      ),
+    );
     final canonical = widget.libraryManga;
     if (canonical != null &&
         !ref
             .watch(metadataContentPolicyProvider)
             .allowsInstalledAddonSources(canonical)) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: back),
         body: Center(
           child: Text(context.t('Reading stopped due to content settings.')),
         ),
@@ -301,7 +402,7 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
             .watch(metadataContentPolicyProvider)
             .allowsSelectedAddonSources(widget.searchFor!)) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(leading: back),
         body: Center(
           child: Text(
             context.t(
@@ -313,7 +414,7 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
     }
     if (catalogs.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: Text(widget.addon.manifest.name)),
+        appBar: AppBar(leading: back, title: Text(widget.addon.manifest.name)),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.lg),
@@ -327,7 +428,7 @@ class _AddonCatalogPageState extends ConsumerState<AddonCatalogPage> {
     }
     final (catalog: catalog, extended: extended) = catalogs[_catalog];
     return Scaffold(
-      appBar: AppBar(title: Text(widget.addon.manifest.name)),
+      appBar: AppBar(leading: back, title: Text(widget.addon.manifest.name)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.lg),

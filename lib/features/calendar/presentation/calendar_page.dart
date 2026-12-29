@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/adaptive_page.dart';
@@ -27,17 +28,67 @@ import '../../tracking/application/tracker_library_provider.dart';
 import '../application/calendar_items_provider.dart';
 
 class CalendarPage extends ConsumerStatefulWidget {
-  const CalendarPage({super.key});
+  const CalendarPage({this.initialView, this.initialDate, super.key});
+
+  final String? initialView;
+  final String? initialDate;
 
   @override
   ConsumerState<CalendarPage> createState() => _CalendarPageState();
 }
 
 class _CalendarPageState extends ConsumerState<CalendarPage> {
-  String _view = 'List';
+  late String _view;
   final Set<MediaType> _filters = <MediaType>{};
   bool _libraryOnly = false;
-  DateTime _selectedDate = DateTime.now();
+  late DateTime _selectedDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _readView();
+  }
+
+  @override
+  void didUpdateWidget(CalendarPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialDate != widget.initialDate ||
+        oldWidget.initialView != widget.initialView) {
+      _readView();
+    }
+  }
+
+  void _readView() {
+    _view = switch (widget.initialView) {
+      'week' => 'Week',
+      'month' => 'Month',
+      _ => 'List',
+    };
+    final today = DateUtils.dateOnly(DateTime.now());
+    final raw = widget.initialDate ?? '';
+    final date = DateTime.tryParse(raw);
+    _selectedDate =
+        date != null &&
+            _dayKey(date) == raw &&
+            !date.isBefore(today) &&
+            !date.isAfter(_calendarEnd(today))
+        ? date
+        : today;
+  }
+
+  String _dayKey(DateTime day) => day.toIso8601String().split('T').first;
+
+  void _select(DateTime day, String view) {
+    setState(() {
+      _selectedDate = DateUtils.dateOnly(day);
+      _view = view;
+    });
+    updatePageQuery(context, {
+      'view': view == 'List' ? null : view.toLowerCase(),
+      'date': DateUtils.isSameDay(day, DateTime.now()) ? null : _dayKey(day),
+    });
+  }
+
   CalendarRange? _previousRange;
   String? _workspace;
   CatalogMode? _loadedCatalog;
@@ -123,10 +174,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
         : items
               .where((item) => DateUtils.isSameDay(item.date, _selectedDate))
               .toList();
-    void chooseDate(DateTime day) => setState(() {
-      _selectedDate = day;
-      if (_view == 'List') _view = 'Week';
-    });
+    void chooseDate(DateTime day) =>
+        _select(day, _view == 'List' ? 'Week' : _view);
     return AdaptivePage(
       onRefresh: () async {
         try {
@@ -149,12 +198,10 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
               view: _view,
               onToday: () => chooseDate(DateTime.now()),
               onDateSelected: chooseDate,
-              onViewChanged: (String value) => setState(() {
-                _view = value;
-                if (value == 'List') {
-                  _selectedDate = DateUtils.dateOnly(DateTime.now());
-                }
-              }),
+              onViewChanged: (value) => _select(
+                value == 'List' ? DateTime.now() : _selectedDate,
+                value,
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
             _CalendarFilters(
@@ -196,11 +243,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                               start.day - 7,
                             );
                             final today = DateUtils.dateOnly(DateTime.now());
-                            setState(
-                              () => _selectedDate = prev.isBefore(today)
-                                  ? today
-                                  : prev,
-                            );
+                            _select(prev.isBefore(today) ? today : prev, _view);
                           }
                         : null,
                   ),
@@ -209,7 +252,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                     icon: const Icon(Icons.chevron_right),
                     onPressed: end.isAfter(_calendarEnd(DateTime.now()))
                         ? null
-                        : () => setState(() => _selectedDate = end),
+                        : () => _select(end, _view),
                   ),
                 ],
               ),
@@ -217,7 +260,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
               _CalendarDates(
                 selected: _selectedDate,
                 month: _view == 'Month',
-                onSelected: (date) => setState(() => _selectedDate = date),
+                onSelected: (date) => _select(date, _view),
                 dates: {
                   for (final item in items) DateUtils.dateOnly(item.date),
                 },

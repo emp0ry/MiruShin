@@ -133,7 +133,7 @@ class ContentSafetySection extends ConsumerWidget {
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton.icon(
               icon: const Icon(Icons.manage_accounts_outlined),
-              onPressed: () => openMirushinAccount(context, identity),
+              onPressed: () => openMirushinAccount(context),
               label: Text(
                 context.t(
                   identity.user == null ? 'Set up MiruShin ID' : 'Confirm age',

@@ -475,15 +475,8 @@ class _LibraryAddonReadingSourcesPageState
             onPick: (match) {
               if (match != null) _pick(match);
             },
-            onBrowse: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => AddonCatalogPage(
-                  addon: addon,
-                  libraryManga: item,
-                  readingOnly: true,
-                ),
-              ),
-            ),
+            onBrowse: () =>
+                openAddonCatalog(context, addon, item: item, reading: true),
           ),
         if (languages.isNotEmpty)
           for (final addon in readers)
@@ -602,7 +595,7 @@ class _LibraryAddonReadingSourcesPageState
                                   children: [
                                     FilledButton.tonalIcon(
                                       onPressed: () =>
-                                          context.go(AppRoutes.addons),
+                                          context.push(AppRoutes.addons),
                                       icon: const Icon(Icons.extension_rounded),
                                       label: Text(context.t('Manage addons')),
                                     ),

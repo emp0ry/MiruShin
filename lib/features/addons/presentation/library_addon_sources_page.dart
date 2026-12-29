@@ -855,14 +855,8 @@ class _LibraryAddonEpisodePickerState
               if (selectedAddons.isNotEmpty)
                 PopupMenuButton<NetworkAddon>(
                   tooltip: context.t('Open addon catalog or enter a video ID'),
-                  onSelected: (addon) => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) => AddonCatalogPage(
-                        addon: addon,
-                        searchFor: widget.item,
-                      ),
-                    ),
-                  ),
+                  onSelected: (addon) =>
+                      openAddonCatalog(context, addon, item: widget.item),
                   itemBuilder: (_) => [
                     for (final addon in selectedAddons)
                       PopupMenuItem(

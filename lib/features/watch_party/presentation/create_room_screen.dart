@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_fonts.dart';
 import '../application/watch_party_controller.dart';
 import '../domain/watch_party_models.dart';
@@ -11,29 +13,12 @@ import '../domain/watch_party_qr.dart';
 import 'watch_party_permission_controls.dart';
 import 'watch_party_status_text.dart';
 
-/// Host screen: creates a room, shows the code + QR, and waits for a guest.
-class CreateRoomScreen extends ConsumerStatefulWidget {
+/// Hosting must start with a tap, never by restoring a browser history entry.
+class CreateRoomScreen extends ConsumerWidget {
   const CreateRoomScreen({super.key});
 
   @override
-  ConsumerState<CreateRoomScreen> createState() => _CreateRoomScreenState();
-}
-
-class _CreateRoomScreenState extends ConsumerState<CreateRoomScreen> {
-  @override
-  void initState() {
-    super.initState();
-    // Create the room once this screen mounts, unless one is already active.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final WatchPartyRoomState party = ref.read(watchPartyProvider);
-      if (!party.isActive) {
-        ref.read(watchPartyProvider.notifier).createRoom();
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final WatchPartyRoomState party = ref.watch(watchPartyProvider);
     final ColorScheme colors = Theme.of(context).colorScheme;
     final String? code = party.roomCode;
@@ -41,8 +26,26 @@ class _CreateRoomScreenState extends ConsumerState<CreateRoomScreen> {
     final String? qrPayload =
         invite ?? (code == null ? null : encodeWatchPartyQr(code));
 
+    final appBar = AppBar(
+      leading: BackButton(
+        onPressed: () => goBackOrGo(context, AppRoutes.watchParty),
+      ),
+      title: Text(context.t('Create a room')),
+    );
+    if (!party.isActive) {
+      return Scaffold(
+        appBar: appBar,
+        body: Center(
+          child: FilledButton.icon(
+            onPressed: () => ref.read(watchPartyProvider.notifier).createRoom(),
+            icon: const Icon(Icons.add_rounded),
+            label: Text(context.t('Create a room')),
+          ),
+        ),
+      );
+    }
     return Scaffold(
-      appBar: AppBar(title: Text(context.t('Create a room'))),
+      appBar: appBar,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),

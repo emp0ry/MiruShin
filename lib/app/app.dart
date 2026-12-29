@@ -36,8 +36,11 @@ import '../features/tracking/application/tracker_reconciliation_lifecycle.dart';
 import '../features/tracking/application/tracker_sync_coordinator.dart';
 import '../features/watch/application/stream_selection_preferences.dart';
 import 'app_routes.dart';
+import 'deep_links/browser_links_stub.dart'
+    if (dart.library.js_interop) 'deep_links/browser_links_web.dart';
 import 'deep_links/mirushin_deep_link_service.dart';
 import 'localization/app_localizations.dart';
+import 'navigation/browser_history.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 import 'theme/editorial_theme.dart';
@@ -58,6 +61,9 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
   );
 
   late final GoRouter _router;
+  late final RouterConfig<RouteMatchList> _routerConfig = kIsWeb
+      ? browserRouterConfig(_router, moveBrowserHistory)
+      : _router;
   late final ProviderContainer _providerContainer;
   late final AppLifecycleListener _lifecycleListener;
   late final PlaybackController _playbackController;
@@ -302,7 +308,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
         GlobalCupertinoLocalizations.delegate,
       ],
       scrollBehavior: _MouseDragScrollBehavior(),
-      routerConfig: _router,
+      routerConfig: _routerConfig,
     );
   }
 }

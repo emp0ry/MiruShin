@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/responsive/responsive_scaffold.dart';
+import '../features/addons/presentation/addon_catalog_page.dart';
 import '../features/addons/presentation/addons_page.dart';
 import '../features/addons/presentation/sources_page.dart';
 import '../features/board/presentation/board_page.dart';
@@ -13,6 +14,7 @@ import '../features/library/presentation/library_page.dart';
 import '../features/library/presentation/library_sync_page.dart';
 import '../features/media_details/presentation/anilist_connections.dart';
 import '../features/media_details/presentation/media_details_page.dart';
+import '../features/mirushin_id/presentation/mirushin_id_section.dart';
 import '../features/player/application/player_host.dart';
 import '../features/player/domain/player_models.dart';
 import '../features/player/presentation/playback_theme.dart';
@@ -20,8 +22,10 @@ import '../features/player/presentation/player_host_layer.dart';
 import '../features/player/presentation/player_page.dart';
 import '../features/profile/presentation/notification_inbox.dart';
 import '../features/profile/presentation/profile_page.dart';
+import '../features/settings/presentation/app_log_page.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/settings/presentation/startup_update_popup.dart';
+import '../features/settings/presentation/third_party_licenses.dart';
 import '../features/tracking/domain/anilist_connections.dart';
 import '../features/watch/presentation/last_resume_popup.dart';
 import '../features/watch/presentation/watch_page.dart';
@@ -41,7 +45,13 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'root',
 );
 
-GoRouter buildAppRouter(String initialLocation) => GoRouter(
+GoRouter buildAppRouter(String initialLocation) {
+  // The address bar should follow pages opened with push as well as go.
+  GoRouter.optionURLReflectsImperativeAPIs = true;
+  return _createRouter(initialLocation);
+}
+
+GoRouter _createRouter(String initialLocation) => GoRouter(
   navigatorKey: rootNavigatorKey,
   observers: <NavigatorObserver>[OverlayObserver()],
   initialLocation: initialLocation,
@@ -56,6 +66,8 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
     ),
     GoRoute(
       path: AppRoutes.watchPlay,
+      redirect: (context, state) =>
+          state.extra == null ? _playbackFallback(state) : null,
       pageBuilder: (BuildContext context, GoRouterState state) =>
           _playerPage(state),
     ),
@@ -90,6 +102,7 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
           motion: AppPageMotion.destination,
           child: ResponsiveScaffold(
             currentLocation: currentLocation,
+            backLocation: AppRoutes.parentOf(state.uri),
             topOverlay: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,7 +112,7 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
               ],
             ),
             onDestinationSelected: (String location) {
-              if (currentLocation != location) {
+              if (state.uri.toString() != location) {
                 context.go(location);
               }
             },
@@ -149,7 +162,10 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
           path: AppRoutes.calendar,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
             state,
-            const CalendarPage(),
+            CalendarPage(
+              initialView: state.uri.queryParameters['view'],
+              initialDate: state.uri.queryParameters['date'],
+            ),
             motion: AppPageMotion.destination,
           ),
         ),
@@ -162,20 +178,49 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
           ),
         ),
         GoRoute(
+          path: AppRoutes.addonCatalog,
+          pageBuilder: (context, state) => _appPage(
+            state,
+            InstalledCatalogPage(
+              addonKey: state.pathParameters['key']!,
+              titleId: state.uri.queryParameters['title'],
+              reading: state.uri.queryParameters['reading'] == '1',
+              initialItem: state.extra is MediaItem
+                  ? state.extra! as MediaItem
+                  : null,
+            ),
+          ),
+        ),
+        GoRoute(
           path: AppRoutes.addonsSources,
-          pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(state, const SourcesPage()),
+          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
+            state,
+            SourcesPage(sourceId: state.uri.queryParameters['source']),
+          ),
         ),
         GoRoute(
           path: AppRoutes.settings,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
             state,
-            SettingsPage(
-              openConnections:
-                  state.uri.queryParameters['section'] == 'connections',
-            ),
+            SettingsPage(section: state.uri.queryParameters['section']),
             motion: AppPageMotion.destination,
           ),
+        ),
+        GoRoute(
+          path: AppRoutes.appLog,
+          pageBuilder: (context, state) => _appPage(state, const AppLogPage()),
+        ),
+        GoRoute(
+          path: AppRoutes.licenses,
+          pageBuilder: (context, state) => _appPage(
+            state,
+            ThirdPartyLicenses(package: state.uri.queryParameters['package']),
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.account,
+          pageBuilder: (context, state) =>
+              _appPage(state, const MirushinAccountPage()),
         ),
         GoRoute(
           path: AppRoutes.librarySync,
@@ -202,8 +247,12 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         ),
         GoRoute(
           path: AppRoutes.profileActivities,
-          pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(state, const ProfileActivitiesPage()),
+          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
+            state,
+            ProfileActivitiesPage(
+              initialCategory: state.uri.queryParameters['category'],
+            ),
+          ),
         ),
         GoRoute(
           path: AppRoutes.profileFavourites,
@@ -216,27 +265,36 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         ),
         GoRoute(
           path: AppRoutes.profileFeed,
-          pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(state, const ProfileFeedPage()),
+          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
+            state,
+            ProfileFeedPage(initialTab: state.uri.queryParameters['tab']),
+          ),
         ),
         GoRoute(
           path: AppRoutes.profileSocial,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
             state,
-            ProfileSocialPage(
-              followers: state.uri.queryParameters['tab'] == 'followers',
-            ),
+            ProfileSocialPage(initialTab: state.uri.queryParameters['tab']),
           ),
         ),
         GoRoute(
           path: AppRoutes.profileStatistics,
-          pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(state, const ProfileStatisticsPage()),
+          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
+            state,
+            ProfileStatisticsPage(
+              initialType: state.uri.queryParameters['type'],
+            ),
+          ),
         ),
         GoRoute(
           path: AppRoutes.profileReviews,
-          pageBuilder: (BuildContext context, GoRouterState state) =>
-              _appPage(state, const ProfileReviewsPage()),
+          pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
+            state,
+            ProfileReviewsPage(
+              initialType: state.uri.queryParameters['type'],
+              initialSort: state.uri.queryParameters['sort'],
+            ),
+          ),
         ),
         GoRoute(
           path: AppRoutes.profileSettings,
@@ -260,17 +318,27 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
             final page = userId <= 0
                 ? ProfileUserPage(userId: userId)
                 : switch (section) {
-                    'activities' => ProfileActivitiesPage(userId: userId),
+                    'activities' => ProfileActivitiesPage(
+                      userId: userId,
+                      initialCategory: params['category'],
+                    ),
                     'favourites' => ProfileFavouritesPage(
                       userId: userId,
                       initialCategory: params['category'],
                     ),
                     'social' => ProfileSocialPage(
                       userId: userId,
-                      followers: params['tab'] == 'followers',
+                      initialTab: params['tab'],
                     ),
-                    'statistics' => ProfileStatisticsPage(userId: userId),
-                    'reviews' => ProfileReviewsPage(userId: userId),
+                    'statistics' => ProfileStatisticsPage(
+                      userId: userId,
+                      initialType: params['type'],
+                    ),
+                    'reviews' => ProfileReviewsPage(
+                      userId: userId,
+                      initialType: params['type'],
+                      initialSort: params['sort'],
+                    ),
                     'anime-list' || 'manga-list' => ProfileMediaListPage(
                       userId: userId,
                       anime: section == 'anime-list',
@@ -279,17 +347,13 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
                   };
             return _appPage(
               state,
-              KeyedSubtree(
-                key: ValueKey((
-                  userId,
-                  section,
-                  params['tab'],
-                  params['category'],
-                )),
-                child: page,
-              ),
+              KeyedSubtree(key: ValueKey((userId, section)), child: page),
             );
           },
+        ),
+        GoRoute(
+          path: AppRoutes.credits,
+          pageBuilder: (context, state) => _appPage(state, creditsPage(state)),
         ),
         GoRoute(
           path: AppRoutes.entity,
@@ -303,9 +367,7 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         GoRoute(
           path: AppRoutes.mediaDetails,
           pageBuilder: (BuildContext context, GoRouterState state) {
-            final String id = Uri.decodeComponent(
-              state.pathParameters['id'] ?? '',
-            );
+            final String id = state.pathParameters['id'] ?? '';
             final entity = parseEntityKey(id);
             if (entity != null) {
               return _appPage(state, EntityProfilePage(entityKey: entity));
@@ -324,9 +386,7 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
         GoRoute(
           path: AppRoutes.watch,
           pageBuilder: (BuildContext context, GoRouterState state) {
-            final String id = Uri.decodeComponent(
-              state.pathParameters['id'] ?? '',
-            );
+            final String id = state.pathParameters['id'] ?? '';
             return _appPage(
               state,
               WatchPage(
@@ -346,9 +406,7 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
           redirect: (context, state) =>
               offlineDownloadsAvailable ? null : AppRoutes.library,
           pageBuilder: (BuildContext context, GoRouterState state) {
-            final String id = Uri.decodeComponent(
-              state.pathParameters['id'] ?? '',
-            );
+            final String id = state.pathParameters['id'] ?? '';
             return _appPage(
               state,
               OfflineTitlePage(
@@ -363,6 +421,39 @@ GoRouter buildAppRouter(String initialLocation) => GoRouter(
   ],
 );
 
+String _playbackFallback(GoRouterState state) {
+  final id = state.uri.queryParameters['title'];
+  return id != null && AppRoutes.isCatalogTitle(id)
+      ? AppRoutes.watchPath(id)
+      : AppRoutes.board;
+}
+
+// Browser history can restore the player route after the session has ended.
+// Its ephemeral arguments are deliberately never encoded in a link.
+class _ExpiredPlayer extends StatefulWidget {
+  const _ExpiredPlayer(this.fallback);
+  final String fallback;
+
+  @override
+  State<_ExpiredPlayer> createState() => _ExpiredPlayerState();
+}
+
+class _ExpiredPlayerState extends State<_ExpiredPlayer> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) != true) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+      Router.neglect(context, () => context.replace(widget.fallback));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      const Center(child: CircularProgressIndicator());
+}
+
 Page<void> _playerPage(GoRouterState state) {
   final DirectPlayerRouteArgs? args = playerArgsFrom(state.extra);
   return _appPage(
@@ -370,7 +461,7 @@ Page<void> _playerPage(GoRouterState state) {
     state.extra is PlayerAnchorArgs
         ? const PlayerAnchor()
         : args == null
-        ? const SizedBox.shrink()
+        ? _ExpiredPlayer(_playbackFallback(state))
         : PlaybackTheme(
             child: PlayerPage(
               item: args.item,

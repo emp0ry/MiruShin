@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
@@ -23,6 +24,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/episode_ranges.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
+import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/skeleton_box.dart';
 import '../../../core/widgets/tv_focusable.dart';
@@ -1824,6 +1826,10 @@ class _WatchPageState extends ConsumerState<WatchPage> {
     final MediaItem? item = candidate != null && policy.allowsSources(candidate)
         ? policy.forDisplay(candidate)
         : null;
+    Widget back() => PageBackButton(
+      onPressed: () =>
+          goBackOrGo(context, AppRoutes.mediaDetailsPath(widget.id)),
+    );
     if ((candidate ?? initial ?? _lastItem) != null && item == null) {
       return NeutralPlaceholder(
         title: context.t('Details unavailable'),
@@ -1832,6 +1838,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
         ),
         height: 360,
         icon: Icons.info_outline_rounded,
+        action: back(),
       );
     }
     if (item != null && isReadingMedia(item)) {
@@ -1886,6 +1893,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                if (item == null) back(),
                 if (loading)
                   const SkeletonBox(height: 144, radius: 12)
                 else if (item == null)
@@ -1897,7 +1905,7 @@ class _WatchPageState extends ConsumerState<WatchPage> {
                     height: 420,
                     icon: Icons.play_disabled_rounded,
                     action: OutlinedButton.icon(
-                      onPressed: () => context.go(AppRoutes.discovery),
+                      onPressed: () => context.push(AppRoutes.discovery),
                       icon: const Icon(Icons.explore_rounded),
                       label: Text(context.t('Discovery')),
                     ),
@@ -2567,7 +2575,7 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
           spacing: AppSpacing.sm,
           children: [
             FilledButton.tonalIcon(
-              onPressed: () => context.go(AppRoutes.addons),
+              onPressed: () => context.push(AppRoutes.addons),
               icon: const Icon(Icons.extension_rounded),
               label: Text(context.t('Addons')),
             ),
@@ -2649,11 +2657,8 @@ class _SourceSearchSectionState extends ConsumerState<_SourceSearchSection> {
         if (related.isNotEmpty)
           PopupMenuButton<MediaItem>(
             tooltip: context.t('Find sources for a related anime'),
-            onSelected: (entry) => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => WatchPage(id: entry.id, initialItem: entry),
-              ),
-            ),
+            onSelected: (entry) =>
+                context.push(AppRoutes.watchPath(entry.id), extra: entry),
             itemBuilder: (_) => [
               for (final entry in related)
                 PopupMenuItem(value: entry, child: Text(entry.title)),

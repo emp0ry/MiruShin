@@ -242,9 +242,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                     ),
                   if (mode == CatalogMode.tmdb)
                     TextButton(
-                      onPressed: () => context.go(
-                        '${AppRoutes.settings}?section=connections',
-                      ),
+                      onPressed: () =>
+                          context.push(AppRoutes.settingsConnections),
                       child: Text(context.t('Settings')),
                     ),
                 ],
@@ -418,7 +417,7 @@ class _BoardHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool compact =
         MediaQuery.sizeOf(context).width < AppBreakpoints.compact;
-    void search() => context.go(AppRoutes.discoverySearch);
+    void search() => context.push(AppRoutes.discoverySearch);
     final Widget searchButton = compact
         ? IconButton(
             tooltip: context.t('Search'),

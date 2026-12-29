@@ -22,7 +22,6 @@ import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
-import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/page_refresh_indicator.dart';
 import '../../../core/widgets/poster_image.dart';
@@ -210,7 +209,34 @@ class LibraryPage extends ConsumerStatefulWidget {
   ConsumerState<LibraryPage> createState() => _LibraryPageState();
 }
 
-class _LibraryPageState extends ConsumerState<LibraryPage> {
+class _LibraryPageState extends ConsumerState<LibraryPage>
+    with SingleTickerProviderStateMixin {
+  TabController? _tabs;
+  TabController get _mediaTabs => _tabs ??= TabController(
+    length: 2,
+    vsync: this,
+    initialIndex: widget.initialManga == true ? 1 : 0,
+    animationDuration: AppAnimations.duration(context, AppAnimations.quick),
+  )..addListener(_mediaTabChanged);
+
+  void _mediaTabChanged() {
+    if (_mediaTabs.indexIsChanging ||
+        _mediaTabs.index == (widget.initialManga == true ? 1 : 0)) {
+      return;
+    }
+    updatePageQuery(context, {
+      'type': _mediaTabs.index == 1 ? 'manga' : 'anime',
+    });
+  }
+
+  @override
+  void didUpdateWidget(LibraryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialManga != widget.initialManga) {
+      _tabs?.index = widget.initialManga == true ? 1 : 0;
+    }
+  }
+
   late final AppLifecycleListener _lifecycle;
   bool _foreground = true;
   final _manualRefreshes = <String, LibraryRefreshRequest>{};
@@ -327,7 +353,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       TrackerLibraryRefreshIssue.authentication ||
       TrackerLibraryRefreshIssue.noSource => (
         title: 'Settings',
-        route: AppRoutes.settings,
+        route: AppRoutes.settingsConnections,
       ),
       _ => null,
     };
@@ -351,6 +377,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   @override
   void dispose() {
+    _tabs?.dispose();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -454,7 +481,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       key: const ValueKey<String>('library-page-scroll-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _LibraryHeading(fromProfile: widget.initialManga != null),
+        const _LibraryHeading(),
         CatalogOfflineBanner(
           horizontalInset: AppSpacing.lg,
           noticeProvider: libraryOfflineNoticeProvider,
@@ -469,6 +496,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               AppSpacing.sm,
             ),
             child: TabBar(
+              controller: _mediaTabs,
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               dividerColor: Theme.of(context).dividerColor,
@@ -481,19 +509,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         Expanded(
           child: showTabs
               ? TabBarView(
+                  controller: _mediaTabs,
                   children: [library(manga: false), library(manga: true)],
                 )
               : library(manga: hasManga || (!hasAnime && preferManga)),
         ),
       ],
     );
-    if (!showTabs) return page;
-    return DefaultTabController(
-      length: 2,
-      initialIndex: preferManga ? 1 : 0,
-      animationDuration: AppAnimations.duration(context, AppAnimations.quick),
-      child: page,
-    );
+    return page;
   }
 }
 
@@ -537,28 +560,13 @@ class _LibraryAccountReviewBanner extends ConsumerWidget {
 }
 
 class _LibraryHeading extends StatelessWidget {
-  const _LibraryHeading({this.fromProfile = false});
-
-  final bool fromProfile;
+  const _LibraryHeading();
 
   @override
-  Widget build(BuildContext context) {
-    final heading = PageHeading(context.t('Library'));
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-      child: fromProfile
-          ? Row(
-              children: [
-                PageBackButton(
-                  onPressed: () => goBackOrGo(context, AppRoutes.profile),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(child: heading),
-              ],
-            )
-          : heading,
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+    child: PageHeading(context.t('Library'), showBackIfPushed: true),
+  );
 }
 
 class _AniListDataTab extends ConsumerStatefulWidget {
@@ -1158,7 +1166,7 @@ class _AniListTabContent extends ConsumerWidget {
                   icon: Icons.video_library_outlined,
                   height: 300,
                   action: FilledButton.tonalIcon(
-                    onPressed: () => context.go(
+                    onPressed: () => context.push(
                       AppRoutes.discoveryPath(
                         anilistKind: mediaType.toLowerCase(),
                       ),
@@ -4226,7 +4234,7 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
             icon: Icons.video_library_outlined,
             height: 300,
             action: FilledButton.tonalIcon(
-              onPressed: () => context.go(AppRoutes.discovery),
+              onPressed: () => context.push(AppRoutes.discovery),
               icon: const Icon(Icons.explore_outlined),
               label: Text(context.t('Discovery')),
             ),

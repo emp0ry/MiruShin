@@ -170,7 +170,7 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
               label: Text(context.t('Retry')),
             ),
             TextButton.icon(
-              onPressed: () => context.go(AppRoutes.discovery),
+              onPressed: () => context.push(AppRoutes.discovery),
               icon: const Icon(Icons.explore_rounded),
               label: Text(context.t('Discovery')),
             ),
@@ -211,7 +211,12 @@ class _MediaDetailsPageState extends ConsumerState<MediaDetailsPage> {
         physics: AdaptivePage.refreshPhysics,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[const CatalogOfflineBanner(), pageState],
+          children: <Widget>[
+            const CatalogOfflineBanner(),
+            if (item == null)
+              PageBackButton(onPressed: () => _goBackFromDetails(context)),
+            pageState,
+          ],
         ),
       ),
     );
@@ -1809,7 +1814,8 @@ class _ActionPanel extends ConsumerWidget {
       if (canRead)
         _DetailsActionButton(
           key: const ValueKey<String>('details-read-action'),
-          onPressed: () => openLibraryAddonReader(context, item),
+          onPressed: () =>
+              context.push(AppRoutes.watchPath(item.id), extra: item),
           icon: Icons.menu_book_outlined,
           label: context.t('Read'),
           style: sourceStyle,

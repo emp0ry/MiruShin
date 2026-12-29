@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/deep_links/mirushin_deep_link_service.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/constants/app_constants.dart';
@@ -357,6 +358,43 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   void didUpdateWidget(covariant DiscoveryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.focusSearch && !oldWidget.focusSearch) _focusSearch();
+    if (widget.initialType == oldWidget.initialType &&
+        widget.initialAniListKind == oldWidget.initialAniListKind &&
+        widget.initialFilter == oldWidget.initialFilter) {
+      return;
+    }
+
+    final kind = _aniListKindFromKey(widget.initialAniListKind);
+    final requested = widget.initialFilter?.trim() ?? '';
+    final filter = requested.isEmpty ? _defaultFilterForKind(kind) : requested;
+    if (_selectedType == widget.initialType &&
+        _selectedAniListKind == kind &&
+        _filter == filter) {
+      return;
+    }
+    if (widget.initialType != _selectedType) {
+      _selectedType = widget.initialType;
+      _tmdbAdvancedFilter = const _TmdbDiscoveryFilter();
+    }
+    if (kind != _selectedAniListKind) {
+      _setAniListKind(kind, routeFilter: filter);
+    } else {
+      _filter = filter;
+      unawaited(_reload());
+    }
+  }
+
+  void _publishView() {
+    updatePageQuery(context, {
+      'kind': _selectedAniListKind == _AniListDiscoveryKind.anime
+          ? null
+          : _selectedAniListKind.key,
+      'type': _selectedType?.name,
+      'filter': _filter == _defaultFilterForKind(_selectedAniListKind)
+          ? null
+          : _filter,
+      'focus': null,
+    });
   }
 
   void _focusSearch() {
@@ -449,10 +487,11 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       _selectedType = type;
       _tmdbAdvancedFilter = const _TmdbDiscoveryFilter();
     });
+    _publishView();
     unawaited(_reload());
   }
 
-  void _setAniListKind(_AniListDiscoveryKind kind) {
+  void _setAniListKind(_AniListDiscoveryKind kind, {String? routeFilter}) {
     if (_selectedAniListKind == kind) return;
     final searchPending = _searchDebounce?.isActive == true;
     _searchDebounce?.cancel();
@@ -474,10 +513,13 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     );
     final saved = _tabs.remove(kind);
     final restore =
-        saved != null && saved.pageSize == _pageSize && saved.page > 0;
+        saved != null &&
+        (routeFilter == null || routeFilter == saved.filter) &&
+        saved.pageSize == _pageSize &&
+        saved.page > 0;
     setState(() {
       _selectedAniListKind = kind;
-      _filter = saved?.filter ?? _defaultFilterForKind(kind);
+      _filter = routeFilter ?? saved?.filter ?? _defaultFilterForKind(kind);
       _advancedFilter = saved?.advanced ?? const _AniListDiscoveryFilter();
       _query = saved?.query ?? '';
       _searchController.text = _query;
@@ -491,6 +533,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         _hasMore = saved.more;
       }
     });
+    if (routeFilter == null) _publishView();
     if (!restore) unawaited(_reload());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
@@ -509,6 +552,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   void _setFilter(String value) {
     if (_filter == value) return;
     setState(() => _filter = value);
+    _publishView();
     unawaited(_reload());
   }
 
@@ -1013,7 +1057,10 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                 const CatalogOfflineBanner(),
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final heading = PageHeading(context.t('Discovery'));
+                    final heading = PageHeading(
+                      context.t('Discovery'),
+                      showBackIfPushed: true,
+                    );
                     if (constraints.maxWidth < 680) {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

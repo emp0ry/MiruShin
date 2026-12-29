@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/localization/supported_languages.dart';
+import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_radius.dart';
 import '../../../app/theme/app_spacing.dart';
@@ -68,11 +69,9 @@ import '../application/desktop_update_controller.dart';
 import '../application/mirushin_backup_service.dart';
 import '../application/settings_state.dart';
 import '../application/update_checker_provider.dart';
-import 'app_log_page.dart';
 import 'content_safety_section.dart';
 import 'mirushin_backup_file.dart';
 import 'platform_age_section.dart';
-import 'third_party_licenses.dart';
 import 'widgets/library_export_section.dart';
 import 'widgets/library_sync_source_row.dart';
 import 'widgets/settings_widgets.dart';
@@ -91,30 +90,39 @@ enum _SettingsGroup {
 }
 
 class SettingsPage extends ConsumerStatefulWidget {
-  const SettingsPage({super.key, this.openConnections = false});
-  final bool openConnections;
+  const SettingsPage({super.key, this.section});
+  final String? section;
 
   @override
   ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
-  _SettingsGroup _selected = _SettingsGroup.preferences;
-  final Set<_SettingsGroup> _visited = {_SettingsGroup.preferences};
+  _SettingsGroup get _requested =>
+      _SettingsGroup.values
+          .where((group) => group.name == widget.section)
+          .firstOrNull ??
+      _SettingsGroup.preferences;
+  late _SettingsGroup _selected = _requested;
+  late final Set<_SettingsGroup> _visited = {_selected};
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.openConnections) {
-      _selected = _SettingsGroup.connections;
+  void didUpdateWidget(SettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.section != widget.section) {
+      _selected = _requested;
       _visited.add(_selected);
     }
   }
 
   void _showGroup(_SettingsGroup group) {
+    if (_selected == group) return;
     setState(() {
       _selected = group;
       _visited.add(group);
+    });
+    updatePageQuery(context, {
+      'section': group == _SettingsGroup.preferences ? null : group.name,
     });
   }
 
@@ -237,11 +245,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (wide)
-              PageHeading(context.t('Settings'))
+              PageHeading(context.t('Settings'), showBackIfPushed: true)
             else
               OverflowBar(
                 alignment: MainAxisAlignment.spaceBetween,
-                children: [PageHeading(context.t('Settings')), menu],
+                children: [
+                  PageHeading(context.t('Settings'), showBackIfPushed: true),
+                  menu,
+                ],
               ),
             const SizedBox(height: 12),
             Expanded(
@@ -654,7 +665,7 @@ class _AniListSettingsShortcutSection extends StatelessWidget {
             'Content, lists and activity settings saved to your AniList account.',
           ),
           trailing: FilledButton.icon(
-            onPressed: () => context.go(AppRoutes.profileSettings),
+            onPressed: () => context.push(AppRoutes.profileSettings),
             icon: const Icon(Icons.arrow_forward_rounded),
             label: Text(context.t('Open')),
           ),
@@ -690,7 +701,7 @@ class _LibrarySyncSection extends ConsumerWidget {
           SettingsRow(
             title: context.t('New tracker account needs review'),
             trailing: FilledButton(
-              onPressed: () => context.go(AppRoutes.libraryImport),
+              onPressed: () => context.push(AppRoutes.libraryImport),
               child: Text(context.t('Import library')),
             ),
           ),
@@ -714,7 +725,7 @@ class _LibraryDiagnosticsSection extends StatelessWidget {
             'See library changes, fix sync issues, and undo changes.',
           ),
           trailing: FilledButton.icon(
-            onPressed: () => context.go(AppRoutes.librarySync),
+            onPressed: () => context.push(AppRoutes.librarySync),
             icon: const Icon(Icons.history_rounded),
             label: Text(context.t('Open')),
           ),
@@ -725,9 +736,7 @@ class _LibraryDiagnosticsSection extends StatelessWidget {
             'See errors and events of the app. Copy them for a bug report.',
           ),
           trailing: FilledButton.icon(
-            onPressed: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute<void>(builder: (_) => const AppLogPage())),
+            onPressed: () => context.push(AppRoutes.appLog),
             icon: const Icon(Icons.terminal_rounded),
             label: Text(context.t('Open')),
           ),
@@ -2986,11 +2995,7 @@ class _AboutSection extends StatelessWidget {
                 child: Text(context.t(label)),
               ),
             TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ThirdPartyLicenses(),
-                ),
-              ),
+              onPressed: () => context.push(AppRoutes.licenses),
               child: Text(context.t('Third-party licenses')),
             ),
           ],
