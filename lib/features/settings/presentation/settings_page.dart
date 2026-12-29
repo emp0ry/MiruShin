@@ -382,7 +382,7 @@ class _UpdateSection extends ConsumerWidget {
                 if (android != null && installState.phase == UpdatePhase.failed)
                   TextButton(
                     onPressed: () => openExternalUrl(info.releaseUrl),
-                    child: const Text('GitHub'),
+                    child: Text(context.t('Open on GitHub')),
                   ),
               ],
             ),

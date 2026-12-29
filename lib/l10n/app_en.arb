@@ -2910,6 +2910,7 @@
   "Ready to install": "Ready to install",
   "Allow MiruShin to install apps in Android settings and try again.": "Allow MiruShin to install apps in Android settings and try again.",
   "The APK does not match this installation or is not newer.": "The APK does not match this installation or is not newer.",
+  "Open on GitHub": "Open on GitHub",
   "Could not open the Android installer.": "Could not open the Android installer.",
   "The downloaded update failed verification.": "The downloaded update failed verification.",
   "Could not download the update.": "Could not download the update."

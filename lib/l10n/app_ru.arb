@@ -2909,7 +2909,8 @@
   "MiruShin is up to date.": "Установлена последняя версия MiruShin.",
   "Ready to install": "Обновление готово к установке",
   "Allow MiruShin to install apps in Android settings and try again.": "Разрешите MiruShin устанавливать приложения в настройках Android и повторите попытку.",
-  "The APK does not match this installation or is not newer.": "APK несовместим с установленной версией или уже устарел.",
+  "The APK does not match this installation or is not newer.": "Файл обновления несовместим с приложением или версия не новее установленной.",
+  "Open on GitHub": "Открыть на GitHub",
   "Could not open the Android installer.": "Не удалось открыть установщик Android.",
   "The downloaded update failed verification.": "Скачанное обновление не прошло проверку.",
   "Could not download the update.": "Не удалось скачать обновление."
