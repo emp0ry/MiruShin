@@ -33,16 +33,20 @@ class ReaderSessionController {
     if (i == index && size.aspectRatio <= 1 / 3) autoStrip = true;
   }
 
+  bool _pairsAt(int first) =>
+      first + 1 < count &&
+      (sizes[first]?.aspectRatio ?? 0) <= 1 &&
+      (sizes[first + 1]?.aspectRatio ?? 0) <= 1;
+
+  bool _usesSpreads(double width) => mode == ReadingMode.spread && width >= 680;
+
   List<int> group(int page, double width) {
-    if (mode != ReadingMode.spread ||
-        width < 680 ||
-        (page == 0 && prefs.has(ReaderOption.cover))) {
+    if (!_usesSpreads(width) || (page == 0 && prefs.has(ReaderOption.cover))) {
       return [page];
     }
-    bool wide(int i) => (sizes[i]?.aspectRatio ?? 0) > 1;
     int n = prefs.has(ReaderOption.cover) ? 1 : 0;
     while (n < count) {
-      final pair = n + 1 < count && !wide(n) && !wide(n + 1);
+      final pair = _pairsAt(n);
       if (n == page || (pair && n + 1 == page)) return [n, if (pair) n + 1];
       n += pair ? 2 : 1;
     }
@@ -59,40 +63,72 @@ class ReaderSessionController {
       ? Offset.zero & canvas
       : rects[index];
 
+  // The next turn starts immediately after this one, even when the
+  // current page is the cover or a full-width scan. A strip looks ahead by one.
+  List<int> get nextImages {
+    if (shown.isEmpty) return const [];
+    final first = (continuous ? index : shown.last) + 1;
+    if (first >= count) return const [];
+    return [
+      first,
+      if (_usesSpreads(viewport.width) && _pairsAt(first)) first + 1,
+    ];
+  }
+
+  bool get isPair => !continuous && shown.length == 2;
+
+  Rect zoomBounds(int page) => isPair
+      ? rects[shown.first].expandToInclude(rects[shown.last])
+      : rects[page];
+
+  Size fittedSize(int page, {required bool pair}) {
+    final spacing = prefs[ReaderOption.spacing].toDouble();
+    final width = pair ? (viewport.width - spacing) / 2 : viewport.width;
+    final s = sizes[page] ?? const Size(720, 1080);
+    final x = width / s.width, y = viewport.height / s.height;
+    final fit = ReaderFit.values[prefs[ReaderOption.fit]];
+    double scale = switch (fit) {
+      ReaderFit.width => x,
+      ReaderFit.height => y,
+      ReaderFit.original => 1,
+      ReaderFit.screen => math.min(x, y),
+      ReaderFit.automatic =>
+        pair
+            ? math.min(x, y)
+            : horizontal
+            ? y
+            : continuous || s.height >= s.width * 3
+            ? math.min(width, prefs[ReaderOption.width].toDouble()) / s.width
+            : math.min(x, y),
+    };
+    if (pair) scale = math.min(scale, math.min(x, y));
+    return s * scale;
+  }
+
   void layoutImages(Size view, bool reverse) {
+    // Keep the open spread together while zoomed. A late size report may
+    // make a page eligible for its own turn, but must not remove it mid-pan.
+    final keepPair =
+        zoom > 1 &&
+        isPair &&
+        _usesSpreads(view.width) &&
+        viewport == view &&
+        shown.contains(index);
     viewport = view;
     final spacing = mode == ReadingMode.webtoon
         ? 0.0
         : prefs[ReaderOption.spacing].toDouble();
-    shown = continuous
-        ? List.generate(count, (i) => i)
-        : group(index, view.width);
-    final pair = !continuous && shown.length == 2;
-    final width = pair ? (view.width - spacing) / 2 : view.width;
+    if (!keepPair) {
+      shown = continuous
+          ? List.generate(count, (i) => i)
+          : group(index, view.width);
+    }
+    final pair = isPair;
     final gap = pair ? spacing * zoom : spacing;
-    final height = view.height;
     var main = 0.0, cross = 0.0;
     final boxes = <Size>[];
     for (final i in shown) {
-      final s = sizes[i] ?? const Size(720, 1080);
-      final x = width / s.width, y = height / s.height;
-      final fit = ReaderFit.values[prefs[ReaderOption.fit]];
-      double scale = switch (fit) {
-        ReaderFit.width => x,
-        ReaderFit.height => y,
-        ReaderFit.original => 1,
-        ReaderFit.screen => math.min(x, y),
-        ReaderFit.automatic =>
-          pair
-              ? math.min(x, y)
-              : horizontal
-              ? y
-              : continuous || s.height >= s.width * 3
-              ? math.min(width, prefs[ReaderOption.width].toDouble()) / s.width
-              : math.min(x, y),
-      };
-      if (pair) scale = math.min(scale, math.min(x, y));
-      final box = Size(s.width * scale * zoom, s.height * scale * zoom);
+      final box = fittedSize(i, pair: pair) * zoom;
       boxes.add(box);
       final side = horizontal || pair;
       main += (side ? box.width : box.height) + gap;

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -25,6 +26,7 @@ import 'package:mirushin/features/player/domain/player_models.dart';
 import 'package:mirushin/features/reader/reader_document.dart';
 import 'package:mirushin/features/reader/reader_page.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
+import 'package:mirushin/features/reader/reader_resources.dart';
 import 'package:mirushin/features/watch/domain/normalized_models.dart';
 import 'package:mirushin/features/watch_party/application/watch_party_controller.dart';
 import 'package:mirushin/shared/models/library_item.dart';
@@ -233,6 +235,20 @@ void main() {
       );
       expect(reader.source!.chapter.id, readerId('ch2'));
       expect(reader.source!.offline, isTrue);
+      for (var i = 0; i < ReadingMode.spread.index; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await t.pumpAndSettle();
+      }
+      Iterable<int> shown() => t
+          .widgetList<ReaderImage>(find.byType(ReaderImage))
+          .map((p) => p.index);
+      expect(shown(), [11, 12]);
+      await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await t.pumpAndSettle();
+      expect(shown(), [13, 14]);
+      await t.sendKeyEvent(LogicalKeyboardKey.equal);
+      await t.pumpAndSettle();
+      expect(shown(), [13, 14]);
       await t.pumpWidget(const SizedBox());
     },
   );

@@ -209,6 +209,128 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Discovery offers a previous title and retries only on tap', (
+    tester,
+  ) async {
+    final repository = _ControlledDiscoveryRepository();
+    await _pumpDiscovery(tester, const Size(420, 860), repository: repository);
+    final field = find.byType(TextField).first;
+    await tester.enterText(field, 'Ttile 2');
+    await tester.pump(const Duration(milliseconds: 361));
+    repository.pending['Ttile 2']!.complete([]);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, 'Ttile 2');
+    expect(repository.queries, [('Ttile 2', 'Trending', 'anime')]);
+    await tester.tap(find.text('Did you mean “Title 2”?'));
+    await tester.pump();
+    expect(repository.queries, [
+      ('Ttile 2', 'Trending', 'anime'),
+      ('Title 2', 'Trending', 'anime'),
+    ]);
+    repository.pending['Title 2']!.complete([_result('Title 2')]);
+    await tester.pump(const Duration(milliseconds: 320));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('discovery-correction')), findsNothing);
+    expect(find.byType(MediaPosterCard), findsOneWidget);
+    expect(repository.queries.length, 2);
+  });
+
+  testWidgets(
+    'Discovery ranks provider results and hides corrections for pasted links',
+    (tester) async {
+      final repository = _ControlledDiscoveryRepository();
+      await _pumpDiscovery(
+        tester,
+        const Size(1280, 800),
+        repository: repository,
+      );
+      final field = find.byType(TextField).first;
+      await tester.enterText(field, 'Bule Box');
+      await tester.pump(const Duration(milliseconds: 361));
+      repository.pending['Bule Box']!.complete([
+        _result('Other'),
+        _result('Blue Box'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widgetList<MediaPosterCard>(find.byType(MediaPosterCard))
+            .map((card) => card.item.title),
+        ['Blue Box', 'Other'],
+      );
+      expect(find.text('Did you mean “Blue Box”?'), findsOneWidget);
+      for (final link in [
+        'https://mirushin.emp0ry.com/open?code=SAMPLE',
+        'mirushin://watch-party/join?code=SAMPLE',
+        'https://example.invalid/join?room=sample&token=SAMPLE',
+      ]) {
+        await tester.enterText(field, link);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          find.byKey(const ValueKey('discovery-correction')),
+          findsNothing,
+        );
+      }
+      expect(repository.queries.length, 1);
+    },
+  );
+
+  testWidgets(
+    'Discovery suggestions respect the library kind and safety policy',
+    (tester) async {
+      final repository = _ControlledDiscoveryRepository();
+      final manga = TrackerLocalAnimeLibrary(
+        canonical: true,
+        pendingMutations: const [],
+        folders: [
+          AniListAnimeListFolder(
+            name: 'Reading',
+            status: AniListListStatus.current,
+            entries: [
+              for (final (id, title, adult) in [
+                (1, 'Наруто', false),
+                (2, 'Hidden', true),
+              ])
+                AniListAnimeListEntry(
+                  id: id,
+                  status: AniListListStatus.current,
+                  progress: 1,
+                  mediaItem: _result(title).copyWith(
+                    externalIds: {
+                      'anilist_type': 'MANGA',
+                      'anilist_is_adult': '$adult',
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ],
+      );
+      await _pumpDiscovery(
+        tester,
+        const Size(1280, 800),
+        repository: repository,
+        manga: manga,
+      );
+      Future<void> search(String text) async {
+        await tester.enterText(find.byType(TextField).first, text);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 361));
+        repository.pending[text]!.complete([]);
+        await tester.pumpAndSettle();
+      }
+
+      await search('Нарута');
+      expect(find.byKey(const ValueKey('discovery-correction')), findsNothing);
+      await tester.tap(find.text('Manga').first);
+      await tester.pumpAndSettle();
+      await search('Нарута');
+      expect(find.text('Did you mean “Наруто”?'), findsOneWidget);
+      await search('HidDenx');
+      expect(find.byKey(const ValueKey('discovery-correction')), findsNothing);
+    },
+  );
+
   testWidgets('an old search error cannot replace newer results', (
     tester,
   ) async {
@@ -565,6 +687,7 @@ MediaItem _result(String title) => MediaItem(
 );
 
 class _ControlledDiscoveryRepository extends _DiscoveryCatalogRepository {
+  final queries = <(String, String, String?)>[];
   final pending = <String, Completer<List<MediaItem>>>{};
   @override
   Future<List<MediaItem>> discover({
@@ -587,6 +710,7 @@ class _ControlledDiscoveryRepository extends _DiscoveryCatalogRepository {
         context: context,
       );
     }
+    queries.add((search, filter, anilistKind));
     return (pending[search] = Completer<List<MediaItem>>()).future;
   }
 }

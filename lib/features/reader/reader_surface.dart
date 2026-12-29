@@ -363,11 +363,10 @@ extension _ReadingSurface on _ReaderState {
                 : point.dy,
             reverse,
           )
-        : session.shown
-                  .where((i) => session.rects[i].contains(point))
-                  .firstOrNull ??
-              index;
-    final r = session.rects[page];
+        : index;
+    // The gutter and both pages are one zoom target, independent of which
+    // page currently owns the bookmark.
+    final r = session.zoomBounds(page);
     if (r.isEmpty) return null;
     return (
       page: page,
@@ -410,7 +409,7 @@ extension _ReadingSurface on _ReaderState {
     moving = true;
     s.index = anchor.page;
     s.layoutImages(s.viewport, rtl);
-    final r = s.rects[anchor.page];
+    final r = s.zoomBounds(anchor.page);
     final dx = r.left + r.width * anchor.fraction.dx - zoom.focal.dx;
     final dy = r.top + r.height * anchor.fraction.dy - zoom.focal.dy;
     final maxX = s.canvas.width - s.viewport.width;
@@ -503,8 +502,9 @@ extension _ReadingSurface on _ReaderState {
       }
       if (novel) busyPages.removeWhere((i, _) => !live.contains(i));
       if (image) {
-        final keep = {...live, ?_nextImage};
-        if (!keep.contains(_prefetchTarget)) _prefetchTarget = null;
+        final next = _nextImages;
+        final keep = {...live, ...next};
+        _prefetchTargets.removeWhere((i) => !next.contains(i));
         resources.retain(keep);
         busyPages.removeWhere((k, _) => !keep.contains(k));
         rendered.removeWhere((k) => !keep.contains(k));
@@ -772,6 +772,9 @@ extension _ReadingSurface on _ReaderState {
     return FutureBuilder<Uint8List>(
       key: ObjectKey(request),
       future: request,
+      // A completed lookahead should paint immediately, without a frame
+      // of loading indicators while Future.value delivers the same bytes.
+      initialData: resources.cache[i],
       builder: (context, s) {
         if (s.hasError) return centered(_error(i));
         if (!s.hasData) return centered(const CircularProgressIndicator());
@@ -782,6 +785,9 @@ extension _ReadingSurface on _ReaderState {
           resources: resources,
           visible: area,
           decodeWidth: _pinchWidths[i],
+          spreadWidth: session.isPair
+              ? session.rects[i].width / session.zoom
+              : null,
           rendered: (band) {
             if (busyPages[i] == request) _seen(i, band);
           },

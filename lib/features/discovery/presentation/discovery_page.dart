@@ -11,10 +11,11 @@ import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
-import '../../../core/constants/app_constants.dart';
+import '../../../core/content/catalog_text.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/platform/private_qa.dart';
 import '../../../core/platform/tv_platform.dart';
+import '../../../core/utils/mirushin_web_opener.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../core/widgets/catalog_search_field.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
@@ -24,11 +25,14 @@ import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
+import '../../../shared/utils/title_search.dart';
 import '../../addons/presentation/addon_catalog_shelf.dart';
 import '../../catalog/application/catalog_library.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_repository.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
+import '../../library/application/canonical_library_repository.dart'
+    show libraryWorkspaceScopeProvider;
 import '../../media_details/presentation/catalog_entity_card.dart';
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../metadata/application/metadata_providers.dart';
@@ -447,6 +451,8 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       settings.anilistViewerId,
       settings.hasMalSession,
       settings.malViewerId,
+      settings.shikimoriViewerId,
+      ref.watch(libraryWorkspaceScopeProvider.select((s) => s.workspaceId)),
       ref.watch(aniListEffectiveTitleLanguageProvider),
       ref.watch(
         metadataContentPolicyProvider.select(
@@ -461,15 +467,116 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     ).toString();
   }
 
-  List<MediaItem> _visibleItems() => List<MediaItem>.of(_items);
+  // Keep only catalog records, never raw search terms or shared links.
+  final _recent = <String, MediaItem>{};
 
-  bool _sharedUrl(String value) =>
-      value.trim().startsWith(AppConstants.appWebsiteUrl);
+  void _rememberPage() {
+    if (_selectedAniListKind.entity != null) return;
+    for (final item in _items.take(256)) {
+      _recent.remove(item.id);
+      _recent[item.id] = item;
+      if (_recent.length > 256) _recent.remove(_recent.keys.first);
+    }
+  }
+
+  // Read existing Board snapshots without starting a Board request.
+  Iterable<MediaItem> _boardTitles() sync* {
+    for (final provider in [boardRailsProvider, boardShelvesProvider]) {
+      if (!ref.exists(provider)) continue;
+      final rails = ref.read(provider).asData?.value;
+      if (rails == null) continue;
+      yield* rails.recentMovies;
+      yield* rails.recentSeries;
+      yield* rails.topAnime;
+      yield* rails.additionalSections.values.expand((items) => items);
+    }
+  }
+
+  static final _link = RegExp(
+    r'://|[?&](?:code|token|invite)=',
+    caseSensitive: false,
+  );
+
+  bool _looksLikeLink(String value) => _link.hasMatch(value);
+
+  bool _sharedUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    return uri != null &&
+        (uri.scheme == 'mirushin' || isMirushinWebsiteUri(uri));
+  }
+
+  Object? _correctionKey;
+  String? _cachedCorrection;
+
+  String? _correction(
+    TitleSearch search,
+    CatalogMode mode,
+    CatalogLibrary library,
+    List<MediaItem> results,
+  ) {
+    if (!search.canCorrect || _error != null) return null;
+    final policy = ref.read(metadataContentPolicyProvider);
+    // A library can contain thousands of titles. Reuse even a negative
+    // result while the same request, page, library and permissions are live.
+    final key = (_requestSerial, _page, _query, library, policy);
+    if (_correctionKey == key) return _cachedCorrection;
+    final russian = mode == CatalogMode.anilist
+        ? ref.read(shikimoriClientProvider)
+        : null;
+    final seen = <MediaItem>{};
+    Iterable<String> candidates() sync* {
+      for (final item
+          in results
+              .followedBy(_recent.values)
+              .followedBy(_boardTitles())
+              .followedBy(library.searchItems)) {
+        if (!seen.add(item) || !mediaIdBelongsToMode(item.id, mode)) continue;
+        if (mode == CatalogMode.anilist
+            ? item.isReading !=
+                  (_selectedAniListKind == _AniListDiscoveryKind.manga)
+            : _selectedType != null && item.type != _selectedType) {
+          continue;
+        }
+        if (!policy.allowsRecommendation(item) ||
+            (item.externalIds.containsKey('title_classification') &&
+                policy.forDisplay(item).title != item.title)) {
+          continue;
+        }
+        final mal = int.tryParse(item.externalIds['mal'] ?? '');
+        yield* searchTitles(
+          item,
+          russian: mal == null
+              ? null
+              : russian?.cachedRussianTitle(mal, isManga: item.isReading),
+        ).where((title) => !_looksLikeLink(title));
+      }
+    }
+
+    final title = search.correction(candidates());
+    _correctionKey = key;
+    return _cachedCorrection =
+        title != null && sanitizeCatalogText(title) == title ? title : null;
+  }
+
+  void _acceptCorrection(String title) {
+    if (_query != _searchController.text ||
+        _loadingInitial ||
+        _looksLikeLink(title)) {
+      return;
+    }
+    _searchController.value = TextEditingValue(
+      text: title,
+      selection: TextSelection.collapsed(offset: title.length),
+    );
+    _query = title;
+    unawaited(_reload());
+  }
 
   void _setQuery(String value) {
     // Keep shared links, including private room codes, out of catalog requests.
-    if (_sharedUrl(value)) {
+    if (_looksLikeLink(value)) {
       _searchDebounce?.cancel();
+      setState(() {});
       return;
     }
     _cancelRequest();
@@ -630,6 +737,8 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
 
   void _cancelRequest() {
     _requestSerial++;
+    _correctionKey = null;
+    _cachedCorrection = null;
     _activeRequest?.cancel();
     _activeRequest = null;
   }
@@ -638,6 +747,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     return _activeRequest = CatalogRequestContext(
       onItemsUpdated: (updates) {
         if (!mounted || requestId != _requestSerial) return;
+        _correctionKey = null;
         final byId = {for (final item in updates) item.id: item};
         setState(() {
           for (var i = 0; i < _items.length; i++) {
@@ -660,6 +770,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       _hasMore = true;
       _error = null;
       if (!refresh) {
+        _rememberPage();
         _page = 0;
         _items.clear();
       }
@@ -691,6 +802,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
         _loadingInitial = false;
         return;
       }
+      _correctionKey = null;
       _items
         ..clear()
         ..addAll(_dedupe(firstPage));
@@ -931,6 +1043,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       _cancelRequest();
       _settingsSignature = settingsKey;
       _tabs.clear();
+      _recent.clear();
       _directoryMore = null;
       // Never paint the last account's result page during the reload frame.
       _items.clear();
@@ -955,9 +1068,24 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     final directory = mode == CatalogMode.anilist
         ? _selectedAniListKind.entity
         : null;
-    final items = directory == null
-        ? _visibleItems().where(policy.allowsMedia).toList()
+    final titleSearch =
+        directory == null &&
+            _query.trim().isNotEmpty &&
+            _query == _searchController.text &&
+            _searchDebounce?.isActive != true &&
+            !_loadingInitial
+        ? TitleSearch(_query)
+        : null;
+    final visible = directory == null
+        ? _items.where(policy.allowsMedia).toList()
         : const <MediaItem>[];
+    final items =
+        titleSearch?.ranked(
+          visible,
+          titles: searchTitles,
+          keepUnmatched: true,
+        ) ??
+        visible;
     final entities = directory == null
         ? const <CatalogEntity>[]
         : _items
@@ -975,6 +1103,9 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                   : CatalogLibraryScope.anime,
             ),
           );
+    final correction = titleSearch == null || library == null
+        ? null
+        : _correction(titleSearch, mode, library, items);
     final bool hasAdvancedFilters = mode == CatalogMode.anilist
         ? _advancedFilter.hasAnyFilter
         : _tmdbAdvancedFilter.hasAnyFilter;
@@ -1027,8 +1158,9 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       onChanged: _setQuery,
       onSubmitted: (value) {
         _searchDebounce?.cancel();
-        if (_sharedUrl(value)) {
-          if (MiruShinDeepLinkService.instance.openSharedLink(value)) {
+        if (_looksLikeLink(value)) {
+          if (_sharedUrl(value) &&
+              MiruShinDeepLinkService.instance.openSharedLink(value)) {
             if (!mounted) return;
             _searchController.clear();
             _searchFocus.unfocus();
@@ -1075,6 +1207,20 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                     );
                   },
                 ),
+                if (correction != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      key: const ValueKey('discovery-correction'),
+                      onPressed: () => _acceptCorrection(correction),
+                      icon: const Icon(Icons.manage_search_rounded),
+                      label: Text(
+                        context.tf('Did you mean “{title}”?', {
+                          'title': correction,
+                        }),
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 OverflowBar(
                   key: const ValueKey<String>('discovery-primary-controls'),

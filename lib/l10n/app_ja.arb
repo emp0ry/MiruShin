@@ -2154,6 +2154,7 @@
   "Choose a position if you want to change where playback resumes.": "再開位置を変更する場合は、位置を選んでください。",
   "Search": "検索",
   "Featured": "注目作品",
+  "Did you mean “{title}”?": "もしかして「{title}」ですか？",
   "Search titles": "作品を検索",
   "Clear search": "検索をクリア",
   "Try a different title or change your filters.": "別の作品名で検索するか、フィルターを変更してください。",

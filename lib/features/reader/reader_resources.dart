@@ -322,13 +322,19 @@ Future<double> readerTrim(Uint8List bytes) async {
   }
 }
 
-/// Only visible bands and one adjacent band enter the engine's image cache.
+/// Reuse the same image key when the prefetched page comes into view.
+int readerDecodeWidth(Size size, double width, double dpr) => math.min(
+  size.width.ceil(),
+  ((width * dpr / 128).ceil() * 128).clamp(128, 4096),
+);
+
 class ReaderImage extends StatelessWidget {
   const ReaderImage({
     super.key,
     required this.index,
     this.crop = false,
     this.decodeWidth,
+    this.spreadWidth,
     required this.bytes,
     required this.resources,
     required this.visible,
@@ -338,7 +344,7 @@ class ReaderImage extends StatelessWidget {
   });
   final int index;
   final bool crop;
-  final double? decodeWidth;
+  final double? decodeWidth, spreadWidth;
   final Uint8List bytes;
   final ReaderResourceManager resources;
   final Rect visible;
@@ -351,23 +357,18 @@ class ReaderImage extends StatelessWidget {
     builder: (context, c) {
       final size = resources.dimensions[index]!;
       final dpr = MediaQuery.devicePixelRatioOf(context);
-      final target = math.min(
-        size.width.ceil(),
-        (((decodeWidth ?? c.maxWidth) * dpr / 128).ceil() * 128).clamp(
-          128,
-          4096,
-        ),
-      );
+      final target = readerDecodeWidth(size, decodeWidth ?? c.maxWidth, dpr);
       Widget image(
         Uint8List data, {
         bool fallback = false,
         bool report = true,
+        int? preview,
         int? band,
       }) => Image(
         image: resources.provider(
           index,
           data,
-          target,
+          preview ?? target,
           maxHeight: fallback ? 8192 : 4096,
         ),
         // The request and tile keys keep the page identity stable. Keep its
@@ -383,7 +384,9 @@ class ReaderImage extends StatelessWidget {
           }
           return child;
         },
-        errorBuilder: (context, _, _) => error(),
+        // A preview is optional. Only a failed page or tile needs a retry.
+        errorBuilder: (context, _, _) =>
+            preview == null ? error() : const SizedBox.shrink(),
       );
       Widget body() {
         if (size.height <= 4096 && crop) {
@@ -399,20 +402,44 @@ class ReaderImage extends StatelessWidget {
         }
         if (size.height <= 4096 ||
             size.width > 4096 ||
-            resources._fallback.contains(index) ||
-            !resources.decoder.canTile(bytes, size.width * size.height) ||
-            size.height * target / size.width <= 4096) {
+            !resources.decoder.canTile(bytes, size.width * size.height)) {
           return image(bytes, fallback: true);
         }
+        // Keep the same Image mounted while switching to sharper tiles.
+        // Its last frame stays visible even if the fitted preview was evicted.
+        final tiled =
+            !resources._fallback.contains(index) &&
+            size.height * target / size.width > 4096;
+        final fittedWidth = spreadWidth;
+        if (!tiled && fittedWidth == null) return image(bytes, fallback: true);
         final scale = c.maxHeight / size.height;
-        if (visible.isEmpty) return const SizedBox.shrink();
-        final first = math.max(0, (visible.top / scale / 2048).floor() - 1);
-        final last = math.min(
-          (size.height / 2048).ceil(),
-          (visible.bottom / scale / 2048).ceil() + 1,
-        );
+        final showTiles = tiled && !visible.isEmpty && scale > 0;
+        if (!showTiles && fittedWidth == null) return const SizedBox.shrink();
+        final previewWidth = tiled && fittedWidth != null
+            ? readerDecodeWidth(size, fittedWidth, dpr)
+            : null;
+        final first = !showTiles
+            ? 0
+            : math.max(0, (visible.top / scale / 2048).floor() - 1);
+        final last = !showTiles
+            ? 0
+            : math.min(
+                (size.height / 2048).ceil(),
+                (visible.bottom / scale / 2048).ceil() + 1,
+              );
         return Stack(
           children: [
+            if (fittedWidth != null)
+              Positioned.fill(
+                child: image(
+                  bytes,
+                  report: !tiled,
+                  preview: previewWidth,
+                  fallback:
+                      previewWidth == null ||
+                      size.height * previewWidth / size.width <= 4096,
+                ),
+              ),
             for (int n = first; n < last; n++)
               Builder(
                 key: ValueKey(n),
@@ -447,6 +474,9 @@ class ReaderImage extends StatelessWidget {
                           return const SizedBox.shrink();
                         }
                         if (!s.hasData) {
+                          if (fittedWidth != null) {
+                            return const SizedBox.shrink();
+                          }
                           return const Center(
                             child: CircularProgressIndicator(),
                           );

@@ -11,10 +11,12 @@ import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/app_theme_extension.dart';
 import 'package:mirushin/core/content/content_safety_policy.dart';
 import 'package:mirushin/core/widgets/poster_image.dart';
+import 'package:mirushin/features/catalog/application/catalog_mode.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/library/application/canonical_library_repository.dart';
 import 'package:mirushin/features/library/application/library_refresh_controller.dart';
+import 'package:mirushin/features/library/application/local_library_provider.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/library/presentation/library_page.dart';
 import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
@@ -31,6 +33,7 @@ import 'package:mirushin/features/tracking/domain/tracker_models.dart';
 import 'package:mirushin/features/tracking/domain/tracking_sync_models.dart';
 import 'package:mirushin/features/tracking/presentation/anilist_entry_editor.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
+import 'package:mirushin/shared/models/library_item.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -169,6 +172,74 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Library finds mistyped titles without mixing season numbers', (
+    tester,
+  ) async {
+    final folders = [_folder(AniListListStatus.current, 1)];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          settingsProvider.overrideWith(_ConnectedSettings.new),
+          trackerLocalAnimeLibraryProvider.overrideWith(
+            (ref) async => TrackerLocalAnimeLibrary(
+              canonical: true,
+              folders: folders,
+              pendingMutations: const [],
+            ),
+          ),
+          trackerLocalMangaLibraryProvider.overrideWith(
+            (ref) async => const TrackerLocalAnimeLibrary(
+              canonical: true,
+              folders: [],
+              pendingMutations: [],
+            ),
+          ),
+          downloadsProvider.overrideWith(_EmptyDownloads.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          localizationsDelegates: const [AppLocalizations.delegate],
+          home: const Scaffold(body: LibraryPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Anmie 1');
+    await tester.pumpAndSettle();
+    expect(find.text('Anime 1'), findsOneWidget);
+    expect(find.text('Anime 2'), findsNothing);
+    expect(find.text('Anime 10'), findsNothing);
+  });
+
+  testWidgets(
+    'Local Library matches an alias with a typo and a literal genre',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            catalogModeProvider.overrideWith(_TmdbMode.new),
+            localLibraryProvider.overrideWith(_LocalSearchLibrary.new),
+            downloadsProvider.overrideWith(_EmptyDownloads.new),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark(),
+            localizationsDelegates: const [AppLocalizations.delegate],
+            home: const Scaffold(body: LibraryPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Bule Box');
+      await tester.pumpAndSettle();
+      expect(find.text('Ao no Hako'), findsOneWidget);
+      expect(find.text('Other'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, 'Drama');
+      await tester.pumpAndSettle();
+      expect(find.text('Ao no Hako'), findsNothing);
+      expect(find.text('Other'), findsOneWidget);
     },
   );
 
@@ -1943,4 +2014,27 @@ class _DelayedAniListLibrary extends AniListLibraryNotifier {
 class _EmptyDownloads extends DownloadController {
   @override
   List<DownloadedEpisode> build() => const <DownloadedEpisode>[];
+}
+
+class _TmdbMode extends CatalogModeController {
+  @override
+  CatalogMode build() => CatalogMode.tmdb;
+}
+
+class _LocalSearchLibrary extends LocalLibraryController {
+  @override
+  List<LibraryItem> build() => [
+    for (final (id, title) in [(1, 'Ao no Hako'), (2, 'Other')])
+      LibraryItem.fromJson({
+        'id': '$id',
+        'mediaItem': {
+          'id': 'tmdb:movie:$id',
+          'title': title,
+          'sourceProvider': 'TMDB',
+          'externalIds': {'tmdb_adult': 'false'},
+          if (id == 1) 'aliases': ['Blue Box'],
+          if (id == 2) 'genres': ['Drama'],
+        },
+      }),
+  ];
 }

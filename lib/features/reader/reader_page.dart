@@ -112,7 +112,7 @@ class _ReaderState extends State<AddonPageReader>
   final history = <ReaderMap>[];
   final readChapters = <String>{};
   final busyPages = <int, Future<Uint8List>>{};
-  int? _prefetchTarget;
+  final _prefetchTargets = <int>{};
   bool _resizeOnScroll = false;
   final _pointers = <int, Offset>{};
   final _pinchWidths = <int, double>{};
@@ -190,10 +190,37 @@ class _ReaderState extends State<AddonPageReader>
       _isReady(index) &&
       (!image || _isReady(widget.count - 1));
   bool get image => !widget.asText;
-  int? get _nextImage {
-    if (!widget.prefetch || !image || session.shown.isEmpty) return null;
-    final next = (session.continuous ? index : session.shown.last) + 1;
-    return next < widget.count ? next : null;
+  List<int> get _nextImages =>
+      widget.prefetch && image ? session.nextImages : const [];
+
+  Future<void> _preparePage(int page) async {
+    final bytes = await resources.request(page);
+    // Share the normal image cache with ReaderImage. Large scans stay
+    // compressed until visible so the lookahead cannot allocate two full scans.
+    if (!mounted ||
+        !_prefetchTargets.contains(page) ||
+        resources.cache[page] != bytes ||
+        session.mode != ReadingMode.spread) {
+      return;
+    }
+    final next = session.nextImages;
+    if (!next.contains(page)) return;
+    final size = resources.dimensions[page]!;
+    if (size.height > 4096) return;
+    final fit = session.fittedSize(page, pair: next.length == 2);
+    final width = readerDecodeWidth(
+      size,
+      fit.width,
+      MediaQuery.devicePixelRatioOf(context),
+    );
+    if (width * width / size.aspectRatio > 2 * 1024 * 1024) return;
+    final provider = resources.provider(
+      page,
+      bytes,
+      width,
+      maxHeight: yes(ReaderOption.crop) ? 4096 : 8192,
+    );
+    await precacheImage(provider, context, onError: (_, _) {});
   }
 
   bool get pinned => prefs.panelMode == ReaderPanelMode.pinned;
@@ -401,7 +428,12 @@ class _ReaderState extends State<AddonPageReader>
     if (page != index) {
       failed.remove(page);
       if (page == widget.count - 1) setState(() {});
-      _checkAutoProgress();
+      if (image && session.isPair && last && session.shown.contains(page)) {
+        // The other page can finish after our first position was saved.
+        _savePage();
+      } else {
+        _checkAutoProgress();
+      }
       _resumeChapterTurn();
       return;
     }
@@ -428,16 +460,19 @@ class _ReaderState extends State<AddonPageReader>
     }
     // A strip can scroll onto a page that was already rendered. Advance the
     // lookahead with the reading position, never with a background response.
-    final next = _nextImage;
-    if (next != _prefetchTarget) {
-      _prefetchTarget = next;
-      if (next != null && !busyPages.containsKey(next)) {
-        resources.request(next).ignore();
+    final next = _nextImages;
+    _prefetchTargets.removeWhere((page) => !next.contains(page));
+    for (final page in next) {
+      if (!busyPages.containsKey(page) && _prefetchTargets.add(page)) {
+        _preparePage(page).ignore();
       }
     }
     _checkAutoProgress();
     checkpoint = _position();
-    _reached = (i, _lastPageShown ? 1 : _progress());
+    // Keep the bookmark, but never publish the end of a half-loaded spread.
+    final waitingForPartner =
+        image && session.isPair && last && !session.shown.every(_isReady);
+    _reached = waitingForPartner ? null : (i, _lastPageShown ? 1 : _progress());
     saveTimer?.cancel();
     saveTimer = Timer(const Duration(milliseconds: 350), _flush);
     _maxSaveDelay ??= Timer(const Duration(seconds: 5), _flush);
@@ -582,11 +617,16 @@ class _ReaderState extends State<AddonPageReader>
   }
 
   void _tick(Duration time) {
-    if (!active || menu || failed.contains(index)) {
+    if (!active ||
+        menu ||
+        failed.contains(index) ||
+        (image && session.isPair && session.shown.any(failed.contains))) {
       _pause();
       return;
     }
-    if (moving || !_isReady(index)) {
+    if (moving ||
+        !_isReady(index) ||
+        (image && session.isPair && !session.shown.every(_isReady))) {
       elapsed = time;
       return;
     }
@@ -625,6 +665,7 @@ class _ReaderState extends State<AddonPageReader>
 
   @override
   void didHaveMemoryPressure() {
+    _prefetchTargets.clear();
     resources.trim();
   }
 

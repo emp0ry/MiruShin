@@ -7,6 +7,7 @@ import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/features/addons/presentation/addon_page_reader.dart';
 import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
 import 'package:mirushin/features/reader/reader_document.dart';
+import 'package:mirushin/features/reader/reader_resources.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Browser widget tests have no asset server while setUpAll runs.
@@ -280,44 +281,161 @@ void main() {
     },
   );
 
-  testWidgets('a spread preloads the first page beyond both visible pages', (
+  testWidgets(
+    'a spread prepares both pages of the next turn without advancing',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final bytes = await _pageBytes(t);
+      final requests = <int>[], seen = <int>[];
+      final gate = Completer<void>();
+      await t.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [_Strings()],
+          home: AddonPageReader(
+            title: 'Spread',
+            count: 5,
+            rtl: true,
+            initialPage: 1,
+            read: (i) async {
+              requests.add(i);
+              await gate.future;
+              return bytes;
+            },
+            onPage: (i) async => seen.add(i),
+          ),
+        ),
+      );
+      await t.pump();
+      await t.pump();
+      for (var i = 0; i < ReadingMode.spread.index; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await t.pump();
+        await t.pump();
+      }
+      expect(requests, isNot(contains(3)));
+      gate.complete();
+      await _waitUntil(t, () => seen.isNotEmpty);
+      await t.pumpAndSettle();
+      expect(requests.where((i) => i == 3), hasLength(1));
+      expect(requests.where((i) => i == 4), hasLength(1));
+      expect(seen, [1]);
+      await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await _waitUntil(t, () => seen.contains(3));
+      await t.pumpAndSettle();
+      final pages = t.widgetList<ReaderImage>(find.byType(ReaderImage));
+      expect(pages.map((p) => p.index), [3, 4]);
+      for (final i in [3, 4]) {
+        expect(requests.where((page) => page == i), hasLength(1));
+      }
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('a delayed spread partner does not finish the chapter early', (
     t,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    final bytes = await _pageBytes(t);
-    final requests = <int>[], seen = <int>[];
+    final first = await _pageBytes(t, height: 15);
+    final second = await _pageBytes(t, height: 16);
     final gate = Completer<void>();
+    final requests = <int>[], seen = <int>[];
+    final positions = <double>[];
     await t.pumpWidget(
       MaterialApp(
         localizationsDelegates: const [_Strings()],
         home: AddonPageReader(
-          title: 'Spread',
-          count: 5,
+          title: 'Last turn',
+          count: 3,
           rtl: true,
-          initialPage: 1,
+          initialPage: 0,
           read: (i) async {
             requests.add(i);
-            await gate.future;
-            return bytes;
+            if (i == 2) await gate.future;
+            return i == 2 ? second : first;
+          },
+          onPage: (i) async => seen.add(i),
+          onPosition: (_, progress) => positions.add(progress),
+        ),
+      ),
+    );
+    await _waitUntil(t, () => seen.contains(0));
+    for (var i = 0; i < ReadingMode.spread.index; i++) {
+      // Cycling through horizontal strip mode can request page 2, then
+      // cancel it in single mode. Only count reads in spread mode.
+      if (i == ReadingMode.spread.index - 1) requests.clear();
+      await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await t.pump();
+      await t.pump();
+    }
+    await _waitUntil(t, () => requests.contains(2));
+    await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await _waitUntil(t, () => seen.contains(1));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(positions, isNot(contains(1.0)));
+    gate.complete();
+    await _waitUntil(t, () => positions.contains(1.0));
+    expect(requests.where((i) => i == 2), hasLength(1));
+    expect(seen, [0, 1]);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('late page dimensions do not split a zoomed offline spread', (
+    t,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final first = await _pageBytes(t, height: 15);
+    final second = await _pageBytes(t, height: 9);
+    final gate = Completer<void>();
+    final seen = <int>[];
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [_Strings()],
+        home: AddonPageReader(
+          title: 'Offline',
+          count: 3,
+          rtl: false,
+          initialPage: 1,
+          source: ReaderSourceAdapter(
+            identity: 'offline',
+            title: 'Book',
+            chapters: [ReaderChapter('chapter', 'Chapter')],
+            index: 0,
+            select: (_) {},
+            offline: true,
+          ),
+          read: (i) async {
+            if (i == 2) await gate.future;
+            return i == 2 ? second : first;
           },
           onPage: (i) async => seen.add(i),
         ),
       ),
     );
-    await t.pump();
-    await t.pump();
+    await _waitUntil(t, () => seen.contains(1));
     for (var i = 0; i < ReadingMode.spread.index; i++) {
       await t.sendKeyEvent(LogicalKeyboardKey.keyM);
       await t.pump();
       await t.pump();
     }
-    expect(requests, isNot(contains(3)));
+    await t.sendKeyEvent(LogicalKeyboardKey.equal);
+    await t.pump();
+    await t.pump();
+    final before = t.getRect(find.byKey(const ValueKey(1)));
     gate.complete();
-    await _waitUntil(t, () => seen.isNotEmpty);
     await t.pumpAndSettle();
-    expect(requests.where((i) => i == 3), hasLength(1));
-    expect(requests, isNot(contains(4)));
-    expect(seen, [1]);
+    expect(find.byType(ReaderImage), findsNWidgets(2));
+    expect(t.getRect(find.byKey(const ValueKey(1))), before);
+    expect(
+      t.getRect(find.byKey(const ValueKey(2))).left,
+      greaterThan(before.right),
+    );
+    await t.sendKeyEvent(LogicalKeyboardKey.digit0);
+    await t.pumpAndSettle();
+    // At fit, a landscape scan gets its own turn again.
+    expect(find.byType(ReaderImage), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await t.pumpAndSettle();
+    expect(t.widget<ReaderImage>(find.byType(ReaderImage)).index, 2);
     await t.pumpWidget(const SizedBox());
   });
 

@@ -34,6 +34,7 @@ import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../../shared/utils/score_label.dart';
+import '../../../shared/utils/title_search.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../catalog/application/catalog_status.dart';
 import '../../catalog/presentation/catalog_offline_banner.dart';
@@ -1912,41 +1913,28 @@ class _FolderViewState extends ConsumerState<_FolderView>
         _cachedFilterKey == filterKey) {
       return _cachedFiltered!;
     }
-    List<AniListAnimeListEntry> list = widget.folder.entries;
-
+    final titles = widget.folder.entries.map(LibraryTitle.fromEntry);
+    var sorted = _sort.sorted(
+      _filters.count == 0 ? titles : titles.where(_filters.accepts),
+    );
     if (q.isNotEmpty) {
-      list = list
-          .where((e) {
-            final int? malId = _malIdForMediaItem(e.mediaItem);
-            final String russianAlias = malId == null
-                ? ''
-                : russianAliasesByMalId[malId] ?? '';
-            final List<String> searchable = <String>[
-              e.mediaItem.title,
-              e.mediaItem.originalTitle,
-              ...e.mediaItem.aliases,
-              russianAlias,
-              ...e.mediaItem.genres,
-              humanizeAniListSource(LibraryTitle.fromEntry(e).source),
-              ...LibraryTitle.fromEntry(e).tags,
-              e.format ?? '',
-              libraryStatusLabel(e.status, manga: e.mediaItem.isReading),
-              _humanizeMediaStatus(e.mediaItem.statusLabel),
-            ];
-            return searchable.any(
-              (String value) => value.toLowerCase().contains(q),
-            );
-          })
-          .toList(growable: false);
+      sorted = TitleSearch(q).ranked(
+        sorted,
+        titles: (title) => searchTitles(
+          title.item,
+          russian: russianAliasesByMalId[_malIdForMediaItem(title.item)],
+        ),
+        metadata: (title) => [
+          ...title.item.genres,
+          humanizeAniListSource(title.source),
+          ...title.tags,
+          title.entry!.format ?? '',
+          libraryStatusLabel(title.entry!.status, manga: title.item.isReading),
+          _humanizeMediaStatus(title.item.statusLabel),
+        ],
+      );
     }
-
-    final titles = list.map(LibraryTitle.fromEntry);
-    list = [
-      for (final title in _sort.sorted(
-        _filters.count == 0 ? titles : titles.where(_filters.accepts),
-      ))
-        title.entry!,
-    ];
+    final list = [for (final title in sorted) title.entry!];
     _cachedEntries = widget.folder.entries;
     _cachedAliases = russianAliasesByMalId;
     _cachedFilterKey = filterKey;
@@ -3747,21 +3735,6 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
           .toList(growable: false);
     }
 
-    if (q.isNotEmpty) {
-      list = list
-          .where(
-            (LibraryItem i) =>
-                i.mediaItem.title.toLowerCase().contains(q) ||
-                i.mediaItem.originalTitle.toLowerCase().contains(q) ||
-                i.mediaItem.genres.any(
-                  (String g) => g.toLowerCase().contains(q),
-                ) ||
-                _mediaTypeFilterValue(i.mediaItem).toLowerCase().contains(q) ||
-                i.mediaItem.sourceProvider.toLowerCase().contains(q),
-          )
-          .toList(growable: false);
-    }
-
     if (_statusFilters.isNotEmpty) {
       list = list
           .where((LibraryItem i) => _statusFilters.contains(i.status))
@@ -3849,7 +3822,16 @@ class _LocalLibraryViewState extends ConsumerState<_LocalLibraryView> {
       default:
         break;
     }
-    return list;
+    if (q.isEmpty) return list;
+    return TitleSearch(q).ranked(
+      list,
+      titles: (entry) => searchTitles(entry.mediaItem),
+      metadata: (entry) => [
+        ...entry.mediaItem.genres,
+        _mediaTypeFilterValue(entry.mediaItem),
+        entry.mediaItem.sourceProvider,
+      ],
+    );
   }
 
   int get _activeFilterCount {

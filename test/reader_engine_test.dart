@@ -28,6 +28,21 @@ class _Strings extends LocalizationsDelegate<AppLocalizations> {
   bool shouldReload(_Strings old) => false;
 }
 
+class _DelayedTiles extends ReaderResourceManager {
+  _DelayedTiles()
+    : super((_, _) => throw StateError('unexpected read'), (_, _) {});
+  final gate = Completer<Uint8List>();
+
+  @override
+  Future<Uint8List> tile(
+    int i,
+    Uint8List bytes,
+    int top,
+    int height,
+    int width,
+  ) => gate.future;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -649,6 +664,83 @@ void main() {
     model.layoutImages(const Size(600, 700), false);
     expect(model.at(540, false), 1);
   });
+  test(
+    'lookahead follows real turns, including cover, wide pages and the last odd page',
+    () {
+      final prefs = ReaderPreferences()
+        ..[ReaderOption.mode] = ReadingMode.spread.index;
+      final model = ReaderSessionController(7, prefs, const ReaderDocument(), 0)
+        ..measure(3, const Size(1456, 1161));
+      for (final (page, next) in [
+        (0, [1, 2]),
+        (1, [3]),
+        (2, [3]),
+        (3, [4, 5]),
+        (4, [6]),
+        (6, <int>[]),
+      ]) {
+        model.index = page;
+        model.layoutImages(const Size(900, 600), true);
+        expect(model.nextImages, next);
+      }
+      model.index = 0;
+      model.layoutImages(const Size(390, 800), false);
+      expect(model.nextImages, [1]);
+    },
+  );
+
+  testWidgets('large spread pages stay painted while sharper tiles load', (
+    t,
+  ) async {
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
+    );
+    final resources = _DelayedTiles();
+    addTearDown(resources.dispose);
+    resources.dimensions[1] = const Size(1800, 4600);
+    final painted = <int?>[];
+    Widget page(double width) => MediaQuery(
+      data: const MediaQueryData(devicePixelRatio: 1),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: ReaderImage(
+          index: 1,
+          bytes: bytes,
+          resources: resources,
+          spreadWidth: 220,
+          decodeWidth: width,
+          visible: const Rect.fromLTWH(0, 0, 320, 480),
+          rendered: painted.add,
+          error: () => const SizedBox.shrink(),
+          label: 'Page 2',
+        ),
+      ),
+    );
+    Future<void> waitUntilPainted() async {
+      for (var i = 0; i < 70 && painted.isEmpty; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await t.pump(const Duration(milliseconds: 20));
+      }
+      expect(painted, isNotEmpty);
+    }
+
+    await t.pumpWidget(page(220));
+    await waitUntilPainted();
+    expect(t.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+    painted.clear();
+    await t.pumpWidget(page(1800));
+    await t.pump();
+    expect(t.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(painted, isEmpty);
+    resources.gate.complete(bytes);
+    await waitUntilPainted();
+    expect(painted, contains(0));
+    await t.pumpWidget(const SizedBox());
+  });
+
   test('read dimensions from headers without a full decode', () {
     final bytes = Uint8List.fromList([
       255,

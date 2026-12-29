@@ -58,7 +58,7 @@ class CatalogLibrary {
   CatalogLibrary({
     this.anime = const [],
     this.manga = const [],
-    List<LibraryItem> local = const [],
+    this.local = const [],
   }) {
     for (final (isManga, folders) in [(false, anime), (true, manga)]) {
       for (final folder in folders) {
@@ -81,6 +81,19 @@ class CatalogLibrary {
 
   final List<AniListAnimeListFolder> anime;
   final List<AniListAnimeListFolder> manga;
+  final List<LibraryItem> local;
+
+  Iterable<MediaItem> get searchItems sync* {
+    for (final saved in local) {
+      yield saved.mediaItem;
+    }
+    for (final folder in anime.followedBy(manga)) {
+      for (final entry in folder.entries) {
+        yield entry.mediaItem;
+      }
+    }
+  }
+
   final _entries = <_Key, AniListAnimeListEntry>{};
   final _local = <String, String>{};
 
