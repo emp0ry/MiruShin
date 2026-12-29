@@ -1,6 +1,6 @@
 {
-  "commit": "e19f00092d99c594b99b955b132fda767e29ace8",
-  "version": "3.3.37+244",
+  "commit": "75fdaf27619271afe59e5fa321a68ce255d6291e",
+  "version": "3.3.38+245",
   "files": {
     "airing-client.js": "566fc30459926ccafc75b1c61c61bfc40e34a49d798db8d92fa6da7b6229eda5",
     "airing-store.js": "381e05f52f65941d588e8e5b7d99cf32060b620a6f31357645c0684fc49642f8",
@@ -43,9 +43,9 @@
     "assets/assets/icons/tmdb.png": "6ba5d954e7ec35ef9e348ed755d0c1a1ded670c63b616ae07994202d82322d11",
     "assets/assets/licenses/Discord-Social-SDK.txt": "e8afa66340c225431e69768543cc34a7240f3494a9d759189fe118620ea8eebf",
     "assets/fonts/MaterialIcons-Regular.otf": "7710f2f5b2d997229f854f7fdca7060cf4709e5c2e01489769da20428831dc27",
-    "assets/lib/l10n/app_en.arb": "5127cf8b12da18bbcece5570b939ffc3d8948e138ff55857f4e73692ba8df9c3",
-    "assets/lib/l10n/app_ja.arb": "74792bb0ff8d4d86e7533610810fd4715fe85976208d305f3b3064a36fe8766e",
-    "assets/lib/l10n/app_ru.arb": "a9816c37ff8fac1818354f729f11390276020afd4713c1765af1950b52c91bd3",
+    "assets/lib/l10n/app_en.arb": "843789c7c0b9d5d2b37ba04a103f02cd1780e2737b2e32f836d24ff9eb2509fb",
+    "assets/lib/l10n/app_ja.arb": "e8f7a703573601d67989911eb235a404ea292e86a3df48c8ba5dc5e5c2f45c61",
+    "assets/lib/l10n/app_ru.arb": "06dcd8643dee9b542387a4acf5fbff20c147c6d41a77c9340be29f5c03c9dafe",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.css": "2e563220bd855e11f230dc27a0d6f2fd5b839a2996f86edc8025aab45e6fa5c3",
     "assets/packages/flutter_inappwebview/assets/t_rex_runner/t-rex.html": "dc72cfc1f1d2a5013bb9de34f8cacf5e26e542d7d713fcbe09b865b4aaca6ddf",
     "assets/packages/flutter_inappwebview_web/assets/web/web_support.js": "2f9ccef9db4da6b73d3c678ffe570aad402791b00dfa520730fdb66d0dc209fc",
@@ -79,7 +79,7 @@
     "legacy-web/quickjs.wasm": "105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232",
     "legacy-web/sandbox.js": "c468be1ded588f8b5f7d44cdfd30b28e54a6a2eba4e062caed4cb24d10d1803c",
     "legacy-web-client.js": "3fa07a021e0cf5c1c4f91a1afd62daffa4ff2348cb510d4bc0d96dcb0992101f",
-    "main.dart.js": "3e2a330fd46b1afc7e6f5f19ee0fbbb83a17c12701c45ed3e5b4f169e35dfbeb",
+    "main.dart.js": "0cc2651e84f8a018c9f549cd039344117a62f68ef87c11a9b24259cbf36d2822",
     "manifest.json": "0458fa4dcfcc656d2c6417b861f2eceb1049700ad356e79bb63168d574377e94",
     "player-libs/LICENSE.txt": "6bdd5a050c502156203af1c38642fd2488f2ff71ec93f857eb8e58604bbcafc8",
     "player-libs/hls.js": "99a4302fc2142d36c221ab34a88a0804efe1f4670b4420da8e2a712f4f77d85a",
@@ -100,6 +100,6 @@
     "splash/img/logo-4x.webp": "9aff6a20aca04d4a6c6bd1f7e38062bf392366ddba8e75d66ee7792b68456633",
     "splash/remove.js": "ee449868c9d11c7cde2529b821d133985efe028f387b82a80e4143f4a6f3e20d",
     "sqlite3.wasm": "13d3f11d05b39ba0618a7115fb41640a5d48b6300f5d3f325f554b42bd6688a4",
-    "version.json": "e292209f6dbff4ff7b96b8567a99e5e75853343a01307c17c60a25302d171648"
+    "version.json": "b717e31314d2564c0129ea07f5cc3d0ce3b80ed9639bd7f39f17fed5fd71ac33"
   }
 }
