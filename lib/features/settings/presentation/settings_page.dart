@@ -38,6 +38,8 @@ import '../../calendar/application/calendar_items_provider.dart';
 import '../../catalog/application/catalog_mode.dart';
 import '../../downloads/application/download_settings.dart';
 import '../../downloads/application/downloads_provider.dart';
+import '../../home_widgets/widget_kind.dart';
+import '../../home_widgets/widget_settings.dart';
 import '../../library/application/canonical_library_repository.dart';
 import '../../library/application/local_library_provider.dart';
 import '../../library/presentation/library_import_flow.dart';
@@ -136,6 +138,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         <_SettingsGroup, List<Widget>>{
           _SettingsGroup.preferences: <Widget>[
             _AppearanceSection(settings: settings, controller: controller),
+            if (supportsHomeWidgets) const HomeWidgetSettingsTile(),
             _LanguageSection(
               settings: settings,
               controller: controller,

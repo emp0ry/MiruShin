@@ -95,8 +95,12 @@ def stage(target, profile=None):
         del config['CFBundleURLTypes']
         if target == 'ios':
             config['CFBundleDisplayName'] = 'MiruShin QA ' + profile
-            replace('ios/Runner.xcodeproj/project.pbxproj', f'PRODUCT_BUNDLE_IDENTIFIER = {APP};',
-                    f'PRODUCT_BUNDLE_IDENTIFIER = {qa};', 3)
+            project = 'ios/Runner.xcodeproj/project.pbxproj'
+            for suffix in ('', '.widgets'):
+                replace(project, f'PRODUCT_BUNDLE_IDENTIFIER = {APP}{suffix};',
+                        f'PRODUCT_BUNDLE_IDENTIFIER = {qa}{suffix};', 3)
+            replace(project, f'MIRUSHIN_APP_GROUP = group.{APP};',
+                    f'MIRUSHIN_APP_GROUP = group.{qa};', 3)
         else:
             replace('macos/Runner/Configs/AppInfo.xcconfig', f'PRODUCT_BUNDLE_IDENTIFIER = {APP}\n',
                     f'PRODUCT_BUNDLE_IDENTIFIER = {qa}\n', 1)

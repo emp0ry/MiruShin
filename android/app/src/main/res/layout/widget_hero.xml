@@ -1,0 +1,28 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_hero"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:gravity="bottom">
+    <TextView
+        style="@style/MiruWidgetText"
+        android:id="@+id/widget_name"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif"
+        android:maxLines="2" />
+    <TextView
+        style="@style/MiruWidgetText"
+        android:id="@+id/widget_info"
+        android:layout_marginTop="3dp" />
+    <TextView
+        style="@style/MiruWidgetText"
+        android:id="@+id/widget_detail"
+        android:layout_marginTop="2dp" />
+    <ImageView
+        android:id="@+id/widget_progress"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="7dp"
+        android:scaleType="fitXY" />
+</LinearLayout>

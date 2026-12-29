@@ -10,6 +10,7 @@ import '../features/calendar/presentation/calendar_page.dart';
 import '../features/discovery/presentation/discovery_page.dart';
 import '../features/downloads/application/downloads_provider.dart';
 import '../features/downloads/presentation/offline_title_page.dart';
+import '../features/home_widgets/widget_settings.dart';
 import '../features/library/presentation/library_page.dart';
 import '../features/library/presentation/library_sync_page.dart';
 import '../features/media_details/presentation/anilist_connections.dart';
@@ -197,6 +198,21 @@ GoRouter _createRouter(String initialLocation) => GoRouter(
             state,
             SourcesPage(sourceId: state.uri.queryParameters['source']),
           ),
+        ),
+        GoRoute(
+          path: AppRoutes.homeWidgets,
+          pageBuilder: (context, state) =>
+              _appPage(state, const HomeWidgetSettingsPage()),
+        ),
+        GoRoute(
+          path: AppRoutes.widgetDownloads,
+          pageBuilder: (context, state) =>
+              _appPage(state, const WidgetDownloadsPage()),
+        ),
+        GoRoute(
+          path: AppRoutes.widgetHistory,
+          pageBuilder: (context, state) =>
+              _appPage(state, const WidgetHistoryPage()),
         ),
         GoRoute(
           path: AppRoutes.settings,
@@ -390,13 +406,19 @@ GoRouter _createRouter(String initialLocation) => GoRouter(
             return _appPage(
               state,
               WatchPage(
+                // Reopen a title that already has an idle source picker.
+                key: state.extra == WidgetLaunch.resume
+                    ? const ValueKey(WidgetLaunch.resume)
+                    : null,
                 id: id,
                 initialItem: switch (state.extra) {
                   final MediaItem item => item,
                   final ContinueRouteArgs args => args.item,
                   _ => null,
                 },
-                resume: state.extra is ContinueRouteArgs,
+                resume:
+                    state.extra is ContinueRouteArgs ||
+                    state.extra == WidgetLaunch.resume,
               ),
             );
           },

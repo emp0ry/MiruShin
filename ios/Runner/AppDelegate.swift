@@ -175,6 +175,7 @@ private final class InboxRefresh {
       return
     }
     inboxRefresh.attach(to: msReg.messenger())
+    HomeWidgetBridge.register(with: msReg.messenger())
     FlutterMethodChannel(name: "mirushin/id_challenge", binaryMessenger: msReg.messenger())
       .setMethodCallHandler { [weak self] call, result in
         guard let self else {

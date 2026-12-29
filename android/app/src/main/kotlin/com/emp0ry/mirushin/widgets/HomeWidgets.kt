@@ -1,0 +1,246 @@
+package com.emp0ry.mirushin.widgets
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.text.format.DateUtils
+import android.util.AtomicFile
+import android.util.Log
+import com.emp0ry.mirushin.R
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.util.concurrent.Executors
+
+internal enum class Kind(
+    val key: String,
+    val title: Int,
+    val icon: Int,
+    val receiver: Class<out WidgetProvider>,
+) {
+    Watch("watch", R.string.widget_watch, R.drawable.widget_icon_watch, WatchWidget::class.java),
+    Read("read", R.string.widget_read, R.drawable.widget_icon_read, ReadWidget::class.java),
+    Schedule("schedule", R.string.widget_schedule, R.drawable.widget_icon_schedule, ScheduleWidget::class.java),
+    Updates("updates", R.string.widget_updates, R.drawable.widget_icon_updates, UpdatesWidget::class.java),
+    Library("library", R.string.widget_library, R.drawable.widget_icon_library, LibraryWidget::class.java),
+    Shortcuts("shortcuts", R.string.widget_shortcuts, R.drawable.widget_icon_shortcuts, ShortcutsWidget::class.java),
+    Stats("stats", R.string.widget_stats, R.drawable.widget_icon_stats, StatsWidget::class.java),
+    Activity("activity", R.string.widget_activity, R.drawable.widget_icon_activity, ActivityWidget::class.java),
+    History("history", R.string.widget_history, R.drawable.widget_icon_history, HistoryWidget::class.java),
+    Streak("streak", R.string.widget_streak, R.drawable.widget_icon_streak, StreakWidget::class.java),
+    Feed("feed", R.string.widget_feed, R.drawable.widget_icon_feed, FeedWidget::class.java),
+    Weekly("weekly", R.string.widget_weekly, R.drawable.widget_icon_weekly, WeeklyWidget::class.java),
+    Character("character", R.string.widget_character, R.drawable.widget_icon_character, CharacterWidget::class.java),
+    Countdown("countdown", R.string.widget_countdown, R.drawable.widget_icon_countdown, CountdownWidget::class.java)
+}
+
+// Each provider has its own launcher entry, with as many resizable instances as desired.
+class WatchWidget : WidgetProvider(Kind.Watch)
+class ReadWidget : WidgetProvider(Kind.Read)
+class ScheduleWidget : WidgetProvider(Kind.Schedule)
+class UpdatesWidget : WidgetProvider(Kind.Updates)
+class LibraryWidget : WidgetProvider(Kind.Library)
+class ShortcutsWidget : WidgetProvider(Kind.Shortcuts)
+class StatsWidget : WidgetProvider(Kind.Stats)
+class ActivityWidget : WidgetProvider(Kind.Activity)
+class HistoryWidget : WidgetProvider(Kind.History)
+class StreakWidget : WidgetProvider(Kind.Streak)
+class FeedWidget : WidgetProvider(Kind.Feed)
+class WeeklyWidget : WidgetProvider(Kind.Weekly)
+class CharacterWidget : WidgetProvider(Kind.Character)
+class CountdownWidget : WidgetProvider(Kind.Countdown) {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != AIRING) return super.onReceive(context, intent)
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(ComponentName(context, CountdownWidget::class.java))
+        if (ids.isNotEmpty()) onUpdate(context, manager, ids)
+    }
+
+    override fun onDisabled(context: Context) = schedule(context, null)
+
+    companion object {
+        private const val AIRING = "com.emp0ry.mirushin.widgets.AIRING"
+
+        // One non-wakeup alarm for all instances. The regular provider refresh is a
+        // fallback if Android defers delivery while asleep or revokes alarm access.
+        fun schedule(context: Context, at: Long?) {
+            val alarms = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, CountdownWidget::class.java).setAction(AIRING)
+            val refresh = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+            if (at == null) {
+                alarms.cancel(refresh)
+                return
+            }
+            try {
+                if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+                    alarms.setExact(AlarmManager.RTC, at, refresh)
+                    return
+                }
+            } catch (_: SecurityException) {
+                // Access can change between the check and setExact. Never prompt for it.
+            }
+            alarms.setWindow(AlarmManager.RTC, at, 10 * DateUtils.MINUTE_IN_MILLIS, refresh)
+        }
+    }
+}
+
+abstract class WidgetProvider internal constructor(private val kind: Kind) : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val result = goAsync()
+        HomeWidgets.worker.execute {
+            try {
+                val data = WidgetSnapshot.load(context)
+                HomeWidgets.render(context, manager, ids, kind, data)
+            } finally {
+                result.finish()
+            }
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context, manager: AppWidgetManager, id: Int, options: Bundle,
+    ) = onUpdate(context, manager, intArrayOf(id))
+}
+
+internal object HomeWidgets {
+    // Serialize cache replacement, launcher resizes and periodic schedule updates off the UI thread.
+    val worker = Executors.newSingleThreadExecutor()
+
+    fun bind(context: Context, messenger: BinaryMessenger) {
+        MethodChannel(messenger, "mirushin/widgets").setMethodCallHandler { call, result ->
+            if (call.method != "active" && call.method != "update") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            worker.execute {
+                try {
+                    val manager = AppWidgetManager.getInstance(context)
+                    val pinned = Kind.entries.associateWith { kind ->
+                        manager.getAppWidgetIds(ComponentName(context, kind.receiver))
+                    }.filterValues { it.isNotEmpty() }
+                    if (call.method == "active") {
+                        result.success(pinned.keys.map { it.key })
+                    } else {
+                        val snapshot = WidgetSnapshot(
+                            JSONObject(requireNotNull(call.argument<String>("json"))),
+                            call.argument<Map<String, ByteArray>>("images").orEmpty(),
+                        )
+                        snapshot.save(context)
+                        pinned.forEach { (kind, ids) ->
+                            render(context, manager, ids, kind, snapshot)
+                        }
+                        result.success(true)
+                    }
+                } catch (error: Exception) {
+                    result.error("widgets", error.javaClass.simpleName, null)
+                }
+            }
+        }
+    }
+
+    fun render(
+        context: Context, manager: AppWidgetManager, ids: IntArray, kind: Kind, data: WidgetSnapshot,
+    ) {
+        val layout = WidgetLayout(context, kind, data)
+        ids.forEach { id ->
+            try {
+                manager.updateAppWidget(id, layout.build(manager.getAppWidgetOptions(id)))
+            } catch (error: Exception) {
+                // A launcher may reject a bitmap on a small screen. Never leave the old account visible.
+                Log.w("MiruWidgets", "Widget update failed: " + error.javaClass.simpleName)
+                runCatching { manager.updateAppWidget(id, WidgetLayout(context, kind, WidgetSnapshot()).empty()) }
+            }
+        }
+        if (kind == Kind.Countdown) {
+            runCatching { CountdownWidget.schedule(context, layout.nextAiringMillis) }
+                .onFailure { Log.w("MiruWidgets", "Airing refresh unavailable: " + it.javaClass.simpleName) }
+        }
+    }
+}
+
+/**
+ * A single versioned file keeps text and thumbnails together across process restarts.
+ * Replacing or clearing it also discards every previous thumbnail. No user-derived paths,
+ * cloud backups, external storage or network calls are involved.
+ */
+internal class WidgetSnapshot(
+    val cards: JSONObject = JSONObject(),
+    val images: Map<String, ByteArray> = emptyMap(),
+) {
+    fun save(context: Context) {
+        val target = storage(context)
+        if (cards.length() == 0) {
+            target.delete()
+            return
+        }
+        val stream = target.startWrite()
+        try {
+            val output = DataOutputStream(stream.buffered())
+            output.writeBlock(cards.toString().toByteArray(), MAX_JSON)
+            require(images.size <= MAX_FILES)
+            output.writeInt(images.size)
+            var remaining = MAX_TOTAL
+            for ((id, bytes) in images) {
+                output.writeUTF(id)
+                output.writeBlock(bytes, minOf(remaining, MAX_IMAGE))
+                remaining -= bytes.size
+            }
+            output.flush()
+            target.finishWrite(stream)
+        } catch (error: Exception) {
+            target.failWrite(stream)
+            throw error
+        }
+    }
+
+    companion object {
+        private const val MAX_JSON = 1_048_576
+        private const val MAX_FILES = 24
+        private const val MAX_IMAGE = 1_048_576
+        private const val MAX_TOTAL = 8 * MAX_IMAGE
+
+        private fun storage(context: Context) =
+            AtomicFile(File(context.noBackupFilesDir, "widgets-v1"))
+
+        private fun DataOutputStream.writeBlock(bytes: ByteArray, limit: Int) {
+            require(bytes.size <= limit)
+            writeInt(bytes.size)
+            write(bytes)
+        }
+
+        private fun DataInputStream.readBlock(limit: Int): ByteArray {
+            val size = readInt()
+            require(size in 0..limit)
+            return ByteArray(size).also { readFully(it) }
+        }
+
+        fun load(context: Context): WidgetSnapshot = try {
+            DataInputStream(storage(context).openRead().buffered()).use { input ->
+                val cards = JSONObject(input.readBlock(MAX_JSON).toString(Charsets.UTF_8))
+                val count = input.readInt()
+                require(count in 0..MAX_FILES)
+                var remaining = MAX_TOTAL
+                val images = buildMap {
+                    repeat(count) {
+                        val id = input.readUTF()
+                        val image = input.readBlock(minOf(remaining, MAX_IMAGE))
+                        remaining -= image.size
+                        put(id, image)
+                    }
+                }
+                WidgetSnapshot(cards, images)
+            }
+        } catch (_: Exception) {
+            WidgetSnapshot()
+        }
+    }
+}

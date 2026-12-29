@@ -1,0 +1,315 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/cache/artwork_cache_manager.dart';
+import '../library/application/canonical_library_repository.dart';
+import '../metadata/application/metadata_content_policy.dart';
+import '../profile/application/anilist_profile_provider.dart';
+import '../settings/application/settings_state.dart';
+import '../watch/application/resume_choice.dart';
+import 'widget_data.dart';
+import 'widget_kind.dart';
+import 'widget_resume.dart';
+import 'widget_sources.dart';
+
+const homeWidgetChannel = MethodChannel('mirushin/widgets');
+final activeWidgetsProvider = FutureProvider.autoDispose<Set<HomeKind>>((
+  ref,
+) async {
+  await ref.watch(settingsProvider.notifier).ready;
+  final list = await homeWidgetChannel.invokeListMethod<String>('active');
+  return HomeKind.values.where((k) => list?.contains(k.name) == true).toSet();
+});
+final widgetWriteFailedProvider = NotifierProvider<WidgetFailure, bool>(
+  WidgetFailure.new,
+);
+
+class WidgetFailure extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void report(bool failed) => state = failed;
+}
+
+final widgetRefreshProvider = NotifierProvider<WidgetRefresh, int>(
+  WidgetRefresh.new,
+);
+
+class WidgetRefresh extends Notifier<int> {
+  @override
+  int build() => 0;
+  void refresh() {
+    ref.invalidate(activeWidgetsProvider);
+    ref.invalidate(homeSnapshotProvider);
+    state++;
+  }
+}
+
+class HomeWidgetBridge extends ConsumerStatefulWidget {
+  const HomeWidgetBridge({super.key});
+  @override
+  ConsumerState<HomeWidgetBridge> createState() => _BridgeState();
+}
+
+class _BridgeState extends ConsumerState<HomeWidgetBridge> {
+  late final AppLifecycleListener lifecycle;
+  Timer? _debounce;
+  Timer? _clock;
+  Object? _scope;
+  bool _cleared = false;
+  int _version = 0;
+  String? _lastJson;
+  int? _lastRefresh;
+  final _images = <String, Uint8List>{};
+  Future<void> _writes = Future.value();
+  Future<void> _loads = Future.value();
+  void Function()? _pending;
+
+  @override
+  void initState() {
+    super.initState();
+    lifecycle = AppLifecycleListener(onResume: _resume, onHide: _hide);
+    _scheduleClock();
+  }
+
+  void _resume() {
+    _scheduleClock();
+    ref.invalidate(activeWidgetsProvider);
+    ref.invalidate(homeSnapshotProvider);
+  }
+
+  void _scheduleClock() {
+    _clock?.cancel();
+    _clock = Timer.periodic(const Duration(minutes: 15), (_) {
+      if (ref.read(activeWidgetsProvider).asData?.value.isNotEmpty ?? false) {
+        ref.invalidate(homeSnapshotProvider);
+        ref.invalidate(widgetEventsProvider);
+        _refreshSocial();
+      }
+    });
+  }
+
+  void _refreshSocial() {
+    final active = ref.read(activeWidgetsProvider).asData?.value;
+    if (active == null) return;
+    if (active.contains(HomeKind.feed)) {
+      ref.invalidate(aniListActivitiesProvider);
+    }
+    if (active.contains(HomeKind.character)) {
+      ref.invalidate(aniListProfileFavouritesProvider);
+    }
+  }
+
+  void _hide() {
+    _clock?.cancel();
+    _flush();
+  }
+
+  void _flush() {
+    _debounce?.cancel();
+    final pending = _pending;
+    _pending = null;
+    pending?.call();
+  }
+
+  // Serialise platform writes so an earlier async decode can never republish
+  // private artwork after a workspace change or a privacy switch.
+  void _write(
+    int version,
+    String json, {
+    bool clear = false,
+    bool force = false,
+  }) {
+    final images = clear
+        ? <String, Uint8List>{}
+        : Map<String, Uint8List>.of(_images);
+    _writes = _writes.then((_) async {
+      if (!clear && (!mounted || version != _version)) return;
+      try {
+        final saved = await homeWidgetChannel.invokeMethod<bool>('update', {
+          'json': json,
+          'images': images,
+          'force': force,
+        });
+        if (mounted && version == _version) {
+          ref.read(widgetWriteFailedProvider.notifier).report(saved != true);
+          if (saved != true) _lastJson = null;
+        }
+      } on Object {
+        if (mounted && version == _version) {
+          _lastJson = null;
+          ref.read(widgetWriteFailedProvider.notifier).report(true);
+        }
+      }
+    });
+  }
+
+  void _clear() {
+    _version++;
+    _debounce?.cancel();
+    _pending = null;
+    _lastJson = null;
+    _images.clear();
+    ref.read(widgetAccessProvider).asData?.value.clear();
+    _write(_version, '{}', clear: true);
+  }
+
+  void _publish(
+    HomeSnapshot snapshot,
+    Set<HomeKind> active,
+    WidgetPrefs prefs,
+    int refresh,
+  ) {
+    final data = snapshot.build(active, prefs);
+    ref
+        .read(widgetAccessProvider)
+        .requireValue
+        .attach(ref.read(resumeChoicesProvider).owner, data);
+    final json = jsonEncode(data);
+    if (_lastJson == json && _lastRefresh == refresh) return;
+    _lastJson = json;
+    final force = _lastRefresh != refresh && refresh > 0;
+    _lastRefresh = refresh;
+    final version = ++_version;
+    // Prioritise one hero per widget before filling the rest of each shelf.
+    final rows = data.values
+        .cast<WidgetData>()
+        .map((card) => card['items'] as List)
+        .toList();
+    final ids = <String>{
+      for (var index = 0; index < 12; index++)
+        for (final row in rows)
+          if (row.length > index && row[index]['image'] != '')
+            row[index]['image'] as String,
+    }.take(18).toSet();
+    _images.removeWhere((key, _) => !ids.contains(key));
+    _write(version, json, force: force);
+    final urls = {for (final key in ids) key: snapshot.artwork[key]!};
+    _loads = _loads.then((_) async {
+      var changed = false;
+      var total = _images.values.fold<int>(0, (n, b) => n + b.length);
+      for (final entry in urls.entries) {
+        if (!mounted || version != _version) return;
+        if (_images.containsKey(entry.key)) continue;
+        final image = await _thumbnail(entry.value);
+        if (!mounted || version != _version) return;
+        if (image == null || total + image.length > 6 * 1024 * 1024) continue;
+        total += image.length;
+        _images[entry.key] = image;
+        if (!changed) _write(version, json);
+        changed = true;
+      }
+      if (changed && urls.length > 1) _write(version, json);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final refresh = ref.watch(widgetRefreshProvider);
+    final state = ref.watch(activeWidgetsProvider);
+    final active = state.asData?.value;
+
+    final access = ref.watch(widgetAccessProvider);
+    final options = ref.watch(widgetPrefsProvider);
+    // On cold start the temporary guest profile and default visibility do
+    // not represent an account switch. Keep the tapped link valid until the
+    // saved settings and the list of installed widgets have loaded.
+    if (_scope == null && (state.isLoading || options.isLoading)) {
+      return const SizedBox.shrink();
+    }
+    final scope = (
+      ref.watch(libraryWorkspaceScopeProvider),
+      ref.watch(resumeChoicesProvider).owner,
+      ref.watch(aniListSignedInProvider),
+      ref.watch(metadataContentPolicyProvider),
+      forPrivacy: HomeKind.values.fold<int>(
+        0,
+        (mask, k) => options.asData?.value[k]?.private == true
+            ? mask | (1 << k.index)
+            : mask,
+      ),
+    );
+    final changed = _scope != null && _scope != scope;
+    _scope = scope;
+    // An old app group can survive a process restart, removal of the last
+    // widget, or a failed discovery. Still honour changes to privacy/owner.
+    final unavailable =
+        state.hasError ||
+        options.hasError ||
+        access.hasError ||
+        active?.isEmpty == true;
+    if (changed || (unavailable && !_cleared)) {
+      _clear();
+      _cleared = true;
+    }
+    if (unavailable ||
+        active == null ||
+        options.asData == null ||
+        access.asData == null) {
+      return const SizedBox.shrink();
+    }
+    _cleared = false;
+    final prefs = options.requireValue;
+    final mask = active.fold<int>(
+      0,
+      (mask, kind) =>
+          prefs[kind]?.private == true ? mask : mask | (1 << kind.index),
+    );
+    final ru = Localizations.localeOf(context).languageCode == 'ru';
+    final snapshot = ref.watch(homeSnapshotProvider((mask: mask, russian: ru)));
+    _pending = () => _publish(snapshot, active, prefs, refresh);
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), _flush);
+    return const SizedBox.shrink();
+  }
+
+  @override
+  void dispose() {
+    lifecycle.dispose();
+    _debounce?.cancel();
+    _clock?.cancel();
+    _version++;
+    super.dispose();
+  }
+}
+
+// Decode to a bounded size with the platform codec. Never hand an original,
+// multi-megabyte poster or a remote URL to the widget process.
+Future<Uint8List?> _thumbnail(String url) async {
+  ui.ImmutableBuffer? buffer;
+  ui.ImageDescriptor? descriptor;
+  ui.Codec? codec;
+  ui.Image? image;
+  try {
+    final file = await miruShinArtworkCacheManager
+        .getSingleFile(url)
+        .timeout(const Duration(seconds: 4));
+    if (await file.length() > 10 * 1024 * 1024) return null;
+    buffer = await ui.ImmutableBuffer.fromUint8List(await file.readAsBytes());
+    descriptor = await ui.ImageDescriptor.encoded(buffer);
+    final scale = math.min(
+      1.0,
+      420 / math.max(descriptor.width, descriptor.height),
+    );
+    codec = await descriptor.instantiateCodec(
+      targetWidth: math.max(1, (descriptor.width * scale).round()),
+      targetHeight: math.max(1, (descriptor.height * scale).round()),
+    );
+    image = (await codec.getNextFrame()).image;
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (bytes == null || bytes.lengthInBytes > 640 * 1024) return null;
+    return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+  } on Object {
+    return null;
+  } finally {
+    image?.dispose();
+    codec?.dispose();
+    descriptor?.dispose();
+    buffer?.dispose();
+  }
+}

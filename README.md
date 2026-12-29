@@ -122,6 +122,12 @@ https://mirushin.emp0ry.com/source.json
 
 Tap the logo at the top left, or **More** on a phone, to switch between AniList and TMDB.
 
+### Home screen widgets
+
+Add MiruShin from the widget gallery on your phone, then open the app once to populate the widgets. On iOS, pick a small, medium or large size for each widget. On Android, drag the resize handles on launchers that support them. In **Settings → Preferences → Home screen widgets**, choose the theme, visibility and available filters for each widget type. Copies of the same type share these options.
+
+When installing through SideStore, keep the single **MiruShinWidgets** extension and register its own App ID. All 14 widgets share that extension. If data is missing, check that the app and extension have the same App Group after signing.
+
 ### Need more?
 
 - [Import and export](docs/guide.md#import-and-export)

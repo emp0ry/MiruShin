@@ -1,0 +1,32 @@
+<resources>
+    <string name="widget_open">Open MiruShin to refresh</string>
+    <string name="widget_watch">Continue watching</string>
+    <string name="widget_watch_description">Resume a movie or episode</string>
+    <string name="widget_read">Continue reading</string>
+    <string name="widget_read_description">Return to the last chapter</string>
+    <string name="widget_schedule">Upcoming episodes</string>
+    <string name="widget_schedule_description">See upcoming episodes</string>
+    <string name="widget_updates">New releases</string>
+    <string name="widget_updates_description">See new releases from your library</string>
+    <string name="widget_library">My library</string>
+    <string name="widget_library_description">Open titles from your collection</string>
+    <string name="widget_shortcuts">Quick actions</string>
+    <string name="widget_shortcuts_description">Jump to search, library, history or downloads</string>
+    <string name="widget_stats">Statistics</string>
+    <string name="widget_stats_description">View your watch and reading totals</string>
+    <string name="widget_activity">Activity calendar</string>
+    <string name="widget_activity_description">Explore activity on a daily heatmap</string>
+    <string name="widget_history">History</string>
+    <string name="widget_history_description">Revisit recent titles</string>
+    <string name="widget_streak">Streak</string>
+    <string name="widget_streak_description">Track active days in a row</string>
+    <string name="widget_feed">Friends on AniList</string>
+    <string name="widget_feed_description">Browse highlights in your feed</string>
+    <string name="widget_weekly">Weekly recap</string>
+    <string name="widget_weekly_description">Compare the last seven days to the previous week</string>
+    <string name="widget_character">Favourite character</string>
+    <string name="widget_character_description">Keep a favorite character nearby</string>
+    <string name="widget_countdown">Next episode</string>
+    <string name="widget_within_hour">Within 1 h</string>
+    <string name="widget_countdown_description">Count down to the next episode</string>
+</resources>

@@ -1,0 +1,30 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_row"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingTop="3dp">
+
+    <ImageView
+        android:id="@+id/widget_thumb"
+        android:layout_width="30dp"
+        android:layout_height="40dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/widget_panel"
+        android:clipToOutline="true"
+        android:scaleType="centerCrop" />
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+        <TextView
+            style="@style/MiruWidgetText"
+            android:id="@+id/widget_name" />
+        <TextView
+            style="@style/MiruWidgetText"
+            android:id="@+id/widget_info"
+            android:layout_marginTop="3dp" />
+    </LinearLayout>
+</LinearLayout>

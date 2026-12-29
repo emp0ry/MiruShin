@@ -497,6 +497,35 @@ class ResumeChoices {
     _account?.choice(title.key),
   );
 
+  /// Recent choices from this profile only. Resolve portable choices against
+  /// the current library without storing URLs or copying another user's data.
+  Future<Map<String, ResumeChoice>> recent(Iterable<MediaItem> library) async {
+    final stored = _parse(await SharedPreferences.getInstance());
+    final result = {
+      for (final row in stored.entries)
+        row.key.substring(row.key.indexOf(':') + 1): row.value,
+    };
+    final cloud = _account?.choices;
+    if (cloud != null && cloud.isNotEmpty) {
+      for (final item in library) {
+        final key = resumeTitle(item).key;
+        if (key == null || !cloud.containsKey(key)) continue;
+        final merged = latestChoice(result[item.id], cloud[key]);
+        if (merged != null) result[item.id] = merged;
+      }
+    }
+    // Stable for multiple choices in the same minute (storage is newest first).
+    final ids = result.keys.toList();
+    final order = {for (final e in ids.indexed) e.$2: e.$1};
+    ids.sort((a, b) {
+      final time = result[b]!.saved.compareTo(result[a]!.saved);
+      return time != 0 ? time : order[a]!.compareTo(order[b]!);
+    });
+    return {for (final id in ids.take(_limit)) id: result[id]!};
+  }
+
+  Stream<void> get changes => _changes.stream.map((_) {});
+
   /// The title used last on this device.
   Future<({String id, int saved})?> newestHere() async {
     final preferences = await SharedPreferences.getInstance();

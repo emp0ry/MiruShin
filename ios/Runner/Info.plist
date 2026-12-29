@@ -54,6 +54,8 @@
 		</array>
 		<key>MiruDiscordApplicationId</key>
 		<string>1507695411635159110</string>
+		<key>MiruShinAppGroup</key>
+		<string>$(MIRUSHIN_APP_GROUP)</string>
 		<key>FlutterDeepLinkingEnabled</key>
 		<false/>
 		<key>NSLocalNetworkUsageDescription</key>

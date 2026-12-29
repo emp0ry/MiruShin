@@ -1,0 +1,32 @@
+<resources>
+    <string name="widget_open">Откройте MiruShin для обновления</string>
+    <string name="widget_watch">Продолжить просмотр</string>
+    <string name="widget_watch_description">Вернуться к фильму или серии</string>
+    <string name="widget_read">Продолжить чтение</string>
+    <string name="widget_read_description">Вернуться к последней главе</string>
+    <string name="widget_schedule">Расписание</string>
+    <string name="widget_schedule_description">Узнать, когда выйдут новые серии</string>
+    <string name="widget_updates">Новые выпуски</string>
+    <string name="widget_updates_description">Новые выпуски из вашей библиотеки</string>
+    <string name="widget_library">Моя библиотека</string>
+    <string name="widget_library_description">Открыть тайтлы из коллекции</string>
+    <string name="widget_shortcuts">Быстрый доступ</string>
+    <string name="widget_shortcuts_description">Поиск, библиотека, история и загрузки</string>
+    <string name="widget_stats">Статистика</string>
+    <string name="widget_stats_description">Итоги просмотра и чтения</string>
+    <string name="widget_activity">Календарь активности</string>
+    <string name="widget_activity_description">Карта активности по дням</string>
+    <string name="widget_history">История</string>
+    <string name="widget_history_description">Недавние просмотры и чтение</string>
+    <string name="widget_streak">Дни подряд</string>
+    <string name="widget_streak_description">Сколько дней подряд вы активны</string>
+    <string name="widget_feed">Друзья в AniList</string>
+    <string name="widget_feed_description">Что нового в вашей ленте</string>
+    <string name="widget_weekly">Итоги недели</string>
+    <string name="widget_weekly_description">Сравнить последние семь дней с прошлой неделей</string>
+    <string name="widget_character">Любимый персонаж</string>
+    <string name="widget_character_description">Любимый персонаж на главном экране</string>
+    <string name="widget_countdown">До выхода серии</string>
+    <string name="widget_within_hour">Менее часа</string>
+    <string name="widget_countdown_description">Сколько осталось до новой серии</string>
+</resources>

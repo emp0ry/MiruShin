@@ -13,6 +13,8 @@ import 'mirushin_deep_link.dart';
 import 'mirushin_deep_link_queue.dart';
 
 typedef MiruShinCatalogModeSetter = Future<void> Function(CatalogMode mode);
+typedef WidgetResumeAuthorizer =
+    Future<bool> Function(String mediaId, String token);
 
 class MiruShinDeepLinkService {
   MiruShinDeepLinkService._();
@@ -27,6 +29,7 @@ class MiruShinDeepLinkService {
   StreamSubscription<String>? _subscription;
   GoRouter? _router;
   MiruShinCatalogModeSetter? _setCatalogMode;
+  WidgetResumeAuthorizer? _authorizeWidgetResume;
   int _activation = 0;
 
   // A configured URL may contain credentials. Keep it out of routes and extras.
@@ -47,10 +50,15 @@ class MiruShinDeepLinkService {
     );
   }
 
-  // Neither pasted URLs nor the public launcher can trigger addon installs.
+  // Pasted URLs and the public launcher cannot issue native widget actions
+  // or trigger addon installs.
   bool openSharedLink(String raw) {
     final link = MiruShinDeepLink.tryParse(raw);
-    if (link == null || link is MiruShinAddonDeepLink) return false;
+    if (link == null ||
+        link is MiruShinAddonDeepLink ||
+        link is MiruShinWidgetDeepLink) {
+      return false;
+    }
     _queue.acceptLink(link);
     return true;
   }
@@ -61,10 +69,13 @@ class MiruShinDeepLinkService {
   void attachRouter(
     GoRouter router, {
     required MiruShinCatalogModeSetter setCatalogMode,
+    WidgetResumeAuthorizer? authorizeWidgetResume,
   }) {
     _queue.markNotReady();
+    _activation++;
     _router = router;
     _setCatalogMode = setCatalogMode;
+    _authorizeWidgetResume = authorizeWidgetResume;
   }
 
   void markNavigationReady(GoRouter router) {
@@ -76,6 +87,7 @@ class MiruShinDeepLinkService {
     if (!identical(_router, router)) return;
     _router = null;
     _setCatalogMode = null;
+    _authorizeWidgetResume = null;
     _queue.markNotReady();
   }
 
@@ -84,6 +96,23 @@ class MiruShinDeepLinkService {
     if (router == null) return;
     _activation++;
     switch (link) {
+      case MiruShinWidgetDeepLink():
+        final mediaId = link.mediaId;
+        if (mediaId != null) {
+          unawaited(_openWidgetTitle(router, mediaId, link.token));
+        } else {
+          router.go(switch (link.action) {
+            'search' => AppRoutes.discoverySearch,
+            'library' => AppRoutes.library,
+            'downloads' => AppRoutes.widgetDownloads,
+            'history' => AppRoutes.widgetHistory,
+            'profile' => AppRoutes.profile,
+            'calendar' => AppRoutes.calendar,
+            'feed' => '${AppRoutes.profileFeed}?tab=following',
+            'favourites' => AppRoutes.profileFavourites,
+            _ => AppRoutes.homeWidgets,
+          });
+        }
       case MiruShinInboxDeepLink():
         router.go(AppRoutes.notifications);
       case MiruShinAddonDeepLink():
@@ -102,6 +131,38 @@ class MiruShinDeepLinkService {
         );
     }
     unawaited(_foregroundWindow());
+  }
+
+  Future<void> _openWidgetTitle(
+    GoRouter router,
+    String mediaId,
+    String? token,
+  ) async {
+    var resume = false;
+    final authorize = _authorizeWidgetResume;
+    // Only resume links may carry a token. A custom scheme alone proves
+    // nothing about the caller, even when it arrived via a native event.
+    if (token != null && authorize != null) {
+      final activation = _activation;
+      final location = router.routeInformationProvider.value.uri;
+      try {
+        resume = await authorize(mediaId, token);
+      } on Object {
+        // Unavailable preferences leave the normal title page accessible.
+      }
+      if (!identical(_router, router) ||
+          _activation != activation ||
+          router.routeInformationProvider.value.uri != location) {
+        return;
+      }
+    }
+    final mode = catalogModeForMediaId(mediaId);
+    if (mode != null) unawaited(_setCatalogMode?.call(mode));
+    if (resume) {
+      router.go(AppRoutes.watchPath(mediaId), extra: WidgetLaunch.resume);
+    } else {
+      router.go(AppRoutes.mediaDetailsPath(mediaId));
+    }
   }
 
   Future<void> _foregroundWindow() async {

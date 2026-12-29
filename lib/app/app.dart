@@ -24,6 +24,9 @@ import '../features/addons/data/legacy_js_runtime.dart';
 import '../features/addons/presentation/cloudflare_challenge_page.dart';
 import '../features/catalog/application/catalog_mode.dart';
 import '../features/downloads/application/downloads_provider.dart';
+import '../features/home_widgets/widget_bridge.dart';
+import '../features/home_widgets/widget_kind.dart';
+import '../features/home_widgets/widget_resume.dart';
 import '../features/library/application/canonical_library_repository.dart';
 import '../features/metadata/application/metadata_cache_provider.dart';
 import '../features/mirushin_id/application/mirushin_id_controller.dart';
@@ -112,6 +115,8 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     );
     MiruShinDeepLinkService.instance.attachRouter(
       _router,
+      authorizeWidgetResume: (id, token) =>
+          authorizeWidgetResume(ref, id, token),
       setCatalogMode: (CatalogMode mode) =>
           ref.read(catalogModeProvider.notifier).setMode(mode),
     );
@@ -272,6 +277,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
             children: <Widget>[
               child ?? const SizedBox.shrink(),
               const _AniListLibraryWarmup(),
+              if (supportsHomeWidgets) const HomeWidgetBridge(),
               notificationListener((route) {
                 if (_router.routerDelegate.currentConfiguration.isEmpty ||
                     _router.state.uri.toString() != route) {

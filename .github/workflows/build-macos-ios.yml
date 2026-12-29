@@ -69,8 +69,10 @@ jobs:
         env:
           DISCORD: ${{ steps.discord.outputs.define }}
         run: |
-          # The SDK needs iOS 15.1.
-          if [ -n "$DISCORD" ]; then export FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET=15.1; fi
+          # Discord requires 15.1. Xcode 27 also rejects the legacy 13.0 target.
+          if [[ -n "$DISCORD" || "$(xcodebuild -version | awk '/^Xcode / {print int($2)}')" -ge 27 ]]; then
+            export FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET=15.1
+          fi
           flutter build ios --release --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=ios-independent --no-codesign $DISCORD
       - run: python3 tool/security/check_apple_preview_symbols.py build/ios/iphoneos/Runner.app/Runner
 
@@ -104,6 +106,7 @@ jobs:
           rm -rf Payload
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
+          bash ios/prepare-sideload.sh Payload/Runner.app
           zip -r "${APP_NAME}-ios-v${VERSION}.ipa" Payload
 
       - name: Build macOS (release)

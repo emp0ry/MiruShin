@@ -5,6 +5,8 @@ import '../features/catalog/application/catalog_mode.dart';
 import '../features/tracking/domain/anilist_connections.dart';
 import '../shared/models/media_item.dart';
 
+enum WidgetLaunch { resume }
+
 abstract final class AppRoutes {
   static const String welcome = '/welcome';
   static const String board = '/board';
@@ -27,6 +29,9 @@ abstract final class AppRoutes {
   static const String profileUser = '/profile/user/:id';
   static const String profileUserSection = '/profile/user/:id/:section';
   static const String settings = '/settings';
+  static const String homeWidgets = '/settings/home-widgets';
+  static const String widgetDownloads = '/library/downloaded';
+  static const String widgetHistory = '/library/history';
   static const String settingsData = '$settings?section=data';
   static const String settingsConnections = '$settings?section=connections';
   static const String settingsApp = '$settings?section=app';
@@ -49,6 +54,8 @@ abstract final class AppRoutes {
   static String parentOf(Uri uri) {
     final parts = uri.pathSegments;
     return switch (uri.path) {
+      homeWidgets => settings,
+      widgetDownloads || widgetHistory => library,
       librarySync || libraryImport || appLog => settingsData,
       licenses =>
         uri.queryParameters.containsKey('package') ? licenses : settingsApp,

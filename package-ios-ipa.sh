@@ -2,8 +2,8 @@
 #
 # Build an unsigned iOS .ipa locally on macOS, mirroring .github/workflows/build-ios.yml.
 #
-# The produced .ipa is unsigned and intended for sideloading tools
-# (AltStore/SideStore, etc.) that re-sign on install, the same as the CI artifact.
+# No developer identity is required. Ad hoc signatures carry the widget App Group
+# for sideloading tools (AltStore/SideStore, etc.) that re-sign on install.
 #
 # Usage:
 #   ./package-ios-ipa.sh           # build + package
@@ -78,6 +78,10 @@ if [[ "$GEN_ENV" == true || ! -f lib/core/env/env.g.dart ]]; then
 fi
 
 echo "==> Building the independent iOS release"
+# Xcode 27 no longer accepts the legacy iOS 13 deployment target.
+if [[ "$(xcodebuild -version | awk '/^Xcode / {print int($2)}')" -ge 27 ]]; then
+  export FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET="${FLUTTER_XCODE_IPHONEOS_DEPLOYMENT_TARGET:-15.1}"
+fi
 flutter build ios --release --dart-define=MIRUSHIN_DISTRIBUTION=ios-independent --no-codesign
 
 # Package
@@ -96,6 +100,7 @@ IPA_PATH="$OUT_DIR/${APP_NAME}-ios-v${VERSION}.ipa"
 WORK="$(mktemp -d)"
 mkdir -p "$WORK/Payload"
 cp -R "$APP_PATH" "$WORK/Payload/"
+bash ios/prepare-sideload.sh "$WORK/Payload/Runner.app"
 rm -f "$IPA_PATH"
 ( cd "$WORK" && zip -qr "$IPA_PATH" Payload )
 rm -rf "$WORK"

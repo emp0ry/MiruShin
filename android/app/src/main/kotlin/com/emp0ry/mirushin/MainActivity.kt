@@ -31,6 +31,7 @@ import android.webkit.WebView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.emp0ry.mirushin.widgets.HomeWidgets
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -100,6 +101,7 @@ class MainActivity : FlutterActivity() {
         bindPlatformAge(this, flutterEngine.dartExecutor.binaryMessenger)
         bindDiscord(this, flutterEngine.dartExecutor.binaryMessenger)
         TvPlaybackService.bind(this, flutterEngine.dartExecutor.binaryMessenger)
+        HomeWidgets.bind(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mirushin/reader")
             .setMethodCallHandler { call, result ->

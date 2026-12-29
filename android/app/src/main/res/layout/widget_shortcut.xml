@@ -1,0 +1,19 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_shortcut"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:layout_margin="2dp"
+    android:background="@drawable/widget_panel"
+    android:orientation="vertical"
+    android:gravity="center">
+    <ImageView
+        android:id="@+id/widget_symbol"
+        android:layout_width="19dp"
+        android:layout_height="19dp" />
+    <TextView
+        style="@style/MiruWidgetText"
+        android:id="@+id/widget_label"
+        android:layout_marginTop="2dp"
+        android:gravity="center" />
+</LinearLayout>

@@ -30,6 +30,11 @@ sealed class MiruShinDeepLink {
           value == 'mirushin://notifications/') {
         return const MiruShinInboxDeepLink();
       }
+      if (parsedUri.scheme == 'mirushin' && parsedUri.host == 'widget') {
+        // Reject paths that only become a widget action after normalization.
+        if (value != parsedUri.toString()) return null;
+        return MiruShinWidgetDeepLink._parse(parsedUri);
+      }
       if (parsedUri.scheme == 'stremio') {
         return MiruShinAddonDeepLink(addonManifestUri(value));
       }
@@ -118,6 +123,71 @@ sealed class MiruShinDeepLink {
       ),
       _ => null,
     };
+  }
+}
+
+/// Only fixed navigation targets and validated catalogue ids are accepted.
+/// A widget never supplies a router path, streaming URL or addon parameter.
+class MiruShinWidgetDeepLink extends MiruShinDeepLink {
+  const MiruShinWidgetDeepLink._(this.action, this.mediaId, [this.token]);
+  final String action;
+  final String? mediaId;
+  final String? token;
+
+  static const destinations = {
+    'search',
+    'library',
+    'downloads',
+    'history',
+    'profile',
+    'calendar',
+    'settings',
+    'feed',
+    'favourites',
+  };
+  static final _title = RegExp(
+    r'^(?:(?:anilist|mal|shikimori):(?:(?:manga|anime):)?|tmdb:(?:tv|movie):)[1-9][0-9]*$',
+  );
+  static final _token = RegExp(r'^[0-9a-f]{32}$');
+
+  static MiruShinWidgetDeepLink? _parse(Uri uri) {
+    if (uri.hasQuery ||
+        uri.hasFragment ||
+        uri.hasPort ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    final parts = uri.pathSegments;
+    if (parts.length == 1 && destinations.contains(parts.first)) {
+      return MiruShinWidgetDeepLink._(parts.first, null);
+    }
+    if (parts.length < 2 || !const {'media', 'resume'}.contains(parts.first)) {
+      return null;
+    }
+    String? token;
+    if (parts.length != 2) {
+      if (parts.length != 3 ||
+          parts.first != 'resume' ||
+          !_token.hasMatch(parts.last)) {
+        return null;
+      }
+      token = parts.last;
+    }
+    final id = parts[1];
+    if (!_title.hasMatch(id) &&
+        !(parts.first == 'media' &&
+            RegExp(r'^anilist:character:[1-9][0-9]*$').hasMatch(id))) {
+      return null;
+    }
+    if (!_isValidMediaId(int.tryParse(id.split(':').last))) return null;
+    return MiruShinWidgetDeepLink._(parts.first, id, token);
+  }
+
+  @override
+  String get deduplicationKey {
+    final key = 'widget:$action:${mediaId ?? ""}';
+    // A stale widget must not suppress the same title with a fresh token.
+    return token == null ? key : '$key:${sha256.convert(utf8.encode(token!))}';
   }
 }
 
