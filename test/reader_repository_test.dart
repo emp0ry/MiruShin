@@ -1,11 +1,14 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/features/library/data/canonical_library_database.dart';
+import 'package:mirushin/features/library/data/canonical_library_database_open_io.dart';
 import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
 import 'package:mirushin/features/mirushin_id/data/mirushin_id_client.dart';
 import 'package:mirushin/features/reader/reader_document.dart';
@@ -57,6 +60,80 @@ class _Account extends Fake implements MirushinIdController {
 }
 
 void main() {
+  test(
+    'reader consent survives a full database restart for the same profile',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'mirushin-reader-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File('${directory.path}/library.sqlite');
+      final identity = _Account();
+      Future<void> launch(bool expected, {bool? save}) async {
+        final db = CanonicalLibraryDatabase(
+          canonicalLibraryNativeConnection(file),
+        );
+        final owner = readerId(['anilist:1', identity.user!.id]);
+        final repo = ReaderRepository(db, owner, identity: identity);
+        try {
+          expect(await repo.consentChanges.first, expected);
+          await repo.prepareForReading(readerId('next book'));
+          expect(identity.client.requests > 0, expected);
+          identity.client.requests = 0;
+          for (final other in [
+            readerId(['anilist:2', identity.user!.id]),
+            readerId(['anilist:1', 'different account']),
+          ]) {
+            final separate = ReaderRepository(db, other);
+            expect(await separate.consent, isFalse);
+            separate.dispose();
+          }
+          if (save != null) await repo.setConsent(save);
+        } finally {
+          repo.dispose();
+          await db.close();
+        }
+      }
+
+      await launch(false, save: true);
+      await launch(true);
+      await launch(true, save: false);
+      await launch(false);
+    },
+  );
+
+  test(
+    'reader and account switches observe saves, reopens and deletion',
+    () async {
+      final db = CanonicalLibraryDatabase(NativeDatabase.memory());
+      final identity = _Account();
+      final repo = ReaderRepository(db, 'profile', identity: identity);
+      addTearDown(db.close);
+      addTearDown(repo.dispose);
+      final reader = StreamIterator(repo.consentChanges);
+      final account = StreamIterator(repo.consentChanges);
+      addTearDown(reader.cancel);
+      addTearDown(account.cancel);
+      Future<void> both(bool enabled) async {
+        for (final screen in [reader, account]) {
+          expect(await screen.moveNext(), isTrue);
+          expect(screen.current, enabled);
+        }
+      }
+
+      await both(false);
+      await repo.setConsent(true);
+      await both(true);
+      identity.client.offline = true;
+      await repo.prepareForReading('another chapter');
+      expect(await repo.consentChanges.first, isTrue);
+      identity.client.offline = false;
+      await repo.erase();
+      await both(false);
+      expect(await repo.consentChanges.first, isFalse);
+    },
+  );
+
   test('a failed pull leaves local progress and read markers usable', () async {
     final db = CanonicalLibraryDatabase(NativeDatabase.memory());
     final identity = _Account();

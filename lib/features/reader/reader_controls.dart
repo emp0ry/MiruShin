@@ -40,7 +40,9 @@ extension _ReaderControls on _ReaderState {
       LogicalKeyboardKey.gameButtonRight1 => ReaderAction.next,
       _ => actions.lookup(readerChord(e) ?? ''),
     };
-    if (command == null || (command == ReaderAction.search && !novel)) {
+    if (command == null ||
+        (command == ReaderAction.search && !novel) ||
+        (command == ReaderAction.fullscreen && display.automaticFullscreen)) {
       return KeyEventResult.ignored;
     }
     if (e is KeyRepeatEvent && !command.repeat) return KeyEventResult.handled;
@@ -142,7 +144,7 @@ extension _ReaderControls on _ReaderState {
   }
 
   void _exit() {
-    if (fullscreen != originalFullscreen) {
+    if (_fullscreenChangedByUser) {
       _full(originalFullscreen);
       return;
     }
@@ -325,11 +327,12 @@ extension _ReaderControls on _ReaderState {
               : Icons.bookmark_border_rounded,
           _bookmark,
         ),
-      _icon(
-        'Fullscreen',
-        fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-        () => _full(!fullscreen),
-      ),
+      if (!display.automaticFullscreen)
+        _icon(
+          'Fullscreen',
+          fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+          () => _full(!fullscreen),
+        ),
       _icon('Reader settings', Icons.tune_rounded, _settings),
     ],
   );

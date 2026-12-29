@@ -1,6 +1,11 @@
 import ImageIO
 import Flutter
 import UIKit
+import UserNotifications
+import BackgroundTasks
+import flutter_local_notifications
+import flutter_secure_storage_darwin
+import shared_preferences_foundation
 import MediaPlayer
 import AVFoundation
 import AVKit
@@ -11,8 +16,131 @@ import Darwin
 import DeclaredAgeRange
 #endif
 
+/// Use the running session when available. A background-only launch has
+/// no Flutter scene, so run just the inbox entry point in that case.
+private final class InboxRefresh {
+  private let identifier = "com.emp0ry.mirushin.inbox"
+  private var channel: FlutterMethodChannel?
+  private var backgroundEngine: FlutterEngine?
+  private var enabled: Bool?
+  private var running: BGTask?
+
+  func register() {
+    BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) {
+      [weak self] task in
+      guard let self, self.enabled != false, self.running == nil else {
+        task.setTaskCompleted(success: false)
+        return
+      }
+      self.schedule()
+      self.running = task
+      task.expirationHandler = { [weak self, weak task] in
+        DispatchQueue.main.async {
+          guard let self, let task, self.running === task else { return }
+          self.finish(false)
+        }
+      }
+      guard let channel = self.channel else {
+        self.startBackgroundEngine()
+        return
+      }
+      channel.invokeMethod("refresh", arguments: nil) { [weak self, weak task] value in
+        guard let self, let task, self.running === task else { return }
+        self.finish(value as? Bool == true)
+      }
+    }
+  }
+
+  private func startBackgroundEngine() {
+    let engine = FlutterEngine(name: "mirushin.inbox")
+    backgroundEngine = engine
+    guard engine.run(withEntrypoint: "refreshAniListInbox"),
+          let preferences = engine.registrar(forPlugin: "SharedPreferencesPlugin"),
+          let storage = engine.registrar(forPlugin: "FlutterSecureStorageDarwinPlugin"),
+          let notifications = engine.registrar(forPlugin: "FlutterLocalNotificationsPlugin")
+    else { return finish(false) }
+    SharedPreferencesPlugin.register(with: preferences)
+    FlutterSecureStorageDarwinPlugin.register(with: storage)
+    FlutterLocalNotificationsPlugin.register(with: notifications)
+    bind(engine.binaryMessenger, background: true)
+  }
+
+  private func finish(_ success: Bool) {
+    guard let task = running else { return }
+    running = nil
+    task.expirationHandler = nil
+    backgroundEngine?.destroyContext()
+    backgroundEngine = nil
+    task.setTaskCompleted(success: success)
+  }
+
+  private func schedule() {
+    let request = BGAppRefreshTaskRequest(identifier: identifier)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+    // Background App Refresh can be disabled. Foreground polling still works.
+    try? BGTaskScheduler.shared.submit(request)
+  }
+
+  func attach(to messenger: FlutterBinaryMessenger) {
+    // The main scene now owns the session, preferences and notification cursor.
+    if backgroundEngine != nil { finish(false) }
+    bind(messenger, background: false)
+  }
+
+  private func bind(_ messenger: FlutterBinaryMessenger, background: Bool) {
+    let channel = FlutterMethodChannel(name: "mirushin/notifications", binaryMessenger: messenger)
+    if !background { self.channel = channel }
+    let task = running
+    channel.setMethodCallHandler { [weak self, weak task] call, result in
+      guard let self else { return result(FlutterMethodNotImplemented) }
+      switch call.method {
+      case "complete" where background:
+        result(nil)
+        DispatchQueue.main.async {
+          guard let task, self.running === task else { return }
+          let outcome = call.arguments as? String
+          if outcome == "disabled" {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: self.identifier)
+          }
+          self.finish(outcome == "success" || outcome == "disabled")
+        }
+      case "access":
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+          let status: String
+          switch settings.authorizationStatus {
+          case .notDetermined: status = "undecided"
+          case .authorized, .provisional: status = "allowed"
+          default: status = "denied"
+          }
+          DispatchQueue.main.async { result(status) }
+        }
+      case "openSettings":
+        let path: String
+        if #available(iOS 16.0, *) {
+          path = UIApplication.openNotificationSettingsURLString
+        } else {
+          path = UIApplication.openSettingsURLString
+        }
+        guard let url = URL(string: path) else { return result(false) }
+        UIApplication.shared.open(url, options: [:]) { result($0) }
+      case "setRefresh":
+        self.enabled = call.arguments as? Bool == true
+        if self.enabled == true {
+          self.schedule()
+        } else {
+          BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: self.identifier)
+          self.finish(false)
+        }
+        result(nil)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private let inboxRefresh = InboxRefresh()
   private var mediaChannel: FlutterMethodChannel?
   private var googleSignIn: GoogleSignInSession?
   private var nativePlayerCoordinator: NativePlayerCoordinator?
@@ -25,6 +153,8 @@ import DeclaredAgeRange
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = self
+    inboxRefresh.register()
     // Enable background audio + PiP audio continuation.
     do {
       try AVAudioSession.sharedInstance().setCategory(
@@ -44,6 +174,7 @@ import DeclaredAgeRange
     guard let msReg = engineBridge.pluginRegistry.registrar(forPlugin: "MiruShinMediaSession") else {
       return
     }
+    inboxRefresh.attach(to: msReg.messenger())
     FlutterMethodChannel(name: "mirushin/id_challenge", binaryMessenger: msReg.messenger())
       .setMethodCallHandler { [weak self] call, result in
         guard let self else {

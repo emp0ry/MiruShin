@@ -7,12 +7,16 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/core/widgets/compact_switch.dart';
+import 'package:mirushin/features/library/data/canonical_library_database.dart';
 import 'package:mirushin/features/mirushin_id/application/automatic_connections.dart';
 import 'package:mirushin/features/mirushin_id/application/connection_transfer.dart';
 import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
 import 'package:mirushin/features/mirushin_id/application/portable_journal.dart';
 import 'package:mirushin/features/mirushin_id/data/mirushin_id_client.dart';
 import 'package:mirushin/features/mirushin_id/presentation/mirushin_id_section.dart';
+import 'package:mirushin/features/reader/reader_repository.dart';
+import 'package:mirushin/features/reader/reader_sync_setting.dart';
 import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase/supabase.dart';
@@ -21,6 +25,27 @@ const _title = 'r.mal.anime.42';
 const _other = 'r.mal.anime.66';
 
 class _Transfer extends Fake implements ConnectionTransfer {}
+
+class _Database extends Fake implements CanonicalLibraryDatabase {}
+
+// Exercise the repository's real consent stream with a controllable local row.
+class _ReaderStore extends ReaderRepository {
+  _ReaderStore(String owner, MirushinIdController identity)
+    : super(_Database(), owner, identity: identity);
+
+  Future<ReaderMap?> row = Future.value();
+
+  @override
+  Future<ReaderMap?> read(String book, String kind, [String? slot]) => row;
+
+  @override
+  Future<void> put(String book, String kind, String slot, Map data) async {
+    row = Future.value(ReaderMap.from(data));
+  }
+
+  @override
+  Future<void> prepare(String book) async {}
+}
 
 class _Settings extends SettingsController {
   @override
@@ -250,31 +275,131 @@ void main() {
     expect(d.account.hasPending, isFalse);
   });
 
+  Future<void> openAccount(
+    WidgetTester tester,
+    _Device d, {
+    ReaderRepository Function()? reader,
+  }) async {
+    d.account.automatic = AutomaticConnections(d.server, _Transfer());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          mirushinIdProvider.overrideWithValue(d.account),
+          if (reader != null)
+            readerRepositoryProvider.overrideWith((_) => reader()),
+        ],
+        child: const MaterialApp(
+          locale: locale,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: Scaffold(
+            body: SingleChildScrollView(child: MirushinIdSection()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(strings.t('Manage account')));
+    await tester.pumpAndSettle();
+  }
+
+  _scenario(
+    'closing a profile during a reader consent read drops late results',
+    (tester, d) async {
+      for (final fail in [false, true]) {
+        final store = _ReaderStore('closing', d.account);
+        final loading = Completer<ReaderMap?>();
+        store.row = loading.future;
+        final values = store.consentChanges.toList();
+        await tester.pump();
+        store.dispose();
+        await tester.pump();
+        if (fail) {
+          loading.completeError(StateError('closed'));
+        } else {
+          loading.complete({'enabled': true});
+        }
+        await tester.pump();
+        expect(await values, isEmpty);
+      }
+    },
+  );
+
+  _scenario('reader sync shows the saved choice for the current profile', (
+    tester,
+    d,
+  ) async {
+    d.account.account!['reader_sync_version'] = 1;
+    final first = _ReaderStore('first', d.account);
+    final second = _ReaderStore('second', d.account);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    await first.setConsent(true);
+    var current = first;
+    await openAccount(tester, d, reader: () => current);
+    final setting = find.byType(ReaderSyncSetting);
+    final toggle = find.descendant(
+      of: setting,
+      matching: find.byType(CompactSwitch),
+    );
+    bool enabled() => tester.widget<CompactSwitch>(toggle).value;
+    expect(enabled(), isTrue);
+
+    // The reader itself can also change the same setting.
+    await first.setConsent(false);
+    await tester.pumpAndSettle();
+    expect(enabled(), isFalse);
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(await first.consent, isTrue);
+    expect(enabled(), isTrue);
+
+    final scope = ProviderScope.containerOf(
+      tester.element(setting),
+      listen: false,
+    );
+    final loading = Completer<ReaderMap?>();
+    second.row = loading.future;
+    current = second;
+    expect(scope.refresh(readerRepositoryProvider), same(second));
+    await tester.pump();
+    expect(tester.widget<ReaderSyncSetting>(setting).store, same(second));
+    expect(
+      find.text(strings.t('Sync reading position and settings')),
+      findsOneWidget,
+    );
+    expect(toggle, findsNothing);
+    expect(
+      find.descendant(
+        of: setting,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    loading.complete(null);
+    await tester.pumpAndSettle();
+    expect(enabled(), isFalse);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    current = first;
+    scope.invalidate(readerRepositoryProvider);
+    await tester.tap(find.text(strings.t('Manage account')));
+    await tester.pumpAndSettle();
+    expect(enabled(), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   _scenario(
     'account screen separates last successful sync from a waiting edit',
     (tester, d) async {
-      d.account.automatic = AutomaticConnections(d.server, _Transfer());
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [mirushinIdProvider.overrideWithValue(d.account)],
-          child: const MaterialApp(
-            locale: locale,
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: [
-              AppLocalizations.delegate,
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
-            home: Scaffold(
-              body: SingleChildScrollView(child: MirushinIdSection()),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(strings.t('Manage account')));
-      await tester.pumpAndSettle();
+      await openAccount(tester, d);
       final time = find.textContaining(strings.t('Last sync time'));
       final pending = find.text(strings.t('Waiting to sync'));
       expect(time, findsOneWidget);

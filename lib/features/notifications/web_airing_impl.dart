@@ -102,7 +102,7 @@ Future<void> _toggle(String viewer, bool enabled) async {
   _access.value = _status().toDart;
 }
 
-Widget notificationListener(VoidCallback open) => const _Listener();
+Widget notificationListener(ValueChanged<String> open) => const _Listener();
 Widget deviceAlertSettings() => const _Setting();
 
 Widget webPushWorkerSetting() => ValueListenableBuilder(

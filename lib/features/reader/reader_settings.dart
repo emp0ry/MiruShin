@@ -134,7 +134,6 @@ extension _ReaderPanels on _ReaderState {
 
   void _settings() {
     final store = repo;
-    bool? enabled;
     _panel('Reader settings', (ctx, update) {
       Widget label(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -418,9 +417,9 @@ extension _ReaderPanels on _ReaderState {
           item(Icons.keyboard_rounded, 'Keyboard shortcuts', _shortcuts),
           if (store != null && store.connected && source?.offline == false) ...[
             label('MiruShin ID'),
-            FutureBuilder<bool>(
-              future: store.consent,
-              builder: (context, s) => CompactSwitchTile(
+            ReaderSyncSetting(
+              store: store,
+              builder: (enabled) => CompactSwitchTile(
                 title: Text(ctx.t('Sync reading position and settings')),
                 subtitle: Text(
                   ctx.t(
@@ -429,12 +428,15 @@ extension _ReaderPanels on _ReaderState {
                         : 'Update your MiruShin ID server to enable sync.',
                   ),
                 ),
-                value: enabled ?? s.data ?? false,
-                onChanged: s.hasData && (store.supported || s.data == true)
-                    ? (v) async {
-                        await store.setConsent(v);
-                        if (ctx.mounted) update(() => enabled = v);
-                        if (v) _sync();
+                value: enabled,
+                onChanged: store.supported || enabled
+                    ? (value) async {
+                        try {
+                          await store.setConsent(value);
+                          if (value && mounted) await _sync();
+                        } on Object {
+                          _message('Sync failed');
+                        }
                       }
                     : null,
               ),
@@ -470,7 +472,6 @@ extension _ReaderPanels on _ReaderState {
                     } on Object {
                       _message('Sync failed');
                     }
-                    if (ctx.mounted) update(() => enabled = false);
                   }
                 },
               ),
@@ -1016,7 +1017,9 @@ extension _ReaderPanels on _ReaderState {
       'Keyboard shortcuts',
       (ctx, update) => ListView(
         children: [
-          for (final a in ReaderAction.values)
+          for (final a in ReaderAction.values.where(
+            (a) => a != ReaderAction.fullscreen || !display.automaticFullscreen,
+          ))
             ListTile(
               title: Text(ctx.t(a.label)),
               subtitle: Wrap(

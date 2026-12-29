@@ -10,12 +10,14 @@ class InboxAlertSettings extends StatelessWidget {
     required this.selected,
     required this.onSave,
     this.web = false,
+    this.backgroundRefresh = false,
     super.key,
   });
 
   final Set<InboxEvent> selected;
   final Future<bool> Function(Set<InboxEvent>)? onSave;
   final bool web;
+  final bool backgroundRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +26,8 @@ class InboxAlertSettings extends StatelessWidget {
       title: 'AniList alerts on this device',
       subtitle: web
           ? 'Optional. Your personal Worker checks selected events every 10 minutes, even when MiruShin is closed.'
+          : backgroundRefresh
+          ? 'Checks every 5 minutes while open, when you return and when iOS allows background refresh.'
           : 'Checks every 5 minutes while MiruShin is open and when you return. Episode reminders work separately.',
       trailing: OutlinedButton.icon(
         icon: Icon(

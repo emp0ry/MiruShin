@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -127,6 +128,58 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'Android manga restores immersive mode after typing and cancels on exit',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      const reader = MethodChannel('mirushin/reader');
+      final requests = <bool>[];
+      final messenger = t.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(reader, (call) async {
+        expect(call.method, 'setImmersive');
+        requests.add(call.arguments as bool);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(reader, null));
+      addTearDown(t.view.resetViewInsets);
+      await openManga(t, const Size(390, 844));
+      expect(requests, [true]);
+
+      Future<void> typePage() async {
+        await t.sendKeyEvent(LogicalKeyboardKey.keyG);
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField), '2');
+        t.view.viewInsets = const FakeViewPadding(bottom: 240);
+        await t.pump();
+        t.view.resetViewInsets();
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+      }
+
+      await typePage();
+      expect(requests, [true]);
+      await t.pump(const Duration(seconds: 1));
+      expect(requests, [true, true]);
+      await typePage();
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
+      expect(requests, [true, true, false]);
+    },
+    skip: kIsWeb,
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'desktop and web manga keep the fullscreen toggle on a narrow window',
+    (t) async {
+      await openManga(t, const Size(320, 568));
+      expect(find.byTooltip('Fullscreen'), findsOneWidget);
+    },
+    variant: kIsWeb
+        ? TargetPlatformVariant.all()
+        : TargetPlatformVariant.desktop(),
+  );
 
   testWidgets('a mobile reader panel drags down from its fixed title', (
     t,
@@ -794,6 +847,7 @@ void main() {
         );
         await t.pumpAndSettle();
         expect(seen, [0]);
+        expect(find.byTooltip('Fullscreen'), findsOneWidget);
         expect(find.text('0%'), findsOneWidget);
         await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
         await t.pumpAndSettle();

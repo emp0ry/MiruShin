@@ -26,16 +26,45 @@ class _ReaderWindow extends ValueNotifier<bool> {
     _init();
   }
   static const channel = MethodChannel('mirushin/window');
+  static const _android = OptionalMethodChannel('mirushin/reader');
   final browser = BrowserDisplay();
   bool original = false;
   bool _closed = false;
   bool resumeAuto = false;
+  bool automaticFullscreen = false;
+  Timer? _restoreBarsTimer;
+  bool _keyboardVisible = false;
+
   bool get mobile =>
       !kIsWeb &&
       const [
         TargetPlatform.android,
         TargetPlatform.iOS,
       ].contains(defaultTargetPlatform);
+
+  // The route stays immersive while the next manga chapter loads. A text
+  // chapter uses the regular window controls, even in the same reader.
+  void setContent({required bool image}) {
+    if (!mobile || automaticFullscreen == image) return;
+    automaticFullscreen = image;
+    _restoreBarsTimer?.cancel();
+    _keyboardVisible = false;
+    unawaited(change(image));
+  }
+
+  void keyboardChanged(bool visible) {
+    if (visible == _keyboardVisible) return;
+    _keyboardVisible = visible;
+    _restoreBarsTimer?.cancel();
+    if (visible) return;
+    // Android blocks hiding the system bars for a second after the keyboard
+    // closes. A chapter change during that delay keeps the same window.
+    _restoreBarsTimer = Timer(const Duration(seconds: 1), () {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(change(true));
+      }
+    });
+  }
 
   Future<void> _init() async {
     try {
@@ -56,6 +85,10 @@ class _ReaderWindow extends ValueNotifier<bool> {
   Future<bool> _set(bool enabled) async {
     if (kIsWeb) return browser.setFullscreen(enabled);
     if (mobile) {
+      if (defaultTargetPlatform == TargetPlatform.android &&
+          await _android.invokeMethod<bool>('setImmersive', enabled) == true) {
+        return enabled;
+      }
       await SystemChrome.setEnabledSystemUIMode(
         enabled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
       );
@@ -81,6 +114,7 @@ class _ReaderWindow extends ValueNotifier<bool> {
   @override
   void dispose() {
     _closed = true;
+    _restoreBarsTimer?.cancel();
     if (value != original) _set(original).ignore();
     if (kIsWeb) browser.dispose();
     super.dispose();

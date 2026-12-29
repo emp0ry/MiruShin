@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'airing_notification_scheduler.dart';
 import 'native_inbox_alerts.dart';
 
-Widget notificationListener(VoidCallback open) =>
+Widget notificationListener(ValueChanged<String> open) =>
     AiringNotificationScheduler.isSupported
     ? NativeInboxListener(open)
     : const SizedBox.shrink();

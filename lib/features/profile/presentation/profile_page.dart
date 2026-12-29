@@ -1119,6 +1119,7 @@ class _ProfileAniListSettingsPageState
                     subtitle:
                         'Controls AniList media title display throughout the app.',
                     trailing: DropdownButton<String>(
+                      isExpanded: true,
                       value: titleLanguageValue,
                       items: _titleLanguages
                           .map(
@@ -1138,6 +1139,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: 'Character & Staff Names',
                     trailing: DropdownButton<String>(
+                      isExpanded: true,
                       value: staffNameValue,
                       items: _staffNames
                           .map(
@@ -1157,6 +1159,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: 'Activity Merge Time',
                     trailing: DropdownButton<int>(
+                      isExpanded: true,
                       value: activityMergeValue,
                       items: _mergeTimeOptions
                           .map(
@@ -1257,6 +1260,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: 'Scoring System',
                     trailing: DropdownButton<String>(
+                      isExpanded: true,
                       value: scoreFormatValue,
                       items: _scoreFormats
                           .map(
@@ -1276,6 +1280,7 @@ class _ProfileAniListSettingsPageState
                   SettingsRow(
                     title: 'Default Site List Sort',
                     trailing: DropdownButton<String>(
+                      isExpanded: true,
                       value: rowOrderValue,
                       items: _rowOrders
                           .map(

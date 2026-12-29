@@ -25,6 +25,7 @@ import 'reader_document.dart';
 import 'reader_repository.dart';
 import 'reader_resources.dart';
 import 'reader_session.dart';
+import 'reader_sync_setting.dart';
 import 'reader_translation_picker.dart';
 
 part 'reader_window.dart';
@@ -90,6 +91,8 @@ class _ReaderState extends State<AddonPageReader>
   late final bool ownsDisplay;
   bool get fullscreen => display.value;
   bool get originalFullscreen => display.original;
+  bool get _fullscreenChangedByUser =>
+      !display.automaticFullscreen && fullscreen != originalFullscreen;
   final _settingsFocus = FocusNode(debugLabel: 'Reader settings');
   late final session = ReaderSessionController(
     widget.count,
@@ -213,6 +216,7 @@ class _ReaderState extends State<AddonPageReader>
     final host = context.findAncestorStateOfType<_ReaderHostState>();
     ownsDisplay = host == null;
     display = host?.display ?? _ReaderWindow();
+    display.setContent(image: image);
     display.addListener(_displayChanged);
     if (image && kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
       _stopBrowserZoom = listenReaderZoom(_browserZoom);
@@ -624,8 +628,20 @@ class _ReaderState extends State<AddonPageReader>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (display.automaticFullscreen &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      display.keyboardChanged(MediaQuery.viewInsetsOf(context).bottom > 0);
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     active = state == AppLifecycleState.resumed;
+    if (active && display.automaticFullscreen) {
+      unawaited(display.change(true));
+    }
     if (!active) {
       _cancelChapterTurn();
       _pause();
@@ -662,11 +678,11 @@ class _ReaderState extends State<AddonPageReader>
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return PopScope(
-      canPop: !fullscreen || originalFullscreen,
+      canPop: !fullscreen || !_fullscreenChangedByUser,
       onPopInvokedWithResult: (popped, _) {
         // The parent can reload its Continue button before route disposal.
         if (popped) _flush();
-        if (!popped && fullscreen) _full(false);
+        if (!popped && _fullscreenChangedByUser) _full(originalFullscreen);
       },
       child: Scaffold(
         backgroundColor: _paper(context),

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
+import '../../../app/navigation/overlay_observer.dart';
 import '../../../app/router.dart' show ContinueRouteArgs;
 import '../../../app/theme/app_animations.dart';
 import '../../../app/theme/app_fonts.dart';
@@ -113,17 +114,33 @@ Future<MediaItem?> _titleOf(WidgetRef ref, String key) async {
   return item != null && resumeTitle(item).key == key ? item : null;
 }
 
-/// Offers to go on with the last title each time the app is entered.
-///
-/// Nothing starts until its button is pressed. It goes away once another page
-/// is opened.
+// The app's ProviderScope outlives the navigation shell. Claim the attempt
+// before looking up a title, even if this launch has nothing to offer.
+final _resumeLaunchProvider = Provider((_) => _ResumeLaunch());
+
+class _ResumeLaunch {
+  final _elapsed = clock.stopwatch()..start();
+  bool _claimed = false;
+
+  Duration get remaining => const Duration(seconds: 10) - _elapsed.elapsed;
+
+  bool claim() {
+    if (_claimed || remaining <= Duration.zero) return false;
+    _claimed = true;
+    return true;
+  }
+}
+
+/// Offers the last title once on the initial tab. Playback always requires a tap.
 class LastResumePopup extends ConsumerStatefulWidget {
   const LastResumePopup({super.key, required this.location});
 
   final String location;
 
-  /// A shorter break does not count as entering the app again.
-  static const away = Duration(minutes: 30);
+  /// Start the clock even when the initial route is outside the shell.
+  static void startLaunchWindow(WidgetRef ref) {
+    ref.read(_resumeLaunchProvider);
+  }
 
   @override
   ConsumerState<LastResumePopup> createState() => _LastResumePopupState();
@@ -132,39 +149,52 @@ class LastResumePopup extends ConsumerStatefulWidget {
 const double _headerHeight = 60;
 
 class _LastResumePopupState extends ConsumerState<LastResumePopup> {
-  late final AppLifecycleListener _lifecycle;
-  DateTime? _left;
+  late final _ResumeLaunch _launch;
+  AppLifecycleListener? _lifecycle;
   LastResume? _last;
-  int _revision = 0;
+  bool _dismissed = false;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(
-      onHide: () => _left = clock.now(),
-      onShow: () {
-        final left = _left;
-        _left = null;
-        if (left != null &&
-            clock.now().difference(left) >= LastResumePopup.away) {
-          unawaited(_look());
-        }
-      },
-    );
+    _launch = ref.read(_resumeLaunchProvider);
+    if (!_launch.claim() ||
+        !_onTab ||
+        OverlayObserver.anyOpen.value ||
+        ref.read(playerHostProvider).active) {
+      return;
+    }
+    OverlayObserver.anyOpen.addListener(_overlayChanged);
+    _lifecycle = AppLifecycleListener(onHide: _dismiss);
+    ref.listenManual(playerHostProvider.select((host) => host.active), (
+      _,
+      active,
+    ) {
+      if (active) _dismiss();
+    });
+    ref.listenManual(metadataContentPolicyProvider, (_, policy) {
+      final last = _last;
+      if (last != null && !policy.allowsSources(last.item)) _dismiss();
+    });
     unawaited(_look());
   }
 
   @override
   void didUpdateWidget(LastResumePopup oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.location == widget.location) return;
-    // Another tab is fine while the title is still being looked up.
-    if (_last != null || !_onTab) _hide();
+    if (oldWidget.location != widget.location) _hide();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false) _hide();
   }
 
   @override
   void dispose() {
-    _lifecycle.dispose();
+    OverlayObserver.anyOpen.removeListener(_overlayChanged);
+    _lifecycle?.dispose();
     super.dispose();
   }
 
@@ -172,30 +202,53 @@ class _LastResumePopupState extends ConsumerState<LastResumePopup> {
     ref.read(catalogModeProvider),
   ).any((item) => item.path == widget.location);
 
+  // A sheet in the nested navigator leaves the shell's route current.
+  void _overlayChanged() {
+    if (_dismissed || !OverlayObserver.anyOpen.value) return;
+    if (_last == null) {
+      _hide();
+      return;
+    }
+    // The navigator can notify observers while it is building.
+    scheduleMicrotask(() {
+      if (mounted) _dismiss();
+    });
+  }
+
+  void _dismiss() {
+    if (!_dismissed) setState(_hide);
+  }
+
   void _hide() {
-    _revision++;
+    _dismissed = true;
     _last = null;
   }
 
+  bool get _looking =>
+      mounted &&
+      !_dismissed &&
+      _launch.remaining > Duration.zero &&
+      ModalRoute.isCurrentOf(context) != false;
+
   Future<void> _look() async {
-    final revision = ++_revision;
     LastResume? last;
     try {
-      // Lets the account notice first that the app is open again.
+      // Let the account start its initial sync before checking its state.
       await Future<void>.delayed(Duration.zero);
-      if (!mounted) return;
+      if (!_looking) return;
       await ref.read(settingsProvider.notifier).ready;
+      if (!_looking) return;
       await _accountSynced();
-      if (!mounted || _revision != revision) return;
-      last = await findLastResume(ref).timeout(const Duration(seconds: 10));
+      if (!_looking) return;
+      last = await findLastResume(ref).timeout(_launch.remaining);
     } on Object {
       return; // Every title still has its own button to continue.
     }
-    if (!mounted ||
-        _revision != revision ||
+    if (last == null ||
+        !_looking ||
         !_onTab ||
         ref.read(playerHostProvider).active ||
-        ModalRoute.of(context)?.isCurrent == false) {
+        !ref.read(metadataContentPolicyProvider).allowsSources(last.item)) {
       return;
     }
     setState(() => _last = last);
@@ -230,7 +283,6 @@ class _LastResumePopupState extends ConsumerState<LastResumePopup> {
   @override
   Widget build(BuildContext context) {
     final last = _last;
-    final policy = ref.watch(metadataContentPolicyProvider);
     final compact = MediaQuery.sizeOf(context).width < 460;
     final gap = compact ? AppSpacing.md : AppSpacing.xl;
     return AnimatedSwitcher(
@@ -247,7 +299,7 @@ class _LastResumePopupState extends ConsumerState<LastResumePopup> {
           child: child,
         ),
       ),
-      child: last == null || !policy.allowsSources(last.item)
+      child: last == null
           ? const SizedBox(width: double.infinity)
           : Padding(
               key: ValueKey(last.item.id),
@@ -260,7 +312,7 @@ class _LastResumePopupState extends ConsumerState<LastResumePopup> {
                   child: _LastResumeCard(
                     last: last,
                     onContinue: () => _continue(last.item),
-                    onClose: () => setState(_hide),
+                    onClose: _dismiss,
                   ),
                 ),
               ),

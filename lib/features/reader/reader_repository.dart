@@ -152,6 +152,7 @@ class ReaderRepository {
       connected && identity?.account?['reader_sync_version'] == 1;
   void dispose() {
     _closed = true;
+    unawaited(_consentUpdates.close());
     _cancel();
   }
 
@@ -303,9 +304,42 @@ class ReaderRepository {
 
   Future<bool> get consent async =>
       (await read('', 'consent'))?['enabled'] == true;
+
+  // Both settings screens observe the same saved choice. Read it on each
+  // opening and after a successful write, never from another profile's UI.
+  final _consentUpdates = StreamController<bool>.broadcast();
+  late final Stream<bool> consentChanges = Stream<bool>.multi((events) {
+    if (_closed) {
+      events.close();
+      return;
+    }
+    final subscription = _consentUpdates.stream.listen(
+      events.add,
+      onDone: () {
+        events.onCancel = null;
+        events.close();
+      },
+    );
+    events.onCancel = subscription.cancel;
+    unawaited(
+      _writes
+          .run(() => consent)
+          .then(
+            (value) {
+              if (!_closed && !events.isClosed) events.add(value);
+            },
+            onError: (Object error, StackTrace trace) {
+              if (!_closed && !events.isClosed) events.addError(error, trace);
+            },
+          ),
+    );
+  });
+
   Future<void> setConsent(bool value) async {
+    if (_closed) return;
     _cancel();
     await put('', 'consent', '', {'enabled': value});
+    if (!_closed) _consentUpdates.add(value);
   }
 
   Future<void> erase() async {

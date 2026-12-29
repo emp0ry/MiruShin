@@ -32,10 +32,27 @@ import 'core/platform/tv_platform.dart';
 import 'core/utils/settings_preferences.dart';
 import 'features/mirushin_id/data/legacy_js_pairing_stub.dart'
     if (dart.library.js_interop) 'features/mirushin_id/data/legacy_js_pairing_web.dart';
+import 'features/notifications/airing_notification_scheduler.dart';
+import 'features/notifications/inbox_refresh.dart';
 import 'features/player/data/discord_mobile_presence.dart';
 import 'features/settings/application/content_safety_preferences.dart';
 import 'features/settings/application/settings_state.dart';
 import 'features/welcome/application/welcome_prompt.dart';
+
+@pragma('vm:entry-point')
+Future<void> refreshAniListInbox() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  var outcome = 'retry';
+  try {
+    outcome = await refreshSavedInbox().timeout(const Duration(seconds: 20));
+  } on Object {
+    // Keep the cursor on transport or keychain failures.
+  }
+  await AiringNotificationScheduler.iosNotifications.invokeMethod<void>(
+    'complete',
+    outcome,
+  );
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

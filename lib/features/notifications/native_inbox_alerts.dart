@@ -10,18 +10,21 @@ import '../settings/application/settings_state.dart';
 import 'airing_notification_scheduler.dart';
 import 'inbox_alert_settings.dart';
 import 'inbox_event.dart';
+import 'inbox_refresh.dart';
+import 'ios_alert_settings.dart';
 import 'native_push_device.dart';
 import 'native_push_settings.dart';
 
-String _key(int id) => 'anilist.inboxAlerts.$id';
-String _cursor(int id) => 'anilist.inboxCursor.$id';
+export 'inbox_refresh.dart' show recentInboxEvents;
 
 final _selection = FutureProvider.autoDispose.family<Set<InboxEvent>, int>((
   ref,
   viewer,
 ) async {
   final prefs = await SharedPreferences.getInstance();
-  return InboxEvent.alerts(prefs.getStringList(_key(viewer)) ?? const []);
+  return InboxEvent.alerts(
+    prefs.getStringList(inboxSelectionKey(viewer)) ?? const [],
+  );
 });
 
 class NativeInboxSettings extends ConsumerWidget {
@@ -43,22 +46,22 @@ class NativeInboxSettings extends ConsumerWidget {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            NativePushSettings(controller, viewer),
-            if (paired)
+            if (AiringNotificationScheduler.isIOS) const IOSAlertSettings(),
+            if (!paired || AiringNotificationScheduler.isIOS)
               InboxAlertSettings(
-                web: true,
-                selected: link.events,
-                onSave: (events) => controller.change(link, events),
-              )
-            else
-              InboxAlertSettings(
+                backgroundRefresh: AiringNotificationScheduler.isIOS,
                 selected: selected ?? const {},
                 onSave: selected == null
                     ? null
                     : (events) async {
-                        if (events.isNotEmpty &&
-                            !await AiringNotificationScheduler.enableInbox()) {
-                          return false;
+                        if (events.isNotEmpty) {
+                          final allowed =
+                              await AiringNotificationScheduler.enableInbox();
+                          if (!context.mounted) return false;
+                          if (AiringNotificationScheduler.isIOS) {
+                            ref.invalidate(iosNotificationAccessProvider);
+                          }
+                          if (!allowed) return false;
                         }
                         final prefs = await SharedPreferences.getInstance();
                         if (!context.mounted ||
@@ -67,13 +70,13 @@ class NativeInboxSettings extends ConsumerWidget {
                           return false;
                         }
                         if (!await prefs.setInt(
-                          _cursor(viewer),
+                          inboxCursorKey(viewer),
                           DateTime.now().millisecondsSinceEpoch ~/ 1000,
                         )) {
                           return false;
                         }
                         if (!await prefs.setStringList(
-                          _key(viewer),
+                          inboxSelectionKey(viewer),
                           events.map((e) => e.code).toList(),
                         )) {
                           return false;
@@ -81,6 +84,34 @@ class NativeInboxSettings extends ConsumerWidget {
                         if (context.mounted) ref.invalidate(_selection(viewer));
                         return true;
                       },
+              ),
+            if (!AiringNotificationScheduler.isIOS)
+              NativePushSettings(controller, viewer),
+            if (AiringNotificationScheduler.isIOS && link?.viewer == viewer)
+              ExpansionTile(
+                title: const Text('Web Push'),
+                subtitle: paired
+                    ? Text(
+                        context.t(
+                          'Web Push is also connected. To avoid duplicate alerts, disconnect it or choose different events.',
+                        ),
+                      )
+                    : null,
+                children: [
+                  NativePushSettings(controller, viewer),
+                  if (paired)
+                    InboxAlertSettings(
+                      web: true,
+                      selected: link.events,
+                      onSave: (events) => controller.change(link, events),
+                    ),
+                ],
+              )
+            else if (paired && !AiringNotificationScheduler.isIOS)
+              InboxAlertSettings(
+                web: true,
+                selected: link.events,
+                onSave: (events) => controller.change(link, events),
               ),
           ],
         );
@@ -91,7 +122,7 @@ class NativeInboxSettings extends ConsumerWidget {
 
 class NativeInboxListener extends ConsumerStatefulWidget {
   const NativeInboxListener(this.open, {super.key});
-  final VoidCallback open;
+  final ValueChanged<String> open;
   @override
   ConsumerState<NativeInboxListener> createState() =>
       _NativeInboxListenerState();
@@ -100,9 +131,23 @@ class NativeInboxListener extends ConsumerStatefulWidget {
 class _NativeInboxListenerState extends ConsumerState<NativeInboxListener> {
   late final AppLifecycleListener _lifecycle;
   bool _ready = false;
+  String? _pendingTap;
+  int? _viewer;
+  final _inbox = GlobalKey<_CheckInboxState>();
+
   void _refresh() {
     if (!mounted || !_ready) return;
     final settings = ref.read(settingsProvider);
+    if (AiringNotificationScheduler.isIOS) {
+      final viewer = settings.hasAniListSession
+          ? settings.anilistViewerId
+          : null;
+      if (viewer != _viewer || viewer == null) {
+        _viewer = viewer;
+        AiringNotificationScheduler.cancelAll(includeDelivered: true).ignore();
+      }
+      ref.invalidate(iosNotificationAccessProvider);
+    }
     unawaited(
       ref
           .read(nativePushProvider)
@@ -116,31 +161,53 @@ class _NativeInboxListenerState extends ConsumerState<NativeInboxListener> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: _refresh);
-    AiringNotificationScheduler.openInbox = _open;
+    AiringNotificationScheduler.onTap = _open;
+    if (AiringNotificationScheduler.isIOS) {
+      AiringNotificationScheduler.iosNotifications.setMethodCallHandler((
+        call,
+      ) async {
+        if (call.method != 'refresh') return false;
+        final state = _inbox.currentState;
+        return state != null && await state._check(background: true);
+      });
+    }
     unawaited(_checkLaunch());
   }
 
   Future<void> _checkLaunch() async {
     await ref.read(settingsProvider.notifier).ready;
     if (!mounted) return;
-    _ready = true;
+    _viewer = ref.read(settingsProvider).anilistViewerId;
+    setState(() => _ready = true);
     _refresh();
     if (!ref.read(settingsProvider).hasAniListSession) return;
+    String? launch;
     try {
-      if (await AiringNotificationScheduler.launchedFromInbox()) _open();
+      launch = await AiringNotificationScheduler.launchRoute();
     } on Object {
       // Notification support is optional.
     }
+    final route = _pendingTap ?? launch;
+    _pendingTap = null;
+    if (route != null) _open(route);
   }
 
-  void _open() {
-    if (mounted && ref.read(settingsProvider).hasAniListSession) widget.open();
+  void _open(String route) {
+    if (!mounted) return;
+    if (!_ready) {
+      _pendingTap = route;
+      return;
+    }
+    if (ref.read(settingsProvider).hasAniListSession) widget.open(route);
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
-    AiringNotificationScheduler.openInbox = null;
+    AiringNotificationScheduler.onTap = null;
+    if (AiringNotificationScheduler.isIOS) {
+      AiringNotificationScheduler.iosNotifications.setMethodCallHandler(null);
+    }
     super.dispose();
   }
 
@@ -152,11 +219,21 @@ class _NativeInboxListenerState extends ConsumerState<NativeInboxListener> {
     );
     final settings = ref.watch(settingsProvider);
     final viewer = settings.anilistViewerId;
-    if (!settings.hasAniListSession || viewer == null) {
+    if (!_ready || !settings.hasAniListSession || viewer == null) {
       return const SizedBox.shrink();
+    }
+    if (AiringNotificationScheduler.isIOS) {
+      final access = ref.watch(iosNotificationAccessProvider);
+      if (access.value != NotificationAccess.allowed) {
+        return const SizedBox.shrink();
+      }
+      ref.watch(iosAiringRemindersProvider);
     }
     final selected = ref.watch(_selection(viewer)).asData?.value;
     if (selected == null || selected.isEmpty) return const SizedBox.shrink();
+    if (AiringNotificationScheduler.isIOS) {
+      return _CheckInbox(viewer, selected, key: _inbox);
+    }
     final controller = ref.watch(nativePushProvider);
     return ListenableBuilder(
       listenable: controller,
@@ -165,7 +242,7 @@ class _NativeInboxListenerState extends ConsumerState<NativeInboxListener> {
         if (link != null && link.viewer == viewer && link.ready) {
           return const SizedBox.shrink();
         }
-        return _CheckInbox(viewer, selected, key: ObjectKey(selected));
+        return _CheckInbox(viewer, selected, key: _inbox);
       },
     );
   }
@@ -190,83 +267,80 @@ class _CheckInboxState extends ConsumerState<_CheckInbox> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _check);
+    if (AiringNotificationScheduler.isIOS) {
+      AiringNotificationScheduler.iosNotifications
+          .invokeMethod<void>('setRefresh', true)
+          .ignore();
+    }
+    _lifecycle = AppLifecycleListener(onResume: () => _check());
     _timer = Timer.periodic(const Duration(minutes: 5), (_) => _check());
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
   }
 
   @override
+  void didUpdateWidget(_CheckInbox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.viewer != widget.viewer ||
+        oldWidget.selected != widget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    }
+  }
+
+  @override
   void dispose() {
+    if (AiringNotificationScheduler.isIOS) {
+      AiringNotificationScheduler.iosNotifications
+          .invokeMethod<void>('setRefresh', false)
+          .ignore();
+    }
     _timer.cancel();
     _lifecycle.dispose();
     super.dispose();
   }
 
-  bool get _active =>
-      mounted &&
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-      ref.read(settingsProvider).hasAniListSession &&
-      ref.read(settingsProvider).anilistViewerId == widget.viewer &&
-      identical(
-        ref.read(_selection(widget.viewer)).asData?.value,
-        widget.selected,
-      );
+  Future<bool> _check({bool background = false}) async {
+    if (_busy || !mounted) return false;
+    final viewer = widget.viewer;
+    final selected = widget.selected;
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    bool active() {
+      if (!mounted || viewer != widget.viewer || selected != widget.selected) {
+        return false;
+      }
+      if (background) {
+        if (DateTime.now().isAfter(deadline)) return false;
+      } else if (WidgetsBinding.instance.lifecycleState !=
+          AppLifecycleState.resumed) {
+        return false;
+      }
+      final settings = ref.read(settingsProvider);
+      final link = AiringNotificationScheduler.isIOS
+          ? null
+          : ref.read(nativePushProvider).value;
+      return settings.hasAniListSession &&
+          settings.anilistViewerId == viewer &&
+          !(link != null && link.viewer == viewer && link.ready) &&
+          identical(ref.read(_selection(viewer)).asData?.value, selected);
+    }
 
-  Future<void> _check() async {
-    if (_busy || !_active) return;
+    if (!active()) return false;
     _busy = true;
     try {
-      final key = _cursor(widget.viewer);
       final prefs = await SharedPreferences.getInstance();
-      if (!_active) return;
-      final last = prefs.getInt(key);
-      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      if (last == null) {
-        await prefs.setInt(key, now);
-        return;
-      }
-      final client = ref.read(anilistApiClientProvider);
-      final items = await client.notificationAlerts(
-        widget.viewer,
-        widget.selected.map((event) => event.code).toList(),
+      if (!mounted || !active()) return false;
+      return await checkInboxEvents(
+        prefs: prefs,
+        viewer: viewer,
+        selected: selected,
+        client: ref.read(anilistApiClientProvider),
+        active: active,
+        translate: AppLocalizations.of(context).t,
       );
-      if (!_active || prefs.getInt(key) != last) return;
-      final matches = recentInboxEvents(items, widget.selected, last);
-      if (mounted && matches.isNotEmpty) {
-        await AiringNotificationScheduler.showInbox(
-          context.t(
-            matches.length == 1
-                ? matches.single.label
-                : 'New AniList notifications',
-          ),
-        );
-      }
-      if (_active && prefs.getInt(key) == last && matches.isNotEmpty) {
-        final latest = items
-            .map((item) => item['createdAt'])
-            .whereType<int>()
-            .reduce((a, b) => a > b ? a : b);
-        await prefs.setInt(key, latest);
-      }
     } on Object {
       // Retry next time without advancing the cursor or logging private data.
+      return false;
     } finally {
       _busy = false;
     }
   }
-}
-
-Set<InboxEvent> recentInboxEvents(
-  List<Map<String, dynamic>> items,
-  Set<InboxEvent> selected,
-  int last,
-) {
-  final codes = <String>{
-    for (final item in items)
-      if (item['createdAt'] is int &&
-          (item['createdAt'] as int) > last &&
-          item['type'] is String)
-        item['type'] as String,
-  };
-  return InboxEvent.alerts(codes).intersection(selected);
 }

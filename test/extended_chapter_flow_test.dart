@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
@@ -482,6 +483,70 @@ void main() {
       await t.pageBack();
       await t.pumpAndSettle();
     },
+  );
+
+  testWidgets(
+    'mobile manga stays fullscreen across chapters and exits in one step',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final modes = <bool>[];
+      final messenger = t.binding.defaultBinaryMessenger;
+      final android = defaultTargetPlatform == TargetPlatform.android;
+      final channel = android
+          ? const MethodChannel('mirushin/reader')
+          : SystemChannels.platform;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'setImmersive') {
+          modes.add(call.arguments as bool);
+          return true;
+        }
+        if (call.method == 'SystemChrome.setEnabledSystemUIMode') {
+          modes.add(call.arguments == SystemUiMode.immersiveSticky.toString());
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await openSource(t);
+      await t.tap(find.text('Continue Ch. 2'));
+      await t.pumpAndSettle();
+      expect(find.byType(AddonPageReader), findsOneWidget);
+      expect(find.byIcon(Icons.fullscreen_rounded), findsNothing);
+      expect(find.byIcon(Icons.fullscreen_exit_rounded), findsNothing);
+      expect(modes, [true]);
+
+      await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await t.pumpAndSettle();
+      if (android) {
+        // Change chapters before Android allows immersive mode again.
+        t.view.viewInsets = const FakeViewPadding(bottom: 240);
+        await t.pump();
+        t.view.resetViewInsets();
+        await t.pump();
+      }
+      await t.tap(find.byTooltip('Next chapter'));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<AddonPageReader>(find.byType(AddonPageReader)).title,
+        'Chapter 3',
+      );
+      expect(modes, [true]);
+
+      if (android) {
+        await t.pump(const Duration(seconds: 1));
+        expect(modes, [true, true]);
+        await t.binding.handlePopRoute();
+      } else {
+        await t.tap(find.byTooltip('Back'));
+      }
+      await t.pumpAndSettle();
+      expect(find.byType(AddonPageReader), findsNothing);
+      expect(modes, [true, if (android) true, false]);
+    },
+    skip: kIsWeb,
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 
   testWidgets('Find Sources opens Extended chapters and the reader', (t) async {

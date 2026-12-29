@@ -35,6 +35,7 @@ import '../features/tracking/application/tracker_library_provider.dart';
 import '../features/tracking/application/tracker_reconciliation_lifecycle.dart';
 import '../features/tracking/application/tracker_sync_coordinator.dart';
 import '../features/watch/application/stream_selection_preferences.dart';
+import '../features/watch/presentation/last_resume_popup.dart';
 import 'app_routes.dart';
 import 'deep_links/browser_links_stub.dart'
     if (dart.library.js_interop) 'deep_links/browser_links_web.dart';
@@ -104,6 +105,7 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
     _stopTrackerReconciliation = ref.read(
       trackerReconciliationLifecycleProvider,
     );
+    LastResumePopup.startLaunchWindow(ref);
     _router = buildAppRouter(widget.initialRoute);
     _playerEntry = OverlayEntry(
       builder: (_) => PlayerHostLayer(router: _router),
@@ -270,7 +272,12 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
             children: <Widget>[
               child ?? const SizedBox.shrink(),
               const _AniListLibraryWarmup(),
-              notificationListener(() => _router.push(AppRoutes.notifications)),
+              notificationListener((route) {
+                if (_router.routerDelegate.currentConfiguration.isEmpty ||
+                    _router.state.uri.toString() != route) {
+                  _router.push(route);
+                }
+              }),
               Positioned.fill(
                 child: Overlay(
                   key: _topOverlayKey,

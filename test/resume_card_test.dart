@@ -9,9 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/navigation/overlay_observer.dart';
 import 'package:mirushin/app/router.dart' show ContinueRouteArgs;
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
+import 'package:mirushin/core/content/content_safety_policy.dart';
+import 'package:mirushin/core/content/distribution_profile.dart';
 import 'package:mirushin/core/platform/legacy_js_names.dart';
 import 'package:mirushin/features/addons/application/legacy_js_addons_provider.dart';
 import 'package:mirushin/features/addons/application/legacy_js_source_providers.dart';
@@ -29,6 +32,7 @@ import 'package:mirushin/features/downloads/application/downloads_provider.dart'
 import 'package:mirushin/features/downloads/domain/download_models.dart';
 import 'package:mirushin/features/library/application/episode_progress_provider.dart';
 import 'package:mirushin/features/library/application/local_library_provider.dart';
+import 'package:mirushin/features/metadata/application/metadata_content_policy.dart';
 import 'package:mirushin/features/metadata/application/metadata_providers.dart';
 import 'package:mirushin/features/metadata/domain/anime_episode_metadata.dart';
 import 'package:mirushin/features/mirushin_id/application/mirushin_id_controller.dart';
@@ -333,6 +337,11 @@ PortableChoice _sent(ResumeChoice choice, {int percent = 0, int? minute}) =>
           .value,
     )!;
 
+class _PlayerHost extends PlayerHost {
+  void waitForEpisode() =>
+      state = PlayerHostState(waiting: PlayerHandoff('Another title'));
+}
+
 /// Counts source searches: none may start before the card is answered.
 class _Env {
   int searches = 0;
@@ -354,6 +363,9 @@ class _Env {
     bool signedIn = false,
     FakePlayback? playback,
     _Runtime? runtime,
+    Future<void>? detailsReady,
+    PlayerHost? player,
+    ContentSafetyPolicy Function()? policy,
   }) async {
     t.view.physicalSize = const Size(400, 900);
     t.view.devicePixelRatio = 1;
@@ -396,6 +408,9 @@ class _Env {
     await t.pumpWidget(
       ProviderScope(
         overrides: [
+          if (player != null) playerHostProvider.overrideWith(() => player),
+          if (policy != null)
+            metadataContentPolicyProvider.overrideWith((_) => policy()),
           if (playback != null) ...[
             playbackControllerProvider.overrideWith(() => playback),
             watchPartyProvider.overrideWith(IdleWatchParty.new),
@@ -405,6 +420,7 @@ class _Env {
             skipMarkersProvider.overrideWith((_) async => const SkipMarkers()),
           ],
           mediaDetailsProvider.overrideWith((ref, id) async {
+            if (detailsReady != null) await detailsReady;
             if (catalogOffline) {
               throw StateError('AniList is temporarily unavailable');
             }
@@ -474,7 +490,7 @@ class _Env {
     );
     await t.pumpAndSettle();
     container = ProviderScope.containerOf(
-      t.element(find.byType(page.runtimeType, skipOffstage: false)),
+      t.element(find.byWidget(page, skipOffstage: false)),
       listen: false,
     );
   }
@@ -1204,34 +1220,227 @@ void main() {
       expect(find.text('Episode 3 · 1:02'), findsOneWidget);
     });
 
-    testWidgets('stays away until the app is entered again', (t) async {
+    Future<void> background(WidgetTester t, Duration time) async {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(state);
+      }
+      await t.pump(time);
+      for (final state in const [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(state);
+      }
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('a closed offer returns only on a new launch', (t) async {
       await _remember(_anime, _episodeChoice());
       await _Env().pump(t, page: popup, item: _anime, checkpoints: stopped);
       await t.tap(find.byTooltip('Close'));
       await t.pumpAndSettle();
+      await background(t, const Duration(minutes: 5));
+      expect(find.text('Continue'), findsNothing);
+      await background(t, const Duration(minutes: 31));
       expect(find.text('Continue'), findsNothing);
 
-      Future<void> leave(Duration time) async {
-        for (final state in const [
-          AppLifecycleState.inactive,
-          AppLifecycleState.hidden,
-        ]) {
-          t.binding.handleAppLifecycleStateChanged(state);
+      await t.pumpWidget(const SizedBox());
+      await _Env().pump(t, page: popup, item: _anime, checkpoints: stopped);
+      expect(find.text('Continue Watching'), findsOneWidget);
+    });
+
+    testWidgets('hiding the app dismisses a visible reading offer', (t) async {
+      await _remember(_manga, _chapterChoice());
+      await _Env().pump(t, page: popup, item: _manga, tracker: 1);
+      expect(find.text('Continue Reading'), findsOneWidget);
+      await background(t, const Duration(seconds: 1));
+      expect(find.text('Continue Reading'), findsNothing);
+    });
+
+    testWidgets('a player overlay permanently dismisses the offer', (t) async {
+      await _remember(_anime, _episodeChoice());
+      final player = _PlayerHost();
+      await _Env().pump(
+        t,
+        page: popup,
+        item: _anime,
+        checkpoints: stopped,
+        player: player,
+      );
+      expect(find.text('Continue Watching'), findsOneWidget);
+      player.waitForEpisode();
+      await t.pumpAndSettle();
+      expect(find.text('Continue Watching'), findsNothing);
+      player.close();
+      await t.pumpAndSettle();
+      expect(find.text('Continue Watching'), findsNothing);
+    });
+
+    testWidgets('restoring content access does not bring an offer back', (
+      t,
+    ) async {
+      await _remember(_anime, _episodeChoice());
+      final env = _Env();
+      var policy = const ContentSafetyPolicy();
+      await env.pump(
+        t,
+        page: popup,
+        item: _anime,
+        checkpoints: stopped,
+        policy: () => policy,
+      );
+      expect(find.text('Continue Watching'), findsOneWidget);
+      policy = const ContentSafetyPolicy(
+        distribution: DistributionProfile.invalid,
+      );
+      env.container.invalidate(metadataContentPolicyProvider);
+      await t.pumpAndSettle();
+      expect(find.text('Continue Watching'), findsNothing);
+      policy = const ContentSafetyPolicy();
+      env.container.invalidate(metadataContentPolicyProvider);
+      await t.pumpAndSettle();
+      expect(find.text('Continue Watching'), findsNothing);
+    });
+
+    testWidgets('an empty launch consumes the offer across shell remounts', (
+      t,
+    ) async {
+      final env = _Env();
+      await env.pump(t, page: popup, item: _anime, checkpoints: stopped);
+      expect(find.text('Continue'), findsNothing);
+      env.router.go('/other');
+      await t.pumpAndSettle();
+      expect(find.byType(LastResumePopup), findsNothing);
+      await env.container
+          .read(resumeChoicesProvider)
+          .save(_anime.type, _anime.id, _episodeChoice());
+      env.router.go('/');
+      await t.pumpAndSettle();
+      expect(find.byType(LastResumePopup), findsOneWidget);
+      expect(find.text('Continue'), findsNothing);
+    });
+
+    for (final action in [
+      'switching tabs',
+      'backgrounding',
+      'opening a page',
+    ]) {
+      testWidgets('$action cancels a pending offer', (t) async {
+        await _remember(_anime, _episodeChoice());
+        final place = ValueNotifier(AppRoutes.board);
+        addTearDown(place.dispose);
+        final details = Completer<void>();
+        final env = _Env();
+        await env.pump(
+          t,
+          page: ValueListenableBuilder(
+            valueListenable: place,
+            builder: (_, location, _) => LastResumePopup(location: location),
+          ),
+          item: _anime,
+          checkpoints: stopped,
+          detailsReady: details.future,
+        );
+        expect(find.text('Continue'), findsNothing);
+        switch (action) {
+          case 'switching tabs':
+            place.value = AppRoutes.library;
+            await t.pumpAndSettle();
+            place.value = AppRoutes.board;
+            await t.pumpAndSettle();
+          case 'backgrounding':
+            await background(t, const Duration(seconds: 1));
+          case 'opening a page':
+            unawaited(env.router.push('/other'));
+            await t.pumpAndSettle();
+            env.router.pop();
+            await t.pumpAndSettle();
         }
-        await t.pump(time);
-        for (final state in const [
-          AppLifecycleState.inactive,
-          AppLifecycleState.resumed,
-        ]) {
-          t.binding.handleAppLifecycleStateChanged(state);
-        }
+        details.complete();
         await t.pumpAndSettle();
-      }
+        expect(find.text('Continue'), findsNothing);
+      });
+    }
 
-      await leave(const Duration(minutes: 5));
+    for (final pending in [true, false]) {
+      testWidgets(
+        'a nested sheet dismisses a ${pending ? "pending" : "visible"} offer',
+        (t) async {
+          await _remember(_anime, _episodeChoice());
+          final details = pending ? Completer<void>() : null;
+          await _Env().pump(
+            t,
+            page: Stack(
+              children: [
+                Navigator(
+                  observers: [OverlayObserver()],
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (_) => const Text('Discovery'),
+                  ),
+                ),
+                popup,
+              ],
+            ),
+            item: _anime,
+            checkpoints: stopped,
+            detailsReady: details?.future,
+          );
+          final offer = find.text('Continue Watching');
+          expect(offer, pending ? findsNothing : findsOneWidget);
+          final inner = t.element(find.text('Discovery'));
+          final navigator = Navigator.of(inner);
+          unawaited(
+            showModalBottomSheet<void>(
+              context: inner,
+              builder: (_) => const Text('Filters'),
+            ),
+          );
+          await t.pumpAndSettle();
+          expect(find.text('Filters'), findsOneWidget);
+          expect(offer, findsNothing);
+          navigator.pop();
+          await t.pumpAndSettle();
+          details?.complete();
+          await t.pumpAndSettle();
+          expect(offer, findsNothing);
+        },
+      );
+    }
+
+    testWidgets('the launch window includes time before the shell and lookup', (
+      t,
+    ) async {
+      await _remember(_anime, _episodeChoice());
+      final showShell = ValueNotifier(false);
+      addTearDown(showShell.dispose);
+      final details = Completer<void>();
+      await _Env().pump(
+        t,
+        page: Consumer(
+          builder: (_, ref, _) {
+            LastResumePopup.startLaunchWindow(ref);
+            return ValueListenableBuilder(
+              valueListenable: showShell,
+              builder: (_, visible, _) => visible ? popup : const SizedBox(),
+            );
+          },
+        ),
+        item: _anime,
+        checkpoints: stopped,
+        detailsReady: details.future,
+      );
+      await t.pump(const Duration(seconds: 6));
+      showShell.value = true;
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 5));
+      details.complete();
+      await t.pumpAndSettle();
       expect(find.text('Continue'), findsNothing);
-      await leave(const Duration(minutes: 31));
-      expect(find.text('Continue'), findsOneWidget);
     });
 
     testWidgets('leaves with the page and needs something to offer', (t) async {

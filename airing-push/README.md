@@ -15,10 +15,16 @@ If the deployment tab was blocked, use the button below after copying the key.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/emp0ry/MiruShin/tree/main/airing-push)
 
-## Connect from the Android, iOS or macOS app
+## Notifications in the iPhone and iPad app
+
+In **Profile → AniList Settings → Notifications**, tap **Allow notifications**, then **Send test notification**. You can do this entirely in MiruShin. If access was denied, tap **Open iOS Settings**.
+
+Turn on **Airing Anime Notifications** for scheduled episode reminders. iOS can deliver them while the app is closed. Tap **Choose events** for other AniList alerts. MiruShin checks these when you return, every five minutes while open and when iOS allows background refresh. Delivery can be delayed. If you already use Web Push, expand that section to manage your connection and avoid duplicate alerts.
+
+## Connect from the Android or macOS app
 
 1. Open **Profile → AniList Settings → Notifications → Web Push**. Import your own Web Push pairing file or enter your personal Worker address and pairing key. Use **Test and connect**. Update an older Worker before connecting.
-2. Choose **Open receiver**. Allow notifications in the browser. On iPhone and iPad, copy the ten-minute code in MiruShin, open the receiver in Safari, use Share → Add to Home Screen, launch that icon and paste the code. After expiry, reopen the setup in MiruShin to pair again.
+2. Choose **Open receiver** and allow notifications in the browser.
 3. Return to MiruShin and check the connection. **Send test notification** works without AniList credentials. The receiver delivers a generic alert even when MiruShin is closed. Tap the alert and choose **Open MiruShin** to reach the inbox. Keep the receiver installed and the site data intact.
 4. Configure **ANILIST_TOKEN** as described below and choose events in the app. These take over from local inbox checks while paired. Episode reminders remain local. Reopen MiruShin at least every 31 days to renew the active subscription.
 

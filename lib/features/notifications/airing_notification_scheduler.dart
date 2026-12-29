@@ -3,6 +3,7 @@ import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -15,13 +16,28 @@ import '../../core/utils/serial_async_executor.dart';
 import '../../shared/models/anilist_models.dart';
 import 'airing_notification_scope.dart';
 
+enum NotificationAccess { undecided, allowed, denied }
+
+/// Only navigate to destinations emitted by our schedulers, including old
+/// unescaped episode links that may still be in the notification center.
+String? notificationRoute(String? payload) {
+  if (payload == AppRoutes.notifications) return payload;
+  if (payload == null) return null;
+  final match = RegExp(
+    r'^/media/anilist(?::|%3[Aa])(?:anime(?::|%3[Aa]))?([1-9][0-9]*)$',
+  ).firstMatch(payload);
+  if (match == null) return null;
+  final id = int.tryParse(match[1]!);
+  return id == null ? null : AppRoutes.mediaDetailsPath('anilist:$id');
+}
+
 class AiringNotificationScheduler {
   AiringNotificationScheduler._();
 
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
-  static final _updates = SerialAsyncExecutor();
+  static var _updates = SerialAsyncExecutor();
   static final _scheduled = <int, (DateTime, String, String)>{};
 
   static bool _initialized = false;
@@ -29,17 +45,40 @@ class AiringNotificationScheduler {
   static bool? _permissionGranted;
   static bool _timeZonesInitialized = false;
   static bool _initializationFailureLogged = false;
-  static VoidCallback? openInbox;
+  // Each widget test has a separate fake clock and platform channel handler.
+  @visibleForTesting
+  static void resetForTesting() {
+    _updates = SerialAsyncExecutor();
+    _scheduled.clear();
+    _initialized = false;
+    _permissionGranted = null;
+    _channelsCreated = false;
+    onTap = null;
+  }
+
+  static ValueChanged<String>? onTap;
+  static const iosNotifications = MethodChannel('mirushin/notifications');
+  static bool get isIOS =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  static Future<NotificationAccess> iosAccess() async {
+    final value = await iosNotifications.invokeMethod<String>('access');
+    return NotificationAccess.values.byName(value!);
+  }
+
+  static Future<bool> openIOSSettings() async =>
+      await iosNotifications.invokeMethod<bool>('openSettings') == true;
 
   static Future<bool> enableInbox() async =>
       isSupported &&
       await _ensureInitialized() &&
       await _ensurePermissions(explicit: true);
 
-  static Future<void> showInbox(String body) async {
-    if (!isSupported || !await _ensureInitialized()) return;
+  static Future<bool> showInbox(String body, {bool test = false}) async {
+    if (!isSupported || !await _ensureInitialized()) return false;
+    if (isIOS && !await _ensurePermissions()) return false;
     await _plugin.show(
-      id: 2147483647,
+      id: test ? 2147483646 : 2147483647,
       title: 'MiruShin · AniList',
       body: body,
       notificationDetails: const NotificationDetails(
@@ -49,18 +88,20 @@ class AiringNotificationScheduler {
       ),
       payload: AppRoutes.notifications,
     );
+    return true;
   }
 
-  static Future<bool> launchedFromInbox() async {
-    if (!isSupported || !await _ensureInitialized()) return false;
+  static Future<String?> launchRoute() async {
+    if (!isSupported || !await _ensureInitialized()) return null;
     final launch = await _plugin.getNotificationAppLaunchDetails();
-    return launch?.didNotificationLaunchApp == true &&
-        launch?.notificationResponse?.payload == AppRoutes.notifications;
+    return launch?.didNotificationLaunchApp == true
+        ? notificationRoute(launch?.notificationResponse?.payload)
+        : null;
   }
 
   static bool get isSupported {
     if (kIsWeb) return false;
-    return Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+    return Platform.isAndroid || isIOS || Platform.isMacOS;
   }
 
   static Future<void> syncAnimeList(
@@ -89,7 +130,7 @@ class AiringNotificationScheduler {
         var failed = false;
         final entries = upcomingAirings(folders, now, scope);
         // iOS retains a limited number of pending requests. Keep the soonest ones.
-        final upcoming = Platform.isIOS ? entries.take(60) : entries;
+        final upcoming = isIOS ? entries.take(60) : entries;
         for (final entry in upcoming) {
           final media = MediaItemSnapshot.fromEntry(entry);
           final id = _notificationId(media.anilistId, entry.nextEpisode!);
@@ -151,9 +192,12 @@ class AiringNotificationScheduler {
     final DateTime airingAt = entry.airingAt!;
     final int episode = entry.nextEpisode!;
     final MediaItemSnapshot media = MediaItemSnapshot.fromEntry(entry);
-    final String? imagePath = await _downloadPoster(
-      media,
-    ).timeout(const Duration(milliseconds: 500), onTimeout: () => null);
+    // Schedule on iOS without a network dependency or a temporary attachment.
+    final String? imagePath = isIOS
+        ? null
+        : await _downloadPoster(
+            media,
+          ).timeout(const Duration(milliseconds: 500), onTimeout: () => null);
     final tz.TZDateTime scheduledDate = tz.TZDateTime.from(airingAt, tz.local);
     final String body = l10n.tf('Episode {number} is now available', {
       'number': episode,
@@ -175,13 +219,7 @@ class AiringNotificationScheduler {
                 summaryText: body,
               ),
       ),
-      iOS: DarwinNotificationDetails(
-        attachments: imagePath == null
-            ? null
-            : <DarwinNotificationAttachment>[
-                DarwinNotificationAttachment(imagePath),
-              ],
-      ),
+      iOS: const DarwinNotificationDetails(),
       macOS: DarwinNotificationDetails(
         attachments: imagePath == null
             ? null
@@ -203,6 +241,7 @@ class AiringNotificationScheduler {
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       );
     } catch (_) {
+      if (!Platform.isAndroid) rethrow;
       await _plugin.zonedSchedule(
         id: id,
         title: media.title,
@@ -218,7 +257,7 @@ class AiringNotificationScheduler {
   static Future<bool> _ensureReady(AppLocalizations l10n) async {
     if (!await _ensureInitialized()) return false;
     _ensureTimeZones();
-    await _ensurePermissions();
+    if (!await _ensurePermissions()) return false;
     await _ensureAndroidChannel(l10n);
     return true;
   }
@@ -233,7 +272,8 @@ class AiringNotificationScheduler {
     try {
       await _plugin.initialize(
         onDidReceiveNotificationResponse: (event) {
-          if (event.payload == AppRoutes.notifications) openInbox?.call();
+          final route = notificationRoute(event.payload);
+          if (route != null) onTap?.call(route);
         },
         settings: const InitializationSettings(
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
@@ -260,19 +300,24 @@ class AiringNotificationScheduler {
   }
 
   static Future<bool> _ensurePermissions({bool explicit = false}) async {
-    if (_permissionGranted != null && !explicit) return _permissionGranted!;
-    bool? allowed;
-    if (Platform.isIOS) {
+    if (isIOS) {
+      // Re-read iOS settings after a refusal or a change in Settings. Never
+      // prompt just because the library refreshed.
+      if (!explicit) return await iosAccess() == NotificationAccess.allowed;
       final IOSFlutterLocalNotificationsPlugin? ios = _plugin
           .resolvePlatformSpecificImplementation<
             IOSFlutterLocalNotificationsPlugin
           >();
-      allowed = await ios?.requestPermissions(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-    } else if (Platform.isMacOS) {
+      return await ios?.requestPermissions(
+            alert: true,
+            badge: true,
+            sound: true,
+          ) ==
+          true;
+    }
+    if (_permissionGranted != null && !explicit) return _permissionGranted!;
+    bool? allowed;
+    if (Platform.isMacOS) {
       final MacOSFlutterLocalNotificationsPlugin? mac = _plugin
           .resolvePlatformSpecificImplementation<
             MacOSFlutterLocalNotificationsPlugin
@@ -374,7 +419,7 @@ class MediaItemSnapshot {
       anilistId: anilistId,
       routeId: routeId,
       title: entry.mediaItem.title,
-      posterUrl: entry.mediaItem.posterUrl,
+      posterUrl: airingPosterUrl(entry.mediaItem) ?? '',
     );
   }
 }

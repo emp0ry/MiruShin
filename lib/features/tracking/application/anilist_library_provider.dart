@@ -986,7 +986,9 @@ Future<List<AniListAnimeListFolder>> _maybeEnrichAnimeFoldersWithRussian(
     final List<AniListAnimeListFolder> enriched =
         await _enrichFoldersWithRussian(folders, client);
     await cache.write(cacheKey, _encode(enriched));
-    if (statuses == null && mediaType == 'ANIME') {
+    if (!AiringNotificationScheduler.isIOS &&
+        statuses == null &&
+        mediaType == 'ANIME') {
       final AniListUserSettings? userSettings = ref
           .read(aniListUserSettingsProvider)
           .maybeWhen(data: (AniListUserSettings s) => s, orElse: () => null);
@@ -1053,7 +1055,10 @@ Future<List<AniListAnimeListFolder>> _fetchCollection(
       userSettings?.airingNotifications ?? true;
   final AiringNotificationScope airingNotificationScope =
       userSettings?.airingNotificationScope ?? AiringNotificationScope.all;
-  if (mediaType == 'ANIME' && statuses == null && !airingNotificationsEnabled) {
+  if (!AiringNotificationScheduler.isIOS &&
+      mediaType == 'ANIME' &&
+      statuses == null &&
+      !airingNotificationsEnabled) {
     unawaited(AiringNotificationScheduler.cancelAll());
   }
   final String scope = _collectionScope(statuses);
@@ -1188,14 +1193,18 @@ Future<List<AniListAnimeListFolder>> _fetchCollection(
     ref
         .read(trackerLibraryOptimisticMutationsProvider.notifier)
         .reconcile(fetchedFolders!);
-    unawaited(
-      AiringNotificationScheduler.syncAnimeList(
-        fetchedFolders,
-        enabled: airingNotificationsEnabled,
-        scope: airingNotificationScope,
-        locale: ref.read(settingsProvider).appLocale,
-      ),
-    );
+    // iOS observes the canonical library and the current account settings
+    // together. A late collection response must not restore disabled alerts.
+    if (!AiringNotificationScheduler.isIOS) {
+      unawaited(
+        AiringNotificationScheduler.syncAnimeList(
+          fetchedFolders,
+          enabled: airingNotificationsEnabled,
+          scope: airingNotificationScope,
+          locale: ref.read(settingsProvider).appLocale,
+        ),
+      );
+    }
   }
   return fetchedFolders!;
 }

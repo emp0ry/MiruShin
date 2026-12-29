@@ -1,4 +1,12 @@
 {
+  "Web Push is also connected. To avoid duplicate alerts, disconnect it or choose different events.": "Web Push is also connected. To avoid duplicate alerts, disconnect it or choose different events.",
+  "Notifications on this device": "Notifications on this device",
+  "Allow notifications": "Allow notifications",
+  "Open iOS Settings": "Open iOS Settings",
+  "Allow notifications for MiruShin in iOS Settings.": "Allow notifications for MiruShin in iOS Settings.",
+  "iOS can deliver scheduled episode reminders even when MiruShin is closed.": "iOS can deliver scheduled episode reminders even when MiruShin is closed.",
+  "Checks every 5 minutes while open, when you return and when iOS allows background refresh.": "Checks every 5 minutes while open, when you return and when iOS allows background refresh.",
+  "Could not update device notifications. Try again.": "Could not update device notifications. Try again.",
   "Background notifications": "Background notifications",
   "Unable to check your Worker. Check the connection and try again.": "Unable to check your Worker. Check the connection and try again.",
   "Set up your personal Worker to receive Web Push while MiruShin is closed.": "Set up your personal Worker to receive Web Push while MiruShin is closed.",
