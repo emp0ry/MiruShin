@@ -39,6 +39,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate, ASWebAuthenticationPresenta
     RegisterGeneratedPlugins(registry: flutterViewController)
     let messenger = flutterViewController.engine.binaryMessenger
     (NSApp.delegate as? AppDelegate)?.installExitHandshake(messenger: messenger)
+    MacCredentialStore.register(messenger: messenger)
     installAccountChallenge(messenger)
     TvPlayback.register(messenger: messenger) { [weak self] in self?.contentView }
 

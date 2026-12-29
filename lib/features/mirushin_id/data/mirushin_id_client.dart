@@ -265,14 +265,35 @@ class MirushinIdClient {
     }
   }
 
+  // macOS can queue storage operations behind a Keychain approval prompt.
+  // A request deadline would discard the reply without cancelling the work.
+  static bool get _usesMacKeychain =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  Future<T> _storageRequest<T>(Future<T> operation) =>
+      _usesMacKeychain ? operation : operation.timeout(requestTimeout);
+
   // Dedicated secure records, never included in backups or app preferences.
   Future<String?> readConnectionRecord(String slot) =>
-      _storage.read('auto.v1.$slot').timeout(requestTimeout);
+      _storageRequest(_storage.read('auto.v1.$slot'));
   Future<void> writeConnectionRecord(String slot, String? value) =>
-      _storage.write('auto.v1.$slot', value).timeout(requestTimeout);
+      _storageRequest(_storage.write('auto.v1.$slot', value));
 
   Future<void> restore() async {
-    final stored = await _storage.read(_project).timeout(requestTimeout);
+    // A null session can also mean the user signed out during the prompt.
+    var signedOut = false;
+    final changes = _usesMacKeychain
+        ? auth.onAuthStateChange.listen((state) {
+            if (state.event == AuthChangeEvent.signedOut) signedOut = true;
+          }, onError: (Object _) {})
+        : null;
+    final String? stored;
+    try {
+      stored = await _storageRequest(_storage.read(_project));
+    } finally {
+      unawaited(changes?.cancel());
+    }
+    if (signedOut) return;
     if (!_disposed && stored != null && auth.currentSession == null) {
       // A normal page load must not broadcast a stale token to other tabs
       // or rewrite it after another tab has signed out. Expired sessions

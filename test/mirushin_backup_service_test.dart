@@ -119,6 +119,7 @@ void main() {
         ]),
         'example.int': 42,
         'example.double': 0.75,
+        'mac.keychain.lastBuild': 'this-device',
         'metadata.cache.demo': '{"temporary":true}',
         'metadata.cacheTouched.demo': 123456,
         'secureStorageFallback.anilist.accessToken': 'duplicate-fallback',
@@ -220,6 +221,7 @@ void main() {
         exportedPreferences['secureStorageFallback.anilist.accessToken'],
         isNull,
       );
+      expect(exportedPreferences['mac.keychain.lastBuild'], isNull);
       expect(exportedPreferences['metadata.cache.demo'], isNull);
       expect(exportedPreferences['metadata.cacheTouched.demo'], isNull);
       final Map<String, dynamic> exportedFiles = Map<String, dynamic>.from(

@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app/app.dart';
 import 'app/app_routes.dart';
 import 'app/deep_links/mirushin_deep_link_service.dart';
+import 'app/mac_credentials_gate.dart';
 import 'app/theme/deferred_fonts.dart';
 import 'bootstrap/mirushin_fvp_bootstrap.dart';
 import 'bootstrap/mirushin_media_kit_bootstrap.dart';
@@ -29,6 +30,7 @@ import 'core/persistence/shared_preferences_recovery.dart';
 import 'core/platform/private_qa.dart';
 import 'core/platform/single_instance_guard.dart';
 import 'core/platform/tv_platform.dart';
+import 'core/security/app_secure_storage.dart';
 import 'core/utils/settings_preferences.dart';
 import 'features/mirushin_id/data/legacy_js_pairing_stub.dart'
     if (dart.library.js_interop) 'features/mirushin_id/data/legacy_js_pairing_web.dart';
@@ -138,12 +140,22 @@ Future<void> main() async {
     // The Japanese interface is unreadable without its primary face.
     await fonts.timeout(const Duration(seconds: 20), onTimeout: () {});
   }
-  runApp(
-    ProviderScope(
-      overrides: [contentPreferencesStoreProvider.overrideWithValue(prefs)],
-      child: MiruShinApp(initialRoute: initialRoute),
-    ),
+  final app = ProviderScope(
+    overrides: [contentPreferencesStoreProvider.overrideWithValue(prefs)],
+    child: MiruShinApp(initialRoute: initialRoute),
   );
+  // Do not start account restoration or sync while a login Keychain dialog
+  // is pending. All providers see the same, fully opened snapshot.
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.macOS) {
+    runApp(
+      MacCredentialsGate(
+        credentials: AppSecureStorage.prepareMacCredentials(prefs),
+        child: app,
+      ),
+    );
+  } else {
+    runApp(app);
+  }
 }
 
 bool _isRecoverableEmbeddedBrowserStartupError(Object error) {

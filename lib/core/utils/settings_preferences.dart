@@ -7,7 +7,13 @@ import '../constants/app_constants.dart';
 import '../platform/legacy_js_names.dart';
 
 class SettingsPreferences {
-  const SettingsPreferences(this._preferences);
+  const SettingsPreferences(this._preferences, {this.afterCredentialWrite});
+
+  final Future<void> Function(String, Future<void> Function())?
+  afterCredentialWrite;
+
+  Future<void> _withCredentials(String key, Future<void> Function() persist) =>
+      afterCredentialWrite?.call(key, persist) ?? persist();
 
   final SharedPreferences _preferences;
 
@@ -264,14 +270,21 @@ class SettingsPreferences {
     );
   }
 
-  Future<void> clearAniListSavedAccounts() =>
-      _preferences.remove(anilistSavedAccountsKey);
+  Future<void> clearAniListSavedAccounts() => _withCredentials(
+    anilistSavedAccountsKey,
+    () => _preferences.remove(anilistSavedAccountsKey),
+  );
 
   Future<void> saveCanonicalLibraryOwnerAniListId(int viewerId) =>
-      _preferences.setInt(canonicalLibraryOwnerAniListIdKey, viewerId);
+      _withCredentials(
+        canonicalLibraryOwnerAniListIdKey,
+        () => _preferences.setInt(canonicalLibraryOwnerAniListIdKey, viewerId),
+      );
 
-  Future<void> saveSelectedLibraryAniListId(int viewerId) =>
-      _preferences.setInt(selectedLibraryAniListIdKey, viewerId);
+  Future<void> saveSelectedLibraryAniListId(int viewerId) => _withCredentials(
+    selectedLibraryAniListIdKey,
+    () => _preferences.setInt(selectedLibraryAniListIdKey, viewerId),
+  );
 
   Future<void> saveAniListScoreFormat(String value) => _preferences.setString(
     anilistScoreFormatKey,
@@ -301,8 +314,10 @@ class SettingsPreferences {
   String? readPrimaryTrackerSource() =>
       _preferences.getString(primaryTrackerSourceKey);
 
-  Future<void> savePrimaryTrackerSource(String value) =>
-      _preferences.setString(primaryTrackerSourceKey, value);
+  Future<void> savePrimaryTrackerSource(String value) => _withCredentials(
+    primaryTrackerSourceKey,
+    () => _preferences.setString(primaryTrackerSourceKey, value),
+  );
 
   int? readMalViewerId() => _preferences.getInt(malViewerIdKey);
 
@@ -336,23 +351,36 @@ class SettingsPreferences {
   String readShikimoriCustomClientSecret() =>
       _preferences.getString(shikimoriCustomClientSecretKey) ?? '';
 
-  Future<void> saveMalUseCustomCredentials(bool value) =>
-      _preferences.setBool(malUseCustomCredentialsKey, value);
+  Future<void> saveMalUseCustomCredentials(bool value) => _withCredentials(
+    malUseCustomCredentialsKey,
+    () => _preferences.setBool(malUseCustomCredentialsKey, value),
+  );
 
-  Future<void> saveMalCustomClientIdDesktop(String value) =>
-      _preferences.setString(malCustomClientIdDesktopKey, value.trim());
+  Future<void> saveMalCustomClientIdDesktop(String value) => _withCredentials(
+    malCustomClientIdDesktopKey,
+    () => _preferences.setString(malCustomClientIdDesktopKey, value.trim()),
+  );
 
-  Future<void> saveMalCustomClientIdMobile(String value) =>
-      _preferences.setString(malCustomClientIdMobileKey, value.trim());
+  Future<void> saveMalCustomClientIdMobile(String value) => _withCredentials(
+    malCustomClientIdMobileKey,
+    () => _preferences.setString(malCustomClientIdMobileKey, value.trim()),
+  );
 
   Future<void> saveShikimoriUseCustomCredentials(bool value) =>
-      _preferences.setBool(shikimoriUseCustomCredentialsKey, value);
+      _withCredentials(
+        shikimoriUseCustomCredentialsKey,
+        () => _preferences.setBool(shikimoriUseCustomCredentialsKey, value),
+      );
 
-  Future<void> saveShikimoriCustomClientId(String value) =>
-      _preferences.setString(shikimoriCustomClientIdKey, value.trim());
+  Future<void> saveShikimoriCustomClientId(String value) => _withCredentials(
+    shikimoriCustomClientIdKey,
+    () => _preferences.setString(shikimoriCustomClientIdKey, value.trim()),
+  );
 
-  Future<void> clearShikimoriCustomClientSecret() =>
-      _preferences.remove(shikimoriCustomClientSecretKey);
+  Future<void> clearShikimoriCustomClientSecret() => _withCredentials(
+    shikimoriCustomClientSecretKey,
+    () => _preferences.remove(shikimoriCustomClientSecretKey),
+  );
 
   Future<void> saveMalViewer({
     required int? id,
@@ -387,7 +415,7 @@ class SettingsPreferences {
     required int? id,
     required String? name,
     required String? avatarUrl,
-  }) async {
+  }) => _withCredentials(idKey, () async {
     if (id == null) {
       await _preferences.remove(idKey);
     } else {
@@ -403,29 +431,18 @@ class SettingsPreferences {
     } else {
       await _preferences.setString(avatarKey, avatarUrl);
     }
-  }
+  });
 
   Future<void> saveAniListViewer({
     required int? id,
     required String? name,
     required String? avatarUrl,
-  }) async {
-    if (id == null) {
-      await _preferences.remove(anilistViewerIdKey);
-    } else {
-      await _preferences.setInt(anilistViewerIdKey, id);
-    }
-
-    if (name == null || name.isEmpty) {
-      await _preferences.remove(anilistViewerNameKey);
-    } else {
-      await _preferences.setString(anilistViewerNameKey, name);
-    }
-
-    if (avatarUrl == null || avatarUrl.isEmpty) {
-      await _preferences.remove(anilistAvatarUrlKey);
-    } else {
-      await _preferences.setString(anilistAvatarUrlKey, avatarUrl);
-    }
-  }
+  }) => _saveViewer(
+    idKey: anilistViewerIdKey,
+    nameKey: anilistViewerNameKey,
+    avatarKey: anilistAvatarUrlKey,
+    id: id,
+    name: name,
+    avatarUrl: avatarUrl,
+  );
 }

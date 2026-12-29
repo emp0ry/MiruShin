@@ -583,6 +583,7 @@ class SettingsController extends Notifier<SettingsState> {
   Future<SettingsPreferences> _prefs() async {
     return _preferences ??= SettingsPreferences(
       await SharedPreferences.getInstance(),
+      afterCredentialWrite: AppSecureStorage.macCredentials?.afterWrite,
     );
   }
 
@@ -1099,13 +1100,6 @@ class SettingsController extends Notifier<SettingsState> {
 
   Future<void> switchAniListAccount(AniListSavedAccount account) async {
     await _captureWorkspaceProfile();
-    // Save current active account to the saved list before switching.
-    if (state.anilistViewerId != null &&
-        state.anilistAccessToken.trim().isNotEmpty) {
-      await saveAniListAccount(_activeAniListAccount());
-    }
-    // Remove target account from saved list (it's becoming active).
-    await removeAniListAccount(account.viewerId);
     await _activateAniListAccount(account);
   }
 
@@ -1125,13 +1119,6 @@ class SettingsController extends Notifier<SettingsState> {
         }
       }
     }
-    // If a different account is currently active, save it to the list.
-    if (state.anilistViewerId != null &&
-        state.anilistAccessToken.trim().isNotEmpty &&
-        state.anilistViewerId != viewer.id) {
-      await saveAniListAccount(_activeAniListAccount());
-    }
-    await removeAniListAccount(viewer.id);
     await _activateAniListAccount(
       AniListSavedAccount(
         viewerId: viewer.id,
@@ -1167,10 +1154,7 @@ class SettingsController extends Notifier<SettingsState> {
       shikimoriCustomClientSecret: '',
     );
     final SettingsPreferences preferences = await _prefs();
-    await _secureStorage.clearAniListSession();
-    await _secureStorage.clearMalSession();
-    await _secureStorage.clearShikimoriSession();
-    await _secureStorage.writeShikimoriCustomClientSecret('');
+    await _secureStorage.writeTrackerWorkspace(active: null);
     await preferences.saveAniListViewer(id: null, name: null, avatarUrl: null);
     await preferences.saveMalViewer(id: null, name: null, avatarUrl: null);
     await preferences.saveShikimoriViewer(
@@ -1236,9 +1220,6 @@ class SettingsController extends Notifier<SettingsState> {
       }
       if (active != null && active.isValid) activeId = active.viewerId;
     }
-    if (active != null && activeId == active.viewerId) {
-      await _activateAniListAccount(active, restored: true);
-    }
     final List<AniListSavedAccount> saved =
         byId.values
             .where(
@@ -1249,8 +1230,12 @@ class SettingsController extends Notifier<SettingsState> {
             (AniListSavedAccount a, AniListSavedAccount b) =>
                 a.viewerId.compareTo(b.viewerId),
           );
-    state = state.copyWith(anilistSavedAccounts: saved);
-    await _persistSavedAniListAccounts(saved);
+    if (active != null && activeId == active.viewerId) {
+      await _activateAniListAccount(active, restoredAccounts: saved);
+    } else {
+      state = state.copyWith(anilistSavedAccounts: saved);
+      await _persistSavedAniListAccounts(saved);
+    }
   }
 
   Future<void> importMetadataCredentials({
@@ -1389,7 +1374,7 @@ class SettingsController extends Notifier<SettingsState> {
 
   Future<void> _activateAniListAccount(
     AniListSavedAccount account, {
-    bool restored = false,
+    List<AniListSavedAccount>? restoredAccounts,
   }) async {
     final TrackerConnectionSnapshot mal = account.malConnection;
     final TrackerConnectionSnapshot shikimori = account.shikimoriConnection;
@@ -1399,15 +1384,27 @@ class SettingsController extends Notifier<SettingsState> {
     final SettingsPreferences preferences = await _prefs();
     final int ownerId =
         state.canonicalLibraryOwnerAniListId ?? account.viewerId;
-    if (state.canonicalLibraryOwnerAniListId == null) {
-      await preferences.saveCanonicalLibraryOwnerAniListId(ownerId);
-    }
-    await preferences.saveSelectedLibraryAniListId(account.viewerId);
+    final firstOwner = state.canonicalLibraryOwnerAniListId == null;
     // A browser sign-in can finish while a restore is awaiting I/O.
-    final session = restored && state.anilistViewerId == account.viewerId
+    final session =
+        restoredAccounts != null && state.anilistViewerId == account.viewerId
         ? account.withPreferredLocalSession(_activeAniListAccount())
         : account;
+    final saveCurrent =
+        state.anilistViewerId != null &&
+        state.anilistAccessToken.trim().isNotEmpty &&
+        state.anilistViewerId != account.viewerId;
+    final saved =
+        restoredAccounts ??
+        [
+          for (final other in state.anilistSavedAccounts)
+            if (other.viewerId != account.viewerId &&
+                (!saveCurrent || other.viewerId != state.anilistViewerId))
+              other,
+          if (saveCurrent) _activeAniListAccount(),
+        ];
     state = state.copyWith(
+      anilistSavedAccounts: saved,
       anilistAccessToken: session.accessToken,
       anilistExpiresAt: session.expiresAt,
       anilistViewerId: account.viewerId,
@@ -1438,16 +1435,20 @@ class SettingsController extends Notifier<SettingsState> {
       selectedLibraryAniListId: account.viewerId,
     );
 
-    await _secureStorage.writeAniListAccessToken(session.accessToken);
-    await _secureStorage.writeAniListExpiresAt(session.expiresAt);
+    await _secureStorage.writeTrackerWorkspace(
+      active: session,
+      savedAccounts: jsonEncode(saved),
+    );
+    await preferences.clearAniListSavedAccounts();
+    if (firstOwner) {
+      await preferences.saveCanonicalLibraryOwnerAniListId(ownerId);
+    }
+    await preferences.saveSelectedLibraryAniListId(account.viewerId);
     await preferences.saveAniListViewer(
       id: account.viewerId,
       name: account.viewerName,
       avatarUrl: account.avatarUrl,
     );
-    await _secureStorage.writeMalAccessToken(mal.accessToken);
-    await _secureStorage.writeMalRefreshToken(mal.refreshToken);
-    await _secureStorage.writeMalExpiresAt(mal.expiresAt);
     await preferences.saveMalViewer(
       id: mal.viewerId,
       name: mal.viewerName,
@@ -1456,9 +1457,6 @@ class SettingsController extends Notifier<SettingsState> {
     await preferences.saveMalUseCustomCredentials(mal.useCustomCredentials);
     await preferences.saveMalCustomClientIdDesktop(mal.desktopClientId);
     await preferences.saveMalCustomClientIdMobile(mal.mobileClientId);
-    await _secureStorage.writeShikimoriAccessToken(shikimori.accessToken);
-    await _secureStorage.writeShikimoriRefreshToken(shikimori.refreshToken);
-    await _secureStorage.writeShikimoriExpiresAt(shikimori.expiresAt);
     await preferences.saveShikimoriViewer(
       id: shikimori.viewerId,
       name: shikimori.viewerName,
@@ -1468,9 +1466,6 @@ class SettingsController extends Notifier<SettingsState> {
       shikimori.useCustomCredentials,
     );
     await preferences.saveShikimoriCustomClientId(shikimori.clientId);
-    await _secureStorage.writeShikimoriCustomClientSecret(
-      shikimori.clientSecret,
-    );
     await preferences.clearShikimoriCustomClientSecret();
     await preferences.savePrimaryTrackerSource(primary.name);
     await _applyWorkspaceProfile(_workspaceIdFor(account.viewerId));
@@ -1560,9 +1555,11 @@ class SettingsController extends Notifier<SettingsState> {
       malAvatarUrl: viewer.avatarUrl,
     );
     final SettingsPreferences preferences = await _prefs();
-    await _secureStorage.writeMalAccessToken(tokens.accessToken);
-    await _secureStorage.writeMalRefreshToken(tokens.refreshToken);
-    await _secureStorage.writeMalExpiresAt(tokens.expiresAt);
+    await _secureStorage.writeMalSession(
+      tokens.accessToken,
+      tokens.refreshToken,
+      tokens.expiresAt,
+    );
     await preferences.saveMalViewer(
       id: viewer.id,
       name: viewer.name,
@@ -1604,11 +1601,11 @@ class SettingsController extends Notifier<SettingsState> {
             : tokens.refreshToken,
         malExpiresAt: tokens.expiresAt,
       );
-      await _secureStorage.writeMalAccessToken(tokens.accessToken);
-      if (tokens.refreshToken.isNotEmpty) {
-        await _secureStorage.writeMalRefreshToken(tokens.refreshToken);
-      }
-      await _secureStorage.writeMalExpiresAt(tokens.expiresAt);
+      await _secureStorage.writeMalSession(
+        tokens.accessToken,
+        tokens.refreshToken.isEmpty ? null : tokens.refreshToken,
+        tokens.expiresAt,
+      );
       return tokens.accessToken;
     } catch (_) {
       return null;
@@ -1640,9 +1637,11 @@ class SettingsController extends Notifier<SettingsState> {
       shikimoriAvatarUrl: viewer.avatarUrl,
     );
     final SettingsPreferences preferences = await _prefs();
-    await _secureStorage.writeShikimoriAccessToken(tokens.accessToken);
-    await _secureStorage.writeShikimoriRefreshToken(tokens.refreshToken);
-    await _secureStorage.writeShikimoriExpiresAt(tokens.expiresAt);
+    await _secureStorage.writeShikimoriSession(
+      tokens.accessToken,
+      tokens.refreshToken,
+      tokens.expiresAt,
+    );
     await preferences.saveShikimoriViewer(
       id: viewer.id,
       name: viewer.name,
@@ -1681,11 +1680,11 @@ class SettingsController extends Notifier<SettingsState> {
             : tokens.refreshToken,
         shikimoriExpiresAt: tokens.expiresAt,
       );
-      await _secureStorage.writeShikimoriAccessToken(tokens.accessToken);
-      if (tokens.refreshToken.isNotEmpty) {
-        await _secureStorage.writeShikimoriRefreshToken(tokens.refreshToken);
-      }
-      await _secureStorage.writeShikimoriExpiresAt(tokens.expiresAt);
+      await _secureStorage.writeShikimoriSession(
+        tokens.accessToken,
+        tokens.refreshToken.isEmpty ? null : tokens.refreshToken,
+        tokens.expiresAt,
+      );
       return tokens.accessToken;
     } catch (_) {
       return null;

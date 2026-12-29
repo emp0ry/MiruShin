@@ -4,8 +4,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../shared/models/anilist_models.dart';
 import '../platform/private_qa.dart';
 import '../platform/retired_drive_sync.dart';
+import 'mac_credentials.dart';
 import 'platform_credentials_stub.dart'
     if (dart.library.js_interop) 'platform_credentials_web.dart';
 
@@ -33,6 +35,29 @@ class AppSecureStorage {
   static const String trackerAccountWorkspacesKey = 'tracker.accountWorkspaces';
   static const String _fallbackPrefix = 'secureStorageFallback.';
   static final Map<String, String> _sessionValues = {};
+  static MacCredentials? _mac;
+  static bool _missingMacEntitlement = false;
+  static bool get _loginOnly =>
+      _missingMacEntitlement || _mac?.temporary == true;
+  static MacCredentials? get macCredentials => _mac;
+
+  static MacCredentials prepareMacCredentials(SharedPreferences preferences) {
+    _missingMacEntitlement = false;
+    final owned = {
+      ...backupKeys,
+      _discordSessionKey,
+      _addonRegistryKey,
+      'universalAddons.torrentCompanion.v1',
+      'native.push.v1',
+    }.map(PrivateQa.key).toSet();
+    return _mac = MacCredentials(
+      preferences,
+      (key) =>
+          owned.contains(key) ||
+          key.startsWith(PrivateQa.key('mirushinId.session.v1.')),
+    );
+  }
+
   static const int _missingKeychainEntitlement = -34018;
   static const Set<int> _keychainAccessDenied = {
     -128, // errSecUserCanceled
@@ -83,6 +108,8 @@ class AppSecureStorage {
   static void resetMacLoginKeychainAccessForTesting() {
     _macLoginKeychainQueue = Future<void>.value();
     _macLoginKeychainDenied = null;
+    _mac = null;
+    _missingMacEntitlement = false;
   }
 
   /// Every secret that belongs in a portable MiruShin backup. Keep this list
@@ -138,6 +165,8 @@ class AppSecureStorage {
   // MiruShin ID credentials stay outside app backups and preference fallbacks.
   Future<String?> readMirushinIdSession(String project) {
     final key = 'mirushinId.session.v1.$project';
+    final mac = _mac;
+    if (mac != null) return mac.read(PrivateQa.key(key));
     if (_canUseMacLoginKeychain) {
       return _withMacLoginKeychain((options) {
         return _storage.read(key: PrivateQa.key(key), mOptions: options);
@@ -148,6 +177,14 @@ class AppSecureStorage {
 
   Future<void> writeMirushinIdSession(String project, String? session) {
     final key = 'mirushinId.session.v1.$project';
+    final mac = _mac;
+    if (mac != null) {
+      return mac.write(
+        PrivateQa.key(key),
+        session,
+        sessionFallback: session == null && !project.startsWith('auto.v1.'),
+      );
+    }
     if (_canUseMacLoginKeychain) {
       return _withMacLoginKeychain((options) {
         return _storage.write(
@@ -202,9 +239,71 @@ class AppSecureStorage {
         : _write(anilistExpiresAtKey, value.toIso8601String());
   }
 
-  Future<void> clearAniListSession() async {
-    await _delete(anilistAccessTokenKey);
-    await _delete(anilistExpiresAtKey);
+  Future<void> writeAniListSession(String token, DateTime? expiresAt) =>
+      _writeGroup({
+        anilistAccessTokenKey: token,
+        anilistExpiresAtKey: expiresAt?.toIso8601String(),
+      });
+
+  Future<void> clearAniListSession() => writeAniListSession('', null);
+
+  /// A switch must never remove an account from the saved list without also
+  /// making its entire tracker workspace active in the same Keychain item.
+  Future<void> writeTrackerWorkspace({
+    required AniListSavedAccount? active,
+    String? savedAccounts,
+  }) => _writeGroup({
+    trackerAccountWorkspacesKey: ?savedAccounts,
+    anilistAccessTokenKey: active?.accessToken,
+    anilistExpiresAtKey: active?.expiresAt.toIso8601String(),
+    malAccessTokenKey: active?.malConnection.accessToken,
+    malRefreshTokenKey: active?.malConnection.refreshToken,
+    malExpiresAtKey: active?.malConnection.expiresAt?.toIso8601String(),
+    shikimoriAccessTokenKey: active?.shikimoriConnection.accessToken,
+    shikimoriRefreshTokenKey: active?.shikimoriConnection.refreshToken,
+    shikimoriExpiresAtKey: active?.shikimoriConnection.expiresAt
+        ?.toIso8601String(),
+    shikimoriCustomClientSecretKey: active?.shikimoriConnection.clientSecret,
+  });
+
+  // A tracker access token, refresh token and expiry must move together.
+  // Ad-hoc builds identify themselves on the first missing entitlement.
+  Future<void> _writeGroup(Map<String, String?> changes) async {
+    final mac = _mac;
+    if (mac == null) {
+      for (final entry in changes.entries) {
+        await _writeOrDelete(entry.key, entry.value ?? '');
+      }
+      return;
+    }
+    final batch = <String, String?>{};
+    for (final entry in changes.entries) {
+      final value = entry.value?.trim() ?? '';
+      batch[PrivateQa.key(entry.key)] = value.isEmpty ? null : value;
+    }
+    if (!_loginOnly) {
+      // Empty protected reads can succeed even when the first protected
+      // write will fail. Fall back once for the entire transaction.
+      try {
+        for (final entry in batch.entries) {
+          await writeCredential(_storage, entry.key, entry.value);
+        }
+      } on PlatformException catch (error) {
+        if (!_isMissingKeychainEntitlement(error)) rethrow;
+        _missingMacEntitlement = true;
+      }
+    }
+    // Entitled installations retain their protected store. Remove stale
+    // login Keychain copies on logout even if both stores were used.
+    if (!_loginOnly) batch.removeWhere((_, value) => value != null);
+    if (batch.isNotEmpty) await mac.writeAll(batch, sessionFallback: true);
+    for (final key in changes.keys) {
+      _sessionValues.remove(key);
+      final fallback = '$_fallbackPrefix$key';
+      if (mac.preferences.containsKey(fallback)) {
+        await mac.afterWrite(fallback, () => mac.preferences.remove(fallback));
+      }
+    }
   }
 
   // MyAnimeList
@@ -230,11 +329,17 @@ class AppSecureStorage {
         : _write(malExpiresAtKey, value.toIso8601String());
   }
 
-  Future<void> clearMalSession() async {
-    await _delete(malAccessTokenKey);
-    await _delete(malRefreshTokenKey);
-    await _delete(malExpiresAtKey);
-  }
+  Future<void> writeMalSession(
+    String token,
+    String? refreshToken,
+    DateTime? expiresAt,
+  ) => _writeGroup({
+    malAccessTokenKey: token,
+    malRefreshTokenKey: ?refreshToken,
+    malExpiresAtKey: expiresAt?.toIso8601String(),
+  });
+
+  Future<void> clearMalSession() => writeMalSession('', '', null);
 
   // Shikimori
 
@@ -260,11 +365,17 @@ class AppSecureStorage {
         : _write(shikimoriExpiresAtKey, value.toIso8601String());
   }
 
-  Future<void> clearShikimoriSession() async {
-    await _delete(shikimoriAccessTokenKey);
-    await _delete(shikimoriRefreshTokenKey);
-    await _delete(shikimoriExpiresAtKey);
-  }
+  Future<void> writeShikimoriSession(
+    String token,
+    String? refreshToken,
+    DateTime? expiresAt,
+  ) => _writeGroup({
+    shikimoriAccessTokenKey: token,
+    shikimoriRefreshTokenKey: ?refreshToken,
+    shikimoriExpiresAtKey: expiresAt?.toIso8601String(),
+  });
+
+  Future<void> clearShikimoriSession() => writeShikimoriSession('', '', null);
 
   Future<String?> readShikimoriCustomClientSecret() =>
       _read(shikimoriCustomClientSecretKey);
@@ -322,23 +433,47 @@ class AppSecureStorage {
   }
 
   Future<String?> _readPlatformValue(String key) async {
+    final mac = _mac;
+    if (mac != null && _loginOnly) return mac.read(PrivateQa.key(key));
     try {
       final value = await readCredential(_storage, PrivateQa.key(key));
       if (value != null && value.isNotEmpty) return value;
     } on PlatformException catch (error) {
       if (!_isMissingKeychainEntitlement(error)) rethrow;
+      if (mac != null) _missingMacEntitlement = true;
     }
     if (!_canUseMacLoginKeychain) return null;
+    if (mac != null) return mac.read(PrivateQa.key(key));
     return _withMacLoginKeychain(
       (options) => _storage.read(key: PrivateQa.key(key), mOptions: options),
     );
   }
 
-  Future<void> _writePlatformValue(String key, String value) async {
+  Future<void> _writePlatformValue(
+    String key,
+    String value, {
+    bool sessionFallback = false,
+  }) async {
+    final mac = _mac;
+    if (mac != null && _loginOnly) {
+      return mac.write(
+        PrivateQa.key(key),
+        value,
+        sessionFallback: sessionFallback,
+      );
+    }
     try {
       await writeCredential(_storage, PrivateQa.key(key), value);
     } on PlatformException catch (error) {
       if (!_isMissingKeychainEntitlement(error)) rethrow;
+      if (mac != null) {
+        _missingMacEntitlement = true;
+        return mac.write(
+          PrivateQa.key(key),
+          value,
+          sessionFallback: sessionFallback,
+        );
+      }
       // GitHub's ad-hoc-signed app can use the login Keychain. Scope entries
       // to this app so an independent preview has its own credentials.
       await _withMacLoginKeychain(
@@ -352,6 +487,7 @@ class AppSecureStorage {
   }
 
   Future<String?> _read(String key) async {
+    if (_mac?.temporary == true) return _readPlatformValue(key);
     if (_sessionValues.containsKey(key)) return _sessionValues[key];
     final preferences = await SharedPreferences.getInstance();
     final fallbackKey = '$_fallbackPrefix$key';
@@ -378,11 +514,12 @@ class AppSecureStorage {
     final preferences = await SharedPreferences.getInstance();
     final fallbackKey = '$_fallbackPrefix$key';
     try {
-      await _writePlatformValue(key, value);
+      await _writePlatformValue(key, value, sessionFallback: true);
+      if (_mac?.writeFailed == true) return;
       _sessionValues.remove(key);
       await preferences.remove(fallbackKey);
     } on Object {
-      if (kReleaseMode) {
+      if (kReleaseMode || _mac != null) {
         // Keep the current login usable while the OS credential store is locked.
         _sessionValues[key] = value;
         await preferences.remove(fallbackKey);
@@ -394,6 +531,10 @@ class AppSecureStorage {
   }
 
   Future<void> _delete(String key) async {
+    final mac = _mac;
+    if (mac != null && _loginOnly) {
+      return _writeGroup({key: null});
+    }
     _sessionValues.remove(key);
     final SharedPreferences preferences = await SharedPreferences.getInstance();
     await preferences.remove('$_fallbackPrefix$key');
@@ -405,6 +546,9 @@ class AppSecureStorage {
       }
     } catch (_) {
       // The local fallback was already removed.
+    }
+    if (mac != null) {
+      return mac.write(PrivateQa.key(key), null, sessionFallback: true);
     }
     if (_canUseMacLoginKeychain) {
       try {

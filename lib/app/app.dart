@@ -44,6 +44,7 @@ import 'deep_links/browser_links_stub.dart'
     if (dart.library.js_interop) 'deep_links/browser_links_web.dart';
 import 'deep_links/mirushin_deep_link_service.dart';
 import 'localization/app_localizations.dart';
+import 'mac_credentials_gate.dart';
 import 'navigation/browser_history.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
@@ -300,6 +301,10 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
             maxScaleFactor: 1.0,
             child: content,
           );
+        }
+        final mac = AppSecureStorage.macCredentials;
+        if (mac != null) {
+          return MacCredentialNotice(credentials: mac, child: content);
         }
         return kIsWeb ? AppViewport(child: content) : content;
       },

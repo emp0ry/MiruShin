@@ -52,6 +52,7 @@ class MiruShinBackupService {
     'settings.shikimoriRefreshToken',
   };
   static bool _deviceOnly(String key) =>
+      key == 'mac.keychain.lastBuild' ||
       key.startsWith('localAddonChoice.') ||
       key.startsWith('mirushinId.') ||
       RetiredDriveSync.ownsPreference(key) ||
