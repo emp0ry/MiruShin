@@ -10,6 +10,7 @@ import '../features/calendar/presentation/calendar_page.dart';
 import '../features/discovery/presentation/discovery_page.dart';
 import '../features/downloads/application/downloads_provider.dart';
 import '../features/downloads/presentation/offline_title_page.dart';
+import '../features/home_widgets/widget_kind.dart';
 import '../features/home_widgets/widget_settings.dart';
 import '../features/library/presentation/library_page.dart';
 import '../features/library/presentation/library_sync_page.dart';
@@ -201,6 +202,8 @@ GoRouter _createRouter(String initialLocation) => GoRouter(
         ),
         GoRoute(
           path: AppRoutes.homeWidgets,
+          redirect: (context, state) =>
+              supportsHomeWidgets ? null : AppRoutes.settings,
           pageBuilder: (context, state) =>
               _appPage(state, const HomeWidgetSettingsPage()),
         ),

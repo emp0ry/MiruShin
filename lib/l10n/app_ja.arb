@@ -2881,5 +2881,22 @@
   "The TV has disconnected.": "テレビとの接続が切れました。",
   "This device can only play sound.": "このデバイスは音声のみ再生できます。",
   "Connect to the same Wi-Fi network as the TV.": "テレビと同じWi-Fiに接続してください。",
-  "Playing on a TV": "テレビで再生中"
+  "Playing on a TV": "テレビで再生中",
+  "Desktop widgets": "デスクトップウィジェット",
+  "Home screen widgets": "ホーム画面のウィジェット",
+  "Themes, statistics and privacy": "テーマ、統計、プライバシー",
+  "On this Mac · {count}": "追加済みのウィジェット · {count}",
+  "On your home screen · {count}": "ホーム画面に追加済み · {count}",
+  "Right-click the desktop or open Notification Center. Choose Edit Widgets, find MiruShin and add a widget. Return to MiruShin to refresh it.": "デスクトップを右クリックするか、通知センターを開きます。「ウィジェットを編集」を選択し、MiruShinを検索してウィジェットを追加します。MiruShinに戻るとデータが更新されます。",
+  "Couldn’t update widgets. Please retry.": "ウィジェットを更新できませんでした。もう一度お試しください。",
+  "Private": "非公開",
+  "Widget background": "背景",
+  "Solid colour": "単色",
+  "Transparent": "透明",
+  "macOS controls the final background opacity.": "背景の透明度はmacOSが調整します。",
+  "Hide personal data": "個人データを非表示にする",
+  "Applies to all copies of this widget. macOS may take a moment to update them.": "この種類のウィジェットすべてに適用されます。macOSでの反映には時間がかかる場合があります。",
+  "If a widget stays empty, open its settings below and select “Always update this widget”.": "追加したウィジェットが空のままの場合は、以下の設定で「常に更新する」を有効にしてください。",
+  "Always update this widget": "常に更新する",
+  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "macOSがウィジェットを検出しなくてもデータを更新します。ウィジェットを削除したらオフにしてください。"
 }

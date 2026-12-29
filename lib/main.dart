@@ -32,6 +32,7 @@ import 'core/platform/single_instance_guard.dart';
 import 'core/platform/tv_platform.dart';
 import 'core/security/app_secure_storage.dart';
 import 'core/utils/settings_preferences.dart';
+import 'features/home_widgets/widget_kind.dart';
 import 'features/mirushin_id/data/legacy_js_pairing_stub.dart'
     if (dart.library.js_interop) 'features/mirushin_id/data/legacy_js_pairing_web.dart';
 import 'features/notifications/airing_notification_scheduler.dart';
@@ -97,6 +98,7 @@ Future<void> main() async {
   );
   unawaited(log.openFile());
   await TvPlatform.ensureInitialized();
+  await HomeWidgetPlatform.ensureInitialized();
   final legacyJsReady = initializeLegacyJsPairing();
   final SharedPreferences prefs = await MiruShinPreferences.initialize();
   await legacyJsReady;

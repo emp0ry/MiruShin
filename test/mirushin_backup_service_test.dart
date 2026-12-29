@@ -120,6 +120,8 @@ void main() {
         'example.int': 42,
         'example.double': 0.75,
         'mac.keychain.lastBuild': 'this-device',
+        'mac.widgets.manual.v1': <String>['watch'],
+        'home_widgets.resume.v1': <String>['local-only'],
         'metadata.cache.demo': '{"temporary":true}',
         'metadata.cacheTouched.demo': 123456,
         'secureStorageFallback.anilist.accessToken': 'duplicate-fallback',
@@ -222,6 +224,8 @@ void main() {
         isNull,
       );
       expect(exportedPreferences['mac.keychain.lastBuild'], isNull);
+      expect(exportedPreferences['mac.widgets.manual.v1'], isNull);
+      expect(exportedPreferences['home_widgets.resume.v1'], isNull);
       expect(exportedPreferences['metadata.cache.demo'], isNull);
       expect(exportedPreferences['metadata.cacheTouched.demo'], isNull);
       final Map<String, dynamic> exportedFiles = Map<String, dynamic>.from(

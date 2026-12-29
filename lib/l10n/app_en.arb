@@ -2881,5 +2881,22 @@
   "The TV has disconnected.": "The TV has disconnected.",
   "This device can only play sound.": "This device can only play sound.",
   "Connect to the same Wi-Fi network as the TV.": "Connect to the same Wi-Fi network as the TV.",
-  "Playing on a TV": "Playing on a TV"
+  "Playing on a TV": "Playing on a TV",
+  "Desktop widgets": "Desktop widgets",
+  "Home screen widgets": "Home screen widgets",
+  "Themes, statistics and privacy": "Themes, statistics and privacy",
+  "On this Mac · {count}": "On this Mac · {count}",
+  "On your home screen · {count}": "On your home screen · {count}",
+  "Right-click the desktop or open Notification Center. Choose Edit Widgets, find MiruShin and add a widget. Return to MiruShin to refresh it.": "Right-click the desktop or open Notification Center. Choose Edit Widgets, find MiruShin and add a widget. Return to MiruShin to refresh it.",
+  "Couldn’t update widgets. Please retry.": "Couldn’t update widgets. Please retry.",
+  "Private": "Private",
+  "Widget background": "Background",
+  "Solid colour": "Solid colour",
+  "Transparent": "Transparent",
+  "macOS controls the final background opacity.": "macOS controls the final background opacity.",
+  "Hide personal data": "Hide personal data",
+  "Applies to all copies of this widget. macOS may take a moment to update them.": "Applies to all copies of this widget. macOS may take a moment to update them.",
+  "If a widget stays empty, open its settings below and select “Always update this widget”.": "If a widget stays empty, open its settings below and select “Always update this widget”.",
+  "Always update this widget": "Always update this widget",
+  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget."
 }

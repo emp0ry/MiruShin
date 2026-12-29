@@ -2881,5 +2881,22 @@
   "The TV has disconnected.": "Телевизор отключился.",
   "This device can only play sound.": "Это устройство воспроизводит только звук.",
   "Connect to the same Wi-Fi network as the TV.": "Подключитесь к той же сети Wi-Fi, что и телевизор.",
-  "Playing on a TV": "Воспроизведение на ТВ"
+  "Playing on a TV": "Воспроизведение на ТВ",
+  "Desktop widgets": "Виджеты на Mac",
+  "Home screen widgets": "Виджеты",
+  "Themes, statistics and privacy": "Темы, статистика и приватность",
+  "On this Mac · {count}": "Добавлено на этом компьютере · {count}",
+  "On your home screen · {count}": "На главном экране · {count}",
+  "Right-click the desktop or open Notification Center. Choose Edit Widgets, find MiruShin and add a widget. Return to MiruShin to refresh it.": "Нажмите правой кнопкой мыши на рабочем столе или откройте Центр уведомлений. Выберите «Изменить виджеты», найдите MiruShin и добавьте виджет. Вернитесь в MiruShin, чтобы обновить данные.",
+  "Couldn’t update widgets. Please retry.": "Не удалось обновить виджеты. Повторите попытку.",
+  "Private": "Данные скрыты",
+  "Widget background": "Фон",
+  "Solid colour": "Сплошной цвет",
+  "Transparent": "Прозрачный",
+  "macOS controls the final background opacity.": "Степень прозрачности фона определяет macOS.",
+  "Hide personal data": "Скрывать данные",
+  "Applies to all copies of this widget. macOS may take a moment to update them.": "Настройка действует на все копии этого виджета. Обновление в macOS может занять некоторое время.",
+  "If a widget stays empty, open its settings below and select “Always update this widget”.": "Если виджет остаётся пустым, выберите его ниже и включите «Обновлять всегда».",
+  "Always update this widget": "Обновлять всегда",
+  "Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.": "Обновлять данные, даже если macOS не видит виджет. Выключите эту настройку после удаления виджета."
 }

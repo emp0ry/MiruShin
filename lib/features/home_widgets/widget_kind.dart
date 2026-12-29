@@ -1,19 +1,51 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/platform/tv_platform.dart';
+import '../../core/security/app_secure_storage.dart';
 import '../profile/domain/anilist_profile_models.dart';
 
-bool get supportsHomeWidgets =>
-    !kIsWeb &&
-    !TvPlatform.isAndroidTv &&
-    (defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.android);
+const homeWidgetChannel = MethodChannel('mirushin/widgets');
 
-/// The enum names are wire identifiers shared by both widget hosts.
+abstract final class HomeWidgetPlatform {
+  static bool _macSupported = false;
+
+  /// The host checks the OS version and the bundled widget extension.
+  /// An older or unavailable host must never block application startup.
+  static Future<void> ensureInitialized() async {
+    _macSupported = false;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.macOS) return;
+    try {
+      _macSupported =
+          await homeWidgetChannel
+              .invokeMethod<bool>('supported')
+              .timeout(const Duration(seconds: 1)) ==
+          true;
+    } on Object {
+      // No widget support in this build or session.
+    }
+  }
+
+  // The Keychain gate runs after the capability probe. A temporary session
+  // must leave the saved profile's widgets and resume permissions untouched.
+  static bool get isAvailable =>
+      !kIsWeb &&
+      !TvPlatform.isAndroidTv &&
+      switch (defaultTargetPlatform) {
+        TargetPlatform.iOS || TargetPlatform.android => true,
+        TargetPlatform.macOS =>
+          _macSupported && AppSecureStorage.macCredentials?.temporary != true,
+        _ => false,
+      };
+}
+
+bool get supportsHomeWidgets => HomeWidgetPlatform.isAvailable;
+
+/// The enum names are wire identifiers shared by all widget hosts.
 enum HomeKind {
   watch('Continue watching', 'Продолжить просмотр'),
   read('Continue reading', 'Продолжить чтение'),
@@ -215,6 +247,35 @@ class WidgetOptions {
     'includePaused': includePaused,
     'useProfile': useProfile,
   };
+}
+
+// Some ad-hoc installations display the widget without reporting its kind
+// through WidgetCenter. A user can opt individual kinds into local updates.
+final macWidgetUpdatesProvider =
+    AsyncNotifierProvider<MacWidgetUpdates, Set<HomeKind>>(
+      MacWidgetUpdates.new,
+    );
+
+class MacWidgetUpdates extends AsyncNotifier<Set<HomeKind>> {
+  static const _key = 'mac.widgets.manual.v1';
+  @override
+  Future<Set<HomeKind>> build() async {
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getStringList(_key) ?? const [];
+    return HomeKind.values.where((kind) => enabled.contains(kind.name)).toSet();
+  }
+
+  Future<void> setEnabled(HomeKind kind, bool enabled) async {
+    final next = {...state.requireValue};
+    if (enabled) {
+      next.add(kind);
+    } else {
+      next.remove(kind);
+    }
+    state = AsyncData(next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_key, next.map((kind) => kind.name).toList());
+  }
 }
 
 typedef WidgetPrefs = Map<HomeKind, WidgetOptions>;

@@ -1,4 +1,8 @@
+#if os(macOS)
+import FlutterMacOS
+#else
 import Flutter
+#endif
 import WidgetKit
 
 enum HomeWidgetBridge {
@@ -9,8 +13,19 @@ enum HomeWidgetBridge {
     FlutterMethodChannel(name: "mirushin/widgets", binaryMessenger: messenger)
       .setMethodCallHandler { call, result in
         switch call.method {
+        #if os(macOS)
+        case "supported":
+          if #available(macOS 14.0, *),
+             let host = Bundle.main.bundleIdentifier,
+             let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("MiruShinWidgets.appex"),
+             let widget = Bundle(url: url), widget.bundleIdentifier == host + ".widgets" {
+            result(true)
+          } else {
+            result(false)
+          }
+        #endif
         case "active":
-          guard #available(iOS 15.0, *) else { return result([String]()) }
+          guard #available(iOS 15.0, macOS 14.0, *) else { return result([String]()) }
           WidgetCenter.shared.getCurrentConfigurations { response in
             DispatchQueue.main.async {
               switch response {
@@ -22,7 +37,7 @@ enum HomeWidgetBridge {
             }
           }
         case "update":
-          guard #available(iOS 15.0, *),
+          guard #available(iOS 15.0, macOS 14.0, *),
                 let args = call.arguments as? [String: Any],
                 let json = args["json"] as? String else { return result(false) }
           let force = args["force"] as? Bool == true

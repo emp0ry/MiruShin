@@ -87,10 +87,8 @@ jobs:
           bundle: build/macos/Build/Products/Release/MiruShin.app
       - if: matrix.target == 'macos'
         run: |
-          app=build/macos/Build/Products/Release/MiruShin.app
-          codesign --force --deep --sign - "$app"
-          codesign --verify --deep --strict "$app"
-          ditto -c -k --keepParent --norsrc "$app" private-qa.zip
+          bash .github/scripts/package-macos-dmg.sh --stage-only
+          ditto -c -k --keepParent --norsrc build/macos/dmg/MiruShin/MiruShin.app private-qa.zip
       - run: shasum -a 256 private-qa.zip > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:

@@ -126,6 +126,10 @@ Tap the logo at the top left, or **More** on a phone, to switch between AniList 
 
 Add MiruShin from the widget gallery on your phone, then open the app once to populate the widgets. On iOS, pick a small, medium or large size for each widget. On Android, drag the resize handles on launchers that support them. In **Settings → Preferences → Home screen widgets**, choose the theme, visibility and available filters for each widget type. Copies of the same type share these options.
 
+On **macOS 14 or later**, move MiruShin to Applications and open it once. Right-click the desktop, choose **Edit Widgets** and search for MiruShin. Pick a small, medium or large widget for the desktop or Notification Center. In **Settings → Preferences → Desktop widgets**, you can change the background, filter content and hide personal data. macOS controls the final transparency and refresh timing.
+
+The GitHub DMG includes all 20 widgets in one ad-hoc signed extension. Registration can vary across Macs. If a widget appears but stays empty, return to MiruShin and press **Refresh**. If the app still can’t detect that widget, turn on **Always update this widget** in its settings. Turn it off when you remove the widget. The app writes selected content and thumbnails to a local file that the extension can read. It does not share your account credentials. Widgets show the most recent snapshot while MiruShin is closed.
+
 Pick a solid background from the palette or enter a hex colour. Android also supports a transparent background per widget type. On iOS 26 and later, select **Clear** in the Home Screen customisation menu to use the system-wide transparent appearance. iOS decides when to hide the widget background.
 
 **Profile → History** groups watching and reading by day. The combined activity calendar includes daily totals from your AniList profile by default. Separate anime and manga calendars use local activity because AniList supplies a single daily total. Upcoming episodes and the countdown can show your library, titles you’re watching, or all upcoming AniList airings.

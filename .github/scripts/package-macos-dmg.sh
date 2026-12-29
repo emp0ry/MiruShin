@@ -47,6 +47,8 @@ if [ -d "$APP_BUNDLE/Contents/Frameworks" ]; then
       done
 fi
 
+# Sign nested code first. Only the widget receives its dedicated sandbox.
+python3 tool/security/sign_macos_widgets.py "$APP_BUNDLE"
 codesign --force --sign - --entitlements "$ENTITLEMENTS_FILE" "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
@@ -60,6 +62,12 @@ if ! grep -q "com.apple.security.files.user-selected.read-write" "$ENTITLEMENTS_
 fi
 
 ln -s /Applications "$STAGE_DIR/Applications"
+
+# Local verification can use the staged bundle without mounting a disk or
+# changing Finder windows. Release jobs continue through DMG creation.
+if [[ "${1:-}" == "--stage-only" ]]; then
+  exit 0
+fi
 
 RW_DMG="build/macos/dmg/MiruShin-temp.dmg"
 DMG_NAME="MiruShin-macos-v${VERSION}.dmg"

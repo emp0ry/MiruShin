@@ -20,21 +20,21 @@ import 'widget_sources.dart';
 bool _ru(BuildContext context) =>
     Localizations.localeOf(context).languageCode == 'ru';
 
+bool get _macOS => defaultTargetPlatform == TargetPlatform.macOS;
+
+String _title(BuildContext context) =>
+    context.t(_macOS ? 'Desktop widgets' : 'Home screen widgets');
+
 class HomeWidgetSettingsTile extends StatelessWidget {
   const HomeWidgetSettingsTile({super.key});
   @override
   Widget build(BuildContext context) {
-    final ru = _ru(context);
     return GlassCard(
       padding: EdgeInsets.zero,
       child: ListTile(
         leading: const Icon(Icons.widgets_rounded),
-        title: Text(ru ? 'Виджеты' : 'Home screen widgets'),
-        subtitle: Text(
-          ru
-              ? 'Темы, статистика и приватность'
-              : 'Themes, statistics and privacy',
-        ),
+        title: Text(_title(context)),
+        subtitle: Text(context.t('Themes, statistics and privacy')),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: () => context.push(AppRoutes.homeWidgets),
       ),
@@ -59,11 +59,11 @@ class HomeWidgetSettingsPage extends ConsumerWidget {
         padding: const EdgeInsets.only(bottom: 32),
         children: [
           PageHeading(
-            ru ? 'Виджеты' : 'Home screen widgets',
+            _title(context),
             showBackIfPushed: true,
             action: IconButton(
               icon: const Icon(Icons.refresh_rounded),
-              tooltip: ru ? 'Обновить' : 'Refresh',
+              tooltip: context.t('Refresh'),
               onPressed: () =>
                   ref.read(widgetRefreshProvider.notifier).refresh(),
             ),
@@ -75,31 +75,42 @@ class HomeWidgetSettingsPage extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      ios ? Icons.phone_iphone : Icons.phone_android,
-                      color: colors.primary,
-                    ),
+                    Icon(switch (defaultTargetPlatform) {
+                      TargetPlatform.macOS => Icons.desktop_mac_rounded,
+                      TargetPlatform.iOS => Icons.phone_iphone,
+                      _ => Icons.phone_android,
+                    }, color: colors.primary),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        ru
-                            ? 'На главном экране · ${pinned.length}'
-                            : 'On your home screen · ${pinned.length}',
+                        context.tf(
+                          _macOS
+                              ? 'On this Mac · {count}'
+                              : 'On your home screen · {count}',
+                          {'count': pinned.length},
+                        ),
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  ios
-                      ? (ru
-                            ? 'Удерживайте фон главного экрана, выберите «Изменить» → «Добавить виджет» → MiruShin. Выберите размер для каждого виджета и откройте приложение для обновления.'
-                            : 'Touch and hold your Home Screen, choose Edit → Add Widget → MiruShin. Pick a size for each widget and open the app to refresh.')
-                      : (ru
-                            ? 'Удерживайте фон главного экрана и выберите «Виджеты» → MiruShin. Растяните рамку каждого виджета и откройте приложение для обновления.'
-                            : 'Touch and hold your home screen and choose Widgets → MiruShin. Drag the handles to resize each widget and open the app to refresh.'),
-                ),
+                if (_macOS)
+                  Text(
+                    context.t(
+                      'Right-click the desktop or open Notification Center. Choose Edit Widgets, find MiruShin and add a widget. Return to MiruShin to refresh it.',
+                    ),
+                  )
+                else
+                  Text(
+                    ios
+                        ? (ru
+                              ? 'Удерживайте фон главного экрана, выберите «Изменить» → «Добавить виджет» → MiruShin. Выберите размер для каждого виджета и откройте приложение для обновления.'
+                              : 'Touch and hold your Home Screen, choose Edit → Add Widget → MiruShin. Pick a size for each widget and open the app to refresh.')
+                        : (ru
+                              ? 'Удерживайте фон главного экрана и выберите «Виджеты» → MiruShin. Растяните рамку каждого виджета и откройте приложение для обновления.'
+                              : 'Touch and hold your home screen and choose Widgets → MiruShin. Drag the handles to resize each widget and open the app to refresh.'),
+                  ),
                 if (ios) ...[
                   const SizedBox(height: 10),
                   Text(
@@ -109,7 +120,16 @@ class HomeWidgetSettingsPage extends ConsumerWidget {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-                if (active.hasError ||
+                if (_macOS && (pinned.isEmpty || active.hasError)) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    context.t(
+                      'If a widget stays empty, open its settings below and select “Always update this widget”.',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+                if ((!_macOS && active.hasError) ||
                     options.hasError ||
                     ref.watch(widgetWriteFailedProvider)) ...[
                   const SizedBox(height: 10),
@@ -118,9 +138,7 @@ class HomeWidgetSettingsPage extends ConsumerWidget {
                         ? (ru
                               ? 'Нет доступа к виджетам. Проверьте подпись расширения и общую App Group.'
                               : 'Widgets unavailable. Check extension signing and the shared App Group.')
-                        : (ru
-                              ? 'Не удалось обновить виджеты. Повторите попытку.'
-                              : 'Couldn’t update widgets. Please retry.'),
+                        : context.t('Couldn’t update widgets. Please retry.'),
                     style: TextStyle(color: colors.error),
                   ),
                 ],
@@ -187,6 +205,9 @@ class _KindState extends ConsumerState<_KindPanel> {
   @override
   Widget build(BuildContext context) {
     final kind = widget.kind;
+    final manual = _macOS
+        ? ref.watch(macWidgetUpdatesProvider).asData?.value
+        : null;
     final o = widget.options;
     final ru = _ru(context);
     final colors = Theme.of(context).colorScheme;
@@ -233,35 +254,35 @@ class _KindState extends ConsumerState<_KindPanel> {
         ),
         title: Text(kind.label(ru)),
         subtitle: o.private
-            ? Text(ru ? 'Данные скрыты' : 'Private')
+            ? Text(context.t('Private'))
             : widget.pinned
             ? Text(
-                ru ? 'На экране' : 'Added',
+                ru ? 'На экране' : context.t('Added'),
                 style: TextStyle(color: colors.primary),
               )
             : null,
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         children: [
           _Choice(
-            label: ru ? 'Тема' : 'Theme',
+            label: ru ? 'Тема' : context.t('Theme'),
             value: o.theme,
             values: {
-              WidgetTheme.auto: ru ? 'Системная' : 'System',
-              WidgetTheme.light: ru ? 'Светлая' : 'Light',
-              WidgetTheme.dark: ru ? 'Тёмная' : 'Dark',
+              WidgetTheme.auto: context.t('System'),
+              WidgetTheme.light: context.t('Light'),
+              WidgetTheme.dark: context.t('Dark'),
             },
             onChanged: (v) => _set(o.copyWith(theme: v)),
           ),
           _Choice(
-            label: ru ? 'Фон' : 'Background',
+            label: context.t('Widget background'),
             value: o.background,
             values: {
-              WidgetBackground.artwork: ru ? 'Автоматически' : 'Automatic',
-              WidgetBackground.solid: ru ? 'Сплошной цвет' : 'Solid colour',
+              WidgetBackground.artwork: context.t('Automatic'),
+              WidgetBackground.solid: context.t('Solid colour'),
               WidgetBackground.transparent:
                   defaultTargetPlatform == TargetPlatform.iOS
                   ? (ru ? 'Прозрачный · iOS' : 'Clear · iOS')
-                  : (ru ? 'Прозрачный' : 'Transparent'),
+                  : context.t('Transparent'),
             },
             onChanged: (v) => _set(o.copyWith(background: v)),
           ),
@@ -278,6 +299,11 @@ class _KindState extends ConsumerState<_KindPanel> {
               ru
                   ? 'В iOS 26 и новее удерживайте главный экран, затем выберите «Изменить» → «Настроить» → «Прозрачные». Этот режим применяется ко всему экрану.'
                   : 'On iOS 26 or later, hold the Home Screen and choose Edit → Customize → Clear. This applies to the whole Home Screen.',
+              style: hint,
+            ),
+          if (_macOS && o.background == WidgetBackground.transparent)
+            Text(
+              context.t('macOS controls the final background opacity.'),
               style: hint,
             ),
           if (kind.supportsFilter)
@@ -385,10 +411,31 @@ class _KindState extends ConsumerState<_KindPanel> {
             ),
           if (_open && category != null && !o.private)
             _FavouritePicker(category: category, options: o, onChanged: _set),
+          if (manual != null && (!widget.pinned || manual.contains(kind)))
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.t('Always update this widget')),
+              subtitle: Text(
+                context.t(
+                  'Keep this widget updated even if macOS does not report it. Turn this off when you remove the widget.',
+                ),
+              ),
+              value: manual.contains(kind),
+              onChanged: (value) => ref
+                  .read(macWidgetUpdatesProvider.notifier)
+                  .setEnabled(kind, value),
+            ),
           if (kind != HomeKind.shortcuts)
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: Text(ru ? 'Скрывать данные' : 'Hide personal data'),
+              title: Text(context.t('Hide personal data')),
+              subtitle: _macOS
+                  ? Text(
+                      context.t(
+                        'Applies to all copies of this widget. macOS may take a moment to update them.',
+                      ),
+                    )
+                  : null,
               value: o.private,
               onChanged: (v) => _set(o.copyWith(private: v)),
             ),

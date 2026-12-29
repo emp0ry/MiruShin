@@ -53,6 +53,8 @@ class MiruShinBackupService {
   };
   static bool _deviceOnly(String key) =>
       key == 'mac.keychain.lastBuild' ||
+      key == 'mac.widgets.manual.v1' ||
+      key == 'home_widgets.resume.v1' ||
       key.startsWith('localAddonChoice.') ||
       key.startsWith('mirushinId.') ||
       RetiredDriveSync.ownsPreference(key) ||

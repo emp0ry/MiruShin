@@ -772,7 +772,7 @@ void main() {
   });
 
   test(
-    'all 20 platform providers use the same identifiers, in a single iOS extension',
+    'all 20 widgets share identifiers and one extension per Apple platform',
     () {
       final ios = File('ios/Widgets/MiruShinWidgets.swift').readAsStringSync();
       final android = File(
@@ -781,13 +781,19 @@ void main() {
       final manifest = File(
         'android/app/src/main/AndroidManifest.xml',
       ).readAsStringSync();
-      final project = File(
-        'ios/Runner.xcodeproj/project.pbxproj',
-      ).readAsStringSync();
-      expect(
-        RegExp('com.apple.product-type.app-extension').allMatches(project),
-        hasLength(1),
-      );
+      for (final platform in ['ios', 'macos']) {
+        final project = File(
+          '$platform/Runner.xcodeproj/project.pbxproj',
+        ).readAsStringSync();
+        expect(
+          RegExp('com.apple.product-type.app-extension').allMatches(project),
+          hasLength(1),
+        );
+        expect(project, contains('MiruShinWidgets.swift in Sources'));
+        expect(project, contains('WidgetSnapshot.swift in Sources'));
+        expect(project, contains('HomeWidgetBridge.swift in Sources'));
+        expect(project, contains('MiruShinWidgets.appex in Embed'));
+      }
       expect(
         ios,
         contains(

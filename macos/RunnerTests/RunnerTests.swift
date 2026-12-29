@@ -88,3 +88,39 @@ final class MacCredentialStoreTests: XCTestCase {
     XCTAssertEqual(operations, [.find, .delete])
   }
 }
+
+final class DesktopWidgetSnapshotTests: XCTestCase {
+  func testHostAndSandboxReadTheSameSnapshotWithoutMixingPreviewData() throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? fm.removeItem(at: home) }
+    let target = WidgetSnapshot.fileURL(home: home, bundleID: "org.example.app", isExtension: false)
+    XCTAssertEqual(target, WidgetSnapshot.fileURL(
+      home: home, bundleID: "org.example.app.widgets", isExtension: true))
+    XCTAssertNotEqual(target, WidgetSnapshot.fileURL(
+      home: home, bundleID: "org.example.preview", isExtension: false))
+    let item = WidgetItem(title: "Example", subtitle: "", detail: "",
+                          link: "mirushin://widget/library", image: "art", progress: 0.5, time: 1)
+    let content = WidgetContent(title: "Watching", empty: "", link: item.link, theme: "dark",
+                                items: [item], days: [], metrics: [])
+    let all = WidgetKind.allCases.map(\.rawValue)
+    XCTAssertEqual(all.count, 20)
+    let json = String(decoding: try JSONEncoder().encode(
+      Dictionary(uniqueKeysWithValues: all.map { ($0, content) })), as: UTF8.self)
+    let snapshot = try WidgetSnapshot(json: json, images: ["art": Data([1]), "unused": Data([2])])
+    XCTAssertEqual(try snapshot.replace(at: target), Set(all))
+    XCTAssertEqual(WidgetSnapshot.read(from: target), snapshot)
+    XCTAssertEqual(snapshot.images, ["art": Data([1])])
+    XCTAssertTrue(try snapshot.replace(at: target).isEmpty)
+    let attributes = try fm.attributesOfItem(atPath: target.path)
+    XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    let update = try WidgetSnapshot(json: json, images: ["art": Data([3])])
+    XCTAssertEqual(try update.replace(at: target), Set(all))
+    let empty = try WidgetSnapshot(json: "{}", images: [:])
+    XCTAssertEqual(try empty.replace(at: target), Set(all))
+    XCTAssertNil(WidgetSnapshot.read(from: target))
+    try fm.createDirectory(at: target, withIntermediateDirectories: false)
+    XCTAssertThrowsError(try empty.replace(at: target))
+    XCTAssertTrue(fm.fileExists(atPath: target.path))
+  }
+}

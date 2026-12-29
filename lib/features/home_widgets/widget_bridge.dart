@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/cache/artwork_cache_manager.dart';
@@ -18,14 +18,50 @@ import 'widget_kind.dart';
 import 'widget_resume.dart';
 import 'widget_sources.dart';
 
-const homeWidgetChannel = MethodChannel('mirushin/widgets');
-final activeWidgetsProvider = FutureProvider.autoDispose<Set<HomeKind>>((
+export 'widget_kind.dart' show homeWidgetChannel;
+
+Future<T> _hostReply<T>(Future<T> reply) =>
+    defaultTargetPlatform == TargetPlatform.macOS
+    ? reply.timeout(const Duration(seconds: 10))
+    : reply;
+
+final activeWidgetsProvider = FutureProvider.autoDispose<Set<HomeKind>>(
+  (ref) async {
+    if (!supportsHomeWidgets) return {};
+    await ref.watch(settingsProvider.notifier).ready;
+    if (!ref.mounted) return {};
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
+      // The desktop gallery can add the first widget without a resume event.
+      // Recheck only the installed kinds, leaving the data refresh on its own clock.
+      final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+      ref.onDispose(timer.cancel);
+    }
+    final list = await _hostReply(
+      homeWidgetChannel.invokeListMethod<String>('active'),
+    );
+    return HomeKind.values.where((k) => list?.contains(k.name) == true).toSet();
+  },
+  retry: (count, error) => defaultTargetPlatform == TargetPlatform.macOS
+      ? null // One-minute discovery already retries. Let manual updates run now.
+      : ProviderContainer.defaultRetry(count, error),
+);
+
+// Keep the actual installed count separate from explicitly requested updates.
+// Never infer consent to export the entire library from a discovery failure.
+final widgetTargetsProvider = Provider.autoDispose<AsyncValue<Set<HomeKind>>>((
   ref,
-) async {
-  await ref.watch(settingsProvider.notifier).ready;
-  final list = await homeWidgetChannel.invokeListMethod<String>('active');
-  return HomeKind.values.where((k) => list?.contains(k.name) == true).toSet();
+) {
+  final detected = ref.watch(activeWidgetsProvider);
+  if (defaultTargetPlatform != TargetPlatform.macOS || !supportsHomeWidgets) {
+    return detected;
+  }
+  final manual = ref.watch(macWidgetUpdatesProvider);
+  if (manual.isLoading || detected.isLoading) return const AsyncLoading();
+  final enabled = manual.asData?.value;
+  if (enabled == null || enabled.isEmpty) return detected;
+  return AsyncData({...?detected.asData?.value, ...enabled});
 });
+
 final widgetWriteFailedProvider = NotifierProvider<WidgetFailure, bool>(
   WidgetFailure.new,
 );
@@ -56,7 +92,7 @@ class WidgetRefresh extends Notifier<int> {
 }
 
 void _refreshSources(Ref ref) {
-  final pinned = ref.read(activeWidgetsProvider).asData?.value;
+  final pinned = ref.read(widgetTargetsProvider).asData?.value;
   if (pinned == null || pinned.isEmpty) return;
   final prefs = ref.read(widgetPrefsProvider).asData?.value;
   if (prefs == null) return;
@@ -115,7 +151,7 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
   void _scheduleClock() {
     _clock?.cancel();
     _clock = Timer.periodic(const Duration(minutes: 15), (_) {
-      if (ref.read(activeWidgetsProvider).asData?.value.isNotEmpty ?? false) {
+      if (ref.read(widgetTargetsProvider).asData?.value.isNotEmpty ?? false) {
         ref.read(widgetRefreshProvider.notifier).refresh(force: false);
       }
     });
@@ -147,11 +183,13 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     _writes = _writes.then((_) async {
       if (!clear && (!mounted || version != _version)) return;
       try {
-        final saved = await homeWidgetChannel.invokeMethod<bool>('update', {
-          'json': json,
-          'images': images,
-          'force': force,
-        });
+        final saved = await _hostReply(
+          homeWidgetChannel.invokeMethod<bool>('update', {
+            'json': json,
+            'images': images,
+            'force': force,
+          }),
+        );
         if (mounted && version == _version) {
           ref.read(widgetWriteFailedProvider.notifier).report(saved != true);
           if (saved != true) _lastJson = null;
@@ -227,7 +265,7 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
   @override
   Widget build(BuildContext context) {
     final refresh = ref.watch(widgetRefreshProvider);
-    final state = ref.watch(activeWidgetsProvider);
+    final state = ref.watch(widgetTargetsProvider);
     final active = state.asData?.value;
 
     final access = ref.watch(widgetAccessProvider);

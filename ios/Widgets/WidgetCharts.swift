@@ -124,11 +124,18 @@ struct WidgetCharts: View {
         let active = week[index] > 0
         VStack(spacing: 3) {
           ZStack {
+            #if os(macOS)
+            // A cutout stays legible when the desktop removes the background
+            // and renders the entire widget in a single tint.
+            Image(systemName: active ? "checkmark.circle.fill" : "circle.fill")
+              .resizable().scaledToFit().foregroundColor(active ? accent : ink.opacity(0.11))
+            #else
             Circle().fill(active ? accent : ink.opacity(0.11))
             if active {
               Image(systemName: "checkmark").font(.system(size: small ? 8 : 11, weight: .heavy))
                 .foregroundColor(Color(rgb: content.solidRGB ?? 0x271426))
             }
+            #endif
           }.frame(maxHeight: small ? 16 : 29)
           Text(day(index)).font(.system(size: 10, weight: .semibold))
         }.accessibilityElement(children: .ignore).accessibilityLabel(Text("\(day(index)) \(week[index])"))

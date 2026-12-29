@@ -67,8 +67,14 @@ extension WidgetKind {
       : ("Friends on AniList", "Catch up with the latest activity.")
     case .weekly: return ru ? ("Итоги недели", "Сравните последние семь дней с предыдущими.")
       : ("Weekly recap", "Compare the last seven days with the previous week.")
-    case .character: return ru ? ("Любимый персонаж", "Портрет персонажа на домашнем экране.")
-      : ("Favourite character", "Feature a character on your Home Screen.")
+    case .character:
+      #if os(macOS)
+      return ru ? ("Любимый персонаж", "Портрет персонажа на рабочем столе.")
+        : ("Favourite character", "Feature a character on your desktop.")
+      #else
+      return ru ? ("Любимый персонаж", "Портрет персонажа на домашнем экране.")
+        : ("Favourite character", "Feature a character on your Home Screen.")
+      #endif
     case .favouriteAnime: return ru ? ("Любимое аниме", "Постер аниме из избранного на AniList.")
       : ("Favourite anime", "Show a poster from your AniList anime favourites.")
     case .favouriteManga: return ru ? ("Любимая манга", "Обложка манги из избранного на AniList.")
@@ -131,7 +137,7 @@ struct MiruEntry: TimelineEntry {
   let date: Date
   let kind: WidgetKind
   let content: WidgetContent?
-  let images: [String: UIImage]
+  let images: [String: CGImage]
 
   static func link(_ raw: String?) -> URL? {
     guard let raw, let url = URL(string: raw),
@@ -178,7 +184,7 @@ struct MiruProvider: TimelineProvider {
       dates += Set(content.items.map(\.date)).sorted().prefix(5)
     }
     let limit = kind.isUpcoming ? 10 : (kind.isChart || kind.isFavourite ? 1 : 6)
-    var images = [String: UIImage]()
+    var images = [String: CGImage]()
     for (index, item) in content.items.prefix(limit).enumerated() where images[item.image] == nil {
       if !content.usesArtwork && (kind.isChart || (kind.isFavourite && content.solidRGB == nil)) {
         continue
@@ -193,9 +199,7 @@ struct MiruProvider: TimelineProvider {
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: maxPixels,
       ]
-      if let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-        images[item.image] = UIImage(cgImage: cg)
-      }
+      images[item.image] = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
     return dates.map { date in
       if kind.isUpcoming { content.items.removeAll { $0.date <= date } }

@@ -58,14 +58,15 @@ extension Color {
 }
 
 private struct Cover: View {
-  let image: UIImage
+  let image: CGImage
   var body: some View {
     GeometryReader { frame in
       // Crop above centre so a portrait's face stays in a landscape frame.
-      let scale = max(frame.size.width / image.size.width, frame.size.height / image.size.height)
-      let width = image.size.width * scale
-      let height = image.size.height * scale
-      Image(uiImage: image).resizable()
+      let size = CGSize(width: image.width, height: image.height)
+      let scale = max(frame.size.width / size.width, frame.size.height / size.height)
+      let width = size.width * scale
+      let height = size.height * scale
+      Image(decorative: image, scale: 1).resizable()
         .frame(width: width, height: height)
         .offset(x: (frame.size.width - width) * 0.5, y: (frame.size.height - height) * 0.24)
     }.clipped().accessibilityHidden(true)
@@ -77,11 +78,19 @@ struct WidgetView: View {
   @Environment(\.widgetFamily) private var family
   @Environment(\.colorScheme) private var scheme
   @Environment(\.redactionReasons) private var redaction
-  @Environment(\.showsWidgetContainerBackground) private var showsBackground
+  @Environment(\.showsWidgetContainerBackground) private var showsContainerBackground
   private var kind: WidgetKind { entry.kind }
   private var content: WidgetContent? { entry.content }
   private var small: Bool { family == .systemSmall }
   private var large: Bool { family == .systemLarge }
+  private var showsBackground: Bool {
+    #if os(macOS)
+    // Let WidgetKit supply its desktop treatment and the matching primary ink.
+    showsContainerBackground && content?.background != "transparent"
+    #else
+    showsContainerBackground
+    #endif
+  }
   private var solid: Int? { showsBackground ? content?.solidRGB : nil }
   private var light: Bool {
     if let solid { return Color.prefersBlackInk(on: solid) }
@@ -111,7 +120,7 @@ struct WidgetView: View {
   }
 
   var body: some View {
-    if #available(iOS 17.0, *) {
+    if #available(iOS 17.0, macOS 14.0, *) {
       foreground.containerBackground(for: .widget) { backdrop }
     } else {
       foreground.background(backdrop)
@@ -140,6 +149,10 @@ struct WidgetView: View {
     .padding(inset)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .foregroundColor(ink)
+    #if os(macOS)
+    // Keep Link labels in SwiftUI instead of rendering native AppKit controls.
+    .buttonStyle(.plain)
+    #endif
     .privacySensitive()
     .widgetURL(destination)
   }
@@ -249,7 +262,7 @@ struct WidgetView: View {
     VStack(alignment: .leading, spacing: small ? 3 : 5) {
       if kind == .countdown && item.date > entry.date {
         Group {
-          if #available(iOS 16.0, *) {
+          if #available(iOS 16.0, macOS 13.0, *) {
             Text(timerInterval: entry.date...item.date, countsDown: true)
           } else {
             Text(item.date, style: .timer)
