@@ -296,10 +296,11 @@ void main() {
 
   Future<void> show(
     WidgetTester tester,
-    _Android android,
+    _Android? android,
     Widget page, {
     Stream<List<ConnectivityResult>>? network,
     bool update = true,
+    Future<UpdateInfo?> Function()? check,
   }) async {
     await tester.binding.setSurfaceSize(const Size(360, 780));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -310,9 +311,10 @@ void main() {
           updateNetworkProvider.overrideWith(
             (ref) => network ?? Stream.value([ConnectivityResult.mobile]),
           ),
-          updateCheckerProvider.overrideWith(
-            (ref) async => _release([_apk('x86_64'), _apk()], newer: update),
-          ),
+          updateCheckerProvider.overrideWith((ref) async {
+            if (check != null) return check();
+            return _release([_apk('x86_64'), _apk()], newer: update);
+          }),
         ],
         child: MaterialApp(
           theme: EditorialTheme.fromLegacy(AppTheme.dark()),
@@ -403,6 +405,58 @@ void main() {
     expect(android.installed, 1);
     expect(find.textContaining('Ready to install'), findsOneWidget);
   });
+
+  testWidgets(
+    'App information checks again without an Android installer and handles retries',
+    (tester) async {
+      final pending = Completer<UpdateInfo?>();
+      var checks = 0;
+      await show(
+        tester,
+        null,
+        const SettingsPage(section: 'app'),
+        check: () async {
+          switch (++checks) {
+            case 1:
+              return _release([], newer: false);
+            case 2:
+              return pending.future;
+            case 3:
+              return null;
+            default:
+              return _release([]);
+          }
+        },
+      );
+      final check = find.text('Check for updates');
+      expect(check, findsOneWidget);
+      expect(checks, 1);
+      await tester.tap(check);
+      await tester.pump();
+      await tester.pump();
+      final checking = find.text('Checking for updates…');
+      expect(checking, findsOneWidget);
+      await tester.tap(checking);
+      await tester.pump();
+      expect(checks, 2);
+      pending.complete(_release([], newer: false));
+      await tester.pumpAndSettle();
+      final current = find.textContaining('MiruShin is up to date.');
+      expect(current, findsOneWidget);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(current, findsNothing);
+      final failed = find.textContaining('Could not check for updates.');
+      expect(failed, findsOneWidget);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(failed, findsNothing);
+      expect(find.text('New version available'), findsOneWidget);
+      expect(find.text('Download'), findsOneWidget);
+      expect(check, findsNothing);
+      expect(checks, 4);
+    },
+  );
 
   testWidgets(
     'App information keeps manual checks without an auto-download switch',

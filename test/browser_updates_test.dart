@@ -70,6 +70,7 @@ void main() {
     await tester.tap(find.text('App information'));
     await tester.pumpAndSettle();
     expect(find.text('App version'), findsOneWidget);
+    expect(find.text('Check for updates'), findsNothing);
     expect(find.text('New version available'), findsNothing);
     expect(find.text('Download'), findsNothing);
     expect(checks, 0);

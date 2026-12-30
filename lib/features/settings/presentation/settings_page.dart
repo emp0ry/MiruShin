@@ -176,8 +176,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             _CacheSection(settings: settings, controller: controller),
           ],
           _SettingsGroup.app: <Widget>[
-            if (supportsNativeUpdates) const _UpdateSection(),
-            const _AboutSection(),
+            const _AppInformation(),
             if (const {
               DistributionProfile.desktop,
               DistributionProfile.androidIndependent,
@@ -325,84 +324,65 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 }
 
 class _UpdateSection extends ConsumerWidget {
-  const _UpdateSection();
+  const _UpdateSection(this.info);
+
+  final UpdateInfo info;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<UpdateInfo?> update = ref.watch(updateCheckerProvider);
     final UpdateInstallState installState = ref.watch(
       updateInstallControllerProvider,
     );
     final android = ref.watch(androidUpdateInstallerProvider);
-    final info = update.asData?.value;
-    final available = info != null && info.hasUpdate;
-    if (!available && android == null) return const SizedBox.shrink();
     final controller = ref.read(updateInstallControllerProvider.notifier);
     return SettingsSection(
       title: context.t(android != null ? 'App updates' : 'Update available'),
       icon: Icons.system_update_alt_rounded,
       children: [
-        if (available)
-          SettingsRow(
-            title: context.t('New version available'),
-            subtitle: _settingsUpdateSubtitle(
-              context,
-              info,
-              installState,
-              apkSize: android != null
-                  ? selectAndroidUpdateAsset(info, android.abi)?.size
-                  : null,
-            ),
-            trailing: Wrap(
-              spacing: 8,
-              children: [
-                FilledButton.icon(
-                  onPressed: installState.isBusy
-                      ? null
-                      : () => unawaited(_installUpdate(ref, info)),
-                  icon: installState.isBusy
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.download_rounded),
-                  label: Text(
-                    updateButtonLabel(
-                      context,
-                      installState,
-                      automaticUpdate: controller.canInstall(info),
-                    ),
+        SettingsRow(
+          title: context.t('New version available'),
+          subtitle: _settingsUpdateSubtitle(
+            context,
+            info,
+            installState,
+            apkSize: android != null
+                ? selectAndroidUpdateAsset(info, android.abi)?.size
+                : null,
+          ),
+          trailing: Wrap(
+            spacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: installState.isBusy
+                    ? null
+                    : () => unawaited(_installUpdate(ref, info)),
+                icon: installState.isBusy
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.download_rounded),
+                label: Text(
+                  updateButtonLabel(
+                    context,
+                    installState,
+                    automaticUpdate: controller.canInstall(info),
                   ),
                 ),
-                if (installState.canCancel)
-                  TextButton(
-                    onPressed: controller.cancelDownload,
-                    child: Text(context.t('Cancel')),
-                  ),
-                if (android != null && installState.phase == UpdatePhase.failed)
-                  TextButton(
-                    onPressed: () => openExternalUrl(info.releaseUrl),
-                    child: Text(context.t('Open on GitHub')),
-                  ),
-              ],
-            ),
-          )
-        else
-          SettingsRow(
-            title: context.t(
-              update.isLoading
-                  ? 'Checking for updates…'
-                  : info == null
-                  ? 'Could not check for updates.'
-                  : 'MiruShin is up to date.',
-            ),
-            trailing: OutlinedButton(
-              onPressed: update.isLoading
-                  ? null
-                  : () => ref.invalidate(updateCheckerProvider),
-              child: Text(context.t('Check for updates')),
-            ),
+              ),
+              if (installState.canCancel)
+                TextButton(
+                  onPressed: controller.cancelDownload,
+                  child: Text(context.t('Cancel')),
+                ),
+              if (android != null && installState.phase == UpdatePhase.failed)
+                TextButton(
+                  onPressed: () => openExternalUrl(info.releaseUrl),
+                  child: Text(context.t('Open on GitHub')),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -2405,12 +2385,30 @@ Future<void> _clearMetadataStores(WidgetRef ref) async {
   await store.removeByPrefix(RussianCatalogCache.key);
 }
 
-class _AboutSection extends StatelessWidget {
-  const _AboutSection();
+class _AppInformation extends ConsumerStatefulWidget {
+  const _AppInformation();
+
+  @override
+  ConsumerState<_AppInformation> createState() => _AppInformationState();
+}
+
+class _AppInformationState extends ConsumerState<_AppInformation> {
+  bool _checkedManually = false;
+
+  void _checkForUpdates() {
+    setState(() => _checkedManually = true);
+    ref.invalidate(updateCheckerProvider);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SettingsSection(
+    final update = supportsNativeUpdates
+        ? ref.watch(updateCheckerProvider)
+        : null;
+    final checking = update?.isLoading ?? false;
+    final info = update?.asData?.value;
+    final available = info != null && info.hasUpdate;
+    final about = SettingsSection(
       title: context.t('About'),
       icon: Icons.info_rounded,
       children: <Widget>[
@@ -2425,8 +2423,31 @@ class _AboutSection extends StatelessWidget {
         ),
         SettingsRow(
           title: context.t('App version'),
-          subtitle:
-              '${AppConstants.appVersion} · ${DistributionProfile.current.name}',
+          subtitle: [
+            '${AppConstants.appVersion} · ${DistributionProfile.current.name}',
+            if (_checkedManually && !checking && !available)
+              context.t(
+                info == null
+                    ? 'Could not check for updates.'
+                    : 'MiruShin is up to date.',
+              ),
+          ].join('\n'),
+          trailing: !supportsNativeUpdates || available
+              ? null
+              : FilledButton.tonalIcon(
+                  onPressed: checking ? null : _checkForUpdates,
+                  icon: checking
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 20),
+                  label: Text(
+                    context.t(
+                      checking ? 'Checking for updates…' : 'Check for updates',
+                    ),
+                  ),
+                ),
         ),
         SettingsRow(title: context.t('Developer'), subtitle: 'emp0ry'),
         Wrap(
@@ -2475,6 +2496,11 @@ class _AboutSection extends StatelessWidget {
         const Divider(height: AppSpacing.xl),
         const _TmdbAttribution(),
       ],
+    );
+    if (!available) return about;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [_UpdateSection(info), const SizedBox(height: 20), about],
     );
   }
 }
