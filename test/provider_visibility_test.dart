@@ -175,6 +175,37 @@ void main() {
     },
   );
   test(
+    'Discovery sends account credentials only for explicit list filters',
+    () async {
+      final auth = <Object?>[];
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              auth.add(options.headers['Authorization']);
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: {
+                    'data': {
+                      'Page': {'media': []},
+                    },
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      addTearDown(dio.close);
+      final client = AniListApiClient(dio: dio, accessToken: 'fixture');
+      for (final onList in <bool?>[null, true, false]) {
+        await client.getAdvancedFilteredCatalog(type: 'MANGA', onList: onList);
+      }
+      expect(auth, [null, 'Bearer fixture', 'Bearer fixture']);
+    },
+  );
+
+  test(
     'Real client, guest filters, cached and fresh search and a restricted replay',
     () async {
       final cache = const MetadataCacheStore();

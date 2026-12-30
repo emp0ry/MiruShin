@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show Random;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SliverConstraints;
@@ -20,6 +21,7 @@ import '../../../core/widgets/catalog_search_field.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/media_poster_card.dart';
 import '../../../core/widgets/neutral_placeholder.dart';
+import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/page_heading.dart';
 import '../../../core/widgets/tv_directional_focus.dart';
 import '../../../shared/models/anilist_models.dart';
@@ -42,6 +44,8 @@ import '../../settings/application/settings_state.dart';
 import '../../tracking/data/anilist_api_client.dart';
 import '../../tracking/domain/anilist_connections.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
+
+part 'discovery_random_page.dart';
 
 enum _AniListDiscoveryKind {
   anime('Anime', 'anime'),
@@ -113,6 +117,44 @@ class _AniListDiscoveryFilter {
       isAdult != null ||
       isLicensed != null ||
       onList != null;
+
+  Future<List<MediaItem>> fetchPage(
+    AniListApiClient client, {
+    required _AniListDiscoveryKind kind,
+    required String sort,
+    required int page,
+    required int pageSize,
+  }) async {
+    final sources = _effectiveAniListSourceIn(this);
+    if (sources.isEmpty && (sourceIn.isNotEmpty || sourceNotIn.isNotEmpty)) {
+      return const [];
+    }
+    return client.getAdvancedFilteredCatalog(
+      type: kind == _AniListDiscoveryKind.manga ? 'MANGA' : 'ANIME',
+      sort: sort,
+      formatIn: formatIn.isEmpty ? null : formatIn,
+      formatNotIn: formatNotIn.isEmpty ? null : formatNotIn,
+      statusIn: statusIn.isEmpty ? null : statusIn,
+      statusNotIn: statusNotIn.isEmpty ? null : statusNotIn,
+      sourceIn: sources.isEmpty ? null : sources,
+      season: season,
+      // AniList's comparisons are strict. Include Jan 1 and Dec 31.
+      startDateGreater: yearFrom == null
+          ? null
+          : (yearFrom! - 1) * 10000 + 1231,
+      startDateLesser: yearTo == null ? null : (yearTo! + 1) * 10000,
+      countryOfOrigin: countryOfOrigin,
+      genreIn: genreIn.isEmpty ? null : genreIn,
+      genreNotIn: genreNotIn.isEmpty ? null : genreNotIn,
+      tagIn: tagIn.isEmpty ? null : tagIn,
+      tagNotIn: tagNotIn.isEmpty ? null : tagNotIn,
+      isAdult: isAdult,
+      isLicensed: isLicensed,
+      onList: onList,
+      page: page,
+      perPage: pageSize,
+    );
+  }
 
   _AniListDiscoveryFilter copyWith({
     List<String>? formatIn,
@@ -236,6 +278,25 @@ class _TmdbDiscoveryFilter {
       minRating != null ||
       originalLanguage != null;
 
+  Future<List<MediaItem>> fetchPage(
+    TmdbMetadataProvider tmdb, {
+    required String filter,
+    required MediaType? type,
+    required int page,
+    bool? includeAdult,
+  }) => tmdb.discoverPageAdvanced(
+    filter: filter,
+    includeAdult: includeAdult,
+    type: type,
+    page: page,
+    genreIds: genreIds.isEmpty ? null : genreIds,
+    withoutGenreIds: genreNotIds.isEmpty ? null : genreNotIds,
+    yearFrom: yearFrom,
+    yearTo: yearTo,
+    minRating: minRating,
+    originalLanguage: originalLanguage,
+  );
+
   _TmdbDiscoveryFilter copyWith({
     List<int>? genreIds,
     List<int>? genreNotIds,
@@ -283,6 +344,37 @@ class _TmdbDiscoveryFilter {
     }
     return true;
   }
+}
+
+String _discoverySettingsKey(
+  WidgetRef ref,
+  SettingsState settings,
+  CatalogMode mode,
+) {
+  return Object.hash(
+    mode,
+    settings.effectiveTmdbReadAccessToken,
+    settings.effectiveTmdbLanguage,
+    settings.tmdbRegion,
+    settings.hasAniListSession,
+    settings.anilistAccessToken,
+    settings.anilistViewerId,
+    settings.hasMalSession,
+    settings.malViewerId,
+    settings.shikimoriViewerId,
+    ref.watch(libraryWorkspaceScopeProvider.select((s) => s.workspaceId)),
+    ref.watch(aniListEffectiveTitleLanguageProvider),
+    ref.watch(
+      metadataContentPolicyProvider.select(
+        (policy) => (
+          policy.allowsTmdbAdult,
+          policy.allowsAniListAdult,
+          policy.allowsMalGrayMetadata,
+          policy.allowsMature,
+        ),
+      ),
+    ),
+  ).toString();
 }
 
 class DiscoveryPage extends ConsumerStatefulWidget {
@@ -340,8 +432,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       >{};
 
   _AniListDiscoveryFilter _advancedFilter = const _AniListDiscoveryFilter();
-  List<String> _cachedGenres = <String>[];
-  List<AniListMediaTagInfo> _cachedTags = <AniListMediaTagInfo>[];
+  final _filterOptions = _DiscoveryFilterOptions();
   _TmdbDiscoveryFilter _tmdbAdvancedFilter = const _TmdbDiscoveryFilter();
 
   @override
@@ -438,32 +529,6 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       setState(() => _pageSize = pageSize);
       unawaited(_reload());
     });
-  }
-
-  String _settingsKey(SettingsState settings, CatalogMode mode) {
-    return Object.hash(
-      mode,
-      settings.effectiveTmdbReadAccessToken,
-      settings.effectiveTmdbLanguage,
-      settings.tmdbRegion,
-      settings.anilistAccessToken,
-      settings.anilistViewerId,
-      settings.hasMalSession,
-      settings.malViewerId,
-      settings.shikimoriViewerId,
-      ref.watch(libraryWorkspaceScopeProvider.select((s) => s.workspaceId)),
-      ref.watch(aniListEffectiveTitleLanguageProvider),
-      ref.watch(
-        metadataContentPolicyProvider.select(
-          (policy) => (
-            policy.allowsTmdbAdult,
-            policy.allowsAniListAdult,
-            policy.allowsMalGrayMetadata,
-            policy.allowsMature,
-          ),
-        ),
-      ),
-    ).toString();
   }
 
   // Keep only catalog records, never raw search terms or shared links.
@@ -673,17 +738,11 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   }
 
   Future<void> _openTmdbFilterSheet() async {
-    if (!mounted) return;
-    final _TmdbDiscoveryFilter? result =
-        await showModalBottomSheet<_TmdbDiscoveryFilter>(
-          context: context,
-          isScrollControlled: true,
-          showDragHandle: true,
-          builder: (BuildContext context) => _TmdbDiscoveryFilterSheet(
-            initial: _tmdbAdvancedFilter,
-            selectedType: _selectedType,
-          ),
-        );
+    final result = await _filterOptions.pickTmdb(
+      context,
+      _tmdbAdvancedFilter,
+      _selectedType,
+    );
     if (result != null && mounted) {
       setState(() => _tmdbAdvancedFilter = result);
       unawaited(_reload());
@@ -691,47 +750,39 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   }
 
   Future<void> _openFilterSheet() async {
-    final client = ref.read(aniListProfileClientProvider);
-    final genres = _cachedGenres.isNotEmpty
-        ? Future.value(_cachedGenres)
-        : client
-              .fetchGenres()
-              .then((values) => _cachedGenres = values)
-              .catchError((Object _) => _cachedGenres);
-    final tags = _cachedTags.isNotEmpty
-        ? Future.value(_cachedTags)
-        : client
-              .fetchMediaTags()
-              .then((values) => _cachedTags = values)
-              .catchError((Object _) => _cachedTags);
-    final kind = _selectedAniListKind;
-    final initial = _advancedFilter;
-    final result = await showModalBottomSheet<_AniListDiscoveryFilter>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => FutureBuilder<List<String>>(
-        future: genres,
-        initialData: _cachedGenres,
-        builder: (context, genres) => FutureBuilder<List<AniListMediaTagInfo>>(
-          future: tags,
-          initialData: _cachedTags,
-          builder: (context, tags) => _DiscoveryAdvancedFilterSheet(
-            initial: initial,
-            genres: genres.data ?? const [],
-            tags: tags.data ?? const [],
-            kind: kind,
-            loadingGenres: genres.connectionState == ConnectionState.waiting,
-            loadingTags: tags.connectionState == ConnectionState.waiting,
-          ),
-        ),
-      ),
+    final result = await _filterOptions.pickAniList(
+      context,
+      ref.read(aniListProfileClientProvider),
+      _advancedFilter,
+      _selectedAniListKind,
     );
-
     if (result != null && mounted) {
       setState(() => _advancedFilter = result);
       unawaited(_reload());
     }
+  }
+
+  void _openRandom(CatalogMode mode) {
+    _searchFocus.unfocus();
+    final location = Uri(
+      path: AppRoutes.discoveryRandom,
+      queryParameters: {
+        if (mode == CatalogMode.anilist &&
+            _selectedAniListKind == _AniListDiscoveryKind.manga)
+          'kind': 'manga',
+        if (mode == CatalogMode.tmdb && _selectedType != null)
+          'type': _selectedType!.name,
+      },
+    );
+    context.push(
+      location.toString(),
+      extra: DiscoveryRandomFilters._(
+        _settingsSignature!,
+        _advancedFilter,
+        _tmdbAdvancedFilter,
+        _filterOptions,
+      ),
+    );
   }
 
   void _cancelRequest() {
@@ -909,20 +960,11 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       return loadLogicalMediaPage(
         page: page,
         pageSize: pageSize,
-        fetchPage: (int sourcePage) => tmdb.discoverPageAdvanced(
+        fetchPage: (sourcePage) => _tmdbAdvancedFilter.fetchPage(
+          tmdb,
           filter: _filter,
           type: _selectedType,
           page: sourcePage,
-          genreIds: _tmdbAdvancedFilter.genreIds.isEmpty
-              ? null
-              : _tmdbAdvancedFilter.genreIds,
-          withoutGenreIds: _tmdbAdvancedFilter.genreNotIds.isEmpty
-              ? null
-              : _tmdbAdvancedFilter.genreNotIds,
-          yearFrom: _tmdbAdvancedFilter.yearFrom,
-          yearTo: _tmdbAdvancedFilter.yearTo,
-          minRating: _tmdbAdvancedFilter.minRating,
-          originalLanguage: _tmdbAdvancedFilter.originalLanguage,
         ),
       );
     }
@@ -930,55 +972,13 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
     if (mode == CatalogMode.anilist &&
         _advancedFilter.hasAnyFilter &&
         search.isEmpty) {
-      final String type = _selectedAniListKind == _AniListDiscoveryKind.manga
-          ? 'MANGA'
-          : 'ANIME';
-      final List<String> sourceIn = _effectiveAniListSourceIn(_advancedFilter);
-      if (_aniListSourceFilterHasNoMatches(_advancedFilter)) {
-        return const <MediaItem>[];
-      }
-      return ref
-          .read(aniListProfileClientProvider)
-          .getAdvancedFilteredCatalog(
-            type: type,
-            sort: _sortStringForFilter(_filter),
-            formatIn: _advancedFilter.formatIn.isEmpty
-                ? null
-                : _advancedFilter.formatIn,
-            formatNotIn: _advancedFilter.formatNotIn.isEmpty
-                ? null
-                : _advancedFilter.formatNotIn,
-            statusIn: _advancedFilter.statusIn.isEmpty
-                ? null
-                : _advancedFilter.statusIn,
-            statusNotIn: _advancedFilter.statusNotIn.isEmpty
-                ? null
-                : _advancedFilter.statusNotIn,
-            sourceIn: sourceIn.isEmpty ? null : sourceIn,
-            season: _advancedFilter.season,
-            startDateGreater: _advancedFilter.yearFrom != null
-                ? int.parse('${_advancedFilter.yearFrom}0101')
-                : null,
-            startDateLesser: _advancedFilter.yearTo != null
-                ? int.parse('${_advancedFilter.yearTo}1231')
-                : null,
-            countryOfOrigin: _advancedFilter.countryOfOrigin,
-            genreIn: _advancedFilter.genreIn.isEmpty
-                ? null
-                : _advancedFilter.genreIn,
-            genreNotIn: _advancedFilter.genreNotIn.isEmpty
-                ? null
-                : _advancedFilter.genreNotIn,
-            tagIn: _advancedFilter.tagIn.isEmpty ? null : _advancedFilter.tagIn,
-            tagNotIn: _advancedFilter.tagNotIn.isEmpty
-                ? null
-                : _advancedFilter.tagNotIn,
-            isAdult: _advancedFilter.isAdult,
-            isLicensed: _advancedFilter.isLicensed,
-            onList: _advancedFilter.onList,
-            page: page,
-            perPage: pageSize,
-          );
+      return _advancedFilter.fetchPage(
+        ref.read(aniListProfileClientProvider),
+        kind: _selectedAniListKind,
+        sort: _sortStringForFilter(_filter),
+        page: page,
+        pageSize: pageSize,
+      );
     }
 
     final CatalogRepository? repository = ref.read(
@@ -1037,7 +1037,7 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
   Widget build(BuildContext context) {
     final SettingsState settings = ref.watch(settingsProvider);
     final CatalogMode mode = ref.watch(catalogModeProvider);
-    final String settingsKey = _settingsKey(settings, mode);
+    final String settingsKey = _discoverySettingsKey(ref, settings, mode);
     if (_settingsSignature != settingsKey) {
       _cancelRequest();
       _settingsSignature = settingsKey;
@@ -1046,9 +1046,12 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
       _directoryMore = null;
       // Never paint the last account's result page during the reload frame.
       _items.clear();
+      if (!settings.hasAniListSession && _advancedFilter.onList != null) {
+        _advancedFilter = _advancedFilter.copyWith(onList: null);
+      }
       if (!ref.read(metadataContentPolicyProvider).allowsAniListAdult) {
         final hidden = {
-          for (final tag in _cachedTags)
+          for (final tag in _filterOptions._cachedTags)
             if (tag.isAdult) tag.name,
         };
         _advancedFilter = _advancedFilter.copyWith(
@@ -1121,6 +1124,12 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
             icon: const Icon(Icons.filter_list_off_rounded, size: 18),
             label: Text(context.t('Clear filters')),
           ),
+        IconButton.filledTonal(
+          key: const ValueKey('discovery-random-button'),
+          tooltip: context.t('Random title'),
+          onPressed: () => _openRandom(mode),
+          icon: const Icon(Icons.casino_rounded),
+        ),
         OutlinedButton.icon(
           key: const ValueKey<String>('discovery-filters-button'),
           style: hasAdvancedFilters
@@ -1441,11 +1450,6 @@ List<String> _effectiveAniListSourceIn(_AniListDiscoveryFilter filter) {
   return sourceValues.toList()..sort();
 }
 
-bool _aniListSourceFilterHasNoMatches(_AniListDiscoveryFilter filter) {
-  if (filter.sourceIn.isEmpty && filter.sourceNotIn.isEmpty) return false;
-  return _effectiveAniListSourceIn(filter).isEmpty;
-}
-
 const Set<String> _aniListTagCategoryPrefixes = <String>{
   'Cast',
   'Demographic',
@@ -1557,7 +1561,10 @@ class _TypeTabs extends StatelessWidget {
     required this.selectedAniListKind,
     required this.onTypeChanged,
     required this.onAniListKindChanged,
+    this.titlesOnly = false,
   });
+
+  final bool titlesOnly;
 
   final CatalogMode mode;
   final MediaType? selectedType;
@@ -1608,11 +1615,12 @@ class _TypeTabs extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             for (final kind in _AniListDiscoveryKind.values)
-              tab(
-                kind.label,
-                selectedAniListKind == kind,
-                () => onAniListKindChanged(kind),
-              ),
+              if (!titlesOnly || kind.entity == null)
+                tab(
+                  kind.label,
+                  selectedAniListKind == kind,
+                  () => onAniListKindChanged(kind),
+                ),
           ],
         ),
       );
@@ -1703,6 +1711,64 @@ class _FilterBar extends StatelessWidget {
       'Newest',
       'Recently Updated',
     ];
+  }
+}
+
+class _DiscoveryFilterOptions {
+  List<String> _cachedGenres = <String>[];
+  List<AniListMediaTagInfo> _cachedTags = <AniListMediaTagInfo>[];
+
+  Future<_TmdbDiscoveryFilter?> pickTmdb(
+    BuildContext context,
+    _TmdbDiscoveryFilter initial,
+    MediaType? type,
+  ) => showModalBottomSheet<_TmdbDiscoveryFilter>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) =>
+        _TmdbDiscoveryFilterSheet(initial: initial, selectedType: type),
+  );
+
+  Future<_AniListDiscoveryFilter?> pickAniList(
+    BuildContext context,
+    AniListApiClient client,
+    _AniListDiscoveryFilter initial,
+    _AniListDiscoveryKind kind,
+  ) {
+    final genres = _cachedGenres.isNotEmpty
+        ? Future.value(_cachedGenres)
+        : client
+              .fetchGenres()
+              .then((values) => _cachedGenres = values)
+              .catchError((Object _) => _cachedGenres);
+    final tags = _cachedTags.isNotEmpty
+        ? Future.value(_cachedTags)
+        : client
+              .fetchMediaTags()
+              .then((values) => _cachedTags = values)
+              .catchError((Object _) => _cachedTags);
+    return showModalBottomSheet<_AniListDiscoveryFilter>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => FutureBuilder<List<String>>(
+        future: genres,
+        initialData: _cachedGenres,
+        builder: (context, genres) => FutureBuilder<List<AniListMediaTagInfo>>(
+          future: tags,
+          initialData: _cachedTags,
+          builder: (context, tags) => _DiscoveryAdvancedFilterSheet(
+            initial: initial,
+            genres: genres.data ?? const [],
+            tags: tags.data ?? const [],
+            kind: kind,
+            loadingGenres: genres.connectionState == ConnectionState.waiting,
+            loadingTags: tags.connectionState == ConnectionState.waiting,
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -1935,15 +2001,6 @@ class _DiscoveryAdvancedFilterSheetState
     final List<({String value, String label})> formats = isAnime
         ? _animeFormats
         : _mangaFormats;
-    final int currentYear = DateTime.now().year;
-    final List<int?> years = <int?>[
-      null,
-      ...List<int>.generate(
-        currentYear + 2 - 1960 + 1,
-        (int i) => currentYear + 2 - i,
-      ),
-    ];
-
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.75,
@@ -2025,64 +2082,14 @@ class _DiscoveryAdvancedFilterSheetState
               const SizedBox(height: AppSpacing.lg),
             ],
 
-            // Year range
-            CatalogFilterSectionHeader(context.t('Year Range')),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        context.t('From'),
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      DropdownButton<int?>(
-                        isExpanded: true,
-                        value: _draft.yearFrom,
-                        items: years
-                            .map(
-                              (int? y) => DropdownMenuItem<int?>(
-                                value: y,
-                                child: Text(y?.toString() ?? context.t('Any')),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (int? val) => setState(
-                          () => _draft = _draft.copyWith(yearFrom: val),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.lg),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        context.t('To'),
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      DropdownButton<int?>(
-                        isExpanded: true,
-                        value: _draft.yearTo,
-                        items: years
-                            .map(
-                              (int? y) => DropdownMenuItem<int?>(
-                                value: y,
-                                child: Text(y?.toString() ?? context.t('Any')),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (int? val) => setState(
-                          () => _draft = _draft.copyWith(yearTo: val),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            _DiscoveryYearRange(
+              animeCatalog: true,
+              from: _draft.yearFrom,
+              to: _draft.yearTo,
+              onFrom: (value) =>
+                  setState(() => _draft = _draft.copyWith(yearFrom: value)),
+              onTo: (value) =>
+                  setState(() => _draft = _draft.copyWith(yearTo: value)),
             ),
             const SizedBox(height: AppSpacing.lg),
 
@@ -2153,16 +2160,17 @@ class _DiscoveryAdvancedFilterSheetState
                     () => _draft = _draft.copyWith(isLicensed: null),
                   ),
                 ),
-                IncludeExcludeFilterChip(
-                  label: context.t('In my list'),
-                  state: _boolState(_draft.onList),
-                  onInclude: () =>
-                      setState(() => _draft = _draft.copyWith(onList: true)),
-                  onExclude: () =>
-                      setState(() => _draft = _draft.copyWith(onList: false)),
-                  onClear: () =>
-                      setState(() => _draft = _draft.copyWith(onList: null)),
-                ),
+                if (ref.watch(aniListSignedInProvider))
+                  IncludeExcludeFilterChip(
+                    label: context.t('In my list'),
+                    state: _boolState(_draft.onList),
+                    onInclude: () =>
+                        setState(() => _draft = _draft.copyWith(onList: true)),
+                    onExclude: () =>
+                        setState(() => _draft = _draft.copyWith(onList: false)),
+                    onClear: () =>
+                        setState(() => _draft = _draft.copyWith(onList: null)),
+                  ),
               ],
             ),
 
@@ -2205,6 +2213,65 @@ class _DiscoveryAdvancedFilterSheetState
           ],
         );
       },
+    );
+  }
+}
+
+class _DiscoveryYearRange extends StatelessWidget {
+  const _DiscoveryYearRange({
+    required this.animeCatalog,
+    required this.from,
+    required this.to,
+    required this.onFrom,
+    required this.onTo,
+  });
+
+  final bool animeCatalog;
+  final int? from;
+  final int? to;
+  final ValueChanged<int?> onFrom;
+  final ValueChanged<int?> onTo;
+
+  @override
+  Widget build(BuildContext context) {
+    final first = animeCatalog ? 1960 : 1900;
+    final last = DateTime.now().year + (animeCatalog ? 2 : 1);
+    Widget year(String label, int? value, ValueChanged<int?> change) {
+      return Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: Theme.of(context).textTheme.labelMedium),
+            DropdownButton<int?>(
+              isExpanded: true,
+              value: value,
+              items: [
+                DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text(context.t('Any')),
+                ),
+                for (var y = last; y >= first; y--)
+                  DropdownMenuItem<int?>(value: y, child: Text('$y')),
+              ],
+              onChanged: change,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CatalogFilterSectionHeader(context.t('Year Range')),
+        Row(
+          children: [
+            year(context.t('Start year'), from, onFrom),
+            const SizedBox(width: AppSpacing.lg),
+            year(context.t('End year'), to, onTo),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -2348,15 +2415,6 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
       widget.selectedType,
     );
     final bool showLanguage = widget.selectedType != MediaType.anime;
-    final int currentYear = DateTime.now().year;
-    final List<int?> years = <int?>[
-      null,
-      ...List<int>.generate(
-        currentYear + 1 - 1900 + 1,
-        (int i) => currentYear + 1 - i,
-      ),
-    ];
-
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.75,
@@ -2416,64 +2474,14 @@ class _TmdbDiscoveryFilterSheetState extends State<_TmdbDiscoveryFilterSheet> {
             ),
             const SizedBox(height: AppSpacing.lg),
 
-            // Year range
-            CatalogFilterSectionHeader(context.t('Year Range')),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        context.t('From'),
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      DropdownButton<int?>(
-                        isExpanded: true,
-                        value: _draft.yearFrom,
-                        items: years
-                            .map(
-                              (int? y) => DropdownMenuItem<int?>(
-                                value: y,
-                                child: Text(y?.toString() ?? context.t('Any')),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (int? val) => setState(
-                          () => _draft = _draft.copyWith(yearFrom: val),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.lg),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        context.t('To'),
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      DropdownButton<int?>(
-                        isExpanded: true,
-                        value: _draft.yearTo,
-                        items: years
-                            .map(
-                              (int? y) => DropdownMenuItem<int?>(
-                                value: y,
-                                child: Text(y?.toString() ?? context.t('Any')),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (int? val) => setState(
-                          () => _draft = _draft.copyWith(yearTo: val),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            _DiscoveryYearRange(
+              animeCatalog: false,
+              from: _draft.yearFrom,
+              to: _draft.yearTo,
+              onFrom: (value) =>
+                  setState(() => _draft = _draft.copyWith(yearFrom: value)),
+              onTo: (value) =>
+                  setState(() => _draft = _draft.copyWith(yearTo: value)),
             ),
             const SizedBox(height: AppSpacing.lg),
 

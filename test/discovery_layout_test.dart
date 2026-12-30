@@ -94,6 +94,10 @@ void main() {
         find.byKey(const ValueKey('discovery-filters-button')),
         findsNothing,
       );
+      expect(
+        find.byKey(const ValueKey('discovery-random-button')),
+        findsNothing,
+      );
       expect(requests, ['characters:null']);
       final firstCard = tester.widget<CatalogEntityCard>(
         find.byKey(const ValueKey('anilist:character:1')),

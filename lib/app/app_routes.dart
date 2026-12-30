@@ -11,6 +11,7 @@ abstract final class AppRoutes {
   static const String welcome = '/welcome';
   static const String board = '/board';
   static const String discovery = '/discovery';
+  static const String discoveryRandom = '/discovery/random';
   static const String discoverySearch = '/discovery?focus=search';
   static const String library = '/library';
   static const String calendar = '/calendar';
@@ -55,6 +56,7 @@ abstract final class AppRoutes {
   static String parentOf(Uri uri) {
     final parts = uri.pathSegments;
     return switch (uri.path) {
+      discoveryRandom => discovery,
       homeWidgets => settings,
       widgetDownloads || widgetHistory => library,
       librarySync || libraryImport || appLog => settingsData,

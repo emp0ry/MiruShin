@@ -542,6 +542,7 @@ class AniListApiClient {
         }
       }
       ''',
+      authenticated: onList != null && hasAccessToken,
       variables: variables,
     );
   }
@@ -2265,9 +2266,14 @@ class AniListApiClient {
 
   Future<List<MediaItem>> _mediaPage(
     String query,
-    Map<String, dynamic> variables,
-  ) async {
-    final Map<String, dynamic> data = await _post(query, variables);
+    Map<String, dynamic> variables, {
+    bool authenticated = false,
+  }) async {
+    final Map<String, dynamic> data = await _post(
+      query,
+      variables,
+      authenticated: authenticated,
+    );
     final Object? page = data['Page'];
     if (page is! Map<String, dynamic>) {
       return <MediaItem>[];
@@ -2388,8 +2394,13 @@ class AniListApiClient {
     required String type,
     required String query,
     required Map<String, dynamic> variables,
+    bool authenticated = false,
   }) async {
-    final List<MediaItem> items = await _mediaPage(query, variables);
+    final List<MediaItem> items = await _mediaPage(
+      query,
+      variables,
+      authenticated: authenticated,
+    );
     if ((type == 'ANIME' || type == 'MANGA') && _wantsRussian) {
       return _catalogRussianTitles(items);
     }

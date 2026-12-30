@@ -147,6 +147,21 @@ GoRouter _createRouter(String initialLocation) => GoRouter(
           ),
         ),
         GoRoute(
+          path: AppRoutes.discoveryRandom,
+          pageBuilder: (context, state) => _appPage(
+            state,
+            DiscoveryRandomPage(
+              initialType: _mediaTypeFromQuery(
+                state.uri.queryParameters['type'],
+              ),
+              initialManga: state.uri.queryParameters['kind'] == 'manga',
+              initialFilters: state.extra is DiscoveryRandomFilters
+                  ? state.extra! as DiscoveryRandomFilters
+                  : null,
+            ),
+          ),
+        ),
+        GoRoute(
           path: AppRoutes.library,
           pageBuilder: (BuildContext context, GoRouterState state) => _appPage(
             state,
