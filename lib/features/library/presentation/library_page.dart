@@ -2681,7 +2681,11 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.star_half_rounded, size: 15),
+                          const Icon(
+                            Icons.star_half_rounded,
+                            size: 15,
+                            color: AppColors.warning,
+                          ),
                           const SizedBox(width: 3),
                           Text(
                             formatAniListScore(score, fmt, context: context),
@@ -3127,7 +3131,7 @@ class _GridCell extends ConsumerWidget {
                           const Icon(
                             Icons.star_rounded,
                             size: 11,
-                            color: Colors.white,
+                            color: AppColors.warning,
                           ),
                           const SizedBox(width: 2),
                           Text(
@@ -3449,12 +3453,10 @@ class _TextRail extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
+                const Icon(
                   Icons.star_rounded,
                   size: 14,
-                  color: theme.brightness == Brightness.dark
-                      ? Colors.white
-                      : theme.colorScheme.onSurface,
+                  color: AppColors.warning,
                 ),
                 const SizedBox(width: 3),
                 Text(scoreLabel(context, rating), style: base),

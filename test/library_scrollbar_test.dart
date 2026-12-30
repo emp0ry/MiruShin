@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/app_theme_extension.dart';
 import 'package:mirushin/core/content/content_safety_policy.dart';
@@ -61,7 +62,13 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       final List<AniListAnimeListFolder> folders = <AniListAnimeListFolder>[
-        _folder(AniListListStatus.current, 1, avgScore: 80, testArtwork: true),
+        _folder(
+          AniListListStatus.current,
+          1,
+          avgScore: 80,
+          score: 8,
+          testArtwork: true,
+        ),
         _folder(AniListListStatus.completed, 101),
       ];
 
@@ -124,12 +131,17 @@ void main() {
 
       await tester.tap(find.text('Watching  20'));
       await tester.pumpAndSettle();
-      final stars = find.byIcon(Icons.star_rounded);
-      expect(stars, findsWidgets);
-      expect(
-        tester.widgetList<Icon>(stars).map((icon) => icon.color),
-        everyElement(Colors.white),
-      );
+      void expectYellowStars(IconData icon) {
+        final stars = find.byIcon(icon);
+        expect(stars, findsWidgets);
+        expect(
+          tester.widgetList<Icon>(stars).map((star) => star.color),
+          everyElement(AppColors.warning),
+        );
+      }
+
+      expectYellowStars(Icons.star_rounded);
+      expectYellowStars(Icons.star_half_rounded);
       expect(find.byTooltip('Increase progress'), findsNothing);
       expect(find.byTooltip('Edit'), findsWidgets);
       void expectSafeCovers() {
@@ -160,6 +172,7 @@ void main() {
       expectSafeCovers();
       await tester.tap(find.byTooltip('Grid view'));
       await tester.pumpAndSettle();
+      expectYellowStars(Icons.star_rounded);
       expectSafeCovers();
       await tester.tap(find.byTooltip('List view'));
       await tester.pumpAndSettle();
@@ -1854,6 +1867,7 @@ AniListAnimeListFolder _folder(
   AniListListStatus status,
   int firstId, {
   int? avgScore,
+  double? score,
   bool testArtwork = false,
 }) {
   return AniListAnimeListFolder(
@@ -1866,6 +1880,7 @@ AniListAnimeListFolder _folder(
         status: status,
         progress: status == AniListListStatus.completed ? 12 : 4,
         avgScore: avgScore,
+        score: score,
         mediaItem: MediaItem(
           id: 'anilist:$id',
           title: 'Anime $id',
