@@ -127,23 +127,12 @@ final widgetCalendarProvider = FutureProvider.autoDispose<List<CalendarItem>>((
       .getAiringSchedule(from: from, to: from.add(const Duration(days: 7)));
 });
 
-final _feed = Provider.autoDispose<List<AniListActivity>>((ref) {
-  final viewer = ref.watch(aniListViewerIdProvider);
-  if (viewer == null || !ref.watch(aniListSignedInProvider)) return const [];
-  final activities = ref.watch(
-    aniListActivitiesProvider(
-      AniListActivitiesQuery(
-        userIdNot: viewer,
-        isFollowing: true,
-        typeIn: const ['ANIME_LIST', 'MANGA_LIST'],
-        perPage: 12,
-      ),
-    ),
-  );
-  return activities.isLoading
-      ? const []
-      : activities.asData?.value.items ?? const [];
-});
+AniListActivitiesQuery widgetFeedQuery(int viewer) => AniListActivitiesQuery(
+  userIdNot: viewer,
+  isFollowing: true,
+  typeIn: const ['ANIME_LIST', 'MANGA_LIST'],
+  perPage: 12,
+);
 
 /// Only subscribe to sources that an installed, non-private widget needs.
 final homeSnapshotProvider = Provider.autoDispose
@@ -153,21 +142,34 @@ final homeSnapshotProvider = Provider.autoDispose
       WidgetOptions options(HomeKind kind) =>
           prefs?[kind] ?? const WidgetOptions();
       final requested = HomeKind.values.where(needs).toSet();
+      // A missing result is different from a successful, empty response.
+      // Mark only cards that actually depend on each in-flight source.
+      final pending = <HomeKind>{};
+      final failed = <HomeKind>{};
+      void observe(HomeKind kind, AsyncValue<Object?> source) {
+        if (!needs(kind)) return;
+        if (source.hasError) {
+          failed.add(kind);
+        } else if (source.isLoading) {
+          pending.add(kind);
+        }
+      }
+
       final signedIn = ref.watch(aniListSignedInProvider);
       final viewer = signedIn ? ref.watch(aniListViewerIdProvider) : null;
       final wantsHistory = needs(HomeKind.history);
       final wantsChoices =
           needs(HomeKind.watch) || needs(HomeKind.read) || wantsHistory;
-      final wantsActivity =
-          wantsHistory ||
-          requested.any((kind) => kind.isActivity || kind.isStats);
+      final wantsActivity = requested.any(
+        (kind) => options(kind).needsEvents(kind),
+      );
       final wantsProfile =
           viewer != null &&
           requested.any((kind) => options(kind).needsProfile(kind));
       final profileState = wantsProfile
           ? ref.watch(aniListViewerProfileProvider)
           : null;
-      final profile = profileState?.value;
+      final profile = profileState?.asData?.value;
       final viewerProfile = viewer != null && profile?.id == viewer
           ? profile
           : null;
@@ -178,15 +180,7 @@ final homeSnapshotProvider = Provider.autoDispose
       final wantsFavourites = requested.any(
         (kind) => kind.favouriteKind != null,
       );
-      final library =
-          wantsChoices ||
-              wantsActivity ||
-              wantsFavourites ||
-              needs(HomeKind.library) ||
-              needs(HomeKind.feed) ||
-              needs(HomeKind.schedule) ||
-              needs(HomeKind.countdown) ||
-              needs(HomeKind.updates)
+      final library = requested.any((kind) => kind != HomeKind.shortcuts)
           ? ref.watch(_library)
           : const <AniListAnimeListEntry>[];
       final recent = wantsChoices && library != null
@@ -220,7 +214,10 @@ final homeSnapshotProvider = Provider.autoDispose
           if (media == null &&
               AppRoutes.isCatalogTitle(e.key) &&
               lookups++ < 3) {
-            media = ref.watch(mediaDetailsProvider(e.key)).asData?.value;
+            final details = ref.watch(mediaDetailsProvider(e.key));
+            observe(reading ? HomeKind.read : HomeKind.watch, details);
+            if (wantsHistory) observe(HomeKind.history, details);
+            media = details.asData?.value;
             if (media != null) extra[e.key] = media;
           }
           if (media == null) continue;
@@ -232,11 +229,11 @@ final homeSnapshotProvider = Provider.autoDispose
             final id = e.value.progressId.isEmpty
                 ? media.id
                 : e.value.progressId;
-            final local = currentEpisodeCheckpoints(
-              ref.watch(mediaEpisodeProgressProvider(id)),
-            );
+            final progress = ref.watch(mediaEpisodeProgressProvider(id));
+            observe(HomeKind.watch, progress);
+            observe(HomeKind.history, progress);
             checkpoints[e.key] = store.withAccount(
-              local,
+              currentEpisodeCheckpoints(progress),
               resumeTitle(media).key,
             );
           }
@@ -244,10 +241,51 @@ final homeSnapshotProvider = Provider.autoDispose
       }
       final activity = wantsActivity ? ref.watch(widgetEventsProvider) : null;
       final libraryError =
-          wantsActivity &&
           library == null &&
           (ref.watch(trackerLocalAnimeLibraryProvider).hasError ||
               ref.watch(trackerLocalMangaLibraryProvider).hasError);
+      final feed = viewer != null && needs(HomeKind.feed)
+          ? ref.watch(aniListActivitiesProvider(widgetFeedQuery(viewer)))
+          : null;
+      final calendar = wantsAllAirings
+          ? ref.watch(widgetCalendarProvider)
+          : null;
+      if (feed != null) observe(HomeKind.feed, feed);
+      for (final kind in requested) {
+        final config = options(kind);
+        if (signedIn &&
+            viewer == null &&
+            (kind == HomeKind.feed ||
+                kind.favouriteKind != null ||
+                config.needsProfile(kind))) {
+          failed.add(kind);
+        }
+        if (libraryError && kind != HomeKind.shortcuts) failed.add(kind);
+        if (calendar != null &&
+            kind.isSchedule &&
+            config.schedule == WidgetSchedule.all) {
+          observe(kind, calendar);
+        }
+        if (profileState != null && config.needsProfile(kind)) {
+          observe(kind, profileState);
+          if (!profileState.isLoading && viewerProfile == null) {
+            failed.add(kind);
+          }
+        }
+        if (activity != null &&
+            config.needsEvents(kind) &&
+            !(activity.hasError &&
+                kind.isStats &&
+                config.period == WidgetPeriod.all)) {
+          observe(kind, activity);
+        }
+        if (recent != null &&
+            (kind == HomeKind.watch ||
+                kind == HomeKind.read ||
+                kind == HomeKind.history)) {
+          observe(kind, recent);
+        }
+      }
       final favourites = <AniListFavouriteKind, List<MediaItem>>{};
       if (viewer != null && library != null && wantsFavourites) {
         for (final kind in requested) {
@@ -260,6 +298,7 @@ final homeSnapshotProvider = Provider.autoDispose
               page: options(kind).favouritePage,
             )),
           );
+          observe(kind, page);
           if (!page.isLoading && page.asData != null) {
             favourites[category] = page.requireValue.items;
           }
@@ -276,9 +315,12 @@ final homeSnapshotProvider = Provider.autoDispose
         events: activity == null || activity.isLoading
             ? const []
             : activity.asData?.value ?? const [],
-        friends: library != null && needs(HomeKind.feed)
-            ? ref.watch(_feed)
-            : const [],
+        friends: library == null
+            ? const []
+            : feed?.asData?.value.items ?? const [],
+        pendingSources: pending,
+        failedSources: failed,
+        waitingForLibrary: library == null && !libraryError,
         profile: viewerProfile,
         loadingProfile:
             viewerProfile == null && profileState?.isLoading == true,
@@ -293,9 +335,46 @@ final homeSnapshotProvider = Provider.autoDispose
         libraryError: libraryError,
         eventsError: activity?.hasError == true,
         favourites: favourites,
-        calendar: library != null && wantsAllAirings
-            ? ref.watch(widgetCalendarProvider).asData?.value ?? const []
-            : const [],
+        calendar: library == null
+            ? const []
+            : calendar?.asData?.value ?? const [],
         signedIn: signedIn,
       );
     });
+
+/// Manual refresh also recovers failed local streams. Do not restart a
+/// healthy library subscription or fetch titles the widget isn't watching.
+void retryWidgetReads(WidgetRef ref) {
+  if (!ref.exists(_library)) return;
+  if (ref.read(_library) == null) {
+    if (ref.read(trackerLocalAnimeLibraryProvider).hasError ||
+        ref.read(trackerLocalMangaLibraryProvider).hasError) {
+      retryLocalLibrary(ref);
+    }
+    return;
+  }
+  if (!ref.exists(_choices)) return;
+  final recent = ref.read(_choices);
+  if (recent.hasError) {
+    ref.invalidate(_choices);
+    return;
+  }
+  if (recent.asData case final data?) {
+    for (final entry in data.value.entries) {
+      final details = mediaDetailsProvider(entry.key);
+      if (ref.exists(details)) {
+        final state = ref.read(details);
+        if (!state.isLoading && (state.hasError || state.value == null)) {
+          ref.invalidate(details);
+        }
+      }
+      final id = entry.value.progressId;
+      final progress = mediaEpisodeProgressProvider(
+        id.isEmpty ? entry.key : id,
+      );
+      if (ref.exists(progress) && ref.read(progress).hasError) {
+        ref.invalidate(progress);
+      }
+    }
+  }
+}

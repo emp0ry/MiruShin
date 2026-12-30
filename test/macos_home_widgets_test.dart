@@ -154,6 +154,48 @@ void main() {
   );
 
   testWidgets(
+    'temporary discovery failure does not drop other widgets when manual updates are on',
+    (tester) async {
+      await HomeWidgetPlatform.ensureInitialized();
+      final storage = AppSecureStorage.prepareMacCredentials(
+        await SharedPreferences.getInstance(),
+      );
+      await storage.open();
+      final container = ProviderContainer();
+      await container.read(settingsProvider.notifier).ready;
+      installed = ['feed'];
+      final sub = container.listen(widgetTargetsProvider, (_, _) {});
+      await tester.pump();
+      await container
+          .read(macWidgetUpdatesProvider.notifier)
+          .setEnabled(HomeKind.library, true);
+      await tester.pump();
+      expect(sub.read().requireValue, {HomeKind.feed, HomeKind.library});
+      messenger.setMockMethodCallHandler(homeWidgetChannel, (call) async {
+        throw PlatformException(code: 'widgets_unavailable');
+      });
+      container.invalidate(activeWidgetsProvider);
+      await expectLater(
+        container.read(activeWidgetsProvider.future),
+        throwsA(isA<PlatformException>()),
+      );
+      expect(container.read(activeWidgetsProvider).hasError, isTrue);
+      expect(sub.read().requireValue, {HomeKind.feed, HomeKind.library});
+      messenger.setMockMethodCallHandler(
+        homeWidgetChannel,
+        (_) async => <String>[],
+      );
+      container.invalidate(activeWidgetsProvider);
+      await container.read(activeWidgetsProvider.future);
+      expect(sub.read().requireValue, {HomeKind.library});
+      sub.close();
+      container.dispose();
+      await tester.pump();
+    },
+    variant: macOS,
+  );
+
+  testWidgets(
     'desktop settings find all 20 kinds, refresh and save transparency',
     (tester) async {
       await HomeWidgetPlatform.ensureInitialized();

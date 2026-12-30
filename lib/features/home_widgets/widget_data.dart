@@ -40,6 +40,7 @@ typedef HistoryVisit = ({
 
 typedef Checkpoints = Map<(int, double), EpisodeProgress>;
 typedef WidgetData = Map<String, Object>;
+typedef WidgetCacheScope = ({String workspace, String owner, int? viewer});
 typedef WidgetMetric = ({String value, String label});
 
 String widgetUrl(String action, [String? id]) => Uri(
@@ -108,10 +109,15 @@ class HomeSnapshot {
     this.libraryError = false,
     this.eventsError = false,
     this.signedIn = false,
+    this.waitingForLibrary = false,
+    this.pendingSources = const {},
+    this.failedSources = const {},
   });
 
   final DateTime now;
   final bool russian, signedIn;
+  final bool waitingForLibrary;
+  final Set<HomeKind> pendingSources, failedSources;
   final ContentSafetyPolicy policy;
   final List<AniListAnimeListEntry> entries;
   final List<WidgetEvent> events;
@@ -708,8 +714,11 @@ class HomeSnapshot {
     final empty = hidden
         ? _t('Hidden for privacy', 'Данные скрыты')
         : switch (kind) {
-            _ when pending => _t('Updating…', 'Обновление…'),
-            _ when unavailable => _t(
+            _ when pending || pendingSources.contains(kind) => _t(
+              'Updating…',
+              'Обновление…',
+            ),
+            _ when unavailable || failedSources.contains(kind) => _t(
               'Refresh widgets in MiruShin',
               'Обновите виджеты в MiruShin',
             ),
@@ -869,9 +878,52 @@ class HomeSnapshot {
     return rows.values.toList()..sort((a, b) => b.date.compareTo(a.date));
   }
 
-  WidgetData build(Set<HomeKind> active, WidgetPrefs prefs) => {
-    for (final kind in HomeKind.values)
-      if (active.contains(kind))
-        kind.name: _widget(kind, prefs[kind] ?? const WidgetOptions()),
-  };
+  // Only a digest crosses the channel. A cached card must not outlive the
+  // viewer, library visibility rules, content policy or its own filters.
+  String _digest(Object value) =>
+      sha256.convert(utf8.encode(jsonEncode(value))).toString();
+
+  WidgetData build(
+    Set<HomeKind> active,
+    WidgetPrefs prefs, {
+    WidgetCacheScope? scope,
+  }) {
+    final cards = <String, Object>{};
+    late final visibility = _digest([
+      scope!.workspace,
+      scope.owner,
+      scope.viewer,
+      signedIn,
+      russian,
+      policy.distribution.name,
+      policy.storeEdition,
+      policy.knownMinor,
+      policy.adultEligible,
+      policy.deviceAdultConfirmed,
+      policy.guestDeclared,
+      policy.deviceAdultOptIn,
+      policy.tmdbAdultOptIn,
+      policy.aniListAdultOptIn,
+      policy.showMature,
+      policy.blurSensitiveArtwork,
+      _hidden.toList()..sort(),
+    ]);
+    late final saved = _digest(_saved.toList()..sort());
+    for (final kind in HomeKind.values.where(active.contains)) {
+      final options = prefs[kind] ?? const WidgetOptions();
+      final card = _widget(kind, options);
+      if (scope != null && !options.private && !libraryError) {
+        final incomplete =
+            pendingSources.contains(kind) || failedSources.contains(kind);
+        card[incomplete ? 'fallbackKey' : 'cacheKey'] = _digest([
+          visibility,
+          kind.name,
+          options,
+          if (options.libraryOnly) saved,
+        ]);
+      }
+      cards[kind.name] = card;
+    }
+    return cards;
+  }
 }

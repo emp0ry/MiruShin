@@ -56,4 +56,14 @@
             android:orientation="vertical"
             android:gravity="bottom" />
     </LinearLayout>
+
+    <ImageButton
+        android:id="@+id/widget_refresh"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="bottom|right"
+        android:minWidth="0dp"
+        android:background="@null"
+        android:contentDescription="@string/widget_refresh"
+        android:scaleType="centerInside" />
 </FrameLayout>

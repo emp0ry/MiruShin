@@ -59,7 +59,9 @@ final widgetTargetsProvider = Provider.autoDispose<AsyncValue<Set<HomeKind>>>((
   if (manual.isLoading || detected.isLoading) return const AsyncLoading();
   final enabled = manual.asData?.value;
   if (enabled == null || enabled.isEmpty) return detected;
-  return AsyncData({...?detected.asData?.value, ...enabled});
+  // A macOS gallery lookup can fail while manual updates still work. Don't
+  // interpret a partial response as removal of the other installed kinds.
+  return AsyncData({...?detected.value, ...enabled});
 });
 
 final widgetWriteFailedProvider = NotifierProvider<WidgetFailure, bool>(
@@ -98,14 +100,19 @@ void _refreshSources(Ref ref) {
   if (prefs == null) return;
   WidgetOptions options(HomeKind k) => prefs[k] ?? const WidgetOptions();
   final active = pinned.where((k) => !options(k).private);
-  if (active.any((k) => k.isStats || k.isActivity || k == HomeKind.history)) {
+  if (active.any((k) => options(k).needsEvents(k))) {
     ref.invalidate(widgetEventsProvider);
   }
   if (active.any((k) => options(k).needsProfile(k)) &&
       ref.read(aniListSignedInProvider)) {
     ref.invalidate(aniListViewerProfileProvider);
   }
-  if (active.contains(HomeKind.feed)) ref.invalidate(aniListActivitiesProvider);
+  if (active.contains(HomeKind.feed) && ref.read(aniListSignedInProvider)) {
+    final viewer = ref.read(aniListViewerIdProvider);
+    if (viewer != null) {
+      ref.invalidate(aniListActivitiesProvider(widgetFeedQuery(viewer)));
+    }
+  }
   if (active.any((k) => k.favouriteKind != null)) {
     ref.invalidate(widgetFavouritePageProvider);
   }
@@ -115,6 +122,16 @@ void _refreshSources(Ref ref) {
     ref.invalidate(widgetCalendarProvider);
   }
 }
+
+final _widgetIdentityProvider = Provider.autoDispose(
+  (ref) => (
+    workspace: ref.watch(libraryWorkspaceScopeProvider),
+    owner: ref.watch(resumeChoicesProvider).owner,
+    signedIn: ref.watch(aniListSignedInProvider),
+    viewer: ref.watch(aniListViewerIdProvider),
+    policy: ref.watch(metadataContentPolicyProvider),
+  ),
+);
 
 class HomeWidgetBridge extends ConsumerStatefulWidget {
   const HomeWidgetBridge({super.key});
@@ -218,12 +235,10 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     Set<HomeKind> active,
     WidgetPrefs prefs,
     int refresh,
+    WidgetCacheScope scope,
   ) {
-    final data = snapshot.build(active, prefs);
-    ref
-        .read(widgetAccessProvider)
-        .requireValue
-        .attach(ref.read(resumeChoicesProvider).owner, data);
+    final data = snapshot.build(active, prefs, scope: scope);
+    ref.read(widgetAccessProvider).requireValue.attach(scope.owner, data);
     final json = jsonEncode(data);
     if (_lastJson == json && _lastRefresh == refresh) return;
     _lastJson = json;
@@ -276,12 +291,9 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     if (_scope == null && (state.isLoading || options.isLoading)) {
       return const SizedBox.shrink();
     }
+    final identity = ref.watch(_widgetIdentityProvider);
     final scope = (
-      ref.watch(libraryWorkspaceScopeProvider),
-      ref.watch(resumeChoicesProvider).owner,
-      ref.watch(aniListSignedInProvider),
-      ref.watch(aniListViewerIdProvider),
-      ref.watch(metadataContentPolicyProvider),
+      identity,
       forPrivacy: HomeKind.values.fold<int>(
         0,
         (mask, k) => options.asData?.value[k]?.private == true
@@ -291,18 +303,21 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     );
     final changed = _scope != null && _scope != scope;
     _scope = scope;
-    // An old app group can survive a process restart, removal of the last
-    // widget, or a failed discovery. Still honour changes to privacy/owner.
+    // Discovery failures do not mean removal. Only keep a snapshot when
+    // this process has established its owner and visibility settings.
     final unavailable =
-        state.hasError ||
+        (state.hasError && _lastJson == null) ||
         options.hasError ||
         access.hasError ||
-        active?.isEmpty == true;
+        (!state.isLoading && active?.isEmpty == true);
     if (changed || (unavailable && !_cleared)) {
       _clear();
       _cleared = true;
     }
+    _debounce?.cancel();
+    _pending = null;
     if (unavailable ||
+        state.hasError ||
         active == null ||
         options.asData == null ||
         access.asData == null) {
@@ -316,9 +331,32 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
           prefs[kind]?.private == true ? mask : mask | (1 << kind.index),
     );
     final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final snapshot = ref.watch(homeSnapshotProvider((mask: mask, russian: ru)));
-    _pending = () => _publish(snapshot, active, prefs, refresh);
-    _debounce?.cancel();
+    final source = homeSnapshotProvider((mask: mask, russian: ru));
+    final snapshot = ref.watch(source);
+    if (mask != 0) {
+      ref.listen(widgetRefreshProvider, (_, _) => retryWidgetReads(ref));
+    }
+    // The local library supplies the visibility rules for every source.
+    // A transient read failure is not an instruction to clear a known scope.
+    if (snapshot.waitingForLibrary ||
+        (snapshot.libraryError && _lastJson != null)) {
+      return const SizedBox.shrink();
+    }
+    _pending = () {
+      // onHide may flush between an account/visibility change and the next
+      // Flutter frame. Never stamp an earlier snapshot with the new owner.
+      if (ref.read(_widgetIdentityProvider) != identity ||
+          ref.read(widgetPrefsProvider).asData?.value != prefs ||
+          ref.read(widgetAccessProvider).asData == null ||
+          !identical(ref.read(source), snapshot)) {
+        return;
+      }
+      _publish(snapshot, active, prefs, refresh, (
+        workspace: identity.workspace.workspaceId,
+        owner: identity.owner,
+        viewer: identity.viewer,
+      ));
+    };
     _debounce = Timer(const Duration(milliseconds: 400), _flush);
     return const SizedBox.shrink();
   }

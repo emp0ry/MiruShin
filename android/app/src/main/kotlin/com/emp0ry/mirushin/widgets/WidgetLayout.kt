@@ -140,6 +140,7 @@ internal class WidgetLayout(
     }
 
     private val emblem by lazy { icon(kind.icon, 144) }
+    private val refresh by lazy { icon(R.drawable.widget_icon_refresh, dp(18)) }
 
     private fun icon(resource: Int, side: Int = dp(20)): Bitmap {
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
@@ -159,6 +160,10 @@ internal class WidgetLayout(
             else -> 13
         }
         val edge = dp(padding)
+        // Reserve the right edge for the refresh target without shortening
+        // the countdown or shortcuts at the minimum height of 110dp.
+        val refreshWidth = if (wide) 48 else padding + 24
+        val contentWidth = width - refreshWidth - padding
         val body = height - 2 * padding - 18
         val rowCount = (body / 48).coerceIn(0, 6)
         val first = items.firstOrNull()
@@ -175,6 +180,14 @@ internal class WidgetLayout(
             else -> 0
         })
         setViewPadding(R.id.widget_column, edge, edge, edge, edge)
+        setViewPadding(R.id.widget_body, 0, 0, dp(refreshWidth) - edge, 0)
+        setViewPadding(R.id.widget_refresh, dp(refreshWidth) - edge - refresh.width,
+            dp(48) - edge - refresh.height, edge, edge)
+        setImageViewBitmap(R.id.widget_refresh, refresh)
+        val refreshLabel = if (Locale.getDefault().language == "ja") "ウィジェットを更新"
+            else context.getString(R.string.widget_refresh)
+        setContentDescription(R.id.widget_refresh, refreshLabel)
+        tap(R.id.widget_refresh, "mirushin://widget/refresh")
         val art = if (cover) image(first, 512) else null
         setImageViewBitmap(R.id.widget_cover, art)
         // AniList studios have no poster. Keep a visible motif even without artwork.
@@ -213,7 +226,7 @@ internal class WidgetLayout(
         tap(R.id.widget_header, link)
         removeAllViews(R.id.widget_body)
         when {
-            metrics.isNotEmpty() -> numbers(width - padding * 2, body)
+            metrics.isNotEmpty() -> numbers(contentWidth, body)
             first == null -> {
                 val empty = card.optString("empty").ifEmpty { context.getString(R.string.widget_open) }
                 val message = views(R.layout.widget_hero).apply {
@@ -230,7 +243,7 @@ internal class WidgetLayout(
             list -> items.take(rowCount).forEach { addView(R.id.widget_body, row(it)) }
             else -> {
                 val extra = ((body - 105) / 48).coerceIn(0, minOf(5, items.size - 1))
-                addView(R.id.widget_body, hero(first, wide, body - extra * 48))
+                addView(R.id.widget_body, hero(first, wide, contentWidth, body - extra * 48))
                 items.drop(1).take(extra).forEach { addView(R.id.widget_body, row(it)) }
             }
         }
@@ -245,12 +258,13 @@ internal class WidgetLayout(
             DateUtils.FORMAT_ABBREV_RELATIVE).toString()
     }
 
-    private fun hero(item: JSONObject, wide: Boolean, body: Int) = views(R.layout.widget_hero).apply {
+    private fun hero(item: JSONObject, wide: Boolean, width: Int, body: Int) = views(R.layout.widget_hero).apply {
         val progress = item.optDouble("progress", -1.0)
         val countdown = kind == Kind.Countdown
         val subtitle = if (countdown && !wide) relative() else item.optString("subtitle")
         val detail = if (countdown) {
-            SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(item.optLong("time") * 1000))
+            val pattern = if (width < 95) "d.MM HH:mm" else "d MMM, HH:mm"
+            SimpleDateFormat(pattern, Locale.getDefault()).format(Date(item.optLong("time") * 1000))
         } else item.optString("detail")
         val compact = body < 83
         val split = countdown || (!wide && !compact)

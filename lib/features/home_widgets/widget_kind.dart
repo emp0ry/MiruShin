@@ -163,6 +163,10 @@ class WidgetOptions {
       ((kind.isActivity && media == WidgetMedia.both) ||
           (kind.isStats && period == WidgetPeriod.all));
 
+  // Large Apple statistics widgets show the journal heatmap below the totals.
+  bool needsEvents(HomeKind kind) =>
+      !private && (kind == HomeKind.history || kind.isActivity || kind.isStats);
+
   WidgetOptions copyWith({
     WidgetTheme? theme,
     WidgetBackground? background,

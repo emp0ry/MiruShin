@@ -1,5 +1,6 @@
 <resources>
     <string name="widget_open">Откройте MiruShin для обновления</string>
+    <string name="widget_refresh">Обновить виджеты</string>
     <string name="widget_watch">Продолжить просмотр</string>
     <string name="widget_watch_description">Вернуться к фильму или серии</string>
     <string name="widget_read">Продолжить чтение</string>

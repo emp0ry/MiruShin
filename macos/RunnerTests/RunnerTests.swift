@@ -90,6 +90,83 @@ final class MacCredentialStoreTests: XCTestCase {
 }
 
 final class DesktopWidgetSnapshotTests: XCTestCase {
+  private func card(_ imageIDs: [String], cacheKey: String? = nil,
+                    fallbackKey: String? = nil) -> WidgetContent {
+    let items = imageIDs.map {
+      WidgetItem(title: $0, subtitle: "", detail: "", link: "mirushin://widget/library",
+                 image: $0, progress: -1, time: 0)
+    }
+    return WidgetContent(title: "Example", empty: "", link: "mirushin://widget/library",
+                         theme: "dark", items: items, days: [], metrics: [],
+                         cacheKey: cacheKey, fallbackKey: fallbackKey)
+  }
+
+  private func snapshot(_ cards: [String: WidgetContent],
+                        images: [String: Data] = [:]) throws -> WidgetSnapshot {
+    let json = String(decoding: try JSONEncoder().encode(cards), as: UTF8.self)
+    return try WidgetSnapshot(json: json, images: images)
+  }
+
+  func testFallbackPreservesOnlyMatchingKindAndItsArtworkAcrossWrites() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let target = folder.appendingPathComponent("widgets.plist")
+    let watch = card(["art"], cacheKey: "current")
+    let original = try snapshot(["watch": watch, "read": card(["other"])],
+                                images: ["art": Data([1]), "other": Data([2])])
+    XCTAssertEqual(try original.replace(at: target), ["watch", "read"])
+    let pending = try snapshot(["watch": card(["partial"], fallbackKey: "current")],
+                               images: ["partial": Data([3])])
+    XCTAssertEqual(try pending.replace(at: target), ["read"])
+    XCTAssertTrue(try pending.replace(at: target).isEmpty)
+    XCTAssertTrue(try snapshot(["watch": watch]).replace(at: target).isEmpty)
+    let stored = try XCTUnwrap(WidgetSnapshot.read(from: target))
+    XCTAssertEqual(stored.widgets, ["watch": watch])
+    XCTAssertEqual(stored.images, ["art": Data([1])])
+
+    let updated = try snapshot(["watch": watch], images: ["art": Data([4])])
+    XCTAssertEqual(try updated.replace(at: target), ["watch"])
+    XCTAssertEqual(WidgetSnapshot.read(from: target), updated)
+  }
+
+  func testScopeChangePrivacyAndCompletedEmptyResultsDiscardCachedCard() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let target = folder.appendingPathComponent("widgets.plist")
+    for (scope, replacement) in [
+      ("current", card([], fallbackKey: "different")),
+      ("current", card([])),
+      ("current", card([], cacheKey: "current")),
+      ("", card([], fallbackKey: "")),
+    ] {
+      let original = try snapshot(["watch": card(["art"], cacheKey: scope)], images: ["art": Data([1])])
+      _ = try original.replace(at: target)
+      let incoming = try snapshot(["watch": replacement])
+      XCTAssertEqual(try incoming.replace(at: target), ["watch"])
+      XCTAssertEqual(WidgetSnapshot.read(from: target), incoming)
+    }
+  }
+
+  func testArtworkBudgetPrioritizesHeroesAcrossRetainedAndIncomingCards() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let target = folder.appendingPathComponent("widgets.plist")
+    let ids = (0..<24).map(String.init)
+    let watch = card(ids, cacheKey: "current")
+    let images = Dictionary(uniqueKeysWithValues: ids.map { ($0, Data([1])) })
+    _ = try snapshot(["watch": watch], images: images).replace(at: target)
+    let incoming = try snapshot(["watch": card([], fallbackKey: "current"), "read": card(["hero"])],
+                                images: ["hero": Data([2])])
+    XCTAssertEqual(try incoming.replace(at: target), ["watch", "read"])
+    let limited = try XCTUnwrap(WidgetSnapshot.read(from: target))
+    XCTAssertEqual(limited.images.count, 24)
+    XCTAssertEqual(limited.images["hero"], Data([2]))
+    XCTAssertNil(limited.images["23"])
+    let full = try snapshot(["watch": watch], images: ["0": Data(count: 8 * 1024 * 1024)])
+    _ = try full.replace(at: target)
+    XCTAssertEqual(WidgetSnapshot.read(from: target), full)
+  }
+
   func testHostAndSandboxReadTheSameSnapshotWithoutMixingPreviewData() throws {
     let fm = FileManager.default
     let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

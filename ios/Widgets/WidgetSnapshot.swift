@@ -30,6 +30,8 @@ struct WidgetContent: Codable, Equatable {
   let metrics: [WidgetMetric]
   var background: String? = nil
   var color: Int? = nil
+  var cacheKey: String? = nil
+  var fallbackKey: String? = nil
 
   var usesArtwork: Bool { background != "solid" && background != "transparent" }
   var solidRGB: Int? {
@@ -49,6 +51,37 @@ struct WidgetSnapshot: Codable, Equatable {
     widgets = try JSONDecoder().decode([String: WidgetContent].self, from: Data(json.utf8))
     let referenced = Set(widgets.values.flatMap { $0.items.map(\.image) })
     self.images = images.filter { !$0.key.isEmpty && referenced.contains($0.key) }
+  }
+
+  private init(merging incoming: Self, with previous: Self?) {
+    // Only a pending or failed source opts in to its last complete card.
+    // A missing kind, privacy change or genuine empty result takes effect immediately.
+    var cards = incoming.widgets
+    for (kind, card) in incoming.widgets {
+      if let key = card.fallbackKey, !key.isEmpty,
+         let cached = previous?.widgets[kind], cached.cacheKey == key {
+        cards[kind] = cached
+      }
+    }
+    widgets = cards
+
+    // The host writes text before artwork. Keep referenced thumbnails across
+    // those writes, visiting every hero before secondary items in a stable order.
+    let rows = WidgetKind.allCases.compactMap { cards[$0.rawValue]?.items }
+    var artwork = [String: Data]()
+    var remaining = 8 * 1024 * 1024
+    imageRows: for index in 0..<(rows.map(\.count).max() ?? 0) {
+      for row in rows where row.indices.contains(index) {
+        let id = row[index].image
+        guard !id.isEmpty, artwork[id] == nil,
+              let bytes = incoming.images[id] ?? previous?.images[id],
+              bytes.count <= remaining else { continue }
+        artwork[id] = bytes
+        remaining -= bytes.count
+        if artwork.count == 24 || remaining == 0 { break imageRows }
+      }
+    }
+    images = artwork
   }
 
   static func read(from url: URL) -> WidgetSnapshot? {
@@ -74,15 +107,16 @@ struct WidgetSnapshot: Codable, Equatable {
       else { throw CocoaError(.fileWriteNoPermission) }
     }
     #endif
-    let previous = Self.read(from: url)
     if widgets.isEmpty {
       guard FileManager.default.fileExists(atPath: url.path) else { return [] }
       try FileManager.default.removeItem(at: url)
       return Set(WidgetKind.allCases.map(\.rawValue))
     }
 
-    guard self != previous else { return [] }
-    let data = try PropertyListEncoder().encode(self)
+    let previous = Self.read(from: url)
+    let next = Self(merging: self, with: previous)
+    guard next != previous else { return [] }
+    let data = try PropertyListEncoder().encode(next)
     #if os(macOS)
     // Only the host writes. Protect the directory as well as the final file
     // so another local user cannot read a partially written generation.
@@ -97,10 +131,9 @@ struct WidgetSnapshot: Codable, Equatable {
     try data.write(to: url, options: [.atomic, .completeFileProtection])
     #endif
     return Set(WidgetKind.allCases.map(\.rawValue).filter { key in
-      guard let content = widgets[key], previous?.widgets[key] == content else {
-        return widgets[key] != nil || previous?.widgets[key] != nil
-      }
-      return content.items.contains { previous?.images[$0.image] != images[$0.image] }
+      let content = next.widgets[key]
+      if content != previous?.widgets[key] { return true }
+      return content?.items.contains { previous?.images[$0.image] != next.images[$0.image] } == true
     })
   }
 

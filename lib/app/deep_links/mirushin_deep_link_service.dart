@@ -30,6 +30,7 @@ class MiruShinDeepLinkService {
   GoRouter? _router;
   MiruShinCatalogModeSetter? _setCatalogMode;
   WidgetResumeAuthorizer? _authorizeWidgetResume;
+  VoidCallback? _refreshWidgets;
   int _activation = 0;
 
   // A configured URL may contain credentials. Keep it out of routes and extras.
@@ -70,12 +71,14 @@ class MiruShinDeepLinkService {
     GoRouter router, {
     required MiruShinCatalogModeSetter setCatalogMode,
     WidgetResumeAuthorizer? authorizeWidgetResume,
+    VoidCallback? refreshWidgets,
   }) {
     _queue.markNotReady();
     _activation++;
     _router = router;
     _setCatalogMode = setCatalogMode;
     _authorizeWidgetResume = authorizeWidgetResume;
+    _refreshWidgets = refreshWidgets;
   }
 
   void markNavigationReady(GoRouter router) {
@@ -88,6 +91,7 @@ class MiruShinDeepLinkService {
     _router = null;
     _setCatalogMode = null;
     _authorizeWidgetResume = null;
+    _refreshWidgets = null;
     _queue.markNotReady();
   }
 
@@ -98,7 +102,9 @@ class MiruShinDeepLinkService {
     switch (link) {
       case MiruShinWidgetDeepLink():
         final mediaId = link.mediaId;
-        if (mediaId != null) {
+        if (link.action == 'refresh') {
+          _refreshWidgets?.call();
+        } else if (mediaId != null) {
           unawaited(_openWidgetTitle(router, mediaId, link.token));
         } else {
           router.go(switch (link.action) {

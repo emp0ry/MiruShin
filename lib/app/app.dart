@@ -118,6 +118,11 @@ class _MiruShinAppState extends ConsumerState<MiruShinApp>
       _router,
       authorizeWidgetResume: (id, token) =>
           authorizeWidgetResume(ref, id, token),
+      refreshWidgets: () {
+        if (supportsHomeWidgets) {
+          ref.read(widgetRefreshProvider.notifier).refresh();
+        }
+      },
       setCatalogMode: (CatalogMode mode) =>
           ref.read(catalogModeProvider.notifier).setMode(mode),
     );

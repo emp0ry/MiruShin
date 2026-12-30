@@ -15,6 +15,7 @@ import android.util.Log
 import com.emp0ry.mirushin.R
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -148,7 +149,8 @@ internal object HomeWidgets {
                     if (call.method == "active") {
                         result.success(pinned.keys.map { it.key })
                     } else {
-                        val snapshot = WidgetSnapshot(
+                        val snapshot = WidgetSnapshot.forUpdate(
+                            context,
                             JSONObject(requireNotNull(call.argument<String>("json"))),
                             call.argument<Map<String, ByteArray>>("images").orEmpty(),
                         )
@@ -187,8 +189,8 @@ internal object HomeWidgets {
 
 /**
  * A single versioned file keeps text and thumbnails together across process restarts.
- * Replacing or clearing it also discards every previous thumbnail. No user-derived paths,
- * cloud backups, external storage or network calls are involved.
+ * Only thumbnails referenced by the current cards are retained. No user-derived
+ * paths, cloud backups, external storage or network calls are involved.
  */
 internal class WidgetSnapshot(
     val cards: JSONObject = JSONObject(),
@@ -225,6 +227,45 @@ internal class WidgetSnapshot(
         private const val MAX_FILES = 24
         private const val MAX_IMAGE = 1_048_576
         private const val MAX_TOTAL = 8 * MAX_IMAGE
+
+        fun forUpdate(
+            context: Context, incoming: JSONObject, images: Map<String, ByteArray>,
+        ): WidgetSnapshot {
+            if (incoming.length() == 0) return WidgetSnapshot()
+            val previous by lazy { load(context) }
+            val cards = JSONObject()
+            val rows = mutableListOf<JSONArray>()
+            for (key in incoming.keys()) {
+                var card = incoming.getJSONObject(key)
+                // Only an explicit retry in the same account and visibility scope can
+                // reuse a card. Empty, private and removed widgets must stay cleared.
+                val fallback = card.opt("fallbackKey") as? String
+                if (!fallback.isNullOrEmpty()) {
+                    val cached = previous.cards.optJSONObject(key)
+                    if (cached?.opt("cacheKey") == fallback) card = cached
+                }
+                cards.put(key, card)
+                card.optJSONArray("items")?.let(rows::add)
+            }
+
+            // Flutter publishes text before thumbnails. Prefer each card's first image
+            // before filling shelves, and keep only IDs still requested by these cards.
+            val thumbnails = mutableMapOf<String, ByteArray>()
+            var remaining = MAX_TOTAL
+            val count = rows.maxOfOrNull { it.length() } ?: 0
+            columns@ for (index in 0 until count) {
+                for (row in rows) {
+                    val id = row.optJSONObject(index)?.opt("image") as? String ?: continue
+                    if (id.isEmpty() || id in thumbnails) continue
+                    val bytes = images[id] ?: previous.images[id] ?: continue
+                    if (bytes.size !in 1..minOf(remaining, MAX_IMAGE)) continue
+                    thumbnails[id] = bytes
+                    remaining -= bytes.size
+                    if (thumbnails.size == MAX_FILES || remaining == 0) break@columns
+                }
+            }
+            return WidgetSnapshot(cards, thumbnails)
+        }
 
         private fun storage(context: Context) =
             AtomicFile(File(context.noBackupFilesDir, "widgets-v1"))

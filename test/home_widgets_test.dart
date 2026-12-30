@@ -379,6 +379,131 @@ void main() {
   );
 
   test(
+    'a slow or failed friends refresh can reuse only the same public card',
+    () async {
+      const empty = TrackerLocalAnimeLibrary(folders: [], pendingMutations: []);
+      const scope = (workspace: 'local-a', owner: 'account-a', viewer: 42);
+      const kinds = {HomeKind.feed, HomeKind.shortcuts};
+      final requests = <Completer<AniListPagedChunk<AniListActivity>>>[];
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          activeWidgetsProvider.overrideWith((ref) async => kinds),
+          aniListSignedInProvider.overrideWithValue(true),
+          aniListViewerIdProvider.overrideWithValue(42),
+          trackerLocalAnimeLibraryProvider.overrideWith((ref) async => empty),
+          trackerLocalMangaLibraryProvider.overrideWith((ref) async => empty),
+          metadataContentPolicyProvider.overrideWithValue(
+            const ContentSafetyPolicy(),
+          ),
+          aniListActivitiesProvider.overrideWith((ref, query) {
+            expect(query, widgetFeedQuery(42));
+            final response = Completer<AniListPagedChunk<AniListActivity>>();
+            requests.add(response);
+            return response.future;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final targets = container.listen(widgetTargetsProvider, (_, _) {});
+      addTearDown(targets.close);
+      await container.read(widgetPrefsProvider.future);
+      await container.read(activeWidgetsProvider.future);
+      final source = homeSnapshotProvider((
+        mask: (1 << HomeKind.feed.index) | (1 << HomeKind.shortcuts.index),
+        russian: false,
+      ));
+      final sub = container.listen(source, (_, _) {});
+      addTearDown(sub.close);
+      WidgetData render([WidgetPrefs prefs = const {}]) =>
+          sub.read().build(kinds, prefs, scope: scope);
+      WidgetData feed() => render()['feed'] as WidgetData;
+      expect(sub.read().waitingForLibrary, isTrue);
+      await container.pump();
+      expect(sub.read().waitingForLibrary, isFalse);
+      expect(feed()['empty'], 'Updating…');
+      requests.single.complete(
+        AniListPagedChunk(items: fixture().friends, hasNextPage: false),
+      );
+      await container.pump();
+      final card = feed();
+      final key = card['cacheKey'];
+      expect(key, isA<String>());
+      expect((card['items'] as List).single['title'], 'Haru');
+      expect((card['items'] as List).single['image'], isNotEmpty);
+      expect(jsonEncode(card), isNot(contains(scope.owner)));
+
+      container.read(widgetRefreshProvider.notifier).refresh();
+      await container.pump();
+      expect(requests, hasLength(2));
+      expect(feed()['fallbackKey'], key);
+      expect((render()['shortcuts'] as Map)['cacheKey'], isNotNull);
+      requests.last.completeError(StateError('temporarily unavailable'));
+      await container.pump();
+      expect(feed()['fallbackKey'], key);
+      expect(feed()['cacheKey'], isNull);
+      expect(feed()['empty'], 'Refresh widgets in MiruShin');
+      final changed = render({
+        HomeKind.feed: const WidgetOptions(media: WidgetMedia.manga),
+      });
+      expect((changed['feed'] as Map)['fallbackKey'], isNot(key));
+      final hidden = render({
+        HomeKind.feed: const WidgetOptions(private: true),
+      });
+      expect((hidden['feed'] as Map)['fallbackKey'], isNull);
+      final switched = sub.read().build(
+        kinds,
+        {},
+        scope: (workspace: 'local-a', owner: 'account-a', viewer: 43),
+      );
+      expect((switched['feed'] as Map)['fallbackKey'], isNot(key));
+
+      container.read(widgetRefreshProvider.notifier).refresh();
+      await container.pump();
+      requests.last.complete(
+        const AniListPagedChunk(items: [], hasNextPage: false),
+      );
+      await container.pump();
+      expect(feed()['cacheKey'], key);
+      expect(feed()['fallbackKey'], isNull);
+      expect(feed()['items'], isEmpty);
+      expect(feed()['empty'], 'Nothing here yet');
+    },
+  );
+
+  test(
+    'cached resume links expire on a real empty result or privacy change',
+    () async {
+      const scope = (workspace: 'local', owner: 'account', viewer: 42);
+      const active = {HomeKind.watch, HomeKind.read};
+      final access = WidgetResumeAccess(await SharedPreferences.getInstance());
+      final ready = fixture().build(active, {}, scope: scope);
+      access.attach(scope.owner, ready);
+      final token = Uri.parse(
+        cards(ready, 'watch').single['link'] as String,
+      ).pathSegments.last;
+      final key = (ready['watch'] as Map)['cacheKey'];
+      final pending = HomeSnapshot(
+        now: now,
+        russian: true,
+        signedIn: true,
+        policy: const ContentSafetyPolicy(),
+        entries: const [],
+        events: const [],
+        pendingSources: const {HomeKind.watch},
+      ).build(active, {}, scope: scope);
+      expect((pending['watch'] as Map)['fallbackKey'], key);
+      access.attach(scope.owner, pending);
+      expect(access.allows(scope.owner, anime.id, token), isTrue);
+      expect(access.allows('someone else', anime.id, token), isFalse);
+      final hidden = fixture(hidden: true).build(active, {}, scope: scope);
+      expect((hidden['watch'] as Map)['cacheKey'], isNot(key));
+      access.attach(scope.owner, hidden);
+      expect(access.allows(scope.owner, anime.id, token), isFalse);
+    },
+  );
+
+  test(
     'an empty device uses the signed-in activity calendar after loading',
     () async {
       const empty = TrackerLocalAnimeLibrary(folders: [], pendingMutations: []);
@@ -832,20 +957,27 @@ void main() {
     final choices = ResumeChoices('account');
     addTearDown(choices.dispose);
     final writes = <String>[];
+    final forced = <bool>[];
+    var discoveryFailed = false;
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(homeWidgetChannel, (
       MethodCall call,
     ) async {
       expect(call.method, 'update');
       writes.add(call.arguments['json'] as String);
+      forced.add(call.arguments['force'] as bool);
       return true;
     });
     addTearDown(
       () => messenger.setMockMethodCallHandler(homeWidgetChannel, null),
     );
     final container = ProviderContainer(
+      retry: (_, _) => null,
       overrides: [
-        activeWidgetsProvider.overrideWith((ref) async => {HomeKind.read}),
+        activeWidgetsProvider.overrideWith((ref) async {
+          if (discoveryFailed) throw StateError('discovery failed');
+          return {HomeKind.read};
+        }),
         resumeChoicesProvider.overrideWithValue(choices),
         libraryWorkspaceScopeProvider.overrideWithValue(
           const LibraryWorkspaceScope(
@@ -874,6 +1006,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(writes.single, contains(link));
     expect(access.allows('account', manga.id, token), isTrue);
+    discoveryFailed = true;
+    container.read(widgetRefreshProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(writes, hasLength(1));
+    expect(access.allows('account', manga.id, token), isTrue);
+    discoveryFailed = false;
+    container.read(widgetRefreshProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(writes.last, contains(link));
+    expect(forced.last, isTrue);
     await container
         .read(widgetPrefsProvider.notifier)
         .save(HomeKind.read, const WidgetOptions(private: true));

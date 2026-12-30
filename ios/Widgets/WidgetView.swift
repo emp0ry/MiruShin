@@ -118,6 +118,36 @@ struct WidgetView: View {
     if hero && !kind.isChart { return MiruEntry.link(first?.link) ?? entry.destination }
     return entry.destination
   }
+  private let refreshSize = CGSize(width: 44, height: 36)
+  private var supportsRefresh: Bool {
+    // Before iOS 17 a small widget has just one tap target, its widgetURL.
+    if #available(iOS 17.0, macOS 14.0, *) { return true }
+    return !small
+  }
+  private var refreshAtSide: Bool {
+    // These layouts need their full height for two rows or a seven-day chart.
+    supportsRefresh && (family == .systemMedium || (small && kind == .weekly))
+  }
+  private var refreshLabel: String {
+    let languages = Bundle.preferredLocalizations(
+      from: ["en", "ru", "ja"], forPreferences: Locale.preferredLanguages)
+    switch languages.first {
+    case "ru": return "Обновить виджеты"
+    case "ja": return "ウィジェットを更新"
+    default: return "Refresh widgets"
+    }
+  }
+
+  private var refreshLink: some View {
+    Link(destination: URL(string: "mirushin://widget/refresh")!) {
+      Image(systemName: "arrow.clockwise")
+        .font(.system(size: 12, weight: .bold))
+        .foregroundColor(accent)
+        .frame(width: refreshSize.width, height: refreshSize.height)
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel(Text(refreshLabel))
+  }
 
   var body: some View {
     if #available(iOS 17.0, macOS 14.0, *) {
@@ -128,8 +158,27 @@ struct WidgetView: View {
   }
 
   private var foreground: some View {
-    VStack(alignment: .leading, spacing: small ? 7 : 10) {
+    VStack(alignment: .leading, spacing: large ? 10 : 5) {
       header
+      details.padding(.trailing, refreshAtSide ? refreshSize.width - inset : 0)
+    }
+    .padding([.top, .horizontal], inset)
+    .padding(.bottom, supportsRefresh && !refreshAtSide ? refreshSize.height : inset)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    .overlay(alignment: .bottomTrailing) {
+      if supportsRefresh { refreshLink }
+    }
+    .foregroundColor(ink)
+    #if os(macOS)
+    // Keep Link labels in SwiftUI instead of rendering native AppKit controls.
+    .buttonStyle(.plain)
+    #endif
+    .privacySensitive()
+    .widgetURL(destination)
+  }
+
+  private var details: some View {
+    VStack(alignment: .leading, spacing: large ? 10 : 5) {
       if let content, kind.isChart && !content.metrics.isEmpty {
         WidgetCharts(kind: kind, content: content, date: entry.date, accent: accent, ink: ink)
       } else if let content, let first {
@@ -146,15 +195,6 @@ struct WidgetView: View {
         empty
       }
     }
-    .padding(inset)
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .foregroundColor(ink)
-    #if os(macOS)
-    // Keep Link labels in SwiftUI instead of rendering native AppKit controls.
-    .buttonStyle(.plain)
-    #endif
-    .privacySensitive()
-    .widgetURL(destination)
   }
 
   private var header: some View {
@@ -313,7 +353,7 @@ struct WidgetView: View {
         let item = items[index]
         Link(destination: MiruEntry.link(item.link) ?? entry.destination) {
           HStack(spacing: 10) {
-            thumbnail(item, radius: 7).frame(width: 35, height: 43)
+            thumbnail(item, radius: 7).frame(width: 35).frame(maxHeight: 43)
             VStack(alignment: .leading, spacing: 3) {
               Text(item.title).font(.system(size: 14, weight: .bold, design: .rounded))
                 .lineLimit(1)
