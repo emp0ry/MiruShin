@@ -21,6 +21,7 @@
 /* End PBXAggregateTarget section */
 
 /* Begin PBXBuildFile section */
+		43CD6EE67D9D1B96DC63C49E /* RefreshWidgetsIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86876B88F1726BD2BE9C2E39 /* RefreshWidgetsIntent.swift */; };
 		0D1056627C04725F7E38E3BE /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D65E0B08A798260364E5889D /* Pods_Runner.framework */; };
 		149D87C1D5689EAF05CFA3F9 /* WidgetCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7522FADDBA44315B83A947 /* WidgetCharts.swift */; };
 		1CBD3EBD9CCE445C1D89463C /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F2F1D03F44BCCD61CDA87F /* WidgetSnapshot.swift */; };
@@ -91,6 +92,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		86876B88F1726BD2BE9C2E39 /* RefreshWidgetsIntent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RefreshWidgetsIntent.swift; sourceTree = "<group>"; };
 		331C80D5294CF71000263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		331C80D7294CF71000263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		333000ED22D3DE5D00554162 /* Warnings.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Warnings.xcconfig; sourceTree = "<group>"; };
@@ -277,6 +279,7 @@
 			isa = PBXGroup;
 			children = (
 				C2F2F1D03F44BCCD61CDA87F /* WidgetSnapshot.swift */,
+				86876B88F1726BD2BE9C2E39 /* RefreshWidgetsIntent.swift */,
 				C912161102B24B604B2089D2 /* MiruShinWidgets.swift */,
 				4DEF94799EFF6996E6BDCDC4 /* WidgetView.swift */,
 				6F7522FADDBA44315B83A947 /* WidgetCharts.swift */,
@@ -536,6 +539,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1CBD3EBD9CCE445C1D89463C /* WidgetSnapshot.swift in Sources */,
+				43CD6EE67D9D1B96DC63C49E /* RefreshWidgetsIntent.swift in Sources */,
 				1EBDF420964A758BE2487627 /* MiruShinWidgets.swift in Sources */,
 				D7852208B1ED25EB04DE00D6 /* WidgetView.swift in Sources */,
 				149D87C1D5689EAF05CFA3F9 /* WidgetCharts.swift in Sources */,

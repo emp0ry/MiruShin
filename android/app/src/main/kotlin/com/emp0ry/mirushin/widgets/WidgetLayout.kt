@@ -141,6 +141,10 @@ internal class WidgetLayout(
 
     private val emblem by lazy { icon(kind.icon, 144) }
     private val refresh by lazy { icon(R.drawable.widget_icon_refresh, dp(18)) }
+    private val refreshAction by lazy {
+        val intent = Intent(context, kind.receiver).setAction(WidgetRefresh.ACTION)
+        PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+    }
 
     private fun icon(resource: Int, side: Int = dp(20)): Bitmap {
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
@@ -160,10 +164,11 @@ internal class WidgetLayout(
             else -> 13
         }
         val edge = dp(padding)
-        // Reserve the right edge for the refresh target without shortening
-        // the countdown or shortcuts at the minimum height of 110dp.
-        val refreshWidth = if (wide) 48 else padding + 24
-        val contentWidth = width - refreshWidth - padding
+        // Preserve the full height of the countdown. Static shortcuts
+        // have no refresh target and keep their normal symmetric insets.
+        val showRefresh = kind != Kind.Shortcuts
+        val rightInset = if (!showRefresh) padding else if (wide) 48 else padding + 24
+        val contentWidth = width - rightInset - padding
         val body = height - 2 * padding - 18
         val rowCount = (body / 48).coerceIn(0, 6)
         val first = items.firstOrNull()
@@ -180,14 +185,17 @@ internal class WidgetLayout(
             else -> 0
         })
         setViewPadding(R.id.widget_column, edge, edge, edge, edge)
-        setViewPadding(R.id.widget_body, 0, 0, dp(refreshWidth) - edge, 0)
-        setViewPadding(R.id.widget_refresh, dp(refreshWidth) - edge - refresh.width,
-            dp(48) - edge - refresh.height, edge, edge)
-        setImageViewBitmap(R.id.widget_refresh, refresh)
-        val refreshLabel = if (Locale.getDefault().language == "ja") "ウィジェットを更新"
-            else context.getString(R.string.widget_refresh)
-        setContentDescription(R.id.widget_refresh, refreshLabel)
-        tap(R.id.widget_refresh, "mirushin://widget/refresh")
+        setViewPadding(R.id.widget_body, 0, 0, dp(rightInset) - edge, 0)
+        show(R.id.widget_refresh, showRefresh)
+        if (showRefresh) {
+            setViewPadding(R.id.widget_refresh, dp(rightInset) - edge - refresh.width,
+                dp(48) - edge - refresh.height, edge, edge)
+            setImageViewBitmap(R.id.widget_refresh, refresh)
+            val refreshLabel = if (Locale.getDefault().language == "ja") "ウィジェットを更新"
+                else context.getString(R.string.widget_refresh)
+            setContentDescription(R.id.widget_refresh, refreshLabel)
+            setOnClickPendingIntent(R.id.widget_refresh, refreshAction)
+        }
         val art = if (cover) image(first, 512) else null
         setImageViewBitmap(R.id.widget_cover, art)
         // AniList studios have no poster. Keep a visible motif even without artwork.

@@ -40,6 +40,7 @@ class MirushinIdConfig {
   );
 
   final String url;
+  String get _project => sha256.convert(utf8.encode(url)).toString();
   final String publishableKey;
   final String environment;
   final bool googleEnabled;
@@ -171,7 +172,7 @@ class MirushinIdClient {
     : this._(config, AccountHttpClient(transport ?? http.Client()));
 
   MirushinIdClient._(this.config, this._http)
-    : _project = sha256.convert(utf8.encode(config.url)).toString(),
+    : _project = config._project,
       _supabase = SupabaseClient(
         config.url.replaceFirst(RegExp(r'/$'), ''),
         config.publishableKey,
@@ -182,6 +183,19 @@ class MirushinIdClient {
         ),
       ) {
     auth.stopAutoRefresh();
+  }
+
+  /// Resolve local ownership without starting sync or renewing credentials
+  /// from a second engine. An unverified session must not become a guest.
+  static Future<String?> savedOwner(MirushinIdConfig config) async {
+    if (!config.isConfigured) return null;
+    final raw = await const IdSessionStore().read(config._project);
+    if (raw == null) return null;
+    final session = Session.fromJson(jsonDecode(raw));
+    if (session == null || session.isExpired || session.user.id.isEmpty) {
+      throw StateError('Account needs to be restored in the app');
+    }
+    return session.user.id;
   }
 
   static final webCallback = Uri.parse(

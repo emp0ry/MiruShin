@@ -915,6 +915,7 @@ void main() {
           hasLength(1),
         );
         expect(project, contains('MiruShinWidgets.swift in Sources'));
+        expect(project, contains('RefreshWidgetsIntent.swift in Sources'));
         expect(project, contains('WidgetSnapshot.swift in Sources'));
         expect(project, contains('HomeWidgetBridge.swift in Sources'));
         expect(project, contains('MiruShinWidgets.appex in Embed'));

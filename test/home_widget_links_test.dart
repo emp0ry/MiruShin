@@ -16,7 +16,6 @@ final _links = MiruShinDeepLinkService.instance;
 
 GoRouter _attach({
   WidgetResumeAuthorizer? authorize,
-  void Function()? refresh,
   List<CatalogMode>? modes,
 }) {
   final router = buildAppRouter(AppRoutes.board);
@@ -24,7 +23,6 @@ GoRouter _attach({
     router,
     setCatalogMode: (mode) async => modes?.add(mode),
     authorizeWidgetResume: authorize,
-    refreshWidgets: refresh,
   );
   addTearDown(() {
     _links.detachRouter(router);
@@ -46,6 +44,7 @@ void main() {
       'mirushin://user@widget/search',
       'mirushin://widget:8080/calendar',
       '$_base/search?focus=other',
+      '$_base/refresh',
       '$_base/refresh?kind=feed',
       '$_base/refresh/all',
       '$_base/library#history',
@@ -76,7 +75,6 @@ void main() {
   test('paste and the web launcher cannot trigger any widget action', () {
     for (final raw in [
       '$_base/settings',
-      '$_base/refresh',
       '$_base/media/anilist:12',
       '$_base/resume/anilist:12/$_token',
     ]) {
@@ -85,21 +83,6 @@ void main() {
       expect(MiruShinDeepLink.tryParse(wrapped), isNull);
       expect(_links.openSharedLink(wrapped), isFalse);
     }
-  });
-
-  test('widget refresh waits for startup and leaves navigation intact', () {
-    var refreshes = 0;
-    final router = _attach(refresh: () => refreshes++);
-    _links.accept('$_base/refresh');
-    expect(refreshes, 0);
-    _links.markNavigationReady(router);
-    _expectGo(router, AppRoutes.board);
-    expect(refreshes, 1);
-    _links.accept('$_base/calendar');
-    _links.accept('$_base/refresh');
-    _links.accept('$_base/refresh');
-    _expectGo(router, AppRoutes.calendar);
-    expect(refreshes, 2);
   });
 
   testWidgets(

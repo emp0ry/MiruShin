@@ -5,12 +5,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/cache/artwork_cache_manager.dart';
 import '../library/application/canonical_library_repository.dart';
 import '../metadata/application/metadata_content_policy.dart';
 import '../profile/application/anilist_profile_provider.dart';
+import '../settings/application/content_safety_preferences.dart';
 import '../settings/application/settings_state.dart';
 import '../watch/application/resume_choice.dart';
 import 'widget_data.dart';
@@ -19,6 +21,8 @@ import 'widget_resume.dart';
 import 'widget_sources.dart';
 
 export 'widget_kind.dart' show homeWidgetChannel;
+
+part 'widget_refresh.dart';
 
 Future<T> _hostReply<T>(Future<T> reply) =>
     defaultTargetPlatform == TargetPlatform.macOS
@@ -82,6 +86,13 @@ class WidgetRefresh extends Notifier<int> {
   @override
   int build() => 0;
   final _sinceRefresh = Stopwatch()..start();
+
+  Future<bool> refreshInPlace({
+    required bool russian,
+    bool Function()? current,
+    bool headless = false,
+  }) => _refreshInPlace(ref, russian, current, headless);
+
   void refresh({bool force = true}) {
     if (force || _sinceRefresh.elapsed >= const Duration(minutes: 1)) {
       _refreshSources(ref);
@@ -152,12 +163,43 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
   Future<void> _writes = Future.value();
   Future<void> _loads = Future.value();
   void Function()? _pending;
+  bool _russian = false;
+  Future<bool>? _manual;
 
   @override
   void initState() {
     super.initState();
+    homeWidgetChannel.setMethodCallHandler((call) {
+      if (call.method != 'refresh') throw MissingPluginException();
+      return _manual ??= _refreshFromHost().whenComplete(() => _manual = null);
+    });
     lifecycle = AppLifecycleListener(onResume: _resume, onHide: _hide);
     _scheduleClock();
+  }
+
+  Future<bool> _refreshFromHost() async {
+    _debounce?.cancel();
+    _pending = null;
+    final version = ++_version;
+    bool current() => mounted && version == _version;
+    // A paused app receives platform messages but has no Flutter frames.
+    // Drain the previous write before starting this independent refresh.
+    try {
+      await _writes.timeout(const Duration(seconds: 1));
+    } on TimeoutException {
+      return false;
+    }
+    if (!current()) return false;
+    retryWidgetReads(ref);
+    final refresh = ref.read(widgetRefreshProvider.notifier);
+    final saved = await refresh.refreshInPlace(
+      russian: _russian,
+      current: current,
+    );
+    // The manual snapshot supersedes the previous automatic write. Keep
+    // proof of an established scope if a later gallery lookup fails.
+    if (current() && saved) _lastRefresh = null;
+    return saved;
   }
 
   void _resume() {
@@ -200,13 +242,7 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     _writes = _writes.then((_) async {
       if (!clear && (!mounted || version != _version)) return;
       try {
-        final saved = await _hostReply(
-          homeWidgetChannel.invokeMethod<bool>('update', {
-            'json': json,
-            'images': images,
-            'force': force,
-          }),
-        );
+        final saved = await _saveWidgets(json, images, force: force);
         if (mounted && version == _version) {
           ref.read(widgetWriteFailedProvider.notifier).report(saved != true);
           if (saved != true) _lastJson = null;
@@ -245,17 +281,7 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     final force = _lastRefresh != refresh && refresh > 0;
     _lastRefresh = refresh;
     final version = ++_version;
-    // Prioritise one hero per widget before filling the rest of each shelf.
-    final rows = data.values
-        .cast<WidgetData>()
-        .map((card) => card['items'] as List)
-        .toList();
-    final ids = <String>{
-      for (var index = 0; index < 12; index++)
-        for (final row in rows)
-          if (row.length > index && row[index]['image'] != '')
-            row[index]['image'] as String,
-    }.take(18).toSet();
+    final ids = _artworkIds(data);
     _images.removeWhere((key, _) => !ids.contains(key));
     _write(version, json, force: force);
     final urls = {for (final key in ids) key: snapshot.artwork[key]!};
@@ -279,6 +305,7 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
 
   @override
   Widget build(BuildContext context) {
+    _russian = Localizations.localeOf(context).languageCode == 'ru';
     final refresh = ref.watch(widgetRefreshProvider);
     final state = ref.watch(widgetTargetsProvider);
     final active = state.asData?.value;
@@ -325,13 +352,8 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     }
     _cleared = false;
     final prefs = options.requireValue;
-    final mask = active.fold<int>(
-      0,
-      (mask, kind) =>
-          prefs[kind]?.private == true ? mask : mask | (1 << kind.index),
-    );
-    final ru = Localizations.localeOf(context).languageCode == 'ru';
-    final source = homeSnapshotProvider((mask: mask, russian: ru));
+    final mask = _visibleMask(active, prefs);
+    final source = homeSnapshotProvider((mask: mask, russian: _russian));
     final snapshot = ref.watch(source);
     if (mask != 0) {
       ref.listen(widgetRefreshProvider, (_, _) => retryWidgetReads(ref));
@@ -345,7 +367,8 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     _pending = () {
       // onHide may flush between an account/visibility change and the next
       // Flutter frame. Never stamp an earlier snapshot with the new owner.
-      if (ref.read(_widgetIdentityProvider) != identity ||
+      if (_manual != null ||
+          ref.read(_widgetIdentityProvider) != identity ||
           ref.read(widgetPrefsProvider).asData?.value != prefs ||
           ref.read(widgetAccessProvider).asData == null ||
           !identical(ref.read(source), snapshot)) {
@@ -363,6 +386,7 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
 
   @override
   void dispose() {
+    homeWidgetChannel.setMethodCallHandler(null);
     lifecycle.dispose();
     _debounce?.cancel();
     _clock?.cancel();

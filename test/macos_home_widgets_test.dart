@@ -154,6 +154,40 @@ void main() {
   );
 
   testWidgets(
+    'the reload button can refresh a manual widget during a gallery error',
+    (tester) async {
+      await HomeWidgetPlatform.ensureInitialized();
+      final prefs = await SharedPreferences.getInstance();
+      await AppSecureStorage.prepareMacCredentials(prefs).open();
+      await prefs.setStringList('mac.widgets.manual.v1', ['feed']);
+      await prefs.setString(
+        'home_widgets.options.v1',
+        '{"feed":{"private":true}}',
+      );
+      final container = ProviderContainer();
+      await container.read(settingsProvider.notifier).ready;
+      final writes = <String>[];
+      messenger.setMockMethodCallHandler(homeWidgetChannel, (call) async {
+        if (call.method == 'active') {
+          throw PlatformException(code: 'widgets_unavailable');
+        }
+        if (call.method != 'update') throw MissingPluginException();
+        writes.add(call.arguments['json'] as String);
+        return true;
+      });
+      final refresh = container
+          .read(widgetRefreshProvider.notifier)
+          .refreshInPlace(russian: false);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(await refresh, true);
+      expect(writes.single, contains('Hidden for privacy'));
+      container.dispose();
+      await tester.pump();
+    },
+    variant: macOS,
+  );
+
+  testWidgets(
     'temporary discovery failure does not drop other widgets when manual updates are on',
     (tester) async {
       await HomeWidgetPlatform.ensureInitialized();

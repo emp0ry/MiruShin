@@ -142,7 +142,6 @@ class MiruShinWidgetDeepLink extends MiruShinDeepLink {
     'profile',
     'calendar',
     'settings',
-    'refresh',
     'feed',
     'favourites',
   };

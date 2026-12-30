@@ -113,6 +113,11 @@ class CountdownWidget : WidgetProvider(Kind.Countdown) {
 }
 
 abstract class WidgetProvider internal constructor(private val kind: Kind) : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != WidgetRefresh.ACTION) return super.onReceive(context, intent)
+        if (kind != Kind.Shortcuts) WidgetRefresh.request(context.applicationContext, goAsync())
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val result = goAsync()
         HomeWidgets.worker.execute {
@@ -134,38 +139,49 @@ internal object HomeWidgets {
     // Serialize cache replacement, launcher resizes and periodic schedule updates off the UI thread.
     val worker = Executors.newSingleThreadExecutor()
 
-    fun bind(context: Context, messenger: BinaryMessenger) {
-        MethodChannel(messenger, "mirushin/widgets").setMethodCallHandler { call, result ->
+    fun bind(context: Context, messenger: BinaryMessenger, refresh: WidgetRefresh? = null) {
+        val channel = MethodChannel(messenger, "mirushin/widgets")
+        if (refresh == null) WidgetRefresh.attach(messenger, channel)
+        val current = { refresh?.finished != true }
+        channel.setMethodCallHandler { call, result ->
+            if (refresh != null && call.method == "complete") {
+                result.success(null)
+                refresh.complete(call.arguments == true)
+                return@setMethodCallHandler
+            }
             if (call.method != "active" && call.method != "update") {
                 result.notImplemented()
                 return@setMethodCallHandler
             }
             worker.execute {
+                if (!current()) return@execute
                 try {
                     val manager = AppWidgetManager.getInstance(context)
                     val pinned = Kind.entries.associateWith { kind ->
                         manager.getAppWidgetIds(ComponentName(context, kind.receiver))
                     }.filterValues { it.isNotEmpty() }
                     if (call.method == "active") {
-                        result.success(pinned.keys.map { it.key })
+                        if (current()) result.success(pinned.keys.map { it.key })
                     } else {
                         val snapshot = WidgetSnapshot.forUpdate(
                             context,
                             JSONObject(requireNotNull(call.argument<String>("json"))),
                             call.argument<Map<String, ByteArray>>("images").orEmpty(),
                         )
-                        snapshot.save(context)
+                        if (!snapshot.save(context, current)) return@execute
                         pinned.forEach { (kind, ids) ->
                             render(context, manager, ids, kind, snapshot)
                         }
-                        result.success(true)
+                        if (current()) result.success(true)
                     }
                 } catch (error: Exception) {
-                    result.error("widgets", error.javaClass.simpleName, null)
+                    if (current()) result.error("widgets", error.javaClass.simpleName, null)
                 }
             }
         }
     }
+
+    fun unbind(messenger: BinaryMessenger) = WidgetRefresh.detach(messenger)
 
     fun render(
         context: Context, manager: AppWidgetManager, ids: IntArray, kind: Kind, data: WidgetSnapshot,
@@ -196,11 +212,12 @@ internal class WidgetSnapshot(
     val cards: JSONObject = JSONObject(),
     val images: Map<String, ByteArray> = emptyMap(),
 ) {
-    fun save(context: Context) {
+    fun save(context: Context, current: () -> Boolean = { true }): Boolean {
+        if (!current()) return false
         val target = storage(context)
         if (cards.length() == 0) {
             target.delete()
-            return
+            return true
         }
         val stream = target.startWrite()
         try {
@@ -215,7 +232,14 @@ internal class WidgetSnapshot(
                 remaining -= bytes.size
             }
             output.flush()
+            // A foreground engine or receiver timeout may supersede the
+            // headless refresh while thumbnails are being written.
+            if (!current()) {
+                target.failWrite(stream)
+                return false
+            }
             target.finishWrite(stream)
+            return true
         } catch (error: Exception) {
             target.failWrite(stream)
             throw error

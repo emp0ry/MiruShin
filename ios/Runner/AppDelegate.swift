@@ -155,7 +155,15 @@ private final class InboxRefresh {
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
     inboxRefresh.register()
-    // Enable background audio + PiP audio continuation.
+    if #available(iOS 17.0, *) {
+      RefreshWidgetsIntent.refresh = HomeWidgetBridge.refresh
+    }
+    registerAudioObservers()
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    // Only the UI plays media. A background refresh must not take over audio.
     do {
       try AVAudioSession.sharedInstance().setCategory(
         .playback, mode: .moviePlayback, options: [])
@@ -163,11 +171,6 @@ private final class InboxRefresh {
     } catch {
       // Non-fatal; FVP configures its own session for normal playback.
     }
-    registerAudioObservers()
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
-  }
-
-  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
 
     // Media session channel (Now Playing + remote commands)

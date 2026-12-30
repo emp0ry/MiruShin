@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		29AD884E0F4BB9E85163905E /* RefreshWidgetsIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 379FFEA3246E40BCD21B9651 /* RefreshWidgetsIntent.swift */; };
+		64AB1A291CDD091E7C974372 /* RefreshWidgetsIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 379FFEA3246E40BCD21B9651 /* RefreshWidgetsIntent.swift */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		171C487F67744CEC493E0D7A /* WidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1912FC914DB1B884F0A95CE0 /* WidgetView.swift */; };
 		2CF758389BB570A6A8FC1D50 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA5E5EE11FBB647F4309FDC1 /* Pods_RunnerTests.framework */; };
@@ -70,6 +72,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		379FFEA3246E40BCD21B9651 /* RefreshWidgetsIntent.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RefreshWidgetsIntent.swift; sourceTree = "<group>"; };
 		08F43A53B952431D7D1F6954 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		10665915FC2BC02563827A8F /* MiruShinWidgets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MiruShinWidgets.swift; sourceTree = "<group>"; };
 		1126EC9EC94219BBEAC8718E /* HomeWidgetBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomeWidgetBridge.swift; sourceTree = "<group>"; };
@@ -223,6 +226,7 @@
 				08F43A53B952431D7D1F6954 /* Info.plist */,
 				47F817EAEF152CDA2A28D3CF /* MiruShin.entitlements */,
 				85D10AE1C941314D1522BB6D /* WidgetSnapshot.swift */,
+				379FFEA3246E40BCD21B9651 /* RefreshWidgetsIntent.swift */,
 				10665915FC2BC02563827A8F /* MiruShinWidgets.swift */,
 				1912FC914DB1B884F0A95CE0 /* WidgetView.swift */,
 				D0117C42E3BB606B90B64BF1 /* WidgetCharts.swift */,
@@ -476,6 +480,7 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				E16FD92F7699123063E6807C /* WidgetSnapshot.swift in Sources */,
+				29AD884E0F4BB9E85163905E /* RefreshWidgetsIntent.swift in Sources */,
 				E2AB1968829D38C7B1FCB8F3 /* HomeWidgetBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -485,6 +490,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FC2316B93B19E82813A1A0EF /* WidgetSnapshot.swift in Sources */,
+				64AB1A291CDD091E7C974372 /* RefreshWidgetsIntent.swift in Sources */,
 				99D000756EB8637B14E041C6 /* MiruShinWidgets.swift in Sources */,
 				171C487F67744CEC493E0D7A /* WidgetView.swift in Sources */,
 				B17557C9A2441BB50F036A55 /* WidgetCharts.swift in Sources */,

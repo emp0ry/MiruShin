@@ -89,7 +89,7 @@ struct WidgetSnapshot: Codable, Equatable {
     return try? PropertyListDecoder().decode(WidgetSnapshot.self, from: data)
   }
 
-  func replace(at url: URL) throws -> Set<String> {
+  func replace(at url: URL, current: () -> Bool = { true }) throws -> Set<String> {
     #if os(macOS)
     // Never follow a substituted directory or recursively remove a directory
     // in place of the snapshot during a sign-out.
@@ -108,6 +108,7 @@ struct WidgetSnapshot: Codable, Equatable {
     }
     #endif
     if widgets.isEmpty {
+      guard current() else { throw CancellationError() }
       guard FileManager.default.fileExists(atPath: url.path) else { return [] }
       try FileManager.default.removeItem(at: url)
       return Set(WidgetKind.allCases.map(\.rawValue))
@@ -117,6 +118,7 @@ struct WidgetSnapshot: Codable, Equatable {
     let next = Self(merging: self, with: previous)
     guard next != previous else { return [] }
     let data = try PropertyListEncoder().encode(next)
+    guard current() else { throw CancellationError() }
     #if os(macOS)
     // Only the host writes. Protect the directory as well as the final file
     // so another local user cannot read a partially written generation.

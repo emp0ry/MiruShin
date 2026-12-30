@@ -30,7 +30,11 @@ class WidgetResumeAccess {
     );
   }
 
-  void attach(String owner, WidgetData data) {
+  void attach(String owner, WidgetData data) => prepare(owner, data)().ignore();
+
+  /// A launcher refresh may be cancelled or rejected by the host. Build the
+  /// links now and replace the previous grants only after the write succeeds.
+  Future<bool> Function() prepare(String owner, WidgetData data) {
     final old = _prefs.getStringList(_key) ?? const <String>[];
     final next = <String>{};
     for (final kind in [HomeKind.watch, HomeKind.read]) {
@@ -56,8 +60,9 @@ class WidgetResumeAccess {
       }
     }
     if (old.length != next.length || !next.every(old.contains)) {
-      _prefs.setStringList(_key, next.toList()).ignore();
+      return () => _prefs.setStringList(_key, next.toList());
     }
+    return () async => true;
   }
 
   void clear() {

@@ -120,9 +120,9 @@ struct WidgetView: View {
   }
   private let refreshSize = CGSize(width: 44, height: 36)
   private var supportsRefresh: Bool {
-    // Before iOS 17 a small widget has just one tap target, its widgetURL.
+    guard kind != .shortcuts else { return false }
     if #available(iOS 17.0, macOS 14.0, *) { return true }
-    return !small
+    return false
   }
   private var refreshAtSide: Bool {
     // These layouts need their full height for two rows or a seven-day chart.
@@ -138,14 +138,16 @@ struct WidgetView: View {
     }
   }
 
-  private var refreshLink: some View {
-    Link(destination: URL(string: "mirushin://widget/refresh")!) {
+  @available(iOS 17.0, macOS 14.0, *)
+  private var refreshButton: some View {
+    Button(intent: RefreshWidgetsIntent()) {
       Image(systemName: "arrow.clockwise")
         .font(.system(size: 12, weight: .bold))
         .foregroundColor(accent)
         .frame(width: refreshSize.width, height: refreshSize.height)
         .contentShape(Rectangle())
     }
+    .buttonStyle(.plain)
     .accessibilityLabel(Text(refreshLabel))
   }
 
@@ -166,7 +168,7 @@ struct WidgetView: View {
     .padding(.bottom, supportsRefresh && !refreshAtSide ? refreshSize.height : inset)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .overlay(alignment: .bottomTrailing) {
-      if supportsRefresh { refreshLink }
+      if #available(iOS 17.0, macOS 14.0, *), supportsRefresh { refreshButton }
     }
     .foregroundColor(ink)
     #if os(macOS)

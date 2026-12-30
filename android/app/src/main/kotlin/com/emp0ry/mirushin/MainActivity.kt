@@ -515,6 +515,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        HomeWidgets.unbind(flutterEngine.dartExecutor.binaryMessenger)
         androidUpdate.unbind()
         super.cleanUpFlutterEngine(flutterEngine)
     }
