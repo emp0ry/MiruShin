@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/media_item.dart';
+import '../../../shared/utils/score_label.dart';
 import '../../metadata/application/metadata_providers.dart'
     show anilistApiClientProvider, shikimoriClientProvider;
 import '../../tracking/application/tracker_sync_coordinator.dart';
@@ -366,7 +367,7 @@ class _ImportRow extends StatelessWidget {
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
-      subtitle: Text(summary.join(' · ')),
+      subtitle: ratingText(summary.join(' · ')),
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/core/widgets/media_poster_card.dart';
 import 'package:mirushin/shared/models/media_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -64,7 +65,10 @@ void main() {
       expect(year.left, lessThan(art.center.dx));
       expect(rating.right, greaterThan(art.center.dx));
       expect(year.center.dy, closeTo(rating.center.dy, 1));
-      expect(find.byIcon(Icons.star_rounded), findsOneWidget);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.star_rounded)).color,
+        AppColors.warning,
+      );
     },
   );
 

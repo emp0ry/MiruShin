@@ -1579,7 +1579,7 @@ class _HeroCopy extends ConsumerWidget {
                 MetadataChip(
                   icon: Icons.star_rounded,
                   label: scoreLabel(context, item.rating),
-                  color: AppColors.accentAmber,
+                  color: AppColors.ratingStar,
                   onImage: true,
                 ),
               if (imdbRating != null && imdbRating > 0 && imdbRating <= 10)
@@ -1587,7 +1587,7 @@ class _HeroCopy extends ConsumerWidget {
                   key: const ValueKey<String>('details-imdb-rating'),
                   icon: Icons.star_rounded,
                   label: 'IMDB ${scoreLabel(context, imdbRating)}',
-                  color: AppColors.accentAmber,
+                  color: AppColors.ratingStar,
                   onImage: true,
                 ),
               if (mode == CatalogMode.anilist && formatLabel.isNotEmpty)
@@ -2710,7 +2710,7 @@ class _SeasonTile extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   if (subtitleParts.isNotEmpty)
-                    Text(
+                    ratingText(
                       subtitleParts.join(' · '),
                       style: tt.labelSmall?.copyWith(
                         color: AppColors.textMuted,

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 
 import '../../app/localization/app_localizations.dart';
 import '../../app/theme/app_animations.dart';
+import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_fonts.dart';
 import '../../app/theme/app_radius.dart';
 import '../../app/theme/app_spacing.dart';
@@ -30,7 +31,7 @@ class MediaPosterCard extends ConsumerStatefulWidget {
     this.compact = false,
     this.watchProgress,
     this.statusBadgeLabel,
-    this.ratingStarColor = Colors.white,
+    this.ratingStarColor = AppColors.ratingStar,
     this.showMediaFacts = true,
     this.placeholderIcon = Icons.image_outlined,
     this.onTap,

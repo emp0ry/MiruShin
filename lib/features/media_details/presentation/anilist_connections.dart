@@ -6,7 +6,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../app/app_routes.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
-import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/network/catalog_request_context.dart';
 import '../../../core/widgets/adaptive_page.dart';
@@ -798,7 +797,6 @@ class _RecommendationPoster extends ConsumerWidget {
     final poster = MediaPosterCard(
       item: media,
       statusBadgeLabel: status == null ? null : context.t(status),
-      ratingStarColor: AppColors.warning,
       onTap: () => _openMedia(context, media),
     );
     if (!showDetails) return poster;

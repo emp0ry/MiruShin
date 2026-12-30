@@ -855,13 +855,7 @@ class _HeroFact extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         if (icon != null) ...<Widget>[
-          Icon(
-            icon,
-            size: 13,
-            color: Theme.of(context).brightness == Brightness.dark
-                ? AppColors.warning
-                : const Color(0xFF895D08),
-          ),
+          Icon(icon, size: 13, color: AppColors.ratingStar),
           const SizedBox(width: 3),
         ],
         AppText(
@@ -1065,7 +1059,6 @@ class _MediaSectionState extends ConsumerState<_MediaSection> {
     return MediaPosterCard(
       item: item,
       statusBadgeLabel: saved.status == null ? null : context.t(saved.status!),
-      ratingStarColor: AppColors.warning,
       onTap: () =>
           context.push(AppRoutes.mediaDetailsPath(item.id), extra: item),
       onLongPress: editAniListEntry,
@@ -1256,7 +1249,6 @@ class _ContinueCard extends ConsumerWidget {
       item: item,
       watchProgress: progress,
       statusBadgeLabel: label,
-      ratingStarColor: AppColors.warning,
       onTap: () =>
           context.push(AppRoutes.mediaDetailsPath(item.id), extra: item),
       onLongPress: onEdit,

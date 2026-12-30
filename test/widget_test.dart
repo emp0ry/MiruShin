@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/app.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/app/theme/editorial_theme.dart';
 import 'package:mirushin/core/content/content_safety_policy.dart';
@@ -739,6 +740,15 @@ void main() {
       expect(
         find.byKey(const ValueKey<String>('details-imdb-rating')),
         findsOneWidget,
+      );
+      final stars = find.descendant(
+        of: find.byKey(const ValueKey<String>('details-hero')),
+        matching: find.byIcon(Icons.star_rounded),
+      );
+      expect(stars, findsNWidgets(2));
+      expect(
+        tester.widgetList<Icon>(stars).map((icon) => icon.color),
+        everyElement(AppColors.warning),
       );
       final List<String> heroChipLabels = tester
           .widgetList<MetadataChip>(

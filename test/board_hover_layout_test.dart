@@ -113,6 +113,23 @@ void main() {
   }
 
   testWidgets(
+    'light Board uses the same yellow for featured and poster ratings',
+    (tester) async {
+      await _pumpBoard(
+        tester,
+        theme: AppTheme.light(),
+        rails: BoardRails(recentSeries: [_item()]),
+      );
+      final stars = find.byIcon(Icons.star_rounded);
+      expect(stars, findsAtLeastNWidgets(2));
+      expect(
+        tester.widgetList<Icon>(stars).map((icon) => icon.color),
+        everyElement(AppColors.warning),
+      );
+    },
+  );
+
+  testWidgets(
     'compact Board clips horizontal overscroll but keeps hover room',
     (WidgetTester tester) async {
       await _pumpBoard(
@@ -764,6 +781,7 @@ class _Account extends ChangeNotifier implements MirushinIdController {
 Future<void> _pumpBoard(
   WidgetTester tester, {
   BoardRails? rails,
+  ThemeData? theme,
   Future<BoardRails>? railsFuture,
   Future<BoardRails> Function()? shelves,
   CatalogRepository? repository,
@@ -824,7 +842,7 @@ Future<void> _pumpBoard(
       ],
       child: MaterialApp(
         locale: const Locale('en'),
-        theme: EditorialTheme.fromLegacy(AppTheme.dark()),
+        theme: EditorialTheme.fromLegacy(theme ?? AppTheme.dark()),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
           AppLocalizations.delegate,

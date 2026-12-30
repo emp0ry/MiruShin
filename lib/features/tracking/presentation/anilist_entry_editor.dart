@@ -1739,9 +1739,7 @@ class AniListStarPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final int activeIdx = _selectedIndex;
-    final ColorScheme colors = Theme.of(context).colorScheme;
-    final Color active = colors.primary;
-    final Color inactive = colors.onSurfaceVariant;
+    final Color inactive = Theme.of(context).colorScheme.onSurfaceVariant;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -1772,7 +1770,7 @@ class AniListStarPicker extends StatelessWidget {
                   i <= activeIdx
                       ? Icons.star_rounded
                       : Icons.star_border_rounded,
-                  color: i <= activeIdx ? active : inactive,
+                  color: i <= activeIdx ? AppColors.ratingStar : inactive,
                   size: 36,
                 ),
               ),

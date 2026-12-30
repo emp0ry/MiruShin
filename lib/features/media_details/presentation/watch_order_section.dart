@@ -366,7 +366,7 @@ class _WatchOrderTile extends ConsumerWidget {
                               children: [
                                 const Icon(
                                   Icons.star_rounded,
-                                  color: AppColors.warning,
+                                  color: AppColors.ratingStar,
                                   size: 14,
                                 ),
                                 const SizedBox(width: 2),
@@ -502,27 +502,29 @@ class _WatchOrderScore extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool smiley = isSmileyAniListFormat(format);
+    if (isSmileyAniListFormat(format)) {
+      return Icon(
+        aniListSmileyScoreIcon(score),
+        size: 16,
+        color: Theme.of(context).colorScheme.primary,
+      );
+    }
+    final stars = format == 'POINT_5';
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
-          smiley ? aniListSmileyScoreIcon(score) : Icons.star_rounded,
-          size: 16,
-          color: smiley
-              ? Theme.of(context).colorScheme.primary
-              : AppColors.warning,
-        ),
-        if (!smiley) ...[
+        if (!stars) ...[
+          const Icon(Icons.star_rounded, size: 16, color: AppColors.ratingStar),
           const SizedBox(width: 2),
-          Text(
-            formatAniListScore(score, format, context: context),
-            key: const ValueKey('watch-order-score'),
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold),
-          ),
         ],
+        Text(
+          formatAniListScore(score, format, context: context),
+          key: const ValueKey('watch-order-score'),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: stars ? AppColors.ratingStar : null,
+          ),
+        ),
       ],
     );
   }

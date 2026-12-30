@@ -14,6 +14,7 @@ import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../shared/utils/media_duration_label.dart';
+import '../../../shared/utils/score_label.dart';
 import '../../settings/application/settings_state.dart';
 import '../../tracking/application/tracker_sync_coordinator.dart';
 import '../../tracking/domain/tracker_models.dart';
@@ -697,17 +698,17 @@ class _LibrarySyncPageState extends ConsumerState<LibrarySyncPage> {
         ],
       );
     }
-    return Text(
-      fallback,
-      style: previous
-          ? Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: color,
-              decoration: unchanged ? null : TextDecoration.lineThrough,
-            )
-          : Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-    );
+    final style = previous
+        ? Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: color,
+            decoration: unchanged ? null : TextDecoration.lineThrough,
+          )
+        : Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600);
+    return field == 'score' || field == 'scoreFormat'
+        ? ratingText(fallback, style: style)
+        : Text(fallback, style: style);
   }
 
   bool _usesSmileyScore(LibraryActivityEvent event, bool previous) {

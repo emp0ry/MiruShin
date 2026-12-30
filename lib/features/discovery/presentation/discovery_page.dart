@@ -9,7 +9,6 @@ import '../../../app/app_routes.dart';
 import '../../../app/deep_links/mirushin_deep_link_service.dart';
 import '../../../app/localization/app_localizations.dart';
 import '../../../app/navigation_helpers.dart';
-import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_spacing.dart';
 import '../../../core/content/catalog_text.dart';
 import '../../../core/network/catalog_request_context.dart';
@@ -1351,7 +1350,6 @@ class _DiscoveryPageState extends ConsumerState<DiscoveryPage> {
                         statusBadgeLabel: saved.status == null
                             ? null
                             : context.t(saved.status!),
-                        ratingStarColor: AppColors.warning,
                         onTap: () => context.push(
                           AppRoutes.mediaDetailsPath(item.id),
                           extra: item,

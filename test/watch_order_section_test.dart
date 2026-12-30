@@ -215,6 +215,41 @@ void main() {
     },
   );
 
+  testWidgets('five-star scores show only the rated stars in Watch Order', (
+    tester,
+  ) async {
+    final library = TestLibrary();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          watchOrderProvider(101).overrideWith((ref) async => sampleOrder()),
+          anilistAnimeListProvider.overrideWith(() => library),
+          anilistAnimePreviewListProvider.overrideWith((ref) async => []),
+          anilistFavoriteProvider.overrideWith(TestFavoriteController.new),
+          aniListEffectiveScoreFormatProvider.overrideWithValue('POINT_5'),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: const [AppLocalizations.delegate],
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WatchOrderSection(item: watchMedia(1).item),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    library.setProgress(3, AniListListStatus.current, score: 8);
+    await tester.pumpAndSettle();
+    final score = tester.widget<Text>(
+      find.byKey(const ValueKey('watch-order-score')),
+    );
+    expect(score.data, '★★★★');
+    expect(score.style?.color, AppColors.warning);
+    // Only the public rating has a leading icon.
+    expect(find.byIcon(Icons.star_rounded), findsOneWidget);
+  });
+
   test('provider release labels remain independent of viewer progress', () {
     for (final (raw, expected) in [
       ('FINISHED_AIRING', WatchOrderStatus.released),

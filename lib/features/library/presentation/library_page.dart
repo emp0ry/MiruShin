@@ -2265,6 +2265,7 @@ class _LibrarySummaryBar extends StatelessWidget {
           ),
           _SummaryPill(
             icon: Icons.star_half_rounded,
+            iconColor: AppColors.ratingStar,
             label: 'Scored',
             value: scored.toString(),
           ),
@@ -2287,11 +2288,13 @@ class _LibrarySummaryBar extends StatelessWidget {
 class _SummaryPill extends StatelessWidget {
   const _SummaryPill({
     required this.icon,
+    this.iconColor,
     required this.label,
     required this.value,
   });
 
   final IconData icon;
+  final Color? iconColor;
   final String label;
   final String value;
 
@@ -2313,7 +2316,7 @@ class _SummaryPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(icon, size: 14, color: cs.primary),
+          Icon(icon, size: 14, color: iconColor ?? cs.primary),
           const SizedBox(width: 5),
           Text(
             '${context.t(label)} $value',
@@ -2681,14 +2684,19 @@ class _CollectionTileState extends ConsumerState<_CollectionTile> {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.star_half_rounded,
-                            size: 15,
-                            color: AppColors.warning,
-                          ),
-                          const SizedBox(width: 3),
+                          if (fmt != 'POINT_5') ...[
+                            const Icon(
+                              Icons.star_half_rounded,
+                              size: 15,
+                              color: AppColors.ratingStar,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
                           Text(
                             formatAniListScore(score, fmt, context: context),
+                            style: fmt == 'POINT_5'
+                                ? const TextStyle(color: AppColors.ratingStar)
+                                : null,
                           ),
                         ],
                       ),
@@ -3131,7 +3139,7 @@ class _GridCell extends ConsumerWidget {
                           const Icon(
                             Icons.star_rounded,
                             size: 11,
-                            color: AppColors.warning,
+                            color: AppColors.ratingStar,
                           ),
                           const SizedBox(width: 2),
                           Text(
@@ -3456,7 +3464,7 @@ class _TextRail extends StatelessWidget {
                 const Icon(
                   Icons.star_rounded,
                   size: 14,
-                  color: AppColors.warning,
+                  color: AppColors.ratingStar,
                 ),
                 const SizedBox(width: 3),
                 Text(scoreLabel(context, rating), style: base),

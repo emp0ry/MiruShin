@@ -61,6 +61,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
+      var scoreFormat = 'POINT_10_DECIMAL';
       final List<AniListAnimeListFolder> folders = <AniListAnimeListFolder>[
         _folder(
           AniListListStatus.current,
@@ -85,6 +86,9 @@ void main() {
               ),
             ),
             settingsProvider.overrideWith(_ConnectedSettings.new),
+            aniListEffectiveScoreFormatProvider.overrideWith(
+              (_) => scoreFormat,
+            ),
             anilistAnimeListProvider.overrideWith(
               () => _TestAniListLibrary(folders),
             ),
@@ -142,6 +146,18 @@ void main() {
 
       expectYellowStars(Icons.star_rounded);
       expectYellowStars(Icons.star_half_rounded);
+      scoreFormat = 'POINT_5';
+      ProviderScope.containerOf(
+        tester.element(find.byType(LibraryPage)),
+      ).invalidate(aniListEffectiveScoreFormatProvider);
+      await tester.pumpAndSettle();
+      final scores = find.text('★★★★');
+      expect(scores, findsWidgets);
+      expect(
+        tester.widgetList<Text>(scores).map((score) => score.style?.color),
+        everyElement(AppColors.warning),
+      );
+      expect(find.byIcon(Icons.star_half_rounded), findsNothing);
       expect(find.byTooltip('Increase progress'), findsNothing);
       expect(find.byTooltip('Edit'), findsWidgets);
       void expectSafeCovers() {

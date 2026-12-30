@@ -23,6 +23,7 @@ abstract final class AppColors {
   static const Color accentAmber = Color(0xFFFFC46B);
   static const Color success = Color(0xFF6FE3B1);
   static const Color warning = Color(0xFFFFD166);
+  static const Color ratingStar = warning;
   static const Color danger = Color(0xFFFF6B7A);
 
   static const List<Color> accentOptions = <Color>[

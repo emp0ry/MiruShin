@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mirushin/app/app_routes.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
+import 'package:mirushin/app/theme/app_colors.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
 import 'package:mirushin/core/widgets/media_poster_card.dart';
 import 'package:mirushin/features/profile/application/anilist_profile_provider.dart';
@@ -52,6 +53,12 @@ void main() {
           .toList();
       expect(client.requests, [(42, 'ANIME')]);
       expect(titles(), ['Zebra', 'Aster']);
+      final ratings = find.byIcon(Icons.star_rounded);
+      expect(ratings, findsNWidgets(2));
+      expect(
+        tester.widgetList<Icon>(ratings).map((icon) => icon.color),
+        everyElement(AppColors.warning),
+      );
       final completedChip = find.widgetWithText(ChoiceChip, 'Completed · 1');
       await tester.tap(completedChip);
       await tester.pumpAndSettle();
