@@ -243,7 +243,7 @@
     // Coalesce simultaneous premieres. Keep the short period around a due
     // push locally, even if the refreshed library already has the next episode.
     const next = await airingStore(old => {
-      const due = (old?.items || []).filter(item=>item.at<=now && item.at>now-6*3600000);
+      const due = data.off ? [] : (old?.items || []).filter(item=>item.at<=now && item.at>now-6*3600000);
       const items = data.items.filter(item=>item.at>now && item.at<=now+31*86400000);
       // Reminders are rounded up to a minute, so the library can move on to the
       // next episode first. Do not drop one which is about to be delivered.

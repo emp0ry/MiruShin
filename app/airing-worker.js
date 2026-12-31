@@ -8,14 +8,16 @@ const episode = (n, lang) => lang === 'ru' ? 'Вышла серия '+n :
 const updates = (lang) => lang === 'ru' ? 'Новые серии' :
   lang === 'ja' ? '新着エピソード' : 'New episodes';
 
-function canAttachPoster(poster) {
-  // Never use a cover as the app icon. The OS can still omit the expanded image.
-  const options = self.Notification?.prototype;
-  const platform = self.navigator?.userAgentData?.platform || self.navigator?.platform || '';
-  return options && 'icon' in options && 'image' in options &&
-    /^(?:Win32|Windows|Android|Linux\b)/i.test(platform) &&
-    typeof poster === 'string' &&
-    /^https:\/\/s4\.anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/(?:large|medium|small)\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(poster);
+function artworkFor(poster, logo) {
+  // Old IndexedDB entries must pass the same checks as new schedules.
+  if (typeof poster !== 'string' ||
+      !/^https:\/\/s[34]\.anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/(?:large|medium|small)\/[\w-]+\.(?:jpe?g|png|webp)$/i.test(poster)) return null;
+  const fields = self.Notification?.prototype;
+  if (!fields) return null;
+  if ('image' in fields) return {image:poster};
+  // Some browsers expose only a thumbnail. Keep MiruShin as the badge.
+  if ('icon' in fields) return {icon:poster, badge:logo};
+  return null;
 }
 
 async function showReleases() {
@@ -48,9 +50,10 @@ async function showReleases() {
     tag:'airing-'+(due[0]?.at || 'library'),
     data:{media:single?.media},
   };
-  if (canAttachPoster(single?.poster)) {
+  const artwork = artworkFor(single?.poster, options.icon);
+  if (artwork) {
     try {
-      await self.registration.showNotification(title, {...options, image:single.poster});
+      await self.registration.showNotification(title, {...options, ...artwork});
       return;
     } catch { /* Retry the same notification without optional artwork. */ }
   }
