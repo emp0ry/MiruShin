@@ -86,7 +86,7 @@ extension _PlayerKeyboard on _PlayerPageState {
     final bool engineReady =
         ref.read(playbackControllerProvider).engine?.value.isInitialized ??
         false;
-    if (_isFullscreen && engineReady) {
+    if ((_isFullscreen || _pendingFullscreenTarget == true) && engineReady) {
       unawaited(_setFullscreen(false));
       return;
     }
@@ -294,7 +294,7 @@ extension _PlayerKeyboard on _PlayerPageState {
     }
     if (key == LogicalKeyboardKey.keyZ) {
       if (event is! KeyDownEvent) return KeyEventResult.handled;
-      unawaited(_setVideoZoomed(!_videoZoomed(settings)));
+      unawaited(_setVideoZoomed(!settings.verticalStretch));
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyE) {

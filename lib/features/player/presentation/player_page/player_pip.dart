@@ -97,9 +97,6 @@ extension _PlayerPip on _PlayerPageState {
     _restoreEdgeFullscreenAfterPip = false;
     if (!restore || !mounted || _exitingPlayer) return;
     await _setFullscreen(true);
-    if (mounted && _fullscreenLayout.edgeToEdge) {
-      _update(() => _edgeToEdgeVideoZoomed = _zoomBeforeNativePip);
-    }
   }
 
   // Enter the Windows mini-player: the DesktopPipController shrinks the
@@ -172,7 +169,6 @@ extension _PlayerPip on _PlayerPageState {
     // Pause inline playback before handing it over to AVPlayer.
     if (_fullscreenLayout.edgeToEdge) {
       _restoreEdgeFullscreenAfterPip = true;
-      _zoomBeforeNativePip = _edgeToEdgeVideoZoomed;
       await _setFullscreen(false);
       if (!mounted || _exitingPlayer) return;
     }

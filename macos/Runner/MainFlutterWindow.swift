@@ -95,6 +95,9 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate, ASWebAuthenticationPresenta
             self.completeFullscreenRequest(response, result: result, layout: false)
           }
         }
+      case "refreshPlayerPointer":
+        self.refreshPlayerPointer(controlsVisible: Self.boolArgument(call.arguments) == true)
+        result(nil)
       case "getFullscreenLayout":
         result(self.fullscreenController?.state.dictionary)
       case "configurePlayerFullscreen", "endPlayerFullscreen":
@@ -325,6 +328,39 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate, ASWebAuthenticationPresenta
     return super.constrainFrameRect(frameRect, to: screen)
   }
 
+  // A borderless resize can leave Flutter tracking the stationary mouse at
+  // its old window coordinates. Refresh only this view's tracking, without
+  // moving the mouse, waking the controls or changing the system cursor.
+  private func refreshPlayerPointer(controlsVisible: Bool) {
+    let location = mouseLocationOutsideOfEventStream
+    guard fullscreenController?.hasPlayerSession == true, isKeyWindow, NSApp.isActive,
+          NSEvent.pressedMouseButtons == 0, let controller = contentViewController,
+          let view = contentView, view.bounds.contains(view.convert(location, from: nil)),
+          NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+            == windowNumber else { return }
+    let timestamp = ProcessInfo.processInfo.systemUptime
+    let modifiers = NSEvent.modifierFlags
+    if controlsVisible {
+      // Re-evaluate hover (especially the timeline) without sending an exit
+      // that would dismiss the controls under the pointer.
+      if let event = NSEvent.mouseEvent(
+        with: .mouseMoved, location: location, modifierFlags: modifiers, timestamp: timestamp,
+        windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+      ) { controller.mouseMoved(with: event) }
+      return
+    }
+    // Re-entering refreshes Flutter's cursor cache without a hover event.
+    for type in [NSEvent.EventType.mouseExited, .mouseEntered] {
+      guard let event = NSEvent.enterExitEvent(
+        with: type, location: location, modifierFlags: modifiers, timestamp: timestamp,
+        windowNumber: windowNumber, context: nil, eventNumber: 0,
+        trackingNumber: 0, userData: nil
+      ) else { return }
+      if type == .mouseExited { controller.mouseExited(with: event) }
+      else { controller.mouseEntered(with: event) }
+    }
+  }
+
   private func publishFullscreenState(_ state: PlayerFullscreenController.State) {
     windowChannel?.invokeMethod("fullscreenChanged", arguments: state.fullscreen)
     windowChannel?.invokeMethod("fullscreenLayoutChanged", arguments: state.dictionary)
@@ -350,13 +386,21 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate, ASWebAuthenticationPresenta
     fullscreenController?.nativeWillChange(to: true)
   }
   func windowDidEnterFullScreen(_ notification: Notification) {
-    fullscreenController?.nativeDidChange(to: true)
+    finishNativeFullscreen(true)
   }
   func windowWillExitFullScreen(_ notification: Notification) {
     fullscreenController?.nativeWillChange(to: false)
   }
   func windowDidExitFullScreen(_ notification: Notification) {
-    fullscreenController?.nativeDidChange(to: false)
+    finishNativeFullscreen(false)
+  }
+
+  private func finishNativeFullscreen(_ fullscreen: Bool) {
+    // AppKit ignores another toggleFullScreen inside its completion delegate.
+    // Keep subsequent requests queued until the animation has fully unwound.
+    DispatchQueue.main.async { [weak self] in
+      self?.fullscreenController?.nativeDidChange(to: fullscreen)
+    }
   }
   func windowDidFailToEnterFullScreen(_ window: NSWindow) {
     fullscreenController?.nativeDidFail()

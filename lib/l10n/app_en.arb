@@ -2140,7 +2140,7 @@
   "Search took too long. Please try again.": "Search took too long. Please try again.",
   "Could not load search results. Please try again.": "Could not load search results. Please try again.",
   "Use the entire display in fullscreen": "Use the entire display in fullscreen",
-  "Fill the area beside the camera. Uses the current desktop. Pinch to fit the video.": "Fill the area beside the camera. Uses the current desktop. Pinch to fit the video.",
+  "Use the space beside the camera on the current desktop. Keep the selected video zoom.": "Use the space beside the camera on the current desktop. Keep the selected video zoom.",
   "Approve the catalog account in Library Sync to import its library.": "Approve the catalog account in Library Sync to import its library.",
   "Reconnect the selected catalog account to refresh your library.": "Reconnect the selected catalog account to refresh your library.",
   "The catalog is limiting requests. Try refreshing again later.": "The catalog is limiting requests. Try refreshing again later.",

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show PointerDeviceKind;
 
@@ -398,6 +399,95 @@ void main() {
     await hold(2.0);
     expect(app.playback.log.where((line) => !line.startsWith('load')), isEmpty);
   });
+
+  on(TargetPlatform.macOS, 'Escape cancels entry before AppKit receives it', (
+    t,
+  ) async {
+    final app = _App();
+    await app.start(
+      t,
+      settings: const PlayerSettings(macosEdgeToEdgeFullscreen: true),
+    );
+    await app.open(t, 1);
+    final gate = Completer<void>();
+    final requests = <bool>[];
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.arguments == SystemUiMode.immersiveSticky.toString()) {
+          await gate.future;
+        }
+        return null;
+      },
+    );
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('mirushin/window'),
+      (call) async {
+        if (call.method != 'setFullscreen') return null;
+        requests.add(call.arguments as bool);
+        return call.arguments;
+      },
+    );
+    await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await t.pump();
+    expect(requests, isEmpty);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump();
+    gate.complete();
+    await settle(t);
+    expect(requests, [false]);
+    expect(app.state.small, isFalse);
+    expect(app.state.active, isTrue);
+  });
+
+  on(
+    TargetPlatform.macOS,
+    'Back during fullscreen entry waits before shrinking',
+    (t) async {
+      final app = _App();
+      await app.start(t);
+      final transition = Completer<void>();
+      final calls = <String>[];
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('mirushin/window'),
+        (call) async {
+          if (call.method == 'setFullscreen') {
+            calls.add('fullscreen ${call.arguments}');
+            await transition.future;
+            return call.arguments;
+          }
+          if (call.method == 'configurePlayerFullscreen') {
+            calls.add('configure ${(call.arguments as Map)['enabled']}');
+          }
+          if (call.method == 'endPlayerFullscreen') calls.add('end');
+          return null;
+        },
+      );
+      await app.open(t, 1);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await t.pump();
+      await app.back(t);
+      expect(app.state.small, isFalse);
+      expect(calls, ['configure false', 'fullscreen true', 'fullscreen false']);
+      transition.complete();
+      await settle(t);
+      expect(app.state.small, isTrue);
+      expect(calls.last, 'end');
+      await app.container
+          .read(playerSettingsProvider.notifier)
+          .setMacosEdgeToEdgeFullscreen(true);
+      await settle(t);
+      expect(
+        calls.last,
+        'end',
+        reason: 'The small player must leave the app window alone',
+      );
+      app.host.expand();
+      await settle(t);
+      expect(calls.last, 'configure true');
+      expect(app.playback.log, ['load episode-1']);
+    },
+  );
 
   on(TargetPlatform.macOS, 'Back leaves the same player in a small window', (
     t,

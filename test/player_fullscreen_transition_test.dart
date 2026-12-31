@@ -280,7 +280,7 @@ void main() {
 
   for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
     testWidgets(
-      'edge-to-edge setting, safe controls and zoom stay scoped to macOS ($platform)',
+      'macOS display setting respects video zoom, safe controls and PiP ($platform)',
       (tester) async {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -361,7 +361,11 @@ void main() {
         PlayerVideoSurface surface() =>
             tester.widget<PlayerVideoSurface>(find.byType(PlayerVideoSurface));
         final mac = platform == TargetPlatform.macOS;
-        expect(surface().stretchVertical, mac);
+        expect(
+          surface().stretchVertical,
+          isFalse,
+          reason: 'Fullscreen keeps Normal',
+        );
         expect(
           tester.getSize(find.byType(PlayerVideoSurface)),
           const Size(1100, 800),
@@ -378,12 +382,11 @@ void main() {
           );
           await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
           await tester.pumpAndSettle();
-          expect(surface().stretchVertical, isFalse);
+          expect(surface().stretchVertical, isTrue);
           expect(
             container.read(playerSettingsProvider).value!.verticalStretch,
-            isFalse,
-            reason:
-                'Fullscreen zoom must not replace the normal-window preference',
+            isTrue,
+            reason: 'Zoom belongs to the video across all window modes',
           );
           var pipPresented = false;
           int? nativeSession;
@@ -431,8 +434,8 @@ void main() {
           expect(nativeFullscreen, isTrue);
           expect(
             surface().stretchVertical,
-            isFalse,
-            reason: 'PiP return preserves the user-selected fit mode',
+            isTrue,
+            reason: 'PiP return preserves the user-selected zoom',
           );
           expect(controller.lastNativePosition, 1234);
           expect(controller.lastSeek, const Duration(milliseconds: 1234));
@@ -455,6 +458,7 @@ void main() {
             isFalse,
           );
           expect(configurations.last['enabled'], isFalse);
+          expect(surface().stretchVertical, isTrue);
           Navigator.of(tester.element(toggle)).pop();
           await tester.pumpAndSettle();
           await container
@@ -477,8 +481,22 @@ void main() {
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(nativeFullscreen, isFalse);
-          expect(surface().stretchVertical, isFalse);
+          expect(surface().stretchVertical, isTrue);
           expect(find.byType(PlayerPage), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await tester.pumpAndSettle();
+          expect(nativeFullscreen, isTrue);
+          expect(surface().stretchVertical, isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+          await tester.pumpAndSettle();
+          expect(surface().stretchVertical, isFalse);
+          for (final fullscreen in [false, true, false]) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+            await tester.pumpAndSettle();
+            expect(nativeFullscreen, fullscreen);
+            expect(surface().stretchVertical, isFalse);
+          }
+          expect(controller.loadCalls, 1);
         } else {
           expect(configurations, isEmpty);
           Navigator.of(tester.element(find.text('Player Settings'))).pop();
@@ -490,6 +508,158 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       },
     );
+  }
+
+  for (final edge in [false, true]) {
+    testWidgets('macOS fullscreen keyboard, mouse and focus (edge=$edge)', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(1050, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({
+        'settings.appLanguage': 'en',
+        'mirushin.player.settings': jsonEncode(
+          PlayerSettings(macosEdgeToEdgeFullscreen: edge).toJson(),
+        ),
+      });
+      var fullscreen = false;
+      var configured = false;
+      final requests = <bool>[];
+      final pointerRefreshes = <bool>[];
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(windowChannel, (
+        call,
+      ) async {
+        switch (call.method) {
+          case 'refreshPlayerPointer':
+            pointerRefreshes.add(call.arguments as bool);
+            return null;
+          case 'configurePlayerFullscreen':
+            configured = (call.arguments as Map)['enabled'] as bool;
+          case 'setFullscreen':
+            fullscreen = call.arguments as bool;
+            requests.add(fullscreen);
+            return fullscreen;
+          case 'isFullscreen':
+            return fullscreen;
+        }
+        return {
+          'fullscreen': fullscreen,
+          'edgeToEdge': fullscreen && configured,
+          'top': fullscreen && configured ? 34.0 : 0.0,
+        };
+      });
+      final engine = _FullscreenTestEngine();
+      addTearDown(engine.disposeNotifier);
+      final controller = _FullscreenTestPlaybackController(_item, engine);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            playbackControllerProvider.overrideWith(() => controller),
+            watchPartyProvider.overrideWith(_IdleWatchPartyController.new),
+            pipControllerProvider.overrideWithValue(
+              const UnsupportedPipController(),
+            ),
+          ],
+          child: const MaterialApp(
+            locale: Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: PlayerPage(item: _item),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(configured, edge);
+      bool zoomed() => tester
+          .widget<PlayerVideoSurface>(find.byType(PlayerVideoSurface))
+          .stretchVertical;
+      final mouse = TestGesture(
+        dispatcher: tester.sendEventToBinding,
+        kind: PointerDeviceKind.mouse,
+        device: 12,
+      );
+      await mouse.addPointer(location: const Offset(260, 190));
+      Future<void> checkIdle() async {
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+        expect(controller.controlsVisible, isFalse);
+        expect(
+          binding.mouseTracker.debugDeviceActiveCursor(12),
+          SystemMouseCursors.none,
+        );
+      }
+
+      await mouse.moveTo(tester.getCenter(find.byType(Slider).first));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      expect(controller.controlsVisible, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      tester.view.physicalSize = Size(1710, edge ? 1107 : 1073);
+      await tester.pumpAndSettle();
+      expect(fullscreen, isTrue);
+      expect(zoomed(), isFalse);
+      await checkIdle();
+      await mouse.moveTo(const Offset(350, 310));
+      await tester.pumpAndSettle();
+      expect(controller.controlsVisible, isTrue);
+      expect(
+        binding.mouseTracker.debugDeviceActiveCursor(12),
+        SystemMouseCursors.basic,
+      );
+      Future<void> click(IconData icon) async {
+        final point = tester.getCenter(find.byIcon(icon));
+        await mouse.moveTo(point);
+        await tester.pump();
+        await mouse.down(point);
+        await mouse.up();
+        await tester.pump(const Duration(milliseconds: 350));
+      }
+
+      await click(Icons.zoom_out_map_rounded);
+      await tester.pumpAndSettle();
+      expect(zoomed(), isTrue);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      await checkIdle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      tester.view.physicalSize = const Size(1050, 740);
+      await tester.pumpAndSettle();
+      expect(fullscreen, isFalse);
+      expect(zoomed(), isTrue);
+      expect(pointerRefreshes, containsAllInOrder([true, false]));
+      // The last cursor location was over a fullscreen button, outside
+      // the restored window. AppKit re-enters at the actual local position.
+      await mouse.removePointer();
+      await mouse.addPointer(location: const Offset(315, 210));
+      await checkIdle();
+      await mouse.moveTo(const Offset(320, 220));
+      await tester.pumpAndSettle();
+      await click(Icons.fullscreen_rounded);
+      await tester.pumpAndSettle();
+      expect(fullscreen, isTrue);
+      expect(zoomed(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pumpAndSettle();
+      expect(zoomed(), isFalse);
+      expect(requests, [true, false, true, false]);
+      expect(controller.loadCalls, 1);
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      debugDefaultTargetPlatformOverride = null;
+    });
   }
 
   testWidgets(

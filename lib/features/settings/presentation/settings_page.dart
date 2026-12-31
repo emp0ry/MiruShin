@@ -1843,7 +1843,7 @@ class _PlayerEngineSection extends ConsumerWidget {
           SettingsRow(
             title: context.t('Use the entire display in fullscreen'),
             subtitle: context.t(
-              'Fill the area beside the camera. Uses the current desktop. Pinch to fit the video.',
+              'Use the space beside the camera on the current desktop. Keep the selected video zoom.',
             ),
             trailing: CompactSwitch(
               value: settings.macosEdgeToEdgeFullscreen,

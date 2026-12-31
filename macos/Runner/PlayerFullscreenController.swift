@@ -32,19 +32,20 @@ final class PlayerFullscreenController {
     let shadow: Bool
     let movable: Bool
     let autosave: NSWindow.FrameAutosaveName
-    let presentation: NSApplication.PresentationOptions
   }
 
   private weak var window: NSWindow?
   private let toggleNative: () -> Void
   private let onChange: (State) -> Void
   private var systemFullscreen: Bool
+  private var transitionKeys: Any?
   private var nativeTransition: Bool?
   private var requestedNativeTransition: Bool?
   private var requests: [Request] = []
   private var sessionID: String?
   private var edgeToEdgeEnabled = false
   private var saved: SavedWindow?
+  private var previousPresentation: NSApplication.PresentationOptions?
   private var displayID: Int?
   private var updatingFrame = false
   private var observers: [NSObjectProtocol] = []
@@ -58,6 +59,12 @@ final class PlayerFullscreenController {
     systemFullscreen = window.styleMask.contains(.fullScreen)
     let center = NotificationCenter.default
     observers.append(center.addObserver(
+      forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+    ) { [weak self] _ in self?.acquirePresentation() })
+    observers.append(center.addObserver(
+      forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+    ) { [weak self] _ in self?.releasePresentation() })
+    observers.append(center.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification,
       object: nil, queue: .main
     ) { [weak self] _ in self?.updateScreen() })
@@ -67,7 +74,10 @@ final class PlayerFullscreenController {
     ) { [weak self] _ in self?.close() })
   }
 
-  deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+  deinit {
+    stopForwardingKeys()
+    observers.forEach(NotificationCenter.default.removeObserver)
+  }
 
   var isEdgeToEdge: Bool { saved != nil }
   var hasPlayerSession: Bool { sessionID != nil }
@@ -131,7 +141,9 @@ final class PlayerFullscreenController {
     }
     if isEdgeToEdge {
       restoreWindow()
-      onChange(state)
+      // Between fullscreen styles the window is briefly titled. Reporting
+      // that as an exit makes Escape close the player during the animation.
+      if next.mode == .windowed { onChange(state) }
       advance()
     } else if systemFullscreen {
       // A standard fullscreen Space must finish exiting before a borderless
@@ -139,6 +151,7 @@ final class PlayerFullscreenController {
       startNativeTransition(false)
     } else if next.mode == .edgeToEdge {
       guard enterEdgeToEdge() else {
+        onChange(state)
         failFirst(.transitionFailed)
         return
       }
@@ -150,20 +163,47 @@ final class PlayerFullscreenController {
   }
 
   private func startNativeTransition(_ target: Bool) {
-    nativeTransition = target
+    nativeWillChange(to: target)
     requestedNativeTransition = target
-    window?.makeKeyAndOrderFront(nil)
     toggleNative()
   }
 
-  func nativeWillChange(to fullscreen: Bool) { nativeTransition = fullscreen }
+  func nativeWillChange(to fullscreen: Bool) {
+    nativeTransition = fullscreen
+    // Register before toggleFullScreen installs AppKit's animation event
+    // filter. Keep the player's F and Escape handlers reachable until it ends.
+    guard hasPlayerSession, transitionKeys == nil else { return }
+    transitionKeys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) {
+      [weak self] event in
+      guard let self = self, self.hasPlayerSession, let window = self.window,
+            event.window === window, window.isKeyWindow,
+            event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+            // Escape and physical F also work with non-Latin input sources.
+            event.keyCode == 53 || event.keyCode == 3 ||
+              event.charactersIgnoringModifiers?.lowercased() == "f",
+            let responder = window.firstResponder as? NSView, !(responder is NSTextView)
+      else { return event }
+      if event.type == .keyDown { responder.keyDown(with: event) }
+      else { responder.keyUp(with: event) }
+      return nil
+    }
+  }
+
+  private func stopForwardingKeys() {
+    if let monitor = transitionKeys { NSEvent.removeMonitor(monitor) }
+    transitionKeys = nil
+  }
 
   func nativeDidChange(to fullscreen: Bool) {
+    guard !closed else { return }
+    stopForwardingKeys()
     let expected = requestedNativeTransition
     systemFullscreen = fullscreen
     nativeTransition = nil
     requestedNativeTransition = nil
-    onChange(state)
+    if fullscreen || expected != false || requests.first?.mode != .edgeToEdge {
+      onChange(state)
+    }
     if let expected = expected, expected != fullscreen {
       failFirst(.transitionFailed)
     } else {
@@ -172,6 +212,7 @@ final class PlayerFullscreenController {
   }
 
   func nativeDidFail() {
+    stopForwardingKeys()
     systemFullscreen = window?.styleMask.contains(.fullScreen) ?? false
     nativeTransition = nil
     requestedNativeTransition = nil
@@ -195,14 +236,29 @@ final class PlayerFullscreenController {
       ?? window?.screen ?? NSScreen.main ?? NSScreen.screens.first
   }
 
+  // Presentation options apply to every window in the app. Give them back
+  // while another window is key, including during background player cleanup.
+  private func acquirePresentation() {
+    guard isEdgeToEdge, !closed, window?.isKeyWindow == true,
+          previousPresentation == nil else { return }
+    previousPresentation = NSApp.presentationOptions
+    NSApp.presentationOptions = [.autoHideDock, .autoHideMenuBar]
+  }
+
+  private func releasePresentation() {
+    guard let previous = previousPresentation else { return }
+    previousPresentation = nil
+    NSApp.presentationOptions = previous
+  }
+
   private func enterEdgeToEdge() -> Bool {
     guard let window = window, let screen = window.screen ?? NSScreen.main else { return false }
+    let wasKey = window.isKeyWindow
     let firstResponder = window.firstResponder
     saved = SavedWindow(
       frame: window.frame, screenID: Self.screenID(screen), style: window.styleMask,
       collection: window.collectionBehavior, level: window.level, shadow: window.hasShadow,
-      movable: window.isMovable, autosave: window.frameAutosaveName,
-      presentation: NSApp.presentationOptions
+      movable: window.isMovable, autosave: window.frameAutosaveName
     )
     displayID = Self.screenID(screen)
     // Do not let fullscreen geometry overwrite the normal launch position.
@@ -212,10 +268,10 @@ final class PlayerFullscreenController {
     window.hasShadow = false
     window.isMovable = false
     window.collectionBehavior.remove([.fullScreenPrimary, .fullScreenAuxiliary])
-    NSApp.presentationOptions = [.autoHideDock, .autoHideMenuBar]
     window.setFrame(screen.frame, display: true)
+    if wasKey { window.makeKeyAndOrderFront(nil) }
+    acquirePresentation()
     updatingFrame = false
-    window.makeKeyAndOrderFront(nil)
     restoreFirstResponder(firstResponder, in: window)
     return true
   }
@@ -254,6 +310,7 @@ final class PlayerFullscreenController {
 
   private func restoreWindow(foreground: Bool = true) {
     guard let saved = saved, let window = window else { return }
+    let wasKey = window.isKeyWindow
     let firstResponder = window.firstResponder
     updatingFrame = true
     window.styleMask = saved.style
@@ -261,24 +318,27 @@ final class PlayerFullscreenController {
     window.level = saved.level
     window.hasShadow = saved.shadow
     window.isMovable = saved.movable
-    NSApp.presentationOptions = saved.presentation
+    releasePresentation()
     let screen = NSScreen.screens.first(where: { Self.screenID($0) == saved.screenID })
       ?? window.screen ?? NSScreen.main
     let frame = screen.map { Self.restoredFrame(saved.frame, visibleFrame: $0.visibleFrame) }
       ?? saved.frame
     self.saved = nil
     displayID = nil
-    window.setFrame(frame, display: true)
+    // Reattaching autosave can immediately load an older frame, even during
+    // a switch from a native fullscreen Space. Apply our snapshot last.
     _ = window.setFrameAutosaveName(saved.autosave)
+    window.setFrame(frame, display: true)
     if !saved.autosave.isEmpty { window.saveFrame(usingName: saved.autosave) }
     updatingFrame = false
-    if foreground { window.makeKeyAndOrderFront(nil) }
+    if foreground && wasKey { window.makeKeyAndOrderFront(nil) }
     restoreFirstResponder(firstResponder, in: window)
   }
 
   func close() {
     guard !closed else { return }
     closed = true
+    stopForwardingKeys()
     restoreWindow(foreground: false)
     let pending = requests
     requests.removeAll()

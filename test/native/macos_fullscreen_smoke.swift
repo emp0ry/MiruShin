@@ -6,6 +6,11 @@ import Cocoa
 
 private final class TestWindow: NSWindow {
   weak var fullscreen: PlayerFullscreenController?
+  var animatingSpace = false
+  override func sendEvent(_ event: NSEvent) {
+    if animatingSpace && (event.type == .keyDown || event.type == .keyUp) { return }
+    super.sendEvent(event)
+  }
   override var canBecomeKey: Bool { fullscreen?.isEdgeToEdge == true || super.canBecomeKey }
   override var canBecomeMain: Bool { fullscreen?.isEdgeToEdge == true || super.canBecomeMain }
   override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
@@ -17,10 +22,12 @@ private final class TestWindow: NSWindow {
 private final class KeyboardView: NSView {
   var onToggle: (() -> Void)?
   var receivedKeys = 0
+  var releasedKeys = 0
+  override func keyUp(with event: NSEvent) { releasedKeys += 1 }
   override var acceptsFirstResponder: Bool { true }
   override func keyDown(with event: NSEvent) {
     receivedKeys += 1
-    if event.charactersIgnoringModifiers == "f" { onToggle?() }
+    if event.keyCode == 3 { onToggle?() }
   }
 }
 
@@ -47,9 +54,10 @@ struct FullscreenSmoke {
     let originalStyle = window.styleMask
     let originalPresentation = app.presentationOptions
     var nativeCalls = 0
+    var published: [PlayerFullscreenController.Mode] = []
     var results: [PlayerFullscreenController.State] = []
     let fullscreen = PlayerFullscreenController(
-      window: window, toggleNative: { nativeCalls += 1 }, onChange: { _ in }
+      window: window, toggleNative: { nativeCalls += 1 }, onChange: { published.append($0.mode) }
     )
     window.fullscreen = fullscreen
     func success(_ value: Result<PlayerFullscreenController.State, PlayerFullscreenController.Failure>) {
@@ -67,13 +75,15 @@ struct FullscreenSmoke {
         }
       }
     }
-    func pressF() {
-      let event = NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-        windowNumber: window.windowNumber, context: nil,
-        characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3
-      )!
-      app.sendEvent(event)
+    func pressF(_ key: String = "f") {
+      for type in [NSEvent.EventType.keyDown, .keyUp] {
+        let event = NSEvent.keyEvent(
+          with: type, location: .zero, modifierFlags: [], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil,
+          characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 3
+        )!
+        app.sendEvent(event)
+      }
       pumpEvents()
     }
     func requireKeyboardFocus(_ stage: String) {
@@ -116,7 +126,53 @@ struct FullscreenSmoke {
     precondition(window.level == .normal, "The player must not cover other apps/Spaces")
     fullscreen.updateScreen(preferred: screen)
 
+    // Reattaching the autosave name can read a frame older than the user's
+    // last move. The entry snapshot has priority over that persisted value.
+    let previous = NSWindow(
+      contentRect: NSRect(x: 120, y: 130, width: 480, height: 300),
+      styleMask: originalStyle, backing: .buffered, defer: false
+    )
+    previous.saveFrame(usingName: autosave)
+    pressF()
+    precondition(window.frame == originalFrame, "A stale autosave moved the player")
+    pressF()
+    requireKeyboardFocus("after restoring over stale autosave")
+
+    // Presentation options are app-wide, but only the active player owns them.
+    let other = NSWindow(
+      contentRect: NSRect(x: 100, y: 100, width: 320, height: 240),
+      styleMask: [.titled], backing: .buffered, defer: false
+    )
+    other.isReleasedWhenClosed = false
+    let immersive: NSApplication.PresentationOptions = [.autoHideDock, .autoHideMenuBar]
+    precondition(app.presentationOptions == immersive)
+    other.makeKeyAndOrderFront(nil)
+    pumpEvents()
+    precondition(other.isKeyWindow && !window.isKeyWindow)
+    precondition(app.presentationOptions == originalPresentation,
+                 "The player must release the menu bar and Dock when it loses focus")
+    window.makeKeyAndOrderFront(nil)
+    pumpEvents()
+    requireKeyboardFocus("when returning to the player")
+    precondition(app.presentationOptions == immersive)
+    other.makeKeyAndOrderFront(nil)
+    pumpEvents()
+    fullscreen.endSession("first", completion: success)
+    pumpEvents()
+    precondition(other.isKeyWindow && other.isMainWindow,
+                 "Closing a background player must not take keyboard focus")
+    precondition(window.frame == originalFrame && window.styleMask == originalStyle)
+    other.orderOut(nil)
+    window.makeKeyAndOrderFront(nil)
+    pumpEvents()
+    requireKeyboardFocus("after background session cleanup")
+    fullscreen.configure(session: "first", enabled: true, completion: success)
+    pressF()
+    requireKeyboardFocus("after foreground re-entry")
+
+    published.removeAll()
     fullscreen.configure(session: "first", enabled: false, completion: success)
+    precondition(published.isEmpty && fullscreen.pendingFullscreen)
     precondition(window.frame == originalFrame && window.styleMask == originalStyle)
     precondition(nativeCalls == 1, "Disabling while fullscreen must enter standard fullscreen")
     fullscreen.nativeWillChange(to: true)
@@ -127,6 +183,9 @@ struct FullscreenSmoke {
     fullscreen.nativeDidChange(to: false)
     precondition(fullscreen.mode == .edgeToEdge && window.frame == screen.frame)
     requireKeyboardFocus("after native-to-edge conversion")
+    precondition(published.first == .system && published.last == .edgeToEdge &&
+                 !published.contains(.windowed),
+                 "A mode switch must not publish an intermediate exit")
 
     fullscreen.configure(session: "next-episode", enabled: true, completion: success)
     fullscreen.endSession("first", completion: success)
@@ -141,11 +200,21 @@ struct FullscreenSmoke {
     // Rapid opposite requests retain native ordering and finish in windowed mode.
     fullscreen.configure(session: "rapid", enabled: false, completion: success)
     fullscreen.request(true, completion: success)
-    fullscreen.request(false, completion: success)
+    fullscreen.nativeWillChange(to: true)
+    window.animatingSpace = true
+    let releases = keyboard.releasedKeys
+    pressF("а") // Cyrillic character on the F key.
+    precondition(keyboard.releasedKeys == releases + 1)
+    precondition(!fullscreen.pendingFullscreen, "F during animation must queue an exit")
     fullscreen.nativeDidChange(to: true)
     precondition(nativeCalls == 4)
+    window.animatingSpace = false
     fullscreen.nativeDidChange(to: false)
     precondition(!fullscreen.state.fullscreen)
+    window.animatingSpace = true
+    pressF()
+    precondition(nativeCalls == 4, "A completed transition must release key forwarding")
+    window.animatingSpace = false
     var rejected = false
     fullscreen.request(true) { response in
       if case .failure(.transitionFailed) = response { rejected = true }

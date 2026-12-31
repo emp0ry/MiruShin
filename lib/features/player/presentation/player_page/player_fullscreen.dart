@@ -1,6 +1,6 @@
 part of '../player_page.dart';
 
-/// Fullscreen, the zoom of the edge-to-edge mode and the system bars.
+/// Fullscreen window geometry and system bars.
 extension _PlayerFullscreen on _PlayerPageState {
   Future<void> _syncFullscreenState() async {
     if (kIsWeb) {
@@ -45,7 +45,7 @@ extension _PlayerFullscreen on _PlayerPageState {
   }
 
   Future<void> _prepareMacFullscreen() async {
-    if (!_isMacOS || !mounted) return;
+    if (!_isMacOS || !mounted || widget.small) return;
     final settings = await ref.read(playerSettingsProvider.future);
     if (mounted) {
       await _configureMacFullscreen(settings.macosEdgeToEdgeFullscreen);
@@ -53,11 +53,12 @@ extension _PlayerFullscreen on _PlayerPageState {
   }
 
   Future<void> _configureMacFullscreen(bool enabled) {
-    if (!_isMacOS || !mounted) return Future.value();
+    if (!_isMacOS || !mounted || widget.small) return Future.value();
     if (_configuredMacEdgePreference == enabled) return _macConfiguration;
     _configuredMacEdgePreference = enabled;
     return _macConfiguration = _macConfiguration.then((_) async {
       if (!mounted ||
+          widget.small ||
           !identical(_windowChannelHandlerOwner, _windowChannelOwner)) {
         return;
       }
@@ -92,52 +93,64 @@ extension _PlayerFullscreen on _PlayerPageState {
   void _applyFullscreenLayout(Object? value) {
     final layout = PlayerFullscreenLayout.fromNative(value);
     if (!mounted || layout == null) return;
-    _applyFullscreenState(layout.fullscreen);
-    if (_fullscreenLayout.edgeToEdge != layout.edgeToEdge ||
-        _fullscreenLayout.safeInsets != layout.safeInsets) {
-      _update(() {
-        if (!_fullscreenLayout.edgeToEdge && layout.edgeToEdge) {
-          _edgeToEdgeVideoZoomed = true;
-        }
-        _fullscreenLayout = layout;
-        _timelineHoverEpoch++;
-      });
-    }
+    _applyFullscreenState(layout.fullscreen, layout: layout);
   }
 
-  bool _videoZoomed(PlayerSettings settings) => _fullscreenLayout.edgeToEdge
-      ? _edgeToEdgeVideoZoomed
-      : settings.verticalStretch;
+  // Fit/fill belongs to the video, independent of the native window style.
+  Future<void> _setVideoZoomed(bool zoomed) =>
+      ref.read(playerSettingsProvider.notifier).setVerticalStretch(zoomed);
 
-  Future<void> _setVideoZoomed(bool zoomed) async {
-    if (_fullscreenLayout.edgeToEdge) {
-      _update(() => _edgeToEdgeVideoZoomed = zoomed);
-    } else {
-      await ref
-          .read(playerSettingsProvider.notifier)
-          .setVerticalStretch(zoomed);
-    }
-  }
-
-  void _applyFullscreenState(bool fullscreen) {
+  void _applyFullscreenState(
+    bool fullscreen, {
+    PlayerFullscreenLayout? layout,
+  }) {
     if (!mounted) return;
-    if (_isFullscreen != fullscreen) {
-      _timelineInteractions.clear();
-      _playbackNotifier.cancelSeekPreview();
-      _update(() {
-        _isFullscreen = fullscreen;
-        if (!fullscreen) {
-          _fullscreenLayout = const PlayerFullscreenLayout(
-            fullscreen: false,
-            edgeToEdge: false,
-          );
-        }
-        // A macOS full-screen transition changes coordinate spaces. Recreate
-        // only the hover region so MouseTracker establishes fresh ownership at
-        // the pointer's real post-transition position.
-        _timelineHoverEpoch += 1;
-      });
+    // A boolean confirmation can follow the richer AppKit layout event.
+    // Keep the safe area until the window actually leaves fullscreen.
+    if (layout == null && _isFullscreen == fullscreen) return;
+    final nextLayout =
+        layout ??
+        PlayerFullscreenLayout(fullscreen: fullscreen, edgeToEdge: false);
+    if (_isFullscreen == fullscreen &&
+        _fullscreenLayout.edgeToEdge == nextLayout.edgeToEdge &&
+        _fullscreenLayout.safeInsets == nextLayout.safeInsets) {
+      return;
     }
+    _timelineInteractions.clear();
+    _playbackNotifier.cancelSeekPreview();
+    _update(() {
+      _fullscreenLayout = nextLayout;
+      // The timeline moved under a stationary pointer. Discard its old hover
+      // ownership even on a direct change between two fullscreen styles.
+      _timelineHoverEpoch++;
+    });
+    _refreshMacPlayerPointer();
+  }
+
+  void _refreshMacPlayerPointer() {
+    if (!_isMacOS) return;
+    final epoch = _timelineHoverEpoch;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          epoch != _timelineHoverEpoch ||
+          widget.small ||
+          _exitingPlayer ||
+          _nativePipActive ||
+          !identical(_windowChannelHandlerOwner, _windowChannelOwner) ||
+          !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        return;
+      }
+      final state = ref.read(playbackControllerProvider);
+      if (_isYoutubeTrailerPlayback(state, widget.item)) return;
+      unawaited(
+        _ignorePlayerTeardownErrors(
+          _windowChannel.invokeMethod<void>(
+            'refreshPlayerPointer',
+            state.controlsVisible && !state.locked,
+          ),
+        ),
+      );
+    });
   }
 
   void _toggleFullscreen() {
@@ -168,6 +181,15 @@ extension _PlayerFullscreen on _PlayerPageState {
     await SystemChrome.setEnabledSystemUIMode(
       fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
     );
+    // A newer request or a handoff to the small player can arrive while
+    // waiting for system UI. Never enter fullscreen for an obsolete route.
+    if (_isMacOS &&
+        (!mounted ||
+            requestGeneration != _fullscreenRequestGeneration ||
+            !identical(_windowChannelHandlerOwner, _windowChannelOwner) ||
+            (fullscreen && (widget.small || _exitingPlayer)))) {
+      return;
+    }
     if (fullscreen && _isMobile) {
       _scheduleFullscreenSystemUiReassert();
     }

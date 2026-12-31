@@ -323,7 +323,7 @@ class _PlayerSettingsTiles extends ConsumerWidget {
             title: Text(context.t('Use the entire display in fullscreen')),
             subtitle: Text(
               context.t(
-                'Fill the area beside the camera. Uses the current desktop. Pinch to fit the video.',
+                'Use the space beside the camera on the current desktop. Keep the selected video zoom.',
               ),
             ),
             onChanged: ref

@@ -269,14 +269,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   bool _contentStopped = false;
   bool _awake = false;
   final _browserDisplay = BrowserDisplay();
-  bool _isFullscreen = false;
+  bool get _isFullscreen => _fullscreenLayout.fullscreen;
   PlayerFullscreenLayout _fullscreenLayout = const PlayerFullscreenLayout(
     fullscreen: false,
     edgeToEdge: false,
   );
-  bool _edgeToEdgeVideoZoomed = true;
   bool _restoreEdgeFullscreenAfterPip = false;
-  bool _zoomBeforeNativePip = true;
   late final String _fullscreenSession;
   bool? _configuredMacEdgePreference;
   Future<void> _macConfiguration = Future.value();
@@ -409,7 +407,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     // From here on, full screen is about the app's window, not the player.
     _configuredMacEdgePreference = null;
     unawaited(_endMacFullscreenSession());
-    if (!kIsWeb && _isMobile) unawaited(_setFullscreen(false));
+    if ((!kIsWeb && _isMobile) ||
+        (_isMacOS && _pendingFullscreenTarget == true)) {
+      unawaited(_setFullscreen(false));
+    }
   }
 
   void _becomeFull() {
@@ -445,7 +446,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_isMobile) {
       if (state == AppLifecycleState.resumed) {
-        if (mounted) setState(() => _timelineHoverEpoch += 1);
+        if (mounted) {
+          setState(() => _timelineHoverEpoch += 1);
+          _refreshMacPlayerPointer();
+        }
       } else {
         _timelineInteractions.clear();
         _playbackNotifier.cancelSeekPreview();
@@ -849,7 +853,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   Future<void> _shrink() async {
-    if (_isFullscreen && (kIsWeb || !_isMobile)) {
+    if ((_isFullscreen || _pendingFullscreenTarget == true) &&
+        (kIsWeb || !_isMobile)) {
       await _setFullscreen(false);
       // The window can refuse to leave full screen. Stay as it is then.
       if (!mounted || (_isFullscreen && !kIsWeb)) return;
@@ -1287,7 +1292,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           ),
           _ZoomIntent: CallbackAction<_ZoomIntent>(
             onInvoke: (_) {
-              _setVideoZoomed(!_videoZoomed(settings));
+              _setVideoZoomed(!settings.verticalStretch);
               return null;
             },
           ),
@@ -1402,7 +1407,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                           onActivity: _showControls,
                           seekInterval: settings.seekInterval,
                           isMobile: _isMobile,
-                          isZoomed: _videoZoomed(settings),
+                          isZoomed: settings.verticalStretch,
                           horizontalSwipeSeekEnabled:
                               settings.horizontalSwipeSeekEnabled,
                           onToggleFullscreen: _toggleFullscreen,
@@ -1418,7 +1423,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                 controller: _exitingPlayer
                                     ? null
                                     : state.engine,
-                                stretchVertical: _videoZoomed(settings),
+                                stretchVertical: settings.verticalStretch,
                               ),
                               if (state.error == null)
                                 _TvScreen(small: widget.small || _inPipMode),
@@ -1460,10 +1465,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                               !forceChromeForLoading) ||
                                           state.locked,
                                       child: _PlayerChrome(
-                                        isZoomed: _videoZoomed(settings),
+                                        isZoomed: settings.verticalStretch,
                                         onToggleZoom: () => unawaited(
                                           _setVideoZoomed(
-                                            !_videoZoomed(settings),
+                                            !settings.verticalStretch,
                                           ),
                                         ),
                                         isFullscreen: _isFullscreen,

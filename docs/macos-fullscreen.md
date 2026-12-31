@@ -11,9 +11,9 @@ covering the entire display including the regions beside the camera housing.
 The standard mode still uses macOS's fullscreen Space. Switching the preference
 while watching converts between these modes without reopening the stream.
 
-The video initially fills the display with its aspect ratio preserved, cropping
-the edges when necessary. Pinch inward or choose Normal to fit the entire frame.
-This fullscreen zoom choice does not overwrite the normal-window zoom preference.
+The window and both fullscreen modes share the same video zoom. Normal shows
+the entire frame. Zoom fills the viewport and crops the edges as needed.
+Use the player button, pinch gesture or Z key to change the saved choice.
 Controls use the display's safe-area insets while the video retains the whole
 viewport. The camera housing itself remains physically obscured.
 
@@ -42,12 +42,11 @@ swiftc macos/Runner/PlayerFullscreenController.swift \
 /tmp/mirushin-fullscreen-check
 ```
 
-The check creates a temporary test window and sends repeated F key events through
-AppKit, checking that the window stays active and its content keeps keyboard focus
-when entering and leaving fullscreen without mouse clicks. It also exercises
-geometry, ordered native transitions, stale session cleanup, failure handling and
-frame restoration, then closes the window. Display hot-plug fallback geometry is
-checked without requiring an actual monitor disconnection.
+The test sends F through AppKit and verifies keyboard focus, including a
+second press during a simulated Space transition. A second window checks that
+the background player releases the Dock and menu bar and leaves focus alone.
+It also checks stale autosave data, session cleanup, failed transitions and
+frame restoration after a simulated display disconnection.
 
 A separate Flutter/AppKit profile probe was run on a camera-equipped display
 with **SIP enabled**. The full-display viewport measured `1710×1107` logical

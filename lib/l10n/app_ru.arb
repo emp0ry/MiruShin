@@ -2144,7 +2144,7 @@
   "Search took too long. Please try again.": "Поиск занял слишком много времени. Попробуйте ещё раз.",
   "Could not load search results. Please try again.": "Не удалось загрузить результаты поиска. Попробуйте ещё раз.",
   "Use the entire display in fullscreen": "Использовать весь дисплей в полноэкранном режиме",
-  "Fill the area beside the camera. Uses the current desktop. Pinch to fit the video.": "Видео заполняет область по бокам чёлки на текущем рабочем столе. Сведите пальцы, чтобы вписать кадр.",
+  "Use the space beside the camera on the current desktop. Keep the selected video zoom.": "Окно занимает весь текущий рабочий стол, включая области по бокам от камеры. Масштаб видео сохраняется.",
   "Approve the catalog account in Library Sync to import its library.": "Подтвердите аккаунт каталога в разделе синхронизации библиотеки, чтобы импортировать список.",
   "Reconnect the selected catalog account to refresh your library.": "Подключите аккаунт выбранного каталога заново, чтобы обновить библиотеку.",
   "The catalog is limiting requests. Try refreshing again later.": "Каталог ограничивает число запросов. Попробуйте обновить библиотеку позже.",
