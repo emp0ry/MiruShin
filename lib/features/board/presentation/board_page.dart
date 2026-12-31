@@ -1289,24 +1289,21 @@ class _ContinueCard extends ConsumerWidget {
   }
 
   (String, double?) _chapter(BuildContext context, WidgetRef ref) {
-    String label(num number) => context.tf('Chapter {n}', {'n': number});
+    // The library counts completed chapters. Module titles and page numbers
+    // belong to the reader, even when a saved position is available.
     final last = item.episodeCount ?? 0;
-    final saved = ref.watch(resumeChoiceProvider(resumeTitle(item))).value;
     final next = entry.progress + 1;
-    final unread = label(last > 0 && next > last ? last : next);
-    if (saved == null) return (unread, null);
-    final choice = resumeChapter(
-      saved,
-      trackerProgress: entry.progress,
-      last: last,
-      label: label,
+    final chapter = last > 0 && next > last ? last : next;
+    final saved = ref.watch(resumeChoiceProvider(resumeTitle(item))).value;
+    // Some sources have no reliable chapter number and store zero.
+    final showProgress =
+        saved != null &&
+        (saved.number == 0 || saved.number == chapter) &&
+        saved.read > 0 &&
+        !saved.chapterFinished;
+    return (
+      context.tf('Chapter {n}', {'n': chapter}),
+      showProgress ? saved.read : null,
     );
-    return switch (choice) {
-      null => (saved.label.isEmpty ? unread : saved.label, null),
-      _ => (
-        resumeChapterLabel(context, choice, separator: '\n'),
-        choice.chapterFinished || choice.read <= 0 ? null : choice.read,
-      ),
-    };
   }
 }

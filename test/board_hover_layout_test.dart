@@ -488,7 +488,7 @@ void main() {
       sourceProvider: 'AniList Manga',
       statusLabel: 'FINISHED',
       externalIds: {'anilist': '3', 'anilist_is_adult': 'false'},
-      episodeCount: 40,
+      episodeCount: 455,
     );
     await _pumpBoard(
       tester,
@@ -498,7 +498,7 @@ void main() {
         folder(_item(1).copyWith(episodeCount: 12), 3),
         folder(_item(2).copyWith(episodeCount: 12), 5),
       ],
-      manga: [folder(manga, 7)],
+      manga: [folder(manga, 202)],
       checkpoints: {
         'anilist:1': {
           (1, 4.0): EpisodeProgress(
@@ -516,31 +516,38 @@ void main() {
     expect(card('anilist:1').watchProgress, .75);
     expect(card('anilist:2').statusBadgeLabel, 'Episode 6');
     expect(card('anilist:2').watchProgress, isNull);
-    expect(card(manga.id).statusBadgeLabel, 'Chapter 8');
+    expect(card(manga.id).statusBadgeLabel, 'Chapter 203');
     expect(card(manga.id).onContinue, isNotNull);
     expect(card('anilist:99').onContinue, isNull);
 
     final container = ProviderScope.containerOf(
       tester.element(find.byType(BoardPage)),
     );
-    await container
-        .read(resumeChoicesProvider)
-        .save(
-          manga.type,
-          manga.id,
-          const ResumeChoice(
-            addon: 'demo',
-            addonName: 'Demo',
-            number: 8,
-            label: 'Chapter 8',
-            page: 4,
-            pages: 40,
-            read: .125,
-          ),
-        );
-    await tester.pumpAndSettle();
-    expect(card(manga.id).statusBadgeLabel, 'Chapter 8\npage 5 of 40');
-    expect(card(manga.id).watchProgress, .125);
+    final choices = container.read(resumeChoicesProvider);
+    for (final (number, read, expected) in [
+      (203.0, .125, .125),
+      (0.0, .09, .09),
+      (202.0, .55, null),
+      (203.0, 1.0, null),
+    ]) {
+      final saved = ResumeChoice(
+        addon: 'demo',
+        addonName: 'Demo',
+        number: number,
+        label: number == 0 ? '' : 'Том 22 · Глава 203 — Перспектива',
+        page: 4,
+        pages: 40,
+        text: number == 0,
+        read: read,
+      );
+      await choices.save(manga.type, manga.id, saved);
+      await tester.pumpAndSettle();
+      expect(card(manga.id).statusBadgeLabel, 'Chapter 203');
+      expect(card(manga.id).watchProgress, expected);
+      final stored = await choices.read(manga.type, manga.id);
+      expect(stored?.label, saved.label);
+      expect(stored?.page, saved.page);
+    }
     expect(tester.takeException(), isNull);
   });
 
