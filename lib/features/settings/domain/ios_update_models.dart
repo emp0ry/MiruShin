@@ -145,19 +145,18 @@ enum IosMethod {
   altStore('AltStore Classic'),
   sideStore('SideStore'),
   liveContainer('LiveContainer'),
-  liveSideStore('LiveContainer + SideStore'),
   feather('Feather'),
   other('Other IPA installer'),
   manual('Manual installation');
 
   const IosMethod(this.label);
   final String label;
-  bool get guest => this == liveContainer || this == liveSideStore;
+  bool get guest => this == liveContainer;
   bool get troll => this == trollStore || this == trollStoreLite;
 
   String? scheme(Set<String> available) => switch (this) {
     trollStore || trollStoreLite => 'apple-magnifier',
-    liveContainer || liveSideStore => 'livecontainer',
+    liveContainer => 'livecontainer',
     sideStore => 'sidestore',
     altStore =>
       available.contains('altstore-classic') ? 'altstore-classic' : 'altstore',
@@ -187,8 +186,7 @@ class IosDetection {
   bool get guest =>
       evidence.contains('lcBundle') || evidence.contains('lcEnvironment');
 
-  // The host may have been signed with SideStore. Updating that host would
-  // leave the guest unchanged. Never infer a combined host from a handler.
+  // A guest must update through LiveContainer regardless of the host signer.
   Set<IosMethod> get owners => guest
       ? {IosMethod.liveContainer}
       : {
@@ -258,9 +256,7 @@ class IosUpdatePlan {
           choice == IosMethod.automatic);
 
   bool get mismatch =>
-      detection.owners.isNotEmpty &&
-      !detection.owners.contains(effective) &&
-      !(detection.guest && effective.guest);
+      detection.owners.isNotEmpty && !detection.owners.contains(effective);
 
   String? get handler {
     if (!allows(effective)) return null;

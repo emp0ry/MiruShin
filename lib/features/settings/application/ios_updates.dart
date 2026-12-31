@@ -32,9 +32,12 @@ final iosPlanProvider = FutureProvider<IosUpdatePlan>((ref) async {
   }
   final prefs = await SharedPreferences.getInstance();
   final key = prefs.get(iosMethodKey);
-  final preferred =
-      IosMethod.values.where((m) => m.name == key).firstOrNull ??
-      IosMethod.automatic;
+  // The retired preference always opened LiveContainer, even if only the
+  // host signer was detected. Keep that destination for existing users.
+  final preferred = key == 'liveSideStore'
+      ? IosMethod.liveContainer
+      : IosMethod.values.where((m) => m.name == key).firstOrNull ??
+            IosMethod.automatic;
   final method = IosUpdatePlan(detection, preferred).allows(preferred)
       ? preferred
       : IosMethod.automatic;

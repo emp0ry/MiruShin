@@ -294,9 +294,10 @@ void main() {
         (await SharedPreferences.getInstance()).getString(iosMethodKey),
         'sideStore',
       );
-      for (final method in [IosMethod.automatic, IosMethod.liveSideStore]) {
+      for (final method in [IosMethod.automatic, IosMethod.liveContainer]) {
         final plan = IosUpdatePlan(guest, method);
         expect(plan.detection.detected, IosMethod.liveContainer);
+        expect(plan.mismatch, isFalse);
         expect(plan.handoff(info)?.scheme, 'livecontainer');
         expect(plan.handoff(info)?.queryParameters['url'], _url);
       }
@@ -304,6 +305,20 @@ void main() {
         const IosUpdatePlan(guest, IosMethod.sideStore).handoff(info),
         isNull,
       );
+    },
+  );
+
+  test(
+    'retired preference keeps opening LiveContainer when only the host signer is detected',
+    () async {
+      SharedPreferences.setMockInitialValues({iosMethodKey: 'liveSideStore'});
+      final container = ProviderContainer(
+        overrides: [iosUpdateInstallerProvider.overrideWithValue(_Installer())],
+      );
+      addTearDown(container.dispose);
+      final plan = await container.read(iosPlanProvider.future);
+      expect(plan.method, IosMethod.liveContainer);
+      expect(plan.handoff((await _release())!)?.scheme, 'livecontainer');
     },
   );
 
@@ -501,6 +516,9 @@ void main() {
       expect(ios.probes, 2);
       await tester.tap(find.text('Automatic (SideStore)'));
       await tester.pumpAndSettle();
+      expect(find.text('SideStore'), findsOneWidget);
+      expect(find.text('LiveContainer'), findsOneWidget);
+      expect(find.textContaining('LiveContainer'), findsOneWidget);
       await tester.ensureVisible(find.text('Manual installation'));
       await tester.tap(find.text('Manual installation'));
       await tester.pumpAndSettle();
