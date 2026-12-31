@@ -68,6 +68,15 @@ def stage(destination: Path, profile: str) -> None:
         raise RuntimeError("The distribution profile changed. Review Store staging.")
     policy.write_text(source.replace(marker, f"static const _stagedProfile = '{profile}';"), encoding="utf-8")
 
+    if profile in ("apple-app-store", "ios-notarized"):
+        # Omit installer probes and IPA validation from all three configurations.
+        project = destination / "ios/Runner.xcodeproj/project.pbxproj"
+        settings = project.read_text(encoding="utf-8")
+        marker = "MIRUSHIN_INDEPENDENT_IOS"
+        if settings.count(marker) != 3:
+            raise RuntimeError("The iOS build conditions changed. Review Store staging.")
+        project.write_text(settings.replace(marker, ""), encoding="utf-8")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)

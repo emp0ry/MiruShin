@@ -3,6 +3,54 @@ import 'package:mirushin/features/settings/domain/update_models.dart';
 
 void main() {
   group('isNewerVersion', () {
+    test(
+      'orders same-version rebuilds numerically across native platforms',
+      () {
+        expect(isNewerVersion('v3.3.42+250', '3.3.42+249'), isTrue);
+        expect(isNewerVersion('v3.3.42+1000', '3.3.42+999'), isTrue);
+        expect(isNewerVersion('v3.3.42+249', '3.3.42+250'), isFalse);
+        expect(isNewerVersion('v3.3.42+249', '3.3.42+249'), isFalse);
+        expect(isNewerVersion('v3.3.42+250', '3.3.42'), isFalse);
+        expect(isNewerVersion('v3.3.42', '3.3.42+249'), isFalse);
+        expect(isNewerVersion('v3.3.42+oops', '3.3.42+249'), isFalse);
+        expect(isNewerVersion('v3.3.41+999', '3.3.42+249'), isFalse);
+        expect(isNewerVersion('v3.3.43+1', '3.3.42+249'), isTrue);
+        expect(releaseBuild('v3.3.42', 'MiruShin v3.3.42+249'), 249);
+        expect(releaseBuild('v3.3.42+250', null), 250);
+        expect(releaseBuild('v3.3.42', 'MiruShin v3.3.42'), isNull);
+        expect(
+          () => releaseBuild('v3.3.42+250', 'MiruShin v3.3.42+249'),
+          throwsFormatException,
+        );
+      },
+    );
+
+    test('keeps APK names and versionName stable for a build-specific tag', () {
+      const name = 'MiruShin-android-v3.3.42-arm64-v8a.apk';
+      for (final path in ['v3.3.42+250', 'v3.3.42%2B250', 'v3.3.42']) {
+        final asset = UpdateAsset(
+          name: name,
+          size: 100,
+          downloadUrl:
+              'https://github.com/emp0ry/MiruShin/releases/download/$path/$name',
+          digest: 'sha256:${"a" * 64}',
+        );
+        final update = UpdateInfo(
+          tagName: 'v3.3.42+250',
+          buildNumber: 250,
+          releaseUrl: '',
+          hasUpdate: true,
+          assets: [asset],
+        );
+        expect(update.versionLabel, 'v3.3.42+250');
+        expect(update.marketingTag, 'v3.3.42');
+        expect(
+          selectAndroidUpdateAsset(update, 'arm64-v8a'),
+          path == 'v3.3.42' ? null : asset,
+        );
+      }
+    });
+
     test('compares numeric version components', () {
       expect(isNewerVersion('v2.6.0', '2.5.9+48'), isTrue);
       expect(isNewerVersion('2.5.1', '2.5.0'), isTrue);

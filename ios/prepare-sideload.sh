@@ -19,6 +19,15 @@ for key in CFBundleVersion CFBundleShortVersionString; do
   [[ "$(read_key "$app" "$key")" == "$(read_key "$widget" "$key")" ]]
 done
 
+# Only independent IPAs can query installer handlers. Keep existing entries
+# such as Discord, and make repeated preparation of the same copy idempotent.
+queries=$(plutil -extract LSApplicationQueriesSchemes json -o - "$app/Info.plist")
+for scheme in altstore altstore-classic sidestore livecontainer apple-magnifier feather; do
+  if [[ "$queries" != *"\"$scheme\""* ]]; then
+    plutil -insert LSApplicationQueriesSchemes -string "$scheme" -append "$app/Info.plist"
+  fi
+done
+
 entitlements=$(mktemp)
 trap 'rm -f "$entitlements"' EXIT
 cp "$(dirname "$0")/Widgets/MiruShin.entitlements" "$entitlements"

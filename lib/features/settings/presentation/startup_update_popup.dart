@@ -15,9 +15,11 @@ import '../../../core/platform/url_opener.dart';
 import '../../../core/widgets/app_logo.dart';
 import '../../../core/widgets/app_text.dart';
 import '../application/android_updates.dart';
+import '../application/ios_updates.dart';
 import '../application/update_checker_provider.dart';
 import '../application/update_install_controller.dart';
 import '../domain/update_models.dart' show selectAndroidUpdateAsset;
+import 'ios_update_method_sheet.dart';
 import 'update_labels.dart';
 
 class StartupUpdatePopup extends ConsumerStatefulWidget {
@@ -69,6 +71,12 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
   }
 
   Future<void> _download(UpdateInfo info) async {
+    if (ref.read(iosUpdateInstallerProvider) != null) {
+      if (await showIosUpdate(ref, info) && mounted) {
+        _hideForSession(info.versionLabel);
+      }
+      return;
+    }
     final bool handled = await ref
         .read(updateInstallControllerProvider.notifier)
         .install(info);
@@ -77,7 +85,7 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
     if (await openExternalUrl(info.releaseUrl)) {
       if (!mounted) return;
       // Only dismiss once the browser actually opened.
-      _hideForSession(info.tagName);
+      _hideForSession(info.versionLabel);
       return;
     }
 
@@ -102,29 +110,33 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
       updateInstallControllerProvider,
     );
     final UpdateInfo? info = update.asData?.value;
+    final ios = ref.watch(iosUpdateInstallerProvider);
+    final plan = ios == null ? null : ref.watch(iosPlanProvider).asData?.value;
     final bool automaticUpdate =
         info != null &&
         ref.read(updateInstallControllerProvider.notifier).canInstall(info);
     final bool show =
         info != null &&
         info.hasUpdate &&
-        _loadedForVersion == info.tagName &&
-        _hiddenForSession != info.tagName &&
-        _dismissedVersion != info.tagName;
+        (ios == null ||
+            (ios.independent && plan != null && !plan.detection.managed)) &&
+        _loadedForVersion == info.versionLabel &&
+        _hiddenForSession != info.versionLabel &&
+        _dismissedVersion != info.versionLabel;
 
     if (info != null && info.hasUpdate) {
-      _ensureDismissedVersionLoaded(info.tagName);
+      _ensureDismissedVersionLoaded(info.versionLabel);
     }
 
     final android = ref.watch(androidUpdateInstallerProvider);
     if (show &&
         android != null &&
         automaticUpdate &&
-        installState.canAutoDownload(info.tagName) &&
+        installState.canAutoDownload(info.versionLabel) &&
         ref.watch(canAutoDownloadProvider)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted &&
-            _hiddenForSession != info.tagName &&
+            _hiddenForSession != info.versionLabel &&
             ref.read(updateCheckerProvider).asData?.value == info) {
           unawaited(
             ref
@@ -174,10 +186,13 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
             },
             child: show
                 ? _UpdateNotificationCard(
-                    key: ValueKey<String>('update-${info.tagName}'),
+                    key: ValueKey<String>('update-${info.versionLabel}'),
                     info: info,
                     installState: installState,
                     automaticUpdate: automaticUpdate,
+                    iosMethod: plan == null
+                        ? null
+                        : iosMethodLabel(context, plan),
                     apkSize: android != null
                         ? selectAndroidUpdateAsset(info, android.abi)?.size
                         : null,
@@ -190,8 +205,8 @@ class _StartupUpdatePopupState extends ConsumerState<StartupUpdatePopup> {
                         ? null
                         : () => unawaited(_download(info)),
                     onDismissVersion: () =>
-                        unawaited(_dismissVersion(info.tagName)),
-                    onLater: () => _hideForSession(info.tagName),
+                        unawaited(_dismissVersion(info.versionLabel)),
+                    onLater: () => _hideForSession(info.versionLabel),
                   )
                 : const SizedBox.shrink(key: ValueKey<String>('no-update')),
           ),
@@ -206,6 +221,7 @@ class _UpdateNotificationCard extends StatelessWidget {
     required this.info,
     required this.installState,
     required this.automaticUpdate,
+    required this.iosMethod,
     required this.onDownload,
     required this.apkSize,
     required this.onCancel,
@@ -217,6 +233,7 @@ class _UpdateNotificationCard extends StatelessWidget {
   final UpdateInfo info;
   final UpdateInstallState installState;
   final bool automaticUpdate;
+  final String? iosMethod;
   final VoidCallback? onDownload;
   final int? apkSize;
   final VoidCallback? onCancel;
@@ -292,7 +309,7 @@ class _UpdateNotificationCard extends StatelessWidget {
                                     children: <InlineSpan>[
                                       TextSpan(text: context.t('New Update')),
                                       TextSpan(
-                                        text: '  ${info.tagName}',
+                                        text: '  ${info.versionLabel}',
                                         style: TextStyle(
                                           color: scheme.primary,
                                           fontWeight: FontWeight.w800,
@@ -351,6 +368,9 @@ class _UpdateNotificationCard extends StatelessWidget {
                               ),
                             ],
                           ),
+                          if (iosMethod != null &&
+                              installState.phase == UpdatePhase.idle)
+                            Text(iosMethod!, style: textTheme.bodySmall),
                           if (apkSize != null &&
                               installState.phase == UpdatePhase.idle) ...[
                             const SizedBox(height: AppSpacing.sm),

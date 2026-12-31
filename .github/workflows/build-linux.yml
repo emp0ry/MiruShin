@@ -93,8 +93,9 @@ jobs:
         id: ver
         shell: bash
         run: |
-          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          VERSION=$(awk '/^version:/ {print $2; exit}' pubspec.yaml)
+          echo "version=${VERSION%%+*}" >> "$GITHUB_OUTPUT"
+          echo "full_version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Create tar.gz bundle
         id: tgz
@@ -296,7 +297,7 @@ jobs:
           INSTALLED_KB=$(du -sk "$DEB_DIR/usr" | cut -f1)
           cat > "$DEB_DIR/DEBIAN/control" <<EOF
           Package: ${PKG}
-          Version: ${VERSION}
+          Version: ${{ steps.ver.outputs.full_version }}
           Section: video
           Priority: optional
           Architecture: amd64

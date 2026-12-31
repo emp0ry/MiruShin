@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/content/distribution_profile.dart';
 import '../../../core/platform/private_qa.dart';
+import '../domain/ios_update_models.dart';
 import '../domain/update_models.dart';
 import 'android_updates.dart';
+import 'ios_updates.dart';
 
 export '../domain/update_models.dart' show UpdateInfo;
 
@@ -15,11 +17,21 @@ export '../domain/update_models.dart' show UpdateInfo;
 const bool supportsNativeUpdates =
     !kIsWeb &&
     !PrivateQa.isolated &&
-    DistributionProfile.current != DistributionProfile.googlePlay;
+    DistributionProfile.current != DistributionProfile.googlePlay &&
+    DistributionProfile.current != DistributionProfile.appleAppStore &&
+    DistributionProfile.current != DistributionProfile.iosNotarized;
 
 final updateCheckerProvider = FutureProvider<UpdateInfo?>((ref) async {
   if (!supportsNativeUpdates) return null;
   try {
+    final ios = ref.watch(iosUpdateInstallerProvider);
+    if (ios != null && !ios.independent) return null;
+    // Read once per check. Returning from a share sheet only refreshes handler
+    // availability, not the GitHub request or an in-flight download.
+    final detection = ios == null
+        ? null
+        : await ref.read(iosDetectionProvider.future);
+    if (!ref.mounted || detection?.managed == true) return null;
     final Response<dynamic> response =
         await Dio(
           BaseOptions(connectTimeout: const Duration(seconds: 10)),
@@ -32,6 +44,19 @@ final updateCheckerProvider = FutureProvider<UpdateInfo?>((ref) async {
           ),
         );
     final Map<String, dynamic> data = response.data as Map<String, dynamic>;
+    if (detection != null) {
+      return await iosRelease(
+        release: data,
+        current: AppConstants.appVersion,
+        os: detection.os,
+        readSource: () async => (await Dio(
+          BaseOptions(
+            connectTimeout: const Duration(seconds: 8),
+            receiveTimeout: const Duration(seconds: 8),
+          ),
+        ).get<dynamic>(iosSourceUrl)).data,
+      );
+    }
     final String tagName = (data['tag_name'] as String? ?? '').trim();
     final String htmlUrl =
         (data['html_url'] as String?)?.trim() ??
@@ -50,12 +75,11 @@ final updateCheckerProvider = FutureProvider<UpdateInfo?>((ref) async {
       return null;
     }
 
-    final String latestClean = tagName.startsWith('v')
-        ? tagName.substring(1)
-        : tagName;
-    final String currentClean = AppConstants.appVersion.split('+').first.trim();
-
-    final hasUpdate = isNewerVersion(latestClean, currentClean);
+    final build = releaseBuild(tagName, data['name'] as String?);
+    final latest = build == null
+        ? tagName
+        : '${tagName.split('+').first}+$build';
+    final hasUpdate = isNewerVersion(latest, AppConstants.appVersion);
     if (!ref.mounted) return null;
     final android = ref.read(androidUpdateInstallerProvider);
     if (!hasUpdate && android != null) {
@@ -65,6 +89,7 @@ final updateCheckerProvider = FutureProvider<UpdateInfo?>((ref) async {
     }
     return UpdateInfo(
       tagName: tagName,
+      buildNumber: build,
       releaseUrl: android == null
           ? htmlUrl
           : AppConstants.githubLatestReleaseUrl,

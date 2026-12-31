@@ -28,6 +28,7 @@
 		C09048D36CF4305209A26F6F /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2BB49A3026F966E73F018348 /* Pods_Runner.framework */; };
 		E16FD92F7699123063E6807C /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D10AE1C941314D1522BB6D /* WidgetSnapshot.swift */; };
 		E2AB1968829D38C7B1FCB8F3 /* HomeWidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1126EC9EC94219BBEAC8718E /* HomeWidgetBridge.swift */; };
+		DC42419B8C454609A78AB68D /* IosUpdateBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 978A690525294CC785286589 /* IosUpdateBridge.swift */; };
 		FC2316B93B19E82813A1A0EF /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D10AE1C941314D1522BB6D /* WidgetSnapshot.swift */; };
 /* End PBXBuildFile section */
 
@@ -77,6 +78,7 @@
 		08F43A53B952431D7D1F6954 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		10665915FC2BC02563827A8F /* MiruShinWidgets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MiruShinWidgets.swift; sourceTree = "<group>"; };
 		1126EC9EC94219BBEAC8718E /* HomeWidgetBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomeWidgetBridge.swift; sourceTree = "<group>"; };
+		978A690525294CC785286589 /* IosUpdateBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IosUpdateBridge.swift; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		1912FC914DB1B884F0A95CE0 /* WidgetView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetView.swift; sourceTree = "<group>"; };
@@ -210,6 +212,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				1126EC9EC94219BBEAC8718E /* HomeWidgetBridge.swift */,
+				978A690525294CC785286589 /* IosUpdateBridge.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -486,6 +489,7 @@
 				E16FD92F7699123063E6807C /* WidgetSnapshot.swift in Sources */,
 				29AD884E0F4BB9E85163905E /* RefreshWidgetsIntent.swift in Sources */,
 				E2AB1968829D38C7B1FCB8F3 /* HomeWidgetBridge.swift in Sources */,
+				DC42419B8C454609A78AB68D /* IosUpdateBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -585,6 +589,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) MIRUSHIN_INDEPENDENT_IOS";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;
 			};
@@ -624,7 +629,7 @@
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.emp0ry.mirushin.RunnerTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
@@ -740,6 +745,7 @@
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) MIRUSHIN_INDEPENDENT_IOS";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -794,6 +800,7 @@
 				SUPPORTED_PLATFORMS = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) MIRUSHIN_INDEPENDENT_IOS";
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;
 			};

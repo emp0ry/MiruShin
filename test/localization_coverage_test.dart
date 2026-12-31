@@ -70,6 +70,8 @@ const _terms = {
   'Client', 'Read', 'Access', 'Token', 'localhost', 'client', 'app', 'auth',
   'manifest', 'workers', 'dev', 'cookie', 'Analytics',
   'mirushin', 'TVDB', 'Apple', 'AirPlay', 'Chromecast', 'VPN',
+  'IPA', 'LiveContainer', 'TrollStore', 'Lite', 'AltStore', 'SideStore',
+  'AltServer', 'AppSync',
 };
 
 final _values = {

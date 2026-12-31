@@ -1,14 +1,19 @@
 import 'dart:async';
-import 'dart:ui' show AppExitType;
+import 'dart:ui' show AppExitType, Rect;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/constants/app_constants.dart';
 import '../data/android_update_installer.dart';
 import '../data/desktop_update_installer.dart';
+import '../domain/ios_update_models.dart';
 import '../domain/update_models.dart';
 import 'android_updates.dart';
+import 'ios_updates.dart';
+import 'update_checker_provider.dart' show updateCheckerProvider;
 
 enum UpdatePhase { idle, downloading, preparing, ready, restarting, failed }
 
@@ -71,7 +76,7 @@ class UpdateInstallController extends Notifier<UpdateInstallState> {
     if (installer == null) return;
     final asset = selectAndroidUpdateAsset(update, installer.abi);
     if (asset == null ||
-        !state.canAutoDownload(update.tagName) ||
+        !state.canAutoDownload(update.versionLabel) ||
         !ref.read(canAutoDownloadProvider)) {
       return;
     }
@@ -114,7 +119,7 @@ class UpdateInstallController extends Notifier<UpdateInstallState> {
       if (!ref.mounted || cancel.isCancelled) return;
       if (!automatic) {
         state = const UpdateInstallState(phase: UpdatePhase.preparing);
-        await installer.install(asset, update.tagName.substring(1));
+        await installer.install(asset, update.marketingTag.substring(1));
       }
       // A successful handoff is not proof of installation. Android can still
       // cancel it. Keep the APK available for retry without closing Flutter.
@@ -149,13 +154,17 @@ class UpdateInstallController extends Notifier<UpdateInstallState> {
         // Retry after reconnection. Respect a user's Cancel
         // for this release until the next launch.
         state = UpdateInstallState(
-          cancelledVersion: interrupted ? null : update.tagName,
+          cancelledVersion: interrupted ? null : update.versionLabel,
         );
       }
     }
   }
 
   bool canInstall(UpdateInfo update) {
+    final ios = ref.read(iosUpdateInstallerProvider);
+    if (ios != null) {
+      return ios.independent && selectIosUpdateAsset(update) != null;
+    }
     final android = ref.read(androidUpdateInstallerProvider);
     if (android != null) {
       return selectAndroidUpdateAsset(update, android.abi) != null;
@@ -176,6 +185,8 @@ class UpdateInstallController extends Notifier<UpdateInstallState> {
   /// caller should offer the release page instead.
   Future<bool> install(UpdateInfo update) async {
     if (state.isBusy) return true;
+    // iOS requires an explicit choice of handoff or verified file export.
+    if (ref.read(iosUpdateInstallerProvider) != null) return true;
     final android = ref.read(androidUpdateInstallerProvider);
     if (android != null) {
       final asset = selectAndroidUpdateAsset(update, android.abi);
@@ -234,6 +245,125 @@ class UpdateInstallController extends Notifier<UpdateInstallState> {
       );
     }
     return true;
+  }
+
+  Future<bool> installIos(
+    UpdateInfo update,
+    IosUpdatePlan confirmed, {
+    required Rect origin,
+    bool export = false,
+    bool source = false,
+  }) async {
+    final installer = ref.read(iosUpdateInstallerProvider);
+    final asset = selectIosUpdateAsset(update);
+    if (installer == null ||
+        !installer.independent ||
+        state.isBusy ||
+        asset == null ||
+        !isNewerVersion(update.versionLabel, AppConstants.appVersion) ||
+        confirmed.detection.managed) {
+      return false;
+    }
+    bool stillCurrent() =>
+        confirmed.matches(ref.read(iosPlanProvider).asData?.value) &&
+        ref.read(updateCheckerProvider).asData?.value == update;
+    const changed = UpdateInstallState(
+      phase: UpdatePhase.failed,
+      error: 'Update details changed. Review them and try again.',
+    );
+    if (!stillCurrent()) {
+      state = changed;
+      return false;
+    }
+    final uri = confirmed.handoff(update, source: source);
+    if (!export && uri == null) return false;
+    final cancel = _download = CancelToken();
+    state = const UpdateInstallState(phase: UpdatePhase.preparing);
+    var handedOff = false;
+    String? pending;
+    SharedPreferences? prefs;
+    try {
+      String? file;
+      var build = update.buildNumber;
+      if (export) {
+        state = UpdateInstallState(
+          phase: UpdatePhase.downloading,
+          totalBytes: asset.size,
+          canCancel: true,
+        );
+        final package = await installer.prepare(update, cancel, (
+          received,
+          total,
+        ) {
+          if (!ref.mounted || cancel.isCancelled) return;
+          state = UpdateInstallState(
+            phase: received >= total
+                ? UpdatePhase.preparing
+                : UpdatePhase.downloading,
+            receivedBytes: received,
+            totalBytes: total,
+            canCancel: true,
+          );
+        });
+        file = package.path;
+        build = package.build;
+      }
+      if (!ref.mounted || cancel.isCancelled) return false;
+      state = const UpdateInstallState(phase: UpdatePhase.preparing);
+      if (!source) {
+        prefs = await SharedPreferences.getInstance();
+        final version = update.marketingTag.substring(1);
+        pending = build == null ? version : '$version+$build';
+        // The OS can terminate us as soon as the installer takes over.
+        await prefs.setString(iosPendingKey, pending);
+      }
+      if (!ref.mounted || cancel.isCancelled) return false;
+      if (!stillCurrent()) {
+        state = changed;
+        return false;
+      }
+      handedOff = file == null
+          ? await installer.open(uri!)
+          : await installer.share(file, origin);
+      if (!handedOff && file == null) {
+        throw PlatformException(code: 'unavailable');
+      }
+      if (ref.mounted) state = const UpdateInstallState();
+      return handedOff;
+    } catch (error) {
+      if (!ref.mounted ||
+          cancel.isCancelled && cancel.cancelError?.error != 'oversize') {
+        return false;
+      }
+      state = UpdateInstallState(
+        phase: UpdatePhase.failed,
+        error: switch (error) {
+          PlatformException(code: 'incompatible_ios') =>
+            'This package is incompatible with your device.',
+          PlatformException(code: 'invalid_ipa') ||
+          FormatException() => 'The downloaded update failed verification.',
+          DioException() when !cancel.isCancelled =>
+            'Could not download the update.',
+          _ when cancel.isCancelled =>
+            'The downloaded update failed verification.',
+          _ => 'Could not open the installer. Try saving the IPA to Files.',
+        },
+      );
+      return false;
+    } finally {
+      if (!handedOff &&
+          pending != null &&
+          prefs?.get(iosPendingKey) == pending) {
+        await prefs?.remove(iosPendingKey);
+      }
+      _download = null;
+      if (ref.mounted) {
+        if (cancel.isCancelled && state.isBusy) {
+          state = const UpdateInstallState();
+        }
+        if (pending != null) ref.invalidate(iosPlanProvider);
+      }
+    }
   }
 
   void reset() {

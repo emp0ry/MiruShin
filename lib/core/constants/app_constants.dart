@@ -74,9 +74,11 @@ abstract final class AppConstants {
     try {
       final PackageInfo info = await PackageInfo.fromPlatform();
       if (info.version.isNotEmpty) {
-        appVersion = info.buildNumber.isNotEmpty
-            ? '${info.version}+${info.buildNumber}'
-            : info.version;
+        // CI assigns Android an independent monotonic, ABI-specific versionCode.
+        // Compare the logical pubspec build without touching that installation fence.
+        const releaseBuild = String.fromEnvironment('MIRUSHIN_RELEASE_BUILD');
+        final build = releaseBuild.isEmpty ? info.buildNumber : releaseBuild;
+        appVersion = build.isNotEmpty ? '${info.version}+$build' : info.version;
       }
     } catch (_) {}
   }

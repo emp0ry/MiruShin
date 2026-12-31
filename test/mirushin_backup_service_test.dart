@@ -122,6 +122,8 @@ void main() {
         'mac.keychain.lastBuild': 'this-device',
         'mac.widgets.manual.v1': <String>['watch'],
         'home_widgets.resume.v1': <String>['local-only'],
+        'ios.update.method.v1': 'sideStore',
+        'ios.update.pendingVersion.v1': '3.3.42+250',
         'metadata.cache.demo': '{"temporary":true}',
         'metadata.cacheTouched.demo': 123456,
         'secureStorageFallback.anilist.accessToken': 'duplicate-fallback',
@@ -226,6 +228,8 @@ void main() {
       expect(exportedPreferences['mac.keychain.lastBuild'], isNull);
       expect(exportedPreferences['mac.widgets.manual.v1'], isNull);
       expect(exportedPreferences['home_widgets.resume.v1'], isNull);
+      expect(exportedPreferences['ios.update.method.v1'], isNull);
+      expect(exportedPreferences['ios.update.pendingVersion.v1'], isNull);
       expect(exportedPreferences['metadata.cache.demo'], isNull);
       expect(exportedPreferences['metadata.cacheTouched.demo'], isNull);
       final Map<String, dynamic> exportedFiles = Map<String, dynamic>.from(
@@ -252,7 +256,9 @@ void main() {
       ).writeAsString('stale');
 
       await preferences.setString('mirushinId.sync.v1', 'new-consent');
+      await preferences.setString('ios.update.method.v1', 'liveContainer');
       await service.importBackupJson(raw);
+      expect(preferences.getString('ios.update.method.v1'), 'liveContainer');
       expect(preferences.getString('mirushinId.sync.v1'), 'new-consent');
 
       expect(preferences.getString('settings.themeMode'), 'oled');

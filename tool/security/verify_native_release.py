@@ -1,6 +1,8 @@
 """Validate the No Web GitHub release, including the uploaded draft."""
 import hashlib
 import json
+import plistlib
+import zipfile
 from pathlib import Path
 import re
 import sys
@@ -39,8 +41,34 @@ def verify(directory, version, draft=None):
     print(f'Verified all {len(expected)} native packages' + (' against GitHub' if draft is not None else ''))
 
 
+def ios_label(directory, version, build):
+    """Bind the GitHub IPA label to the actual host and widget, including rebuilds."""
+    with zipfile.ZipFile(directory / f'MiruShin-ios-v{version}.ipa') as ipa:
+        root = 'Payload/Runner.app/'
+        host = plistlib.loads(ipa.read(root + 'Info.plist'))
+        widget = plistlib.loads(ipa.read(root + 'PlugIns/MiruShinWidgets.appex/Info.plist'))
+    minimum = host['MinimumOSVersion']
+    if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', minimum):
+        raise ValueError('Invalid iOS deployment target')
+    for info, suffix in [(host, ''), (widget, '.widgets')]:
+        if (info['CFBundleShortVersionString'] != version or info['CFBundleVersion'] != build
+                or info['CFBundleIdentifier'] != 'com.emp0ry.mirushin' + suffix
+                or info['MiruShinAppGroup'] != 'group.com.emp0ry.mirushin'
+                or not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', info['MinimumOSVersion'])):
+            raise ValueError('Incompatible iOS release or extension')
+    return f'MiruShin {version}+{build} (iOS {minimum})'
+
+
 if __name__ == '__main__':
     source = Path(__file__).resolve().parents[2] / 'pubspec.yaml'
-    version = re.search(r'^version: (\d+\.\d+\.\d+)\+\d+$', source.read_text(), re.M)[1]
-    verify(Path(sys.argv[1]), version,
-           json.loads(Path(sys.argv[2]).read_text())['assets'] if len(sys.argv) == 3 else None)
+    version, build = re.search(r'^version: (\d+\.\d+\.\d+)\+(\d+)$', source.read_text(), re.M).groups()
+    directory = Path(sys.argv[1])
+    if sys.argv[2:] == ['--ios-label']:
+        print(ios_label(directory, version, build))
+    else:
+        draft = json.loads(Path(sys.argv[2]).read_text())['assets'] if len(sys.argv) == 3 else None
+        verify(directory, version, draft)
+        if draft is not None:
+            ipa = next(a for a in draft if a['name'].endswith('.ipa'))
+            if ipa.get('label') != ios_label(directory, version, build):
+                raise ValueError('Uploaded iOS release label mismatch')

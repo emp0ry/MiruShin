@@ -77,21 +77,17 @@ jobs:
       - name: Read and validate pubspec version
         id: version
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
 
-          version_line="$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)"
-          version="${version_line%%+*}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid or missing pubspec version: $version_line"
-            exit 1
-          fi
-
-          tag="v$version"
-          title="MiruShin $tag"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "title=$title" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GH_REPO/releases/latest" > latest-release.json
+          previous="$(jq -er '.tag_name' latest-release.json)"
+          ref="$(jq -nr --arg tag "$previous" '$tag|@uri')"
+          gh api "repos/$GH_REPO/contents/pubspec.yaml?ref=$ref" --jq .content | base64 --decode > previous-pubspec.yaml
+          python3 tool/ci/native_version.py previous-pubspec.yaml "$previous" >> "$GITHUB_OUTPUT"
 
       - name: Fetch latest published release notes
         id: metadata
@@ -108,7 +104,6 @@ jobs:
             exit 1
           fi
 
-          gh api "repos/$GH_REPO/releases/latest" > latest-release.json
           previous_tag="$(jq -r '.tag_name // empty' latest-release.json)"
           if [[ -z "$previous_tag" ]]; then
             echo "The latest published release has no tag."
@@ -254,6 +249,13 @@ jobs:
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$SOURCE_SHA"
           notes="release-metadata/release-body.md"
           mapfile -t assets < <(find dist -maxdepth 1 -type f -print | sort)
+
+          ipa_label="$(python3 tool/security/verify_native_release.py dist --ios-label)"
+          for index in "${!assets[@]}"; do
+            if [[ "${assets[index]}" == *.ipa ]]; then
+              assets[index]+="#$ipa_label"
+            fi
+          done
 
           # The release remains a recoverable draft if any upload fails. It is
           # published only after every platform artifact is present.

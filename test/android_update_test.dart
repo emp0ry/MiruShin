@@ -109,6 +109,31 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
   });
+  test('a rebuild keeps the Android versionName and ABI split', () async {
+    final android = _Android();
+    final container = ProviderContainer(
+      overrides: [androidUpdateInstallerProvider.overrideWithValue(android)],
+    );
+    addTearDown(container.dispose);
+    final rebuild = UpdateInfo(
+      tagName: '$_tag+250',
+      buildNumber: 250,
+      hasUpdate: true,
+      releaseUrl: '',
+      assets: [
+        _apk(_arm, _apk().downloadUrl.replaceFirst(_tag, '$_tag%2B250')),
+      ],
+    );
+    await container
+        .read(updateInstallControllerProvider.notifier)
+        .install(rebuild);
+    expect(android.installed, 1);
+    expect(
+      container.read(updateInstallControllerProvider).phase,
+      UpdatePhase.ready,
+    );
+  });
+
   test('selects the running Android ABI regardless of release order', () {
     final assets = [_apk('x86_64'), _apk(''), _apk('armeabi-v7a'), _apk()];
     for (final (cpu, suffix) in [

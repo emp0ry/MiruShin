@@ -66,6 +66,7 @@ jobs:
             BUILD_NUMBER=$((PUBSPEC_BUILD + 1))
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_build=$PUBSPEC_BUILD" >> "$GITHUB_OUTPUT"
           echo "build_number=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
           echo "Building Android $VERSION+$BUILD_NUMBER"
 
@@ -83,6 +84,7 @@ jobs:
           DISCORD: ${{ steps.discord.outputs.define }}
         run: |
           flutter build apk --release --split-per-abi --dart-define-from-file=.dart_tool/mirushin-id-defines.json --dart-define=MIRUSHIN_DISTRIBUTION=android-independent $DISCORD \
+            --dart-define=MIRUSHIN_RELEASE_BUILD="${{ steps.ver.outputs.release_build }}" \
             --build-name "${{ steps.ver.outputs.version }}" \
             --build-number "${{ steps.ver.outputs.build_number }}"
 

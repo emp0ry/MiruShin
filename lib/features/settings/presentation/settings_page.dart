@@ -69,12 +69,14 @@ import '../../watch_party/data/relay_protocol.dart';
 import '../../watch_party/domain/watch_party_models.dart';
 import '../../watch_party/presentation/self_hosted_relay_info_button.dart';
 import '../application/android_updates.dart';
+import '../application/ios_updates.dart';
 import '../application/mirushin_backup_service.dart';
 import '../application/settings_state.dart';
 import '../application/update_checker_provider.dart';
 import '../application/update_install_controller.dart';
 import '../domain/update_models.dart' show selectAndroidUpdateAsset;
 import 'content_safety_section.dart';
+import 'ios_update_method_sheet.dart';
 import 'mirushin_backup_file.dart';
 import 'platform_age_section.dart';
 import 'update_labels.dart';
@@ -389,6 +391,10 @@ class _UpdateSection extends ConsumerWidget {
 }
 
 Future<void> _installUpdate(WidgetRef ref, UpdateInfo info) async {
+  if (ref.read(iosUpdateInstallerProvider) != null) {
+    await showIosUpdate(ref, info);
+    return;
+  }
   final bool handled = await ref
       .read(updateInstallControllerProvider.notifier)
       .install(info);
@@ -414,7 +420,7 @@ String _settingsUpdateSubtitle(
     UpdatePhase.failed =>
       '${context.t('Automatic update failed')}: ${context.t(state.error ?? 'Unknown error')}',
   };
-  return status == null ? info.tagName : '${info.tagName} · $status';
+  return status == null ? info.versionLabel : '${info.versionLabel} · $status';
 }
 
 class _WatchPartySection extends ConsumerStatefulWidget {
@@ -2402,12 +2408,16 @@ class _AppInformationState extends ConsumerState<_AppInformation> {
 
   @override
   Widget build(BuildContext context) {
-    final update = supportsNativeUpdates
-        ? ref.watch(updateCheckerProvider)
-        : null;
+    final ios = ref.watch(iosUpdateInstallerProvider);
+    final plan = ios == null ? null : ref.watch(iosPlanProvider).asData?.value;
+    final canCheck =
+        supportsNativeUpdates &&
+        (ios == null || (ios.independent && plan?.detection.managed != true));
+    final update = canCheck ? ref.watch(updateCheckerProvider) : null;
     final checking = update?.isLoading ?? false;
     final info = update?.asData?.value;
-    final available = info != null && info.hasUpdate;
+    final available =
+        info != null && info.hasUpdate && (ios == null || plan != null);
     final about = SettingsSection(
       title: context.t('About'),
       icon: Icons.info_rounded,
@@ -2424,15 +2434,31 @@ class _AppInformationState extends ConsumerState<_AppInformation> {
         SettingsRow(
           title: context.t('App version'),
           subtitle: [
-            '${AppConstants.appVersion} · ${DistributionProfile.current.name}',
-            if (_checkedManually && !checking && !available)
+            if (ios != null)
+              AppConstants.appVersion
+            else
+              '${AppConstants.appVersion} · ${DistributionProfile.current.name}',
+            if (info?.iosProblem != null)
+              [
+                context.t(info!.iosProblem!),
+                if (info.iosMinimum != null) 'iOS ${info.iosMinimum}+',
+              ].join(' ')
+            else if (plan?.confirmed != null)
+              context.tf('Updated to {version}', {'version': plan!.confirmed!})
+            else if (plan?.pending != null && available)
+              context.t('Installation unconfirmed. You can retry.'),
+            if (_checkedManually &&
+                !checking &&
+                !available &&
+                info?.iosProblem == null &&
+                canCheck)
               context.t(
                 info == null
                     ? 'Could not check for updates.'
                     : 'MiruShin is up to date.',
               ),
           ].join('\n'),
-          trailing: !supportsNativeUpdates || available
+          trailing: !canCheck || available
               ? null
               : FilledButton.tonalIcon(
                   onPressed: checking ? null : _checkForUpdates,
@@ -2449,6 +2475,7 @@ class _AppInformationState extends ConsumerState<_AppInformation> {
                   ),
                 ),
         ),
+        if (ios != null) const IosUpdateMethodRow(),
         SettingsRow(title: context.t('Developer'), subtitle: 'emp0ry'),
         Wrap(
           spacing: 4,

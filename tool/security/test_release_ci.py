@@ -13,9 +13,31 @@ SETUP = ROOT / '.github/actions/setup-flutter/action.yml'
 spec = importlib.util.spec_from_file_location("flutter_tests", ROOT / "tool/ci/flutter_tests.py")
 flutter_tests = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(flutter_tests)
+spec = importlib.util.spec_from_file_location("native_version", ROOT / "tool/ci/native_version.py")
+native = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(native)
 
 
 class ReleaseChecksTest(unittest.TestCase):
+    def test_rebuilds_have_immutable_urls_and_increasing_installer_versions(self):
+        old = ('3.3.42', '249')
+        new = ('3.3.42', '250')
+        self.assertEqual(native.release_metadata(new, old, 'v3.3.42'), {
+            'version': '3.3.42', 'tag': 'v3.3.42+250', 'title': 'MiruShin v3.3.42+250',
+        })
+        self.assertEqual(native.release_metadata(('3.3.42', '251'), new, 'v3.3.42+250')['tag'],
+                         'v3.3.42+251')
+        self.assertEqual(native.release_metadata(('3.3.43', '251'), new, 'v3.3.42+250')['tag'],
+                         'v3.3.43')
+        self.assertEqual(native.msi_version(*new), (3, 3, 250))
+        self.assertGreater(native.msi_version(*new), native.msi_version(*old))
+        self.assertGreater(native.msi_version('3.4.0', '1'), native.msi_version(*new))
+        for current in [old, new, ('3.3.41', '999'), ('3.3.43', '1'), ('3.4.0', '65536')]:
+            with self.subTest(current=current), self.assertRaises(ValueError):
+                native.release_metadata(current, new, 'v3.3.42+250')
+        with self.assertRaises(ValueError):
+            native.release_metadata(new, old, 'v3.3.42+248')
+
     def test_every_flutter_suite_runs_once(self):
         workflow = (WORKFLOWS / 'verify.yml').read_text()
         matrix = re.search(r"^        task: (\[.*\])$", workflow, re.M).group(1)

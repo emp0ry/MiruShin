@@ -52,6 +52,7 @@ class MiruShinBackupService {
     'settings.shikimoriRefreshToken',
   };
   static bool _deviceOnly(String key) =>
+      key.startsWith('ios.update.') ||
       key == 'mac.keychain.lastBuild' ||
       key == 'mac.widgets.manual.v1' ||
       key == 'home_widgets.resume.v1' ||

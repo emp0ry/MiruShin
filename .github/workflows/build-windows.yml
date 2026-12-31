@@ -72,14 +72,8 @@ jobs:
 
       - name: Read version from pubspec.yaml
         id: ver
-        shell: pwsh
-        run: |
-          $v = (Get-Content "pubspec.yaml" | Where-Object { $_ -match '^version:' } | ForEach-Object {
-            ($_ -split ':')[1].Trim().Split(' ')[0]
-          } | Select-Object -First 1)
-          if (-not $v) { throw "Version not found in pubspec.yaml" }
-          $v = $v.Split('+')[0]
-          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        shell: bash
+        run: python tool/ci/native_version.py --windows >> "$GITHUB_OUTPUT"
 
       - name: Create ZIP from Release folder contents
         id: zip
@@ -118,7 +112,8 @@ jobs:
           $sourceDir = (Resolve-Path "build/windows/x64/runner/Release").Path
 
           & "$iscc" `
-            "/DMyAppVersion=$version" `
+            "/DMyAppVersion=${{ steps.ver.outputs.full_version }}" `
+            "/FMiruShin-windows-v$version-setup" `
             "/DMySourceDir=$sourceDir" `
             "/O." `
             "windows\installer\mirushin.iss"
@@ -148,7 +143,7 @@ jobs:
           $msiFile   = "${{ env.APP_NAME }}-windows-v$version-setup.msi"
 
           wix build -arch x64 -ext WixToolset.UI.wixext `
-            "-d" "Version=$version" `
+            "-d" "Version=${{ steps.ver.outputs.msi_version }}" `
             "-d" "SourceDir=$sourceDir" `
             "-d" "IconFile=windows\runner\resources\app_icon.ico" `
             "-d" "LicenseRtf=windows\installer\license.rtf" `
