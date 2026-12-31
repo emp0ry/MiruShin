@@ -1,14 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/cache/artwork_cache_manager.dart';
+import '../../core/cache/artwork_thumbnail.dart';
 import '../library/application/canonical_library_repository.dart';
 import '../metadata/application/metadata_content_policy.dart';
 import '../profile/application/anilist_profile_provider.dart';
@@ -291,7 +289,7 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
       for (final entry in urls.entries) {
         if (!mounted || version != _version) return;
         if (_images.containsKey(entry.key)) continue;
-        final image = await _thumbnail(entry.value);
+        final image = await artworkThumbnail(entry.value);
         if (!mounted || version != _version) return;
         if (image == null || total + image.length > 6 * 1024 * 1024) continue;
         total += image.length;
@@ -392,41 +390,5 @@ class _BridgeState extends ConsumerState<HomeWidgetBridge> {
     _clock?.cancel();
     _version++;
     super.dispose();
-  }
-}
-
-// Decode to a bounded size with the platform codec. Never hand an original,
-// multi-megabyte poster or a remote URL to the widget process.
-Future<Uint8List?> _thumbnail(String url) async {
-  ui.ImmutableBuffer? buffer;
-  ui.ImageDescriptor? descriptor;
-  ui.Codec? codec;
-  ui.Image? image;
-  try {
-    final file = await miruShinArtworkCacheManager
-        .getSingleFile(url)
-        .timeout(const Duration(seconds: 4));
-    if (await file.length() > 10 * 1024 * 1024) return null;
-    buffer = await ui.ImmutableBuffer.fromUint8List(await file.readAsBytes());
-    descriptor = await ui.ImageDescriptor.encoded(buffer);
-    final scale = math.min(
-      1.0,
-      420 / math.max(descriptor.width, descriptor.height),
-    );
-    codec = await descriptor.instantiateCodec(
-      targetWidth: math.max(1, (descriptor.width * scale).round()),
-      targetHeight: math.max(1, (descriptor.height * scale).round()),
-    );
-    image = (await codec.getNextFrame()).image;
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    if (bytes == null || bytes.lengthInBytes > 640 * 1024) return null;
-    return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
-  } on Object {
-    return null;
-  } finally {
-    image?.dispose();
-    codec?.dispose();
-    descriptor?.dispose();
-    buffer?.dispose();
   }
 }

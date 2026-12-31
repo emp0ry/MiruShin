@@ -35,7 +35,8 @@ private final class KeyboardView: NSView {
 struct FullscreenSmoke {
   static func main() {
     let app = NSApplication.shared
-    app.setActivationPolicy(.accessory)
+    // Match the player. An accessory process can launch without key focus.
+    app.setActivationPolicy(.regular)
     app.finishLaunching()
     guard let screen = NSScreen.main else { fatalError("A screen is required") }
     let window = TestWindow(
@@ -54,10 +55,13 @@ struct FullscreenSmoke {
     let originalStyle = window.styleMask
     let originalPresentation = app.presentationOptions
     var nativeCalls = 0
+    var trackingRefreshes = 0
     var published: [PlayerFullscreenController.Mode] = []
     var results: [PlayerFullscreenController.State] = []
     let fullscreen = PlayerFullscreenController(
-      window: window, toggleNative: { nativeCalls += 1 }, onChange: { published.append($0.mode) }
+      window: window, toggleNative: { nativeCalls += 1 },
+      refreshMouseTracking: { trackingRefreshes += 1 },
+      onChange: { published.append($0.mode) }
     )
     window.fullscreen = fullscreen
     func success(_ value: Result<PlayerFullscreenController.State, PlayerFullscreenController.Failure>) {
@@ -107,13 +111,15 @@ struct FullscreenSmoke {
     fullscreen.configure(session: "first", enabled: true, completion: success)
     // Route actual key events through NSApplication, without mouse clicks or
     // calling the view directly. A style change must not replace its responder.
-    for _ in 0..<3 {
+    for cycle in 0..<3 {
       pressF()
       precondition(fullscreen.mode == .edgeToEdge)
       requireKeyboardFocus("after F enters fullscreen")
+      precondition(trackingRefreshes == cycle * 2 + 1)
       pressF()
       precondition(fullscreen.mode == .windowed)
       requireKeyboardFocus("after F exits fullscreen")
+      precondition(trackingRefreshes == cycle * 2 + 2)
     }
     precondition(keyboard.receivedKeys == 6)
     pressF()

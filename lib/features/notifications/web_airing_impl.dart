@@ -479,7 +479,7 @@ class _ListenerState extends ConsumerState<_Listener> {
       items[media.anilistId] = {
         'media': media.anilistId,
         'title': media.title,
-        'poster': ?airingPosterUrl(entry.mediaItem),
+        if (media.posterUrl.isNotEmpty) 'poster': media.posterUrl,
         'episode': entry.nextEpisode!,
         'at': ((time + 59999) ~/ 60000) * 60000,
       };

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/core/cache/artwork_cache_manager.dart';
+import 'package:mirushin/core/cache/artwork_thumbnail.dart';
 import 'package:mirushin/core/cache/metadata_cache_store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -53,6 +54,34 @@ void main() {
       same(miruShinArtworkCacheManager),
     );
   });
+
+  test(
+    'system thumbnails are bounded PNGs and preserve the source file',
+    () async {
+      const url =
+          'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21.png';
+      final original = await File('assets/icons/logo.png').readAsBytes();
+      final file = await miruShinArtworkCacheManager.putFile(
+        url,
+        original,
+        fileExtension: 'png',
+      );
+      final png = await artworkThumbnail(url);
+      expect(png, isNotNull);
+      expect(png!.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+      final header = ByteData.sublistView(png);
+      expect(header.getUint32(16), 420);
+      expect(header.getUint32(20), 420);
+      expect(await file.readAsBytes(), original);
+
+      const broken = 'https://example.com/broken.jpg';
+      await miruShinArtworkCacheManager.putFile(
+        broken,
+        Uint8List.fromList([1, 2, 3]),
+      );
+      expect(await artworkThumbnail(broken), isNull);
+    },
+  );
 
   test(
     'configured byte limit removes the least recently used artwork',

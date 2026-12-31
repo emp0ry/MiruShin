@@ -1,7 +1,6 @@
-import 'dart:io' show Directory, File, Platform;
+import 'dart:io' show Directory, File, FileSystemException, Platform;
 import 'dart:ui' show Locale, PlatformDispatcher;
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -12,6 +11,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../../app/app_routes.dart';
 import '../../app/localization/app_localizations.dart';
+import '../../core/cache/artwork_thumbnail.dart';
 import '../../core/utils/serial_async_executor.dart';
 import '../../shared/models/anilist_models.dart';
 import 'airing_notification_scope.dart';
@@ -31,6 +31,23 @@ String? notificationRoute(String? payload) {
   return id == null ? null : AppRoutes.mediaDetailsPath('anilist:$id');
 }
 
+typedef _Reminder = ({
+  DateTime at,
+  String title,
+  String body,
+  String route,
+  String poster,
+});
+
+// A fresh instance also invalidates in-flight downloads from an earlier
+// session, even if a different account follows the very same episode.
+class _PendingReminder {
+  _PendingReminder(this.content);
+
+  final _Reminder content;
+  File? androidPoster;
+}
+
 class AiringNotificationScheduler {
   AiringNotificationScheduler._();
 
@@ -38,7 +55,9 @@ class AiringNotificationScheduler {
       FlutterLocalNotificationsPlugin();
 
   static var _updates = SerialAsyncExecutor();
-  static final _scheduled = <int, (DateTime, String, String)>{};
+  static final _scheduled = <int, _PendingReminder>{};
+  static var _loadPoster = artworkThumbnail;
+  static var _cacheRoot = getTemporaryDirectory;
 
   static bool _initialized = false;
   static bool _channelsCreated = false;
@@ -47,7 +66,12 @@ class AiringNotificationScheduler {
   static bool _initializationFailureLogged = false;
   // Each widget test has a separate fake clock and platform channel handler.
   @visibleForTesting
-  static void resetForTesting() {
+  static void resetForTesting({
+    Future<Uint8List?> Function(String)? loadPoster,
+    Future<Directory> Function()? cacheRoot,
+  }) {
+    _loadPoster = loadPoster ?? artworkThumbnail;
+    _cacheRoot = cacheRoot ?? getTemporaryDirectory;
     _updates = SerialAsyncExecutor();
     _scheduled.clear();
     _initialized = false;
@@ -99,6 +123,9 @@ class AiringNotificationScheduler {
         : null;
   }
 
+  static bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
   static bool get isSupported {
     if (kIsWeb) return false;
     return Platform.isAndroid || isIOS || Platform.isMacOS;
@@ -109,68 +136,135 @@ class AiringNotificationScheduler {
     required bool enabled,
     AiringNotificationScope scope = AiringNotificationScope.all,
     Locale? locale,
-  }) => _updates
-      .run(() async {
-        if (!isSupported) return;
-        if (!enabled) {
-          await _cancelAll();
-          return;
-        }
-        final l10n = await AppLocalizations.load(
-          locale ?? PlatformDispatcher.instance.locale,
-        );
-        if (!await _ensureReady(l10n)) return;
-
-        final now = DateTime.now();
-        final pending = {
-          for (final request in await _plugin.pendingNotificationRequests())
-            request.id: request,
-        };
-        final desired = <int>{};
-        var failed = false;
-        final entries = upcomingAirings(folders, now, scope);
-        // iOS retains a limited number of pending requests. Keep the soonest ones.
-        final upcoming = isIOS ? entries.take(60) : entries;
-        for (final entry in upcoming) {
-          final media = MediaItemSnapshot.fromEntry(entry);
-          final id = _notificationId(media.anilistId, entry.nextEpisode!);
-          if (!desired.add(id)) continue;
-          // Too late to schedule safely, but keep a reminder already pending.
-          if (!entry.airingAt!.isAfter(now.add(const Duration(minutes: 1)))) {
-            continue;
+  }) async {
+    final artwork = <Future<void> Function()>[];
+    await _updates
+        .run(() async {
+          if (!isSupported) return;
+          if (!enabled) {
+            await _cancelAll();
+            return;
           }
-          final signature = (
-            entry.airingAt!,
-            media.title,
-            l10n.locale.languageCode,
+          final l10n = await AppLocalizations.load(
+            locale ?? PlatformDispatcher.instance.locale,
           );
-          if (_scheduled[id] == signature && pending.containsKey(id)) continue;
-          try {
-            await _scheduleEntry(entry, l10n);
-            _scheduled[id] = signature;
-          } on Object catch (error) {
-            failed = true;
-            debugPrint('Unable to schedule airing notification: $error');
+          if (!await _ensureReady(l10n)) return;
+
+          final now = DateTime.now();
+          final pending = {
+            for (final request in await _plugin.pendingNotificationRequests())
+              request.id: request,
+          };
+          final desired = <int>{};
+          var failed = false;
+          final entries = upcomingAirings(folders, now, scope);
+          // iOS retains a limited number of pending requests. Keep the soonest ones.
+          final upcoming = isIOS ? entries.take(60) : entries;
+          for (final entry in upcoming) {
+            final media = MediaItemSnapshot.fromEntry(entry);
+            final id = _notificationId(media.anilistId, entry.nextEpisode!);
+            if (!desired.add(id)) continue;
+            // Too late to schedule safely, but keep a reminder already pending.
+            if (!entry.airingAt!.isAfter(now.add(const Duration(minutes: 1)))) {
+              continue;
+            }
+            final reminder = (
+              at: entry.airingAt!,
+              title: media.title,
+              body: l10n.tf('Episode {number} is now available', {
+                'number': entry.nextEpisode!,
+              }),
+              route: AppRoutes.mediaDetailsPath(media.routeId),
+              poster: media.posterUrl,
+            );
+            final previous = _scheduled[id];
+            if (previous != null &&
+                previous.content == reminder &&
+                pending.containsKey(id)) {
+              // Android reads the image at delivery. Restore an evicted file
+              // without discarding the alarm or duplicating an active fetch.
+              final file = previous.androidPoster;
+              if (file == null || await file.exists()) continue;
+              previous.androidPoster = null;
+              artwork.add(() => _attachPoster(id, previous, l10n));
+              continue;
+            }
+            _scheduled.remove(id);
+            try {
+              // Register every reminder before doing any network work. Replacing
+              // the same pending ID later keeps a single alert even offline.
+              await _scheduleEntry(id, reminder, l10n);
+              final request = _scheduled[id] = _PendingReminder(reminder);
+              if (reminder.poster.isNotEmpty) {
+                artwork.add(() => _attachPoster(id, request, l10n));
+              }
+            } on Object catch (error) {
+              failed = true;
+              debugPrint('Unable to schedule airing notification: $error');
+            }
           }
-        }
-        if (failed) return;
-        for (final request in pending.values) {
-          if (desired.contains(request.id) ||
-              request.payload?.startsWith('/media/') != true) {
-            continue;
+          _scheduled.removeWhere((id, _) => !desired.contains(id));
+          if (failed) return;
+          for (final request in pending.values) {
+            if (desired.contains(request.id) ||
+                request.payload?.startsWith('/media/') != true) {
+              continue;
+            }
+            await _plugin.cancel(id: request.id);
+            _scheduled.remove(request.id);
           }
-          await _plugin.cancel(id: request.id);
-          _scheduled.remove(request.id);
-        }
-      })
-      .catchError((Object error) {
-        debugPrint('Could not reconcile airing notifications: $error');
+          await _prunePosters(desired);
+        })
+        .catchError((Object error) {
+          debugPrint('Could not reconcile airing notifications: $error');
+        });
+
+    // Download outside the serial queue so sign-out and changes to the
+    // library take effect even while the image server is slow.
+    for (var i = 0; i < artwork.length; i += 3) {
+      await Future.wait(artwork.skip(i).take(3).map((load) => load()));
+    }
+  }
+
+  static Future<void> _attachPoster(
+    int id,
+    _PendingReminder request,
+    AppLocalizations l10n,
+  ) async {
+    final reminder = request.content;
+    bool current() =>
+        _scheduled[id] == request &&
+        reminder.at.isAfter(DateTime.now().add(const Duration(minutes: 1)));
+    if (!current()) return;
+    try {
+      final bytes = await _loadPoster(reminder.poster);
+      if (!current()) return;
+      if (bytes == null || bytes.isEmpty) {
+        // Leave the text request in place and retry on the next sync.
+        _scheduled.remove(id);
+        return;
+      }
+      await _updates.run(() async {
+        if (!current()) return;
+        request.androidPoster = await _scheduleEntry(
+          id,
+          reminder,
+          l10n,
+          poster: bytes,
+        );
       });
+    } on Object {
+      // A rejected attachment cannot cancel the text request.
+      if (current()) _scheduled.remove(id);
+    }
+  }
 
   static Future<void> cancelAll({bool includeDelivered = false}) =>
       _updates.run(() => _cancelAll(includeDelivered: includeDelivered));
 
   static Future<void> _cancelAll({bool includeDelivered = false}) async {
+    // Even if cancellation fails, a late download must never re-arm an alert.
+    _scheduled.clear();
     if (!isSupported || !await _ensureInitialized()) return;
     try {
       // Turning off airing reminders must not dismiss delivered inbox alerts.
@@ -179,78 +273,125 @@ class AiringNotificationScheduler {
       } else {
         await _plugin.cancelAllPendingNotifications();
       }
-      _scheduled.clear();
     } on Object catch (error) {
       debugPrint('Unable to clear airing notifications: $error');
+    } finally {
+      await _prunePosters(const {}, clear: true);
     }
   }
 
-  static Future<void> _scheduleEntry(
-    AniListAnimeListEntry entry,
-    AppLocalizations l10n,
-  ) async {
-    final DateTime airingAt = entry.airingAt!;
-    final int episode = entry.nextEpisode!;
-    final MediaItemSnapshot media = MediaItemSnapshot.fromEntry(entry);
-    // Schedule on iOS without a network dependency or a temporary attachment.
-    final String? imagePath = isIOS
-        ? null
-        : await _downloadPoster(
-            media,
-          ).timeout(const Duration(milliseconds: 500), onTimeout: () => null);
-    final tz.TZDateTime scheduledDate = tz.TZDateTime.from(airingAt, tz.local);
-    final String body = l10n.tf('Episode {number} is now available', {
-      'number': episode,
-    });
+  static Future<Directory> _posterDirectory() async {
+    final root = await _cacheRoot();
+    return Directory(p.join(root.path, 'mirushin-airing'));
+  }
 
-    final NotificationDetails details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        'airing_episode_channel',
-        l10n.t('Episode releases'),
-        channelDescription: l10n.t('Notifications when new anime episodes air'),
-        importance: Importance.high,
-        priority: Priority.high,
-        styleInformation: imagePath == null
-            ? null
-            : BigPictureStyleInformation(
-                FilePathAndroidBitmap(imagePath),
-                largeIcon: FilePathAndroidBitmap(imagePath),
-                contentTitle: media.title,
-                summaryText: body,
-              ),
-      ),
-      iOS: const DarwinNotificationDetails(),
-      macOS: DarwinNotificationDetails(
-        attachments: imagePath == null
-            ? null
-            : <DarwinNotificationAttachment>[
-                DarwinNotificationAttachment(imagePath),
-              ],
-      ),
-    );
-
-    final int id = _notificationId(media.anilistId, episode);
+  static Future<void> _prunePosters(
+    Set<int> pending, {
+    bool clear = false,
+  }) async {
+    // iOS waits for the system to import each file before returning, so
+    // _scheduleEntry already cleaned it up. Avoid disk I/O on a text sync.
+    if (isIOS) return;
     try {
-      await _plugin.zonedSchedule(
-        id: id,
-        title: media.title,
-        body: body,
-        scheduledDate: scheduledDate,
-        notificationDetails: details,
-        payload: AppRoutes.mediaDetailsPath(media.routeId),
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      final directory = await _posterDirectory();
+      if (!await directory.exists()) return;
+      final cutoff = DateTime.now().subtract(const Duration(hours: 1));
+      await for (final file in directory.list(followLinks: false)) {
+        if (file is! File) continue;
+        if (!clear) {
+          if (_isAndroid) {
+            final id = int.tryParse(p.basenameWithoutExtension(file.path));
+            if (pending.contains(id) &&
+                _scheduled[id]?.content.poster.isEmpty != true) {
+              continue;
+            }
+          } else if ((await file.lastModified()).isAfter(cutoff)) {
+            // macOS can still be importing an attachment after add() returns.
+            continue;
+          }
+        }
+        await file.delete();
+      }
+    } on Object {
+      // Attachment storage is disposable. Never block reminders on cleanup.
+    }
+  }
+
+  static Future<File?> _scheduleEntry(
+    int id,
+    _Reminder reminder,
+    AppLocalizations l10n, {
+    Uint8List? poster,
+  }) async {
+    File? image;
+    var accepted = false;
+    try {
+      if (poster != null) {
+        final directory = await _posterDirectory();
+        await directory.create(recursive: true);
+        // Apple moves each attachment into its own store. Android reads
+        // the file when the alarm fires, so keep one private copy per ID.
+        final name = _isAndroid
+            ? '$id.png'
+            : '$id-${DateTime.now().microsecondsSinceEpoch}.png';
+        image = File(p.join(directory.path, name));
+        await image.writeAsBytes(poster, flush: true);
+      }
+      final apple = DarwinNotificationDetails(
+        attachments: image == null || _isAndroid
+            ? null
+            : [DarwinNotificationAttachment(image.path, hideThumbnail: false)],
       );
-    } catch (_) {
-      if (!Platform.isAndroid) rethrow;
-      await _plugin.zonedSchedule(
-        id: id,
-        title: media.title,
-        body: body,
-        scheduledDate: scheduledDate,
-        notificationDetails: details,
-        payload: AppRoutes.mediaDetailsPath(media.routeId),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      final picture = _isAndroid && image != null
+          ? FilePathAndroidBitmap(image.path)
+          : null;
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'airing_episode_channel',
+          l10n.t('Episode releases'),
+          channelDescription: l10n.t(
+            'Notifications when new anime episodes air',
+          ),
+          importance: Importance.high,
+          priority: Priority.high,
+          largeIcon: picture,
+          styleInformation: picture == null
+              ? null
+              : BigPictureStyleInformation(
+                  picture,
+                  hideExpandedLargeIcon: true,
+                  contentTitle: reminder.title,
+                  summaryText: reminder.body,
+                ),
+        ),
+        iOS: apple,
+        macOS: apple,
       );
+      Future<void> schedule(AndroidScheduleMode mode) => _plugin.zonedSchedule(
+        id: id,
+        title: reminder.title,
+        body: reminder.body,
+        scheduledDate: tz.TZDateTime.from(reminder.at, tz.local),
+        notificationDetails: details,
+        payload: reminder.route,
+        androidScheduleMode: mode,
+      );
+      try {
+        await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+      } catch (_) {
+        if (!_isAndroid) rethrow;
+        await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+      }
+      accepted = true;
+      return _isAndroid ? image : null;
+    } finally {
+      if (image != null && (isIOS || !accepted)) {
+        try {
+          await image.delete();
+        } on FileSystemException {
+          // The OS can already have removed the temporary attachment.
+        }
+      }
     }
   }
 
@@ -317,7 +458,7 @@ class AiringNotificationScheduler {
     }
     if (_permissionGranted != null && !explicit) return _permissionGranted!;
     bool? allowed;
-    if (Platform.isMacOS) {
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
       final MacOSFlutterLocalNotificationsPlugin? mac = _plugin
           .resolvePlatformSpecificImplementation<
             MacOSFlutterLocalNotificationsPlugin
@@ -327,7 +468,7 @@ class AiringNotificationScheduler {
         badge: true,
         sound: true,
       );
-    } else if (Platform.isAndroid) {
+    } else if (_isAndroid) {
       final AndroidFlutterLocalNotificationsPlugin? android = _plugin
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
@@ -338,7 +479,7 @@ class AiringNotificationScheduler {
   }
 
   static Future<void> _ensureAndroidChannel(AppLocalizations l10n) async {
-    if (_channelsCreated || !Platform.isAndroid) return;
+    if (_channelsCreated || !_isAndroid) return;
     final AndroidFlutterLocalNotificationsPlugin? android = _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
@@ -352,40 +493,6 @@ class AiringNotificationScheduler {
       ),
     );
     _channelsCreated = true;
-  }
-
-  static Future<String?> _downloadPoster(MediaItemSnapshot media) async {
-    final Uri? uri = Uri.tryParse(media.posterUrl);
-    if (uri == null || !uri.hasScheme) return null;
-    try {
-      final Directory directory = await getTemporaryDirectory();
-      final String fileName = _safeFileName(media.title, media.anilistId);
-      final String filePath = p.join(directory.path, fileName);
-      final File file = File(filePath);
-      if (await file.exists()) return filePath;
-      final dio = Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 2),
-          receiveTimeout: const Duration(seconds: 2),
-        ),
-      );
-      try {
-        await dio.downloadUri(uri, filePath);
-      } finally {
-        dio.close();
-      }
-      return filePath;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static String _safeFileName(String title, int mediaId) {
-    final String cleaned = title
-        .replaceAll(RegExp(r'[^\w\d]+'), '_')
-        .replaceAll(RegExp(r'_+'), '_')
-        .toLowerCase();
-    return 'airing_${mediaId}_$cleaned.jpg';
   }
 
   static int _notificationId(int mediaId, int episode) {

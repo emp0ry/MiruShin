@@ -136,7 +136,7 @@ Future<bool> _refreshInPlace(
     // Give new hero images a short opportunity to join this same write.
     await Future.wait(
       _artworkIds(data).take(4).map((id) async {
-        final image = await _thumbnail(snapshot.artwork[id]!);
+        final image = await artworkThumbnail(snapshot.artwork[id]!);
         if (image != null && live()) images[id] = image;
       }),
     ).timeout(const Duration(milliseconds: 1200), onTimeout: () => []);

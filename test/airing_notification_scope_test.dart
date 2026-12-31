@@ -23,7 +23,15 @@ void main() {
       statusLabel: '',
     );
     expect(airingPosterUrl(anime), anime.posterUrl);
-    expect(airingPosterUrl(anime.copyWith(posterUrl: '')), isNull);
+    for (final invalid in [
+      '',
+      'http://localhost/cover.jpg',
+      '${anime.posterUrl}?private=1',
+      anime.posterUrl.replaceFirst('anilist.co', 'anilist.co.example.org'),
+      anime.posterUrl.replaceFirst('/large/', '/large/../'),
+    ]) {
+      expect(airingPosterUrl(anime.copyWith(posterUrl: invalid)), isNull);
+    }
     for (final flags in [
       {'poster_classification': 'sensitive'},
       {'artwork_classification': 'explicit'},

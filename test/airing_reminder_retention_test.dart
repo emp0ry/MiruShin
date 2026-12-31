@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -32,35 +33,38 @@ class _Settings extends SettingsController {
   }
 }
 
-AniListAnimeListFolder _library(int episode, DateTime airingAt) =>
-    AniListAnimeListFolder(
-      name: 'Watching',
+AniListAnimeListFolder _library(
+  int episode,
+  DateTime airingAt,
+) => AniListAnimeListFolder(
+  name: 'Watching',
+  status: AniListListStatus.current,
+  entries: [
+    AniListAnimeListEntry(
+      id: 1,
       status: AniListListStatus.current,
-      entries: [
-        AniListAnimeListEntry(
-          id: 1,
-          status: AniListListStatus.current,
-          progress: 0,
-          nextEpisode: episode,
-          airingAt: airingAt,
-          mediaItem: const MediaItem(
-            id: 'anilist:21',
-            title: 'Example',
-            originalTitle: '',
-            overview: '',
-            type: MediaType.anime,
-            year: 2026,
-            posterUrl: '',
-            backdropUrl: '',
-            rating: 8,
-            genres: [],
-            sourceProvider: 'AniList',
-            externalIds: {'anilist': '21', 'anilist_is_adult': 'false'},
-            statusLabel: '',
-          ),
-        ),
-      ],
-    );
+      progress: 0,
+      nextEpisode: episode,
+      airingAt: airingAt,
+      mediaItem: const MediaItem(
+        id: 'anilist:21',
+        title: 'Example',
+        originalTitle: '',
+        overview: '',
+        type: MediaType.anime,
+        year: 2026,
+        posterUrl:
+            'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21.jpg',
+        backdropUrl: '',
+        rating: 8,
+        genres: [],
+        sourceProvider: 'AniList',
+        externalIds: {'anilist': '21', 'anilist_is_adult': 'false'},
+        statusLabel: '',
+      ),
+    ),
+  ],
+);
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -75,6 +79,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     MacOSFlutterLocalNotificationsPlugin.registerWith();
+    AiringNotificationScheduler.resetForTesting();
     calls.clear();
     pending = [];
     binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -82,7 +87,9 @@ void main() {
     ) async {
       calls.add(call);
       return switch (call.method) {
-        'initialize' || 'requestPermissions' => true,
+        'initialize' ||
+        'requestPermissions' ||
+        'requestNotificationsPermission' => true,
         'pendingNotificationRequests' => pending,
         _ => null,
       };
@@ -121,6 +128,64 @@ void main() {
     await pumpEventQueue();
     expect(removals(), ['cancelAll']);
   });
+
+  for (final platform in [TargetPlatform.macOS, TargetPlatform.android]) {
+    test(
+      'a $platform episode keeps its poster until the system can consume it',
+      () async {
+        debugDefaultTargetPlatformOverride = platform;
+        if (platform == TargetPlatform.android) {
+          AndroidFlutterLocalNotificationsPlugin.registerWith();
+        }
+        final root = await Directory.systemTemp.createTemp('mirushin-poster-');
+        addTearDown(() => root.delete(recursive: true));
+        final bytes = Uint8List.fromList([137, 80, 78, 71]);
+        AiringNotificationScheduler.resetForTesting(
+          cacheRoot: () async => root,
+          loadPoster: (_) async => bytes,
+        );
+        final when = DateTime.now().add(const Duration(hours: 3));
+        final library = [_library(45, when)];
+        await AiringNotificationScheduler.syncAnimeList(library, enabled: true);
+        final requests = calls.where((call) => call.method == 'zonedSchedule');
+        expect(requests, hasLength(2));
+        final data = requests.last.arguments;
+        final settings = data['platformSpecifics'];
+        final String path;
+        if (platform == TargetPlatform.android) {
+          path = settings['largeIcon'] as String;
+          expect(settings['styleInformation']['bigPicture'], path);
+        } else {
+          path = settings['attachments'].single['filePath'] as String;
+          expect(settings['attachments'].single['hideThumbnail'], isFalse);
+        }
+        final image = File(path);
+        expect(await image.readAsBytes(), bytes);
+        pending = [
+          {'id': data['id'], 'payload': data['payload']},
+        ];
+        await AiringNotificationScheduler.syncAnimeList(library, enabled: true);
+        expect(requests, hasLength(2));
+        expect(await image.exists(), isTrue);
+        if (platform == TargetPlatform.android) {
+          await image.delete();
+          await AiringNotificationScheduler.syncAnimeList(
+            library,
+            enabled: true,
+          );
+          expect(requests, hasLength(3));
+          expect(await image.readAsBytes(), bytes);
+        } else {
+          await image.setLastModified(
+            DateTime.now().subtract(const Duration(days: 1)),
+          );
+        }
+        await AiringNotificationScheduler.syncAnimeList([], enabled: true);
+        expect(await image.exists(), isFalse);
+        expect(removals(), ['cancel']);
+      },
+    );
+  }
 
   test('a refresh in the last minute keeps a pending reminder', () async {
     const id = 21 * 1000 + 45;

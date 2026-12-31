@@ -33,6 +33,12 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate, ASWebAuthenticationPresenta
     self.fullscreenController = PlayerFullscreenController(
       window: self,
       toggleNative: { [weak self] in self?.toggleNativeFullscreen() },
+      refreshMouseTracking: { [weak flutterViewController] in
+        guard let controller = flutterViewController else { return }
+        let mode = controller.mouseTrackingMode
+        controller.mouseTrackingMode = .none
+        controller.mouseTrackingMode = mode
+      },
       onChange: { [weak self] state in self?.publishFullscreenState(state) }
     )
 

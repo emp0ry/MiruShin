@@ -36,6 +36,7 @@ final class PlayerFullscreenController {
 
   private weak var window: NSWindow?
   private let toggleNative: () -> Void
+  private let refreshMouseTracking: () -> Void
   private let onChange: (State) -> Void
   private var systemFullscreen: Bool
   private var transitionKeys: Any?
@@ -52,9 +53,11 @@ final class PlayerFullscreenController {
   private var closed = false
 
   init(window: NSWindow, toggleNative: @escaping () -> Void,
+       refreshMouseTracking: @escaping () -> Void,
        onChange: @escaping (State) -> Void) {
     self.window = window
     self.toggleNative = toggleNative
+    self.refreshMouseTracking = refreshMouseTracking
     self.onChange = onChange
     systemFullscreen = window.styleMask.contains(.fullScreen)
     let center = NotificationCenter.default
@@ -272,16 +275,19 @@ final class PlayerFullscreenController {
     if wasKey { window.makeKeyAndOrderFront(nil) }
     acquirePresentation()
     updatingFrame = false
-    restoreFirstResponder(firstResponder, in: window)
+    restoreInput(firstResponder, in: window)
     return true
   }
 
-  private func restoreFirstResponder(_ responder: NSResponder?, in window: NSWindow) {
+  private func restoreInput(_ responder: NSResponder?, in window: NSWindow) {
     // Changing styleMask replaces the content's first responder with NSWindow.
     // Making the window key alone does not return keyboard input to Flutter.
     if let responder = responder, responder.acceptsFirstResponder {
       window.makeFirstResponder(responder)
     }
+    // When the pointer was already inside, the old tracking area can stop
+    // receiving mouseMoved until a real exit and re-entry.
+    refreshMouseTracking()
   }
 
   /// Called on hot-plug, display scaling changes, and moves between displays.
@@ -332,7 +338,7 @@ final class PlayerFullscreenController {
     if !saved.autosave.isEmpty { window.saveFrame(usingName: saved.autosave) }
     updatingFrame = false
     if foreground && wasKey { window.makeKeyAndOrderFront(nil) }
-    restoreFirstResponder(firstResponder, in: window)
+    restoreInput(firstResponder, in: window)
   }
 
   func close() {

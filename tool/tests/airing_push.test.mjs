@@ -460,15 +460,15 @@ for (const browser of [
   test(name+' registers, syncs times only and handles offline failures',()=>checkSubscription(browser));
 }
 
-async function pushWorker(items, {platform='Win32', image=true, rejectImage=false, inbox} = {}) {
+async function pushWorker(items, {platform='Win32', image=true, thumbnail=true, rejectImage=false, inbox} = {}) {
   const handlers={};
   const attempts=[];
   let opened, data={lang:'ru',items,inbox};
   const self={
-    navigator:{platform}, Notification:{prototype:image ? {icon:'',image:''} : {icon:''}},
+    navigator:{platform}, Notification:{prototype:{...(thumbnail ? {icon:''} : {}),...(image ? {image:''} : {})}},
     registration:{scope,async showNotification(title,options) {
       attempts.push({title,...options});
-      if (rejectImage && options.image) throw new TypeError('Image unavailable');
+      if (rejectImage && (options.image || options.icon===poster)) throw new TypeError('Image unavailable');
     }},
     clients:{matchAll:async()=>[],openWindow:url=>opened=url},addEventListener:(type,fn)=>handlers[type]=fn};
   const code=await readFile(new URL('../../web/airing-worker.js',import.meta.url),'utf8');
@@ -497,7 +497,7 @@ test('old schedules still show reminders and open only MiruShin',async()=>{
 });
 
 test('single releases attach a separate poster without replacing the app logo',async()=>{
-  for (const platform of ['Win32','Windows','Linux x86_64','Android']) {
+  for (const platform of ['Win32','Windows','Linux x86_64','Android','MacIntel','iPhone','']) {
     const {attempts,click} = await pushWorker([{...episode,poster}], {platform});
     assert.equal(attempts.length,1);
     const [notice] = attempts;
@@ -507,10 +507,22 @@ test('single releases attach a separate poster without replacing the app logo',a
   }
 });
 
+test('thumbnail-only browsers can display the poster and keep the app badge',async()=>{
+  const {attempts:[notice],click} = await pushWorker([{...episode,poster}], {image:false});
+  assert.equal(notice.icon,poster);
+  assert.equal(notice.badge,icon);
+  assert.equal(notice.image,undefined);
+  assert.equal(await click(notice.data.media),scope+'#/media/anilist%3A21');
+  const {attempts} = await pushWorker([{...episode,poster}], {image:false,rejectImage:true});
+  assert.equal(attempts.length,2);
+  assert.equal(attempts[1].icon,icon);
+  assert.equal(attempts[1].tag,notice.tag);
+});
+
 test('summaries, unsupported browsers and untrusted artwork keep just the app logo',async()=>{
   const item = {...episode,poster};
   for (const [items,options] of [
-    [[item],{image:false}], [[item],{platform:'MacIntel'}], [[item],{platform:'iPhone'}],
+    [[item],{image:false,thumbnail:false}],
     [[{...item,poster:poster.replace('anilist.co','anilist.co.example.org')}]],
     [[{...item,poster:poster+'?private=1'}]], [[{...item,poster:'http://localhost/logo.jpg'}]],
     [[{...item,poster:poster.replace('/large/','/large/../')}]], [[]],
@@ -630,6 +642,14 @@ test('a refresh in the last minute keeps the reminder which is about to be sent'
   await sync([],{off:true});
   assert.deepEqual(saved(),[]);
   assert.equal(alarm(),undefined);
+  // An inbox wake-up must not redisplay an overdue, disabled episode.
+  await sync([{...soon,poster}]);
+  now=at+minute;
+  await sync([],{off:true});
+  assert.deepEqual(saved(),[]);
+  const {attempts:[alert]}=await pushWorker(browser.local.items,{inbox:'New follower'});
+  assert.equal(alert.body,'New follower');
+  assert.equal(alert.image,undefined);
 });
 
 test('episodes are saved when AniList refuses to restart the inbox check',async t=>{

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Directory, File;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -77,35 +78,41 @@ class _Client extends AniListApiClient {
   }
 }
 
-AniListAnimeListFolder _library(int episode, DateTime airingAt) =>
-    AniListAnimeListFolder(
-      name: 'Watching',
+const _cover =
+    'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21.jpg';
+
+AniListAnimeListFolder _library(
+  int episode,
+  DateTime airingAt, {
+  String poster = '',
+}) => AniListAnimeListFolder(
+  name: 'Watching',
+  status: AniListListStatus.current,
+  entries: [
+    AniListAnimeListEntry(
+      id: 1,
       status: AniListListStatus.current,
-      entries: [
-        AniListAnimeListEntry(
-          id: 1,
-          status: AniListListStatus.current,
-          progress: 0,
-          nextEpisode: episode,
-          airingAt: airingAt,
-          mediaItem: const MediaItem(
-            id: 'anilist:21',
-            title: 'Example',
-            originalTitle: '',
-            overview: '',
-            type: MediaType.anime,
-            year: 2026,
-            posterUrl: '',
-            backdropUrl: '',
-            rating: 8,
-            genres: [],
-            sourceProvider: 'AniList',
-            externalIds: {'anilist': '21', 'anilist_is_adult': 'false'},
-            statusLabel: '',
-          ),
-        ),
-      ],
-    );
+      progress: 0,
+      nextEpisode: episode,
+      airingAt: airingAt,
+      mediaItem: MediaItem(
+        id: 'anilist:21',
+        title: 'Example',
+        originalTitle: '',
+        overview: '',
+        type: MediaType.anime,
+        year: 2026,
+        posterUrl: poster,
+        backdropUrl: '',
+        rating: 8,
+        genres: [],
+        sourceProvider: 'AniList',
+        externalIds: {'anilist': '21', 'anilist_is_adult': 'false'},
+        statusLabel: '',
+      ),
+    ),
+  ],
+);
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -117,6 +124,16 @@ void main() {
   final routes = <String>[];
   final client = _Client();
   Map<String, dynamic>? launch;
+  Future<void> Function(Map args)? inspectSchedule;
+  var failCancellation = false;
+  Future<Directory> posterCache() async {
+    final root = await Directory.systemTemp.createTemp(
+      'mirushin-ios-poster-test-',
+    );
+    addTearDown(() => root.delete(recursive: true));
+    return root;
+  }
+
   late NativePushController push;
   Iterable<MethodCall> sent(String method) =>
       calls.where((c) => c.method == method);
@@ -133,6 +150,8 @@ void main() {
     calls.clear();
     routes.clear();
     launch = null;
+    inspectSchedule = null;
+    failCancellation = false;
     client.time = 100;
     client.requests = 0;
     push = NativePushController(storage: _Storage());
@@ -146,6 +165,12 @@ void main() {
     });
     messenger.setMockMethodCallHandler(plugin, (call) async {
       calls.add(call);
+      if (call.method == 'cancelAll' && failCancellation) {
+        throw PlatformException(code: 'cancel_failed');
+      }
+      if (call.method == 'zonedSchedule') {
+        await inspectSchedule?.call(call.arguments as Map);
+      }
       if (call.method == 'requestPermissions') {
         if (access == 'undecided') access = 'allowed';
         return access == 'allowed';
@@ -244,6 +269,139 @@ void main() {
     }
   });
 
+  test(
+    'the episode poster upgrades the same pending iOS reminder with a local thumbnail',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      access = 'allowed';
+      final png = Uint8List.fromList([137, 80, 78, 71]);
+      final fetched = <String>[];
+      final root = await posterCache();
+      AiringNotificationScheduler.resetForTesting(
+        cacheRoot: () async => root,
+        loadPoster: (url) async {
+          fetched.add(url);
+          return png;
+        },
+      );
+      File? staging;
+      Uint8List? received;
+      inspectSchedule = (args) async {
+        final attachments = args['platformSpecifics']['attachments'] as List?;
+        if (attachments == null) return;
+        staging = File(attachments.single['filePath'] as String);
+        received = await staging!.readAsBytes();
+      };
+      await AiringNotificationScheduler.syncAnimeList(
+        [
+          _library(
+            26,
+            DateTime.now().add(const Duration(hours: 2)),
+            poster: _cover,
+          ),
+        ],
+        enabled: true,
+        locale: const Locale('en'),
+      );
+      final requests = sent(
+        'zonedSchedule',
+      ).map((call) => call.arguments).toList();
+      expect(fetched, [_cover]);
+      expect(requests, hasLength(2));
+      for (final key in [
+        'id',
+        'payload',
+        'scheduledDateTime',
+        'title',
+        'body',
+      ]) {
+        expect(requests.first[key], isNotNull, reason: key);
+        expect(requests.last[key], requests.first[key], reason: key);
+      }
+      expect(requests.first['platformSpecifics']['attachments'], isNull);
+      expect(requests.last['body'], 'Episode 26 is now available');
+      expect(
+        requests
+            .last['platformSpecifics']['attachments']
+            .single['hideThumbnail'],
+        isFalse,
+      );
+      expect(staging!.path, endsWith('.png'));
+      expect(received, png);
+      expect(await staging!.exists(), isFalse);
+    },
+  );
+
+  test(
+    'offline and rejected attachments keep the original text reminder',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      access = 'allowed';
+      final library = [
+        _library(
+          26,
+          DateTime.now().add(const Duration(hours: 2)),
+          poster: _cover,
+        ),
+      ];
+      var online = false;
+      final root = await posterCache();
+      AiringNotificationScheduler.resetForTesting(
+        cacheRoot: () async => root,
+        loadPoster: (_) async => online ? Uint8List.fromList([1]) : null,
+      );
+      Map? pending;
+      inspectSchedule = (args) async {
+        if (args['platformSpecifics']['attachments'] != null) {
+          throw PlatformException(code: 'rejected_attachment');
+        }
+        pending = args;
+      };
+      await AiringNotificationScheduler.syncAnimeList(library, enabled: true);
+      expect(sent('zonedSchedule'), hasLength(1));
+      expect(pending?['id'], 21026);
+      online = true;
+      await AiringNotificationScheduler.syncAnimeList(library, enabled: true);
+      expect(sent('zonedSchedule'), hasLength(3));
+      expect(pending?['payload'], AppRoutes.mediaDetailsPath('anilist:21'));
+      expect(sent('cancel'), isEmpty);
+    },
+  );
+
+  for (final reject in [false, true]) {
+    test(
+      'sign-out blocks late posters even if cancellation fails (rejected=$reject)',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        failCancellation = reject;
+        access = 'allowed';
+        final loading = Completer<void>();
+        final image = Completer<Uint8List?>();
+        final root = await posterCache();
+        AiringNotificationScheduler.resetForTesting(
+          cacheRoot: () async => root,
+          loadPoster: (_) {
+            loading.complete();
+            return image.future;
+          },
+        );
+        final syncing = AiringNotificationScheduler.syncAnimeList([
+          _library(
+            26,
+            DateTime.now().add(const Duration(hours: 2)),
+            poster: _cover,
+          ),
+        ], enabled: true);
+        await loading.future;
+        expect(sent('zonedSchedule'), hasLength(1));
+        await AiringNotificationScheduler.cancelAll(includeDelivered: true);
+        image.complete(Uint8List.fromList([1]));
+        await syncing;
+        expect(sent('cancelAll'), hasLength(1));
+        expect(sent('zonedSchedule'), hasLength(1));
+      },
+    );
+  }
   testWidgets(
     'iPhone profile requests access only on tap and schedules from the local library',
     (tester) async {

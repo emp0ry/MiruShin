@@ -37,8 +37,15 @@ enum AiringNotificationScope {
 // opt-in metadata and artwork off the lock screen.
 const _airingPolicy = ContentSafetyPolicy(showMature: false);
 
+// Only AniList's public anime covers may be requested for a reminder. Keep
+// this restriction in sync with the worker, which also reads older schedules.
+final _animeCover = RegExp(
+  r'^https://s[34]\.anilist\.co/file/anilistcdn/media/anime/cover/(?:large|medium|small)/[\w-]+\.(?:jpe?g|png|webp)$',
+  caseSensitive: false,
+);
+
 String? airingPosterUrl(MediaItem media) {
-  if (media.posterUrl.isEmpty ||
+  if (!_animeCover.hasMatch(media.posterUrl) ||
       _airingPolicy.artworkFor(media) != ArtworkVisibility.normal) {
     return null;
   }
