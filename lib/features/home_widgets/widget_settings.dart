@@ -9,6 +9,7 @@ import '../../core/widgets/adaptive_page.dart';
 import '../../core/widgets/custom_color_picker.dart';
 import '../../core/widgets/glass_card.dart';
 import '../../core/widgets/page_heading.dart';
+import '../../shared/models/anilist_models.dart';
 import '../catalog/application/catalog_mode.dart';
 import '../downloads/presentation/downloaded_tab.dart';
 import '../profile/application/anilist_profile_provider.dart';
@@ -337,12 +338,22 @@ class _KindState extends ConsumerState<_KindPanel> {
               label: ru ? 'Список' : 'List',
               value: o.shelf,
               values: {
-                WidgetShelf.all: ru ? 'Все' : 'All',
-                WidgetShelf.current: ru ? 'Смотрю и читаю' : 'In progress',
-                WidgetShelf.planning: ru ? 'В планах' : 'Planning',
-                WidgetShelf.paused: ru ? 'Отложено' : 'Paused',
-                WidgetShelf.completed: ru ? 'Завершено' : 'Completed',
-                WidgetShelf.dropped: ru ? 'Брошено' : 'Dropped',
+                WidgetShelf.all: context.t('All'),
+                WidgetShelf.current: o.media == WidgetMedia.both
+                    ? AniListListStatus.current.combinedLabel(context.t)
+                    : context.t(
+                        AniListListStatus.current.labelFor(
+                          manga: o.media == WidgetMedia.manga,
+                        ),
+                      ),
+                WidgetShelf.planning: context.t(
+                  AniListListStatus.planning.label,
+                ),
+                WidgetShelf.paused: context.t(AniListListStatus.paused.label),
+                WidgetShelf.completed: context.t(
+                  AniListListStatus.completed.label,
+                ),
+                WidgetShelf.dropped: context.t(AniListListStatus.dropped.label),
               },
               onChanged: (v) => _set(o.copyWith(shelf: v)),
             ),

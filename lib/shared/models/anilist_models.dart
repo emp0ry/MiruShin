@@ -10,15 +10,27 @@ enum AniListListStatus {
 }
 
 extension AniListListStatusLabel on AniListListStatus {
-  String get label {
+  // Keep the default names used for provider folders without a media type.
+  String get label => this == AniListListStatus.repeating
+      ? 'Repeating'
+      : labelFor(manga: false);
+
+  String labelFor({required bool manga}) {
     return switch (this) {
-      AniListListStatus.current => 'Watching',
+      AniListListStatus.current => manga ? 'Reading' : 'Watching',
       AniListListStatus.planning => 'Planning',
       AniListListStatus.completed => 'Completed',
       AniListListStatus.dropped => 'Dropped',
       AniListListStatus.paused => 'Paused',
-      AniListListStatus.repeating => 'Repeating',
+      AniListListStatus.repeating => manga ? 'Rereading' : 'Rewatching',
     };
+  }
+
+  /// For preferences that apply to anime and manga together.
+  String combinedLabel(String Function(String) translate) {
+    final anime = translate(labelFor(manga: false));
+    final manga = translate(labelFor(manga: true));
+    return anime == manga ? anime : '$anime / $manga';
   }
 
   String get graphQlValue {
@@ -32,7 +44,10 @@ extension AniListListStatusLabel on AniListListStatus {
     };
   }
 
-  static AniListListStatus fromGraphQl(String? value) {
+  static AniListListStatus fromGraphQl(String? value) =>
+      tryFromGraphQl(value) ?? AniListListStatus.planning;
+
+  static AniListListStatus? tryFromGraphQl(String? value) {
     return switch (value) {
       'CURRENT' => AniListListStatus.current,
       'PLANNING' => AniListListStatus.planning,
@@ -40,7 +55,7 @@ extension AniListListStatusLabel on AniListListStatus {
       'DROPPED' => AniListListStatus.dropped,
       'PAUSED' => AniListListStatus.paused,
       'REPEATING' => AniListListStatus.repeating,
-      _ => AniListListStatus.planning,
+      _ => null,
     };
   }
 }
@@ -240,6 +255,9 @@ class AniListAnimeListFolder {
   final String name;
   final AniListListStatus? status;
   final List<AniListAnimeListEntry> entries;
+
+  String labelFor({required bool manga}) =>
+      status?.labelFor(manga: manga) ?? name;
 
   factory AniListAnimeListFolder.fromJson(Map<String, dynamic> json) {
     final Object? entries = json['entries'];

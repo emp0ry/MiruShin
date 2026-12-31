@@ -13,6 +13,7 @@ import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/page_back_button.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../../shared/models/anilist_models.dart';
 import '../../../shared/utils/media_duration_label.dart';
 import '../../../shared/utils/score_label.dart';
 import '../../settings/application/settings_state.dart';
@@ -1303,15 +1304,10 @@ String _displayOperationValue(
   }
   if (field == 'status') {
     final bool manga = _eventMediaKind(event) == 'manga';
-    return context.t(switch ('$value'.toLowerCase()) {
-      'planning' => 'Planning',
-      'current' => manga ? 'Reading' : 'Watching',
-      'paused' => 'Paused',
-      'completed' => 'Completed',
-      'dropped' => 'Dropped',
-      'repeating' => manga ? 'Rereading' : 'Rewatching',
-      _ => '$value',
-    });
+    final status = AniListListStatusLabel.tryFromGraphQl(
+      '$value'.trim().toUpperCase(),
+    );
+    return context.t(status?.labelFor(manga: manga) ?? '$value');
   }
   if (value is bool) return context.t(value ? 'Yes' : 'No');
   if (field == 'score' && value is num) {

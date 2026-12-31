@@ -384,7 +384,7 @@ class _WatchOrderTile extends ConsumerWidget {
                         runSpacing: AppSpacing.xs,
                         children: [
                           Text(
-                            '${context.t(progress!.status.label)}$episodeProgress',
+                            '${context.t(progress!.status.labelFor(manga: item.isReading))}$episodeProgress',
                             key: ValueKey('watch-order-progress-${media.id}'),
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(

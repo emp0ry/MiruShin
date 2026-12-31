@@ -1348,7 +1348,7 @@ Future<void> _showUnavailableDetails(
                       : entry.mediaItem.title,
                 ),
                 subtitle: Text(
-                  '${dialogContext.t(libraryStatusLabel(entry.status, manga: entry.mediaItem.isReading))} · '
+                  '${dialogContext.t(entry.status.labelFor(manga: entry.mediaItem.isReading))} · '
                   '${_unavailableEntryIds(entry)}',
                 ),
               ),
@@ -1612,16 +1612,8 @@ class _AniListViewState extends ConsumerState<_AniListView>
     );
   }
 
-  String _folderLabel(AniListAnimeListFolder folder) {
-    return switch (folder.status) {
-      AniListListStatus.current =>
-        widget.mediaType == 'MANGA' ? 'Reading' : 'Watching',
-      AniListListStatus.repeating =>
-        widget.mediaType == 'MANGA' ? 'Rereading' : 'Rewatching',
-      null => folder.name,
-      _ => folder.status!.label,
-    };
-  }
+  String _folderLabel(AniListAnimeListFolder folder) =>
+      folder.labelFor(manga: widget.mediaType == 'MANGA');
 
   int _defaultFolderIndex(
     List<AniListAnimeListFolder> folders,
@@ -1692,16 +1684,8 @@ class _FolderViewState extends ConsumerState<_FolderView>
     return _preferencesPrefixFor(widget.folder, widget.mediaType);
   }
 
-  String get _folderDisplayName {
-    return switch (widget.folder.status) {
-      AniListListStatus.current =>
-        widget.mediaType == 'MANGA' ? 'Reading' : 'Watching',
-      AniListListStatus.repeating =>
-        widget.mediaType == 'MANGA' ? 'Rereading' : 'Rewatching',
-      null => widget.folder.name,
-      _ => widget.folder.status!.label,
-    };
-  }
+  String get _folderDisplayName =>
+      widget.folder.labelFor(manga: widget.mediaType == 'MANGA');
 
   String _emptyEntriesMessage(bool filterActive) {
     if (widget.folder.entries.isEmpty) {
@@ -1929,7 +1913,7 @@ class _FolderViewState extends ConsumerState<_FolderView>
           humanizeAniListSource(title.source),
           ...title.tags,
           title.entry!.format ?? '',
-          libraryStatusLabel(title.entry!.status, manga: title.item.isReading),
+          title.entry!.status.labelFor(manga: title.item.isReading),
           _humanizeMediaStatus(title.item.statusLabel),
         ],
       );

@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_localizations.dart';
 import '../../../shared/models/anilist_models.dart';
-import '../../../shared/models/media_item.dart';
 import '../../../shared/utils/score_label.dart';
 import '../../metadata/application/metadata_providers.dart'
     show anilistApiClientProvider, shikimoriClientProvider;
@@ -210,7 +209,9 @@ class _LibraryImportDialogState extends ConsumerState<LibraryImportDialog> {
                   itemCount: 1 + (canAdd ? preview.entries.length : 0),
                   itemBuilder: (context, index) {
                     if (index > 0) {
-                      return _ImportRow(preview!.entries[index - 1]);
+                      return LibraryImportPreviewRow(
+                        preview!.entries[index - 1],
+                      );
                     }
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -233,16 +234,10 @@ class _LibraryImportDialogState extends ConsumerState<LibraryImportDialog> {
                             Text(
                               context.tf('Anime · {anime}   Manga · {manga}', {
                                 'anime': preview.entries
-                                    .where(
-                                      (e) =>
-                                          e.mediaItem.type == MediaType.anime,
-                                    )
+                                    .where((e) => !e.mediaItem.isReading)
                                     .length,
                                 'manga': preview.entries
-                                    .where(
-                                      (e) =>
-                                          e.mediaItem.type == MediaType.manga,
-                                    )
+                                    .where((e) => e.mediaItem.isReading)
                                     .length,
                               }),
                               style: theme.textTheme.titleMedium?.copyWith(
@@ -340,18 +335,14 @@ class _LibraryImportDialogState extends ConsumerState<LibraryImportDialog> {
   }
 }
 
-class _ImportRow extends StatelessWidget {
-  const _ImportRow(this.state);
+class LibraryImportPreviewRow extends StatelessWidget {
+  const LibraryImportPreviewRow(this.state, {super.key});
   final UserMediaState state;
 
   @override
   Widget build(BuildContext context) {
-    final manga = state.mediaItem.type == MediaType.manga;
-    final label = switch (state.status) {
-      AniListListStatus.current when manga => 'Reading',
-      AniListListStatus.repeating when manga => 'Rereading',
-      _ => state.status.label,
-    };
+    final manga = state.mediaItem.isReading;
+    final label = state.status.labelFor(manga: manga);
     final summary = [
       context.t(label),
       [context.t(manga ? 'Chapters' : 'Episodes'), state.progress].join(' '),

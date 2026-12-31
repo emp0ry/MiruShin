@@ -139,7 +139,7 @@ class _ProfileMediaListPageState extends ConsumerState<ProfileMediaListPage> {
                 (
                   value: folder,
                   label:
-                      '${folder.status == null ? folder.name : context.t(libraryStatusLabel(folder.status!, manga: !widget.anime))} · ${number.format(items.length)}',
+                      '${folder.status == null ? folder.name : context.t(folder.status!.labelFor(manga: !widget.anime))} · ${number.format(items.length)}',
                 ),
             ],
             selected: current,

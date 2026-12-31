@@ -541,22 +541,10 @@ bool _isAniListAnime(MediaItem item) {
       item.externalIds['shikimori'] != null;
 }
 
-String _aniListStatusLabel(AniListListStatus status, MediaItem item) {
-  final bool isManga = isAniListManga(item);
-  return switch (status) {
-    AniListListStatus.current => isManga ? 'Reading' : 'Watching',
-    AniListListStatus.planning => 'Planning',
-    AniListListStatus.completed => 'Finished',
-    AniListListStatus.dropped => 'Dropped',
-    AniListListStatus.paused => 'Paused',
-    AniListListStatus.repeating => isManga ? 'Rereading' : 'Rewatching',
-  };
-}
-
 String _personalStatusLabel(WidgetRef ref, MediaItem item, CatalogMode mode) {
   if (mode == CatalogMode.anilist) {
     final AniListAnimeListEntry? entry = _findAniListEntry(ref, item);
-    return entry == null ? '' : _aniListStatusLabel(entry.status, item);
+    return entry?.status.labelFor(manga: item.isReading) ?? '';
   }
 
   final List<LibraryItem> library = ref.watch(localLibraryProvider);
@@ -1865,7 +1853,9 @@ class _ActionPanel extends ConsumerWidget {
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Text(
                 [
-                  context.t(_aniListStatusLabel(anilistEntry.status, item)),
+                  context.t(
+                    anilistEntry.status.labelFor(manga: item.isReading),
+                  ),
                   context.tf('Chapters read: {count}', {
                     'count': anilistEntry.progress,
                   }),

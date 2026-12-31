@@ -72,18 +72,17 @@ enum AppStartupPage {
 }
 
 enum AniListLibraryDefaultPage {
-  all(null, 'All'),
-  current(AniListListStatus.current, 'Watching'),
-  planning(AniListListStatus.planning, 'Planning'),
-  completed(AniListListStatus.completed, 'Completed'),
-  dropped(AniListListStatus.dropped, 'Dropped'),
-  paused(AniListListStatus.paused, 'Paused'),
-  repeating(AniListListStatus.repeating, 'Repeating');
+  all(null),
+  current(AniListListStatus.current),
+  planning(AniListListStatus.planning),
+  completed(AniListListStatus.completed),
+  dropped(AniListListStatus.dropped),
+  paused(AniListListStatus.paused),
+  repeating(AniListListStatus.repeating);
 
-  const AniListLibraryDefaultPage(this.status, this.labelKey);
+  const AniListLibraryDefaultPage(this.status);
 
   final AniListListStatus? status;
-  final String labelKey;
 
   static AniListLibraryDefaultPage fromName(String? name) {
     return AniListLibraryDefaultPage.values.firstWhere(

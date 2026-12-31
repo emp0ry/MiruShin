@@ -2213,7 +2213,7 @@ String _reviewTitle(BuildContext context, String mediaTitle) {
 }
 
 String _createActivitiesTitle(BuildContext context, AniListListStatus status) {
-  final String label = context.t(status.label);
+  final String label = status.combinedLabel(context.t);
   return switch (Localizations.localeOf(context).languageCode) {
     'ru' => 'Создавать активности: $label',
     'ja' => '$labelのアクティビティを作成',

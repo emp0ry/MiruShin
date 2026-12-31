@@ -1189,5 +1189,25 @@ void main() {
     expect(restored[HomeKind.countdown], isNull);
     expect(restored[HomeKind.watch]!.libraryOnly, isTrue);
     await tester.pumpAndSettle();
+
+    await tapVisible(find.text('My library'));
+    await tester.pumpAndSettle();
+    for (final (media, label) in [
+      (WidgetMedia.both, 'Watching / Reading'),
+      (WidgetMedia.anime, 'Watching'),
+      (WidgetMedia.manga, 'Reading'),
+    ]) {
+      await container
+          .read(widgetPrefsProvider.notifier)
+          .save(
+            HomeKind.library,
+            WidgetOptions(media: media, shelf: WidgetShelf.current),
+          );
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(DropdownButton<WidgetShelf>, label),
+        findsOneWidget,
+      );
+    }
   });
 }

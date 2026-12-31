@@ -6,6 +6,7 @@ import '../../../app/theme/app_spacing.dart';
 import '../../../app/theme/app_theme_extension.dart';
 import '../../../core/widgets/include_exclude_filter_chip.dart';
 import '../../../core/widgets/sheet_list.dart';
+import '../../../shared/models/anilist_models.dart';
 import '../../../shared/utils/media_status_formatter.dart';
 import '../../../shared/utils/score_label.dart';
 import '../../tracking/presentation/anilist_entry_editor.dart';
@@ -456,7 +457,7 @@ class _FilterPanelState extends State<_FilterPanel> {
                         draft.statuses,
                         libraryStatusOrder.where(statuses.contains),
                         display: (status) =>
-                            libraryStatusLabel(status, manga: widget.manga),
+                            status.labelFor(manga: widget.manga),
                       ),
                     _group('Media status', draft.mediaStatuses, mediaStatuses),
                     _group(

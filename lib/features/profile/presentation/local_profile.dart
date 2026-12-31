@@ -182,7 +182,7 @@ class _LocalHistoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final item = entry.mediaItem;
-    final manga = item.type == MediaType.manga;
+    final manga = item.isReading;
     final total = item.episodeCount;
     final updated = entry.updatedAt;
     return InkWell(
@@ -220,7 +220,7 @@ class _LocalHistoryTile extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     [
-                      context.t(libraryStatusLabel(entry.status, manga: manga)),
+                      context.t(entry.status.labelFor(manga: manga)),
                       if (entry.progress > 0)
                         total != null && total > 0
                             ? '${entry.progress}/$total'

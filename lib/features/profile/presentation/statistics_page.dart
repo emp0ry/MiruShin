@@ -1159,12 +1159,10 @@ String _categoryLabel(BuildContext context, String raw) => context.t(
 );
 
 String _statusLabel(BuildContext context, String raw, bool anime) =>
-    _categoryLabel(context, switch (raw.trim().toUpperCase()) {
-      'COMPLETED' => 'Completed',
-      'CURRENT' => anime ? 'Watching' : 'Reading',
-      'PLANNING' => 'Planning',
-      'DROPPED' => 'Dropped',
-      'PAUSED' => 'Paused',
-      'REPEATING' => anime ? 'Rewatching' : 'Rereading',
-      _ => mediaStatusOrFallback(raw),
-    });
+    _categoryLabel(
+      context,
+      AniListListStatusLabel.tryFromGraphQl(
+            raw.trim().toUpperCase(),
+          )?.labelFor(manga: !anime) ??
+          mediaStatusOrFallback(raw),
+    );

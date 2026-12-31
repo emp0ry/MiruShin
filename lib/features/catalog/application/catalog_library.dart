@@ -4,7 +4,6 @@ import '../../../shared/models/anilist_models.dart';
 import '../../../shared/models/library_item.dart';
 import '../../../shared/models/media_item.dart';
 import '../../library/application/local_library_provider.dart';
-import '../../metadata/application/metadata_providers.dart' show isAniListManga;
 import '../../tracking/application/anilist_library_provider.dart';
 import '../../tracking/application/tracker_library_provider.dart';
 import '../../tracking/domain/tracking_sync_models.dart';
@@ -114,7 +113,7 @@ class CatalogLibrary {
 
   AniListAnimeListEntry? _entryFor(MediaItem item) {
     if (_entries.isEmpty) return null;
-    final manga = isAniListManga(item);
+    final manga = item.isReading;
     final direct = _entries[(manga, item.id)];
     if (direct != null) return direct;
     for (final alias in _aliases(item)) {
@@ -126,12 +125,6 @@ class CatalogLibrary {
 
   String? _statusKey(MediaItem item, AniListAnimeListEntry? entry) {
     if (entry == null) return _local[item.id];
-    return switch (entry.status) {
-      AniListListStatus.current =>
-        isAniListManga(item) ? 'Reading' : 'Watching',
-      AniListListStatus.repeating =>
-        isAniListManga(item) ? 'Rereading' : 'Rewatching',
-      _ => entry.status.label,
-    };
+    return entry.status.labelFor(manga: item.isReading);
   }
 }

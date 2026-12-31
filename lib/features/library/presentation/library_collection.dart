@@ -105,13 +105,6 @@ enum LibraryFlag {
   final String label;
 }
 
-String libraryStatusLabel(AniListListStatus status, {required bool manga}) =>
-    switch (status) {
-      AniListListStatus.current when manga => 'Reading',
-      AniListListStatus.repeating => manga ? 'Rereading' : 'Rewatching',
-      _ => status.label,
-    };
-
 /// Favourites may exist without an entry in the profile owner's list.
 class LibraryTitle {
   const LibraryTitle(this.item, {this.entry, this.favouriteScore});

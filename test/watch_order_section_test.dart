@@ -171,6 +171,9 @@ void main() {
       library.setProgress(7, AniListListStatus.current);
       await tester.pumpAndSettle();
       expect(find.text('Watching · 7 / 12'), findsOneWidget);
+      library.setProgress(3, AniListListStatus.repeating);
+      await tester.pumpAndSettle();
+      expect(find.text('Rewatching · 3 / 12'), findsOneWidget);
       library.setProgress(
         12,
         AniListListStatus.completed,

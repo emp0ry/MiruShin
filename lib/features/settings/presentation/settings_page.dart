@@ -618,7 +618,6 @@ class _LibraryPreferencesSection extends ConsumerWidget {
           SettingsRow(
             title: context.t('Default Library page'),
             compact: true,
-            stackBreakpoint: 330,
             subtitle: context.t('Opened first when that list has titles.'),
             trailing: DropdownButton<AniListLibraryDefaultPage>(
               isExpanded: true,
@@ -633,7 +632,7 @@ class _LibraryPreferencesSection extends ConsumerWidget {
                   DropdownMenuItem<AniListLibraryDefaultPage>(
                     value: page,
                     child: Text(
-                      context.t(page.labelKey),
+                      page.status?.combinedLabel(context.t) ?? context.t('All'),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

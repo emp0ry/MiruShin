@@ -17,8 +17,6 @@ import '../../../core/widgets/sheet_list.dart';
 import '../../../core/widgets/tv_text_field_focus.dart';
 import '../../../shared/models/anilist_models.dart';
 import '../../../shared/utils/score_label.dart';
-import '../../library/presentation/library_collection.dart'
-    show libraryStatusLabel;
 import '../../metadata/application/metadata_content_policy.dart';
 import '../../profile/application/anilist_user_settings_provider.dart';
 import '../../profile/domain/anilist_profile_models.dart';
@@ -489,10 +487,7 @@ Future<AniListEntryEditDraft?> showAniListEntryEditor(
                                         value: value.graphQlValue,
                                         child: Text(
                                           sheetContext.t(
-                                            libraryStatusLabel(
-                                              value,
-                                              manga: isManga,
-                                            ),
+                                            value.labelFor(manga: isManga),
                                           ),
                                         ),
                                       ),
