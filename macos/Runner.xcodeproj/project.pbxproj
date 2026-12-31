@@ -38,6 +38,7 @@
 		A9F001012F00000100000001 /* SeekThumbnailDecoder.mm in Sources */ = {isa = PBXBuildFile; fileRef = A9F001002F00000100000001 /* SeekThumbnailDecoder.mm */; };
 		A9F002012F00000100000001 /* PlayerFullscreenController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F002002F00000100000001 /* PlayerFullscreenController.swift */; };
 		A9F003012F00000100000001 /* TvPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F003002F00000100000001 /* TvPlayback.swift */; };
+		A9F005012F00000100000001 /* NativePlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F005002F00000100000001 /* NativePlayback.swift */; };
 		A9F004012F00000100000001 /* MacCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F004002F00000100000001 /* MacCredentialStore.swift */; };
 		D7852208B1ED25EB04DE00D6 /* WidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DEF94799EFF6996E6BDCDC4 /* WidgetView.swift */; };
 		FDE0BFB9B813094AF2FAEB9D /* MiruShinWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = FBC062D13A8A0D2F5C54C751 /* MiruShinWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -123,6 +124,7 @@
 		A9F001002F00000100000001 /* SeekThumbnailDecoder.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = SeekThumbnailDecoder.mm; sourceTree = "<group>"; };
 		A9F002002F00000100000001 /* PlayerFullscreenController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerFullscreenController.swift; sourceTree = "<group>"; };
 		A9F003002F00000100000001 /* TvPlayback.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = TvPlayback.swift; path = ../../native/tv_playback/TvPlayback.swift; sourceTree = "<group>"; };
+		A9F005002F00000100000001 /* NativePlayback.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NativePlayback.swift; path = ../../native/apple_player/NativePlayback.swift; sourceTree = "<group>"; };
 		A9F004002F00000100000001 /* MacCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCredentialStore.swift; sourceTree = "<group>"; };
 		BF6D36DD58B814875E050EF9 /* HomeWidgetBridge.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HomeWidgetBridge.swift; path = ../Runner/HomeWidgetBridge.swift; sourceTree = "<group>"; };
 		C2F2F1D03F44BCCD61CDA87F /* WidgetSnapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
@@ -231,6 +233,7 @@
 				33CC10F02044A3C60003C045 /* AppDelegate.swift */,
 				A9F001002F00000100000001 /* SeekThumbnailDecoder.mm */,
 				A9F003002F00000100000001 /* TvPlayback.swift */,
+				A9F005002F00000100000001 /* NativePlayback.swift */,
 				33CC11122044BFA00003C045 /* MainFlutterWindow.swift */,
 				A9F004002F00000100000001 /* MacCredentialStore.swift */,
 				A9F002002F00000100000001 /* PlayerFullscreenController.swift */,
@@ -564,6 +567,7 @@
 				33CC10F12044A3C60003C045 /* AppDelegate.swift in Sources */,
 				A9F001012F00000100000001 /* SeekThumbnailDecoder.mm in Sources */,
 				A9F003012F00000100000001 /* TvPlayback.swift in Sources */,
+				A9F005012F00000100000001 /* NativePlayback.swift in Sources */,
 				335BBD1B22A9A15E00E9071D /* GeneratedPluginRegistrant.swift in Sources */,
 				4E779B8C0264924B70DAF939 /* WidgetSnapshot.swift in Sources */,
 				38F97F4033B755D54EEE2676 /* HomeWidgetBridge.swift in Sources */,

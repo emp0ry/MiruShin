@@ -880,11 +880,9 @@ final class MiruShinAVPlayerViewController: AVPlayerViewController {
   var didSendTerminalEvent = false
   var pipRestoreInFlight = false
   var didRestoreFromPip = false
-  var desiredRate: Float = 1.0
   var programmaticSeekInFlight = false
 
   var statusObserver: NSKeyValueObservation?
-  var rateObserver: NSKeyValueObservation?
   var timeObserverToken: Any?
   var endObserver: NSObjectProtocol?
   var failureObserver: NSObjectProtocol?
@@ -916,8 +914,6 @@ final class MiruShinAVPlayerViewController: AVPlayerViewController {
     }
     statusObserver?.invalidate()
     statusObserver = nil
-    rateObserver?.invalidate()
-    rateObserver = nil
     if let eo = endObserver {
       NotificationCenter.default.removeObserver(eo)
       endObserver = nil
@@ -948,7 +944,6 @@ final class MiruShinAVPlayerViewController: AVPlayerViewController {
   /// Makes `rate` the speed that the system play buttons return to. Without it
   /// play in Picture in Picture falls back to 1x.
   func selectRate(_ rate: Float) {
-    desiredRate = rate
     guard #available(iOS 16.0, *) else { return }
     var available = speeds
     let speed = available.first { $0.rate == rate }
@@ -1029,18 +1024,7 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
     let autoSkipOpening = (args["autoSkipOpening"] as? Bool) ?? false
     let autoSkipEnding  = (args["autoSkipEnding"]  as? Bool) ?? false
 
-    // Build asset, injecting HTTP headers when present.
-    let assetOptions: [String: Any]? = headers.flatMap { h in
-      h.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": h]
-    }
-    let asset  = assetOptions != nil
-      ? AVURLAsset(url: url, options: assetOptions)
-      : AVURLAsset(url: url)
-    let item   = AVPlayerItem(asset: asset)
-    let player = AVPlayer(playerItem: item)
-    player.automaticallyWaitsToMinimizeStalling = true
-    player.volume = volume
-    player.isMuted = volume <= 0
+    let (item, player) = makeNativePlayer(url: url, headers: headers, volume: volume)
 
     let vc        = MiruShinAVPlayerViewController()
     vc.sessionId  = (args["sessionId"] as? Int) ?? 0
@@ -1056,7 +1040,6 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
     vc.entersFullScreenWhenPlaybackBegins = true
     // We handle dismissal ourselves so we control the event timing.
     vc.exitsFullScreenWhenPlaybackEnds = false
-    vc.desiredRate = playbackRate
     vc.onDismissed = { [weak self] dismissedVC in
       guard let self = self else { return }
       if let active = self.currentVC, active === dismissedVC {
@@ -1066,12 +1049,6 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
     }
     currentVC = vc
 
-    // Track non-zero rate so skip/stall resume preserves user intent.
-    vc.rateObserver = player.observe(\.rate, options: [.new]) { [weak vc] p, _ in
-      guard let vc = vc else { return }
-      if p.rate > 0 { vc.desiredRate = p.rate }
-    }
-
     // Periodic observer: auto-skip OP/ED with millisecond precision.
     if autoSkipOpening || autoSkipEnding {
       var didSkipOpening = false
@@ -1080,42 +1057,38 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
         forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
         queue: .main
       ) { [weak vc] time in
-        guard let vc = vc, !vc.programmaticSeekInFlight else { return }
+        guard let vc = vc, !vc.programmaticSeekInFlight,
+              let player = vc.player, player.timeControlStatus == .playing else { return }
         let ms = CMTimeGetSeconds(time) * 1000.0
 
-        func seekAndResume(toMs target: Double) {
+        func skip(toMs target: Double) {
           vc.programmaticSeekInFlight = true
           let t = CMTime(seconds: target / 1000.0, preferredTimescale: 600)
-          let r = (vc.player?.rate ?? 0) > 0 ? (vc.player?.rate ?? vc.desiredRate) : vc.desiredRate
-          vc.player?.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-            vc.programmaticSeekInFlight = false
-            if r > 0 { vc.player?.playImmediately(atRate: r) }
+          // A seek preserves the rate and respects a pause during buffering.
+          player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero) { [weak vc] _ in
+            vc?.programmaticSeekInFlight = false
           }
         }
 
         if autoSkipOpening, let s = openingStartMs, let e = openingEndMs,
            !didSkipOpening, ms >= s && ms < e {
           didSkipOpening = true
-          seekAndResume(toMs: e)
+          skip(toMs: e)
         }
         if autoSkipEnding, let s = endingStartMs, let e = endingEndMs,
            !didSkipEnding, ms >= s && ms < e {
           didSkipEnding = true
-          seekAndResume(toMs: e)
+          skip(toMs: e)
         }
       }
       vc.timeObserverToken = token
     }
 
-    var lastPositionMs = posMs
-    var lastAdvance = ProcessInfo.processInfo.systemUptime
-    var playbackStarted = !wasPlaying && posMs <= 0
+    var progress = NativePlaybackProgress(positionMs: posMs, wasPlaying: wasPlaying)
     let failPlayback: () -> Void = { [weak self, weak vc, weak player] in
       guard let self = self, let vc = vc, let player = player,
             self.currentVC === vc, !vc.didSendTerminalEvent else { return }
-      let resume = playbackStarted
-        ? player.timeControlStatus != .paused
-        : wasPlaying
+      let resume = progress.shouldResumeAfterFailure(paused: player.timeControlStatus == .paused)
       let duration = CMTimeGetSeconds(player.currentItem?.duration ?? .zero) * 1000
       vc.didReachEnd = true
       vc.didSendTerminalEvent = true
@@ -1123,7 +1096,7 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
       player.pause()
       self.channel.invokeMethod("failed", arguments: [
         "sessionId": vc.sessionId,
-        "positionMs": lastPositionMs,
+        "positionMs": progress.positionMs,
         "durationMs": duration.isFinite ? duration : 0,
         "wasPlaying": resume,
       ])
@@ -1142,21 +1115,15 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
       guard let vc = vc, let player = player, !vc.didSendTerminalEvent else {
         timer.invalidate(); return
       }
-      let now = ProcessInfo.processInfo.systemUptime
       let status = player.currentItem?.status
-      let position = CMTimeGetSeconds(player.currentTime()) * 1000
-      if status == .failed { failPlayback(); return }
-      if position.isFinite && abs(position - lastPositionMs) >= 250 &&
-          (playbackStarted || abs(position - posMs) < 2000) {
-        lastPositionMs = position
-        lastAdvance = now
-        playbackStarted = true
+      if status == .failed || progress.stalled(
+        at: CMTimeGetSeconds(player.currentTime()) * 1000,
+        seeking: vc.programmaticSeekInFlight,
+        ready: status == .readyToPlay,
+        paused: player.timeControlStatus == .paused
+      ) {
+        failPlayback()
       }
-      if status == .readyToPlay && !vc.programmaticSeekInFlight &&
-          player.timeControlStatus == .paused && (playbackStarted || !wasPlaying) {
-        lastAdvance = now
-      }
-      if now - lastAdvance >= 15 { failPlayback() }
     }
     // End-of-episode notification (2 s tolerance to avoid false triggers).
     let endObs = NotificationCenter.default.addObserver(
@@ -1207,20 +1174,23 @@ final class NativePlayerCoordinator: NSObject, AVPlayerViewControllerDelegate {
         // Above 2x AVPlayer drops most frames unless the item can fast forward.
         let rate = item.canPlayFastForward ? playbackRate : min(playbackRate, 2.0)
         vc.selectRate(rate)
+        // Setting rate allows AVPlayer to buffer before starting or resuming.
         if posMs > 0 {
-          vc.programmaticSeekInFlight = true
           player.seek(
             to: CMTime(seconds: posMs / 1000.0, preferredTimescale: 600),
             toleranceBefore: .zero,
             toleranceAfter: .zero
-          ) { finished in
-            vc.programmaticSeekInFlight = false
-            if finished && !vc.didSendTerminalEvent && wasPlaying {
-              player.playImmediately(atRate: rate)
+          ) { [weak vc] finished in
+            DispatchQueue.main.async {
+              guard let vc = vc, !vc.didSendTerminalEvent, vc.player === player else { return }
+              guard finished else { failPlayback(); return }
+              if wasPlaying { player.rate = rate }
+              progress.finishHandoff()
             }
           }
         } else {
-          if wasPlaying { player.playImmediately(atRate: rate) }
+          if wasPlaying { player.rate = rate }
+          progress.finishHandoff()
         }
       }
 

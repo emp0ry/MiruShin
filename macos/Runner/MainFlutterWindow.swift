@@ -594,18 +594,7 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     let autoSkipOpening = (args["autoSkipOpening"] as? Bool) ?? false
     let autoSkipEnding  = (args["autoSkipEnding"]  as? Bool) ?? false
 
-    // Build AVPlayer
-    let assetOptions: [String: Any]? = headers.flatMap { h in
-      h.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": h]
-    }
-    let asset  = assetOptions != nil
-      ? AVURLAsset(url: url, options: assetOptions)
-      : AVURLAsset(url: url)
-    let item   = AVPlayerItem(asset: asset)
-    let player = AVPlayer(playerItem: item)
-    player.automaticallyWaitsToMinimizeStalling = true
-    player.volume = volume
-    player.isMuted = volume <= 0
+    let (item, player) = makeNativePlayer(url: url, headers: headers, volume: volume)
     // defaultRate ensures that the PiP native play/pause controls use the
     // user's chosen speed when resuming, instead of hardcoded 1.0x.
     if #available(macOS 13.0, *) {
@@ -660,47 +649,43 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     self.sourceWindow = win
 
     // Auto-skip OP/ED periodic observer
+    var seekInFlight = false
     if autoSkipOpening || autoSkipEnding {
       var didSkipOpening = false
       var didSkipEnding  = false
-      var seekInFlight   = false
       let token = player.addPeriodicTimeObserver(
         forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
         queue: .main
       ) { [weak player] time in
-        guard let player = player, !seekInFlight else { return }
+        guard let player = player, player.timeControlStatus == .playing, !seekInFlight else { return }
         let ms = CMTimeGetSeconds(time) * 1000.0
-        func seekAndResume(toMs target: Double) {
+        func skip(toMs target: Double) {
           seekInFlight = true
           let t = CMTime(seconds: target / 1000.0, preferredTimescale: 600)
-          let r = player.rate > 0 ? player.rate : supportedRate
+          // A seek preserves the rate and respects a pause during buffering.
           player.seek(to: t, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
             seekInFlight = false
-            if r > 0 { player.playImmediately(atRate: r) }
           }
         }
         if autoSkipOpening, let s = openingStartMs, let e = openingEndMs,
            !didSkipOpening, ms >= s && ms < e {
-          didSkipOpening = true; seekAndResume(toMs: e)
+          didSkipOpening = true; skip(toMs: e)
         }
         if autoSkipEnding, let s = endingStartMs, let e = endingEndMs,
            !didSkipEnding, ms >= s && ms < e {
-          didSkipEnding = true; seekAndResume(toMs: e)
+          didSkipEnding = true; skip(toMs: e)
         }
       }
       self.timeObserverToken = token
     }
 
-    var lastPositionMs = posMs
-    var lastAdvance = ProcessInfo.processInfo.systemUptime
-    var initialSeekFinished = posMs <= 0
-    var playbackStarted = !wasPlaying && initialSeekFinished
+    var progress = NativePlaybackProgress(positionMs: posMs, wasPlaying: wasPlaying)
     let failPlayback: () -> Void = { [weak self, weak player] in
       guard let self = self, let player = player, self.player === player,
             !self.didReachEnd else { return }
-      let position = lastPositionMs
+      let position = progress.positionMs
       let duration = CMTimeGetSeconds(player.currentItem?.duration ?? .zero) * 1000
-      let resume = playbackStarted ? player.timeControlStatus != .paused : wasPlaying
+      let resume = progress.shouldResumeAfterFailure(paused: player.timeControlStatus == .paused)
       let session = self.sessionId
       self.didReachEnd = true
       self.cleanup()
@@ -718,21 +703,15 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
       guard let self = self, let player = player, self.player === player else {
         timer.invalidate(); return
       }
-      let now = ProcessInfo.processInfo.systemUptime
       let status = player.currentItem?.status
-      let position = CMTimeGetSeconds(player.currentTime()) * 1000
-      if status == .failed { failPlayback(); return }
-      if initialSeekFinished && position.isFinite &&
-          abs(position - lastPositionMs) >= 250 {
-        lastPositionMs = position
-        lastAdvance = now
-        playbackStarted = true
+      if status == .failed || progress.stalled(
+        at: CMTimeGetSeconds(player.currentTime()) * 1000,
+        seeking: seekInFlight,
+        ready: status == .readyToPlay,
+        paused: player.timeControlStatus == .paused
+      ) {
+        failPlayback()
       }
-      if status == .readyToPlay && initialSeekFinished &&
-          player.timeControlStatus == .paused && (playbackStarted || !wasPlaying) {
-        lastAdvance = now
-      }
-      if now - lastAdvance >= 15 { failPlayback() }
     }
     // End-of-episode notification (2 s tolerance)
     let endObs = NotificationCenter.default.addObserver(
@@ -758,19 +737,19 @@ final class NativeMacPlayerCoordinator: NSObject, NSWindowDelegate, AVPictureInP
     }
     self.endObserver = endObs
 
-    item.preferredForwardBufferDuration = 2
     if posMs > 0 {
       let time = CMTime(seconds: posMs / 1000.0, preferredTimescale: 600)
       player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak player] finished in
         DispatchQueue.main.async {
           guard let self = self, let player = player, self.player === player else { return }
           if !finished { failPlayback(); return }
-          initialSeekFinished = true
-          if wasPlaying { player.playImmediately(atRate: supportedRate) }
+          if wasPlaying { player.rate = supportedRate }
+          progress.finishHandoff()
         }
       }
-    } else if wasPlaying {
-      player.playImmediately(atRate: supportedRate)
+    } else {
+      if wasPlaying { player.rate = supportedRate }
+      progress.finishHandoff()
     }
 
     // Auto-start PiP once the player layer has rendered enough content.

@@ -23,6 +23,7 @@
 		9E92C0DB2FBF0E7ED6F7B5BB /* MiruShinWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = CA77FCBB9701AF81BADCFD2A /* MiruShinWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		A9F002012F00000100000001 /* SeekThumbnailDecoder.mm in Sources */ = {isa = PBXBuildFile; fileRef = A9F002002F00000100000001 /* SeekThumbnailDecoder.mm */; };
 		A9F003012F00000100000001 /* TvPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F003002F00000100000001 /* TvPlayback.swift */; };
+		A9F005012F00000100000001 /* NativePlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F005002F00000100000001 /* NativePlayback.swift */; };
 		B17557C9A2441BB50F036A55 /* WidgetCharts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0117C42E3BB606B90B64BF1 /* WidgetCharts.swift */; };
 		C09048D36CF4305209A26F6F /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2BB49A3026F966E73F018348 /* Pods_Runner.framework */; };
 		E16FD92F7699123063E6807C /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D10AE1C941314D1522BB6D /* WidgetSnapshot.swift */; };
@@ -103,6 +104,7 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A9F002002F00000100000001 /* SeekThumbnailDecoder.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = SeekThumbnailDecoder.mm; sourceTree = "<group>"; };
 		A9F003002F00000100000001 /* TvPlayback.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = TvPlayback.swift; path = ../../native/tv_playback/TvPlayback.swift; sourceTree = "<group>"; };
+		A9F005002F00000100000001 /* NativePlayback.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = NativePlayback.swift; path = ../../native/apple_player/NativePlayback.swift; sourceTree = "<group>"; };
 		CA5E5EE11FBB647F4309FDC1 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		CA77FCBB9701AF81BADCFD2A /* MiruShinWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MiruShinWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D0117C42E3BB606B90B64BF1 /* WidgetCharts.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WidgetCharts.swift; sourceTree = "<group>"; };
@@ -204,6 +206,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				A9F002002F00000100000001 /* SeekThumbnailDecoder.mm */,
 				A9F003002F00000100000001 /* TvPlayback.swift */,
+				A9F005002F00000100000001 /* NativePlayback.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 				1126EC9EC94219BBEAC8718E /* HomeWidgetBridge.swift */,
@@ -477,6 +480,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				A9F002012F00000100000001 /* SeekThumbnailDecoder.mm in Sources */,
 				A9F003012F00000100000001 /* TvPlayback.swift in Sources */,
+				A9F005012F00000100000001 /* NativePlayback.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				E16FD92F7699123063E6807C /* WidgetSnapshot.swift in Sources */,
