@@ -2140,7 +2140,7 @@
   "Search took too long. Please try again.": "検索がタイムアウトしました。もう一度お試しください。",
   "Could not load search results. Please try again.": "検索結果を読み込めませんでした。もう一度お試しください。",
   "Use the entire display in fullscreen": "フルスクリーンでディスプレイ全体を使用",
-  "Fill the area beside the camera. Uses the current desktop. Pinch to fit the video.": "カメラの左右も映像で埋めます。現在のデスクトップで表示します。ピンチインで映像全体を表示できます。",
+  "Use the space beside the camera on the current desktop. Keep the selected video zoom.": "現在のデスクトップでカメラの左右も使います。映像のズーム設定は維持されます。",
   "Approve the catalog account in Library Sync to import its library.": "ライブラリをインポートするには、ライブラリ同期でカタログのアカウントを承認してください。",
   "Reconnect the selected catalog account to refresh your library.": "ライブラリを更新するには、選択したカタログのアカウントを再接続してください。",
   "The catalog is limiting requests. Try refreshing again later.": "カタログがリクエストを制限しています。しばらくしてから更新してください。",
