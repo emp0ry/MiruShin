@@ -133,6 +133,11 @@ void main() {
         await held.up();
         await t.pumpAndSettle();
         expect(position(), releasedSlowly);
+        await t.flingFrom(center, Offset(zoomed ? -60 : 0, -80), 1000);
+        final released = position();
+        await t.pumpAndSettle();
+        final coast = (position() - released).distance;
+        expect(coast, inInclusiveRange(30, zoomed ? 105 : 135));
         await t.pumpWidget(const SizedBox());
       },
       variant: const TargetPlatformVariant({
@@ -604,7 +609,6 @@ void main() {
     await t.flingFrom(const Offset(400, 420), const Offset(-54, -245), 1550);
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));
-    await t.pump(const Duration(milliseconds: 800));
     final views = t.widgetList<SingleChildScrollView>(
       find.byType(SingleChildScrollView),
     );
@@ -612,6 +616,9 @@ void main() {
         views.singleWhere((w) => w.scrollDirection == a).controller!.position;
     expect(axis(Axis.vertical).extentAfter, closeTo(0, 1));
     expect(axis(Axis.horizontal).isScrollingNotifier.value, isTrue);
+    expect(next, 0);
+    // The 750ms delay starts when both axes stop, not at the first edge.
+    await t.pump(const Duration(milliseconds: 760));
     expect(next, 0);
     await t.pumpAndSettle();
     await t.pump(const Duration(seconds: 1));

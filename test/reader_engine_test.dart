@@ -477,6 +477,48 @@ void main() {
     },
   );
 
+  testWidgets(
+    'staggered pinch release ignores finger jitter and never flings',
+    (t) async {
+      await openManga(t, const Size(390, 844));
+      final page = find.byKey(const ValueKey(1));
+      final a = await t.startGesture(const Offset(145, 422));
+      final b = await t.startGesture(const Offset(245, 422));
+      await t.pump();
+      await a.moveBy(const Offset(-50, 0));
+      await b.moveBy(const Offset(50, 0));
+      await t.pump();
+      final zoomed = t.getRect(page);
+      await a.up(timeStamp: const Duration(milliseconds: 40));
+      for (final ms in [48, 56, 64]) {
+        await b.moveBy(
+          const Offset(2, -2),
+          timeStamp: Duration(milliseconds: ms),
+        );
+      }
+      await t.pump();
+      expect(t.getRect(page), zoomed);
+      // The remaining finger can still deliberately reposition the picture.
+      for (final ms in [72, 80, 88]) {
+        await b.moveBy(
+          const Offset(10, -8),
+          timeStamp: Duration(milliseconds: ms),
+        );
+      }
+      await t.pump();
+      final panned = t.getRect(page);
+      expect(panned.left, greaterThan(zoomed.left + 20));
+      await b.up(timeStamp: const Duration(milliseconds: 90));
+      await t.pumpAndSettle();
+      expect(t.getRect(page), panned);
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
   testWidgets('a pinch reverses at the edge without a dead zone', (t) async {
     await openManga(t, const Size(390, 844));
     final page = find.byKey(const ValueKey(1));

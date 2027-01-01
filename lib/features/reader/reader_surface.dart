@@ -1,9 +1,14 @@
 part of 'reader_page.dart';
 
-/// Match the deceleration of Flutter's iOS scroll simulation, but keep the
-/// viewport inside the chapter. Overscroll must not count as reading progress.
+/// Keep the viewport inside the chapter and give a swipe a short glide.
 class _ImageScrollPhysics extends ClampingScrollPhysics {
   const _ImageScrollPhysics({super.parent});
+
+  @override
+  double get minFlingVelocity => 120;
+
+  @override
+  double get maxFlingVelocity => 3600;
 
   @override
   _ImageScrollPhysics applyTo(ScrollPhysics? ancestor) =>
@@ -23,10 +28,12 @@ class _ImageScrollPhysics extends ClampingScrollPhysics {
         velocity < 0 && position.pixels <= position.minScrollExtent) {
       return null;
     }
+    // Exponential decay at 8/s gives about 125 logical pixels of travel
+    // for a 1000 px/s release. Re-measuring a scan keeps the current speed.
     return FrictionSimulation(
-      .135,
+      math.exp(-8),
       position.pixels,
-      velocity,
+      velocity.clamp(-maxFlingVelocity, maxFlingVelocity),
       tolerance: tolerance,
     );
   }
@@ -1063,40 +1070,18 @@ extension _ReadingSurface on _ReaderState {
     }
   }
 
-  void _flingPage(Offset velocity) {
-    void start() {
-      if (!mounted || !active || menu || _pointers.isNotEmpty || !image) {
-        return;
-      }
-      final main = horizontal ? velocity.dx : velocity.dy;
-      final across = horizontal ? velocity.dy : velocity.dx;
-      scroll.fling(reverse ? main : -main);
-      cross.fling(-across);
-    }
-
-    if (pinch > 0 || _pendingZoom != null) {
-      // Wait for the final zoom projection and the unfrozen scroll positions.
-      final turn = _turnGeneration;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (turn == _turnGeneration) start();
-      });
-    } else {
-      start();
-    }
+  void _flingPage(Velocity release) {
+    if (!active || menu || pinch > 0 || _pendingZoom != null) return;
+    // Cap the vector before splitting the axes so even a fast diagonal pan
+    // stays within 150 logical pixels of the detail the user was inspecting.
+    final velocity = release.clampMagnitude(0, 1600).pixelsPerSecond * .75;
+    final main = horizontal ? velocity.dx : velocity.dy;
+    final across = horizontal ? velocity.dy : velocity.dx;
+    scroll.fling(reverse ? main : -main);
+    cross.fling(-across);
   }
 
   Widget _gestures(Widget child) {
-    void track(PointerEvent e) {
-      _panTracker =
-          image &&
-              (session.zoom > 1 || pinch > 0) &&
-              _pointers.length == 1 &&
-              e.kind != PointerDeviceKind.mouse
-          ? (ScrollConfiguration.of(context).velocityTrackerBuilder(context)(e)
-              ..addPosition(e.timeStamp, _pointers.values.single))
-          : null;
-    }
-
     void beginPinch() {
       _tap = null;
       initialScale = session.zoom;
@@ -1131,7 +1116,14 @@ extension _ReadingSurface on _ReaderState {
         }
       }
       _pointers[e.pointer] = e.localPosition;
-      track(e);
+      _panTracker =
+          image &&
+              session.zoom > 1 &&
+              _pointers.length == 1 &&
+              e.kind != PointerDeviceKind.mouse
+          ? (ScrollConfiguration.of(context).velocityTrackerBuilder(context)(e)
+              ..addPosition(e.timeStamp, e.localPosition))
+          : null;
       if (image && _pointers.length == 2) beginPinch();
     }
 
@@ -1140,7 +1132,11 @@ extension _ReadingSurface on _ReaderState {
       if (e is PointerCancelEvent) _backPull = null;
       final tracker = _panTracker;
       _panTracker = null;
-      if (e is PointerUpEvent && _pointers.length == 1) track(e);
+      if (pinch > 0 && _pointers.length == 1) {
+        // Fingers rarely lift together. Ignore release jitter and allow the
+        // remaining finger to pan, but only a fresh touch can start a fling.
+        _tap = _pointers.values.single;
+      }
       if (_pointers.length < 2) {
         _pinchAnchor = null;
         _pinchWidths.clear();
@@ -1151,7 +1147,7 @@ extension _ReadingSurface on _ReaderState {
       if (_pointers.isEmpty) {
         if (_endBackPull()) return;
         if (e is PointerUpEvent && tracker != null && _tap == null) {
-          _flingPage(tracker.getVelocity().pixelsPerSecond);
+          _flingPage(tracker.getVelocity());
         }
         if (pinch > 0) _rebuild(() => pinch = 0);
         if (e is PointerUpEvent &&

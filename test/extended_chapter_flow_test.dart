@@ -767,6 +767,12 @@ void main() {
       await t.pumpAndSettle();
       expect(strip().maxScrollExtent, greaterThan(1000));
       const middle = Offset(240, 410);
+      // Read down the strip in short strokes before the final flick.
+      for (var i = 0; i < 10 && strip().extentAfter > 550; i++) {
+        await t.dragFrom(middle, const Offset(0, -320));
+        await t.pumpAndSettle();
+      }
+      expect(strip().extentAfter, inInclusiveRange(1, 550));
       await t.flingFrom(middle, const Offset(0, -310), 5600);
       await waitFor('Chapter 3');
       expect(strip().pixels, 0);
