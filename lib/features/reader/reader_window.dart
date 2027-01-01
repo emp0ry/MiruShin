@@ -11,6 +11,13 @@ class ReaderHost extends StatefulWidget {
 
 class _ReaderHostState extends State<ReaderHost> {
   final display = _ReaderWindow();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    display.setRouteCurrent(ModalRoute.isCurrentOf(context) ?? false);
+  }
+
   @override
   Widget build(BuildContext context) => widget.child;
 
@@ -27,6 +34,7 @@ class _ReaderWindow extends ValueNotifier<bool> {
   }
   static const channel = MethodChannel('mirushin/window');
   static const _android = OptionalMethodChannel('mirushin/reader');
+  static _ReaderWindow? _leftEdgeOwner;
   final browser = BrowserDisplay();
   bool original = false;
   bool _closed = false;
@@ -34,6 +42,7 @@ class _ReaderWindow extends ValueNotifier<bool> {
   bool automaticFullscreen = false;
   Timer? _restoreBarsTimer;
   bool _keyboardVisible = false;
+  bool _routeCurrent = false;
 
   bool get mobile =>
       !kIsWeb &&
@@ -50,6 +59,26 @@ class _ReaderWindow extends ValueNotifier<bool> {
     _restoreBarsTimer?.cancel();
     _keyboardVisible = false;
     unawaited(change(image));
+    _updateLeftEdge();
+  }
+
+  void setRouteCurrent(bool current) {
+    if (_routeCurrent == current) return;
+    _routeCurrent = current;
+    _updateLeftEdge();
+  }
+
+  void _updateLeftEdge() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final active = _routeCurrent && automaticFullscreen;
+    if (active) {
+      if (_leftEdgeOwner == this) return;
+      _leftEdgeOwner = this;
+    } else {
+      if (_leftEdgeOwner != this) return;
+      _leftEdgeOwner = null;
+    }
+    _android.invokeMethod<void>('setLeftEdgePaging', active).ignore();
   }
 
   void keyboardChanged(bool visible) {
@@ -114,6 +143,7 @@ class _ReaderWindow extends ValueNotifier<bool> {
   @override
   void dispose() {
     _closed = true;
+    setRouteCurrent(false);
     _restoreBarsTimer?.cancel();
     if (value != original) _set(original).ignore();
     if (kIsWeb) browser.dispose();

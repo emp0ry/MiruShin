@@ -575,6 +575,15 @@ void main() {
       }
       final local = legacyReaderPolicy(addon, web);
       expect(
+        legacyJsChapters({
+          'classification': 'adult',
+          'chapters': [
+            {'href': 'first', 'number': 1, 'classification': 'general'},
+          ],
+        }, local).single.rating,
+        AddonRating.adult,
+      );
+      expect(
         legacyReaderPolicy(
           imported(rating: 'general'),
           web,
@@ -1042,6 +1051,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.iOS),
           localizationsDelegates: const [_Strings()],
           home: Scaffold(
             body: Builder(
@@ -1071,6 +1081,8 @@ void main() {
     await tap('Found Book');
     await tap('Chapter one');
     expect(find.text('Text one'), findsOneWidget);
+    final route = ModalRoute.of(tester.element(find.byType(AddonPageReader)))!;
+    expect(route.popGestureEnabled, isTrue);
     expect(
       tester.widget<AddonPageReader>(find.byType(AddonPageReader)).onFinish,
       isNull,

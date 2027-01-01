@@ -78,9 +78,10 @@ Future<List<Uri>> addonChapterPages(
         when rating != AddonRating.unknown)
       rating,
     for (final page in urls.whereType<AddonJson>())
-      if (AddonContentPolicy.rating(page['artworkClassification'])
-          case final rating when rating != AddonRating.unknown)
-        rating,
+      for (final field in ['classification', 'artworkClassification'])
+        if (AddonContentPolicy.rating(page[field]) case final rating
+            when rating != AddonRating.unknown)
+          rating,
   });
   return resolved;
 }

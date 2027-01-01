@@ -49,6 +49,10 @@ class MainActivity : FlutterActivity() {
     }
 
     private var readerBarsBehavior: Int? = null
+    private var readerLeftEdgePaging = false
+    private val readerLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        updateReaderGestureExclusion()
+    }
     private var mediaChannel: MethodChannel? = null
     private var pipChannel: MethodChannel? = null
     private var session: MediaSession? = null
@@ -121,7 +125,13 @@ class MainActivity : FlutterActivity() {
                         readerBarsBehavior?.let { bars.systemBarsBehavior = it }
                         readerBarsBehavior = null
                     }
+                    if (readerLeftEdgePaging) updateReaderGestureExclusion()
                     result.success(true)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "setLeftEdgePaging") {
+                    setReaderLeftEdgePaging(call.arguments == true)
+                    result.success(null)
                     return@setMethodCallHandler
                 }
                 if (call.method != "crop") {
@@ -515,9 +525,44 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        setReaderLeftEdgePaging(false)
         HomeWidgets.unbind(flutterEngine.dartExecutor.binaryMessenger)
         androidUpdate.unbind()
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    private fun setReaderLeftEdgePaging(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || readerLeftEdgePaging == enabled) return
+        readerLeftEdgePaging = enabled
+        val decor = window.decorView
+        if (enabled) {
+            decor.addOnLayoutChangeListener(readerLayoutListener)
+        } else {
+            decor.removeOnLayoutChangeListener(readerLayoutListener)
+        }
+        updateReaderGestureExclusion()
+    }
+
+    private fun updateReaderGestureExclusion() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val decor = window.decorView
+        val leftInset = decor.rootWindowInsets?.let {
+            WindowInsetsCompat.toWindowInsetsCompat(it, decor)
+                .getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemGestures()).left
+        } ?: 0
+        if (!readerLeftEdgePaging || leftInset == 0 || decor.height == 0) {
+            decor.systemGestureExclusionRects = emptyList()
+            return
+        }
+        // Android caps exclusions at 200dp when the navigation bar is visible.
+        // With visible bars, reserve the part of the edge used for page turns.
+        val height = if (readerBarsBehavior != null) {
+            decor.height
+        } else {
+            minOf(decor.height, (200 * decor.resources.displayMetrics.density).toInt())
+        }
+        val top = (decor.height - height) / 2
+        decor.systemGestureExclusionRects = listOf(Rect(0, top, leftInset, top + height))
     }
 
     override fun onDestroy() {

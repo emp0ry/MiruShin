@@ -20,8 +20,10 @@ import '../../mirushin_id/application/portable_journal.dart';
 import '../../player/application/player_host.dart';
 import '../../player/domain/player_models.dart';
 import '../../player/presentation/player_host_layer.dart';
+import '../../reader/reader_discord.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
+import '../../reader/reader_route.dart';
 import '../../reader/reader_tracking.dart';
 import '../../reader/reader_translation_picker.dart';
 import '../../watch/application/resume_choice.dart';
@@ -1070,7 +1072,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         ),
     ];
     await Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute<void>(
+      ReaderPageRoute<void>(
         builder: (readerContext) => ReaderHost(
           child: StatefulBuilder(
             builder: (route, change) {
@@ -1122,6 +1124,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                 addon: widget.addon,
                 media: media,
                 chapter: chapterId,
+                chapterNumber: addonChapterNumber(chapter),
                 source: ReaderSourceAdapter(
                   identity: _edition(media).identity,
                   title: media.title,
@@ -1984,6 +1987,7 @@ class _AddonReader extends ConsumerStatefulWidget {
     required this.media,
     required this.chapter,
     required this.chapterRating,
+    required this.chapterNumber,
     this.libraryMedia,
     required this.verifiedLibraryTitle,
     required this.label,
@@ -2000,6 +2004,7 @@ class _AddonReader extends ConsumerStatefulWidget {
   final String chapter;
   final ReaderSourceAdapter source;
   final AddonRating chapterRating;
+  final num? chapterNumber;
   final MediaItem? libraryMedia;
   final bool verifiedLibraryTitle;
   final String label;
@@ -2065,6 +2070,14 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
     }
     final repository = ref.watch(readerRepositoryProvider);
     final tracking = readerTracking(ref, canonical, widget.trackerChapter);
+    final discord = readerDiscord(
+      ref,
+      media: canonical,
+      matched: widget.verifiedLibraryTitle,
+      sourceTitle: widget.media.title,
+      chapter: widget.chapterNumber,
+      ratings: [widget.addon.rating, widget.media.rating, widget.chapterRating],
+    );
     return FutureBuilder<List<Uri>>(
       future: _urls,
       builder: (context, snapshot) {
@@ -2104,6 +2117,7 @@ class _AddonReaderState extends ConsumerState<_AddonReader> {
           prefetch: true,
           key: ObjectKey(repository),
           source: widget.source,
+          discord: discord?.withPageRatings(_pageClassifications),
           repository: repository,
           title: widget.label,
           load: (index, token) => _library.protocol.transport.image(

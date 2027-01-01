@@ -762,10 +762,10 @@ class _DiscordRpcSection extends ConsumerWidget {
         SettingsRow(
           title: 'Enable Discord Rich Presence',
           subtitle: !mobile
-              ? 'Show what you are watching in Discord on desktop. Player Settings can still disable it per player.'
+              ? 'Show what you watch and read in Discord on desktop. You can turn sharing off separately in the player and reader.'
               : DiscordMobilePresence.needsSignIn
-              ? 'Show what you are watching in your Discord status. Connect your Discord account first.'
-              : 'Show what you are watching in your Discord status. This uses the Discord app on this device or your connected account.',
+              ? 'Show what you watch and read in your Discord status. Connect your Discord account first.'
+              : 'Show what you watch and read in your Discord status. This uses the Discord app on this device or your connected account.',
           trailing: CompactSwitch(
             value: settings.discordRpcEnabled,
             onChanged: controller.setDiscordRpcEnabled,

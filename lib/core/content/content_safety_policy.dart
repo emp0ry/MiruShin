@@ -159,7 +159,15 @@ class ContentSafetyPolicy {
 
   // Public presence must honor 18+ labels even from secondary catalogs and
   // saved downloads, regardless of the viewer's local content preferences.
-  static bool allowsPublicPresence(Map<String, String> ids) {
+  static bool allowsPublicPresence(
+    Map<String, String> ids, {
+    Iterable<ContentRating> sourceRatings = const [],
+  }) {
+    if (sourceRatings.any(
+      (rating) => rating.index > ContentRating.mature.index,
+    )) {
+      return false;
+    }
     if (ids.isEmpty) return true;
     for (final provider in _providers) {
       if (_providerRating(ids, provider).index > ContentRating.mature.index) {

@@ -7,13 +7,12 @@ extension _NowPlaying on PlaybackController {
     final PlayerEngine? engine = _state.engine;
     if (item == null || engine == null || !engine.state.value.isInitialized) {
       unawaited(MediaSessionService.clearNowPlaying());
-      unawaited(
-        _ignorePlaybackTeardownErrors(DiscordRpcService.clearActivity()),
-      );
+      _discord.playback(null);
       return;
     }
     final PlayerEngineState es = engine.state.value;
     final bool externallyPlaying = _state.desiredPlaying || es.isPlaying;
+    final title = _nowPlayingTitle(item);
     final String sub = item.subtitle.isNotEmpty
         ? item.subtitle
         : (item.episodeNumber > 0
@@ -21,7 +20,7 @@ extension _NowPlaying on PlaybackController {
               : '');
     unawaited(
       MediaSessionService.updateNowPlaying(
-        title: _nowPlayingTitle(item),
+        title: title,
         subtitle: sub,
         artworkUrl: item.posterUrl,
         position: es.position,
@@ -31,49 +30,23 @@ extension _NowPlaying on PlaybackController {
         hasNext: _nextEpisodeHandler != null,
       ),
     );
-    unawaited(_updateDiscordRpc(item, es, isPlaying: externallyPlaying));
-  }
-
-  Future<void> _updateDiscordRpc(
-    MediaPlaybackItem item,
-    PlayerEngineState engineState, {
-    required bool isPlaying,
-  }) async {
-    final revision = ++_discordRevision;
     if (!item.canShareOnDiscord) {
-      await DiscordRpcService.clearActivity();
+      _discord.playback(null);
       return;
     }
-    final SettingsState settings = _ref.read(settingsProvider);
-    final PlayerSettings playerSettings =
-        _ref.read(playerSettingsProvider).value ?? const PlayerSettings();
-    await DiscordRpcService.configure(
-      appEnabled: settings.discordRpcEnabled,
-      playerEnabled: playerSettings.discordRpcEnabled,
-    );
-    if (!settings.discordRpcEnabled ||
-        !playerSettings.discordRpcEnabled ||
-        !_ref.mounted ||
-        revision != _discordRevision ||
-        !identical(_state.item, item)) {
-      return;
-    }
-    // Phones send the activity with the saved Discord sign-in.
-    _ref.read(discordConnectionProvider);
-    final String rpcTitle = _nowPlayingTitle(item);
-    await DiscordRpcService.updatePresence(
+    _discord.playback(
       DiscordRpcPresence(
-        title: rpcTitle,
+        title: title,
         mediaType: item.mediaType,
-        position: engineState.position,
-        duration: engineState.duration,
+        position: es.position,
+        duration: es.duration,
         subtitle: item.subtitle,
         posterUrl: item.posterUrl,
         mediaUrl: _discordViewUrl(item),
         seasonNumber: item.seasonNumber,
         episodeNumber: item.episodeNumber,
         episodeCount: item.episodeCount,
-        isPlaying: isPlaying,
+        isPlaying: externallyPlaying,
       ),
     );
   }

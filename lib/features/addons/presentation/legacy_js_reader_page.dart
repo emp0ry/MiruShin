@@ -13,8 +13,10 @@ import '../../../core/platform/legacy_js_names.dart';
 import '../../../core/widgets/adaptive_page.dart';
 import '../../../shared/models/media_item.dart';
 import '../../metadata/application/metadata_content_policy.dart';
+import '../../reader/reader_discord.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
+import '../../reader/reader_route.dart';
 import '../../reader/reader_tracking.dart';
 import '../../reader/reader_translation_picker.dart';
 import '../../settings/application/content_safety_preferences.dart';
@@ -58,29 +60,33 @@ class _Source {
     Widget child, {
     LegacyJsSearchResult? result,
     AddonRating? chapter,
-  }) => Navigator.of(context, rootNavigator: true).push<void>(
-    MaterialPageRoute(
-      builder: (_) => Consumer(
-        builder: (context, ref, _) {
-          final content = ref.watch(metadataContentPolicyProvider);
-          final policy = legacyReaderPolicy(addon, content);
-          final installed = ref.watch(legacyJsAddonsProvider).byId(addon.id);
-          final consent = ref.watch(legacyAddonAccessProvider).value;
-          if (ref.watch(contentSafetyPreferencesProvider).isLoading ||
-              installed == null ||
-              installed.updatedAt != addon.updatedAt ||
-              consent?.allows(addon.id) != true ||
-              !canBrowseLegacyJsReader(installed, content) ||
-              (item != null && !content.allowsInstalledAddonSources(item!)) ||
-              (result != null && !validReaderMatch(result, policy)) ||
-              (chapter != null && !policy.allowsTransport([chapter]))) {
-            return _stopped(context);
-          }
-          return child;
-        },
-      ),
-    ),
-  );
+    bool reading = false,
+  }) {
+    Widget build(BuildContext context) => Consumer(
+      builder: (context, ref, _) {
+        final content = ref.watch(metadataContentPolicyProvider);
+        final policy = legacyReaderPolicy(addon, content);
+        final installed = ref.watch(legacyJsAddonsProvider).byId(addon.id);
+        final consent = ref.watch(legacyAddonAccessProvider).value;
+        if (ref.watch(contentSafetyPreferencesProvider).isLoading ||
+            installed == null ||
+            installed.updatedAt != addon.updatedAt ||
+            consent?.allows(addon.id) != true ||
+            !canBrowseLegacyJsReader(installed, content) ||
+            (item != null && !content.allowsInstalledAddonSources(item!)) ||
+            (result != null && !validReaderMatch(result, policy)) ||
+            (chapter != null && !policy.allowsTransport([chapter]))) {
+          return _stopped(context);
+        }
+        return child;
+      },
+    );
+    return Navigator.of(context, rootNavigator: true).push<void>(
+      reading
+          ? ReaderPageRoute<void>(builder: build)
+          : MaterialPageRoute<void>(builder: build),
+    );
+  }
 }
 
 Widget _stopped(BuildContext context) => Scaffold(
@@ -500,6 +506,7 @@ class _ChaptersState extends ConsumerState<LegacyJsChapterPicker> {
       ),
       result: widget.match,
       chapter: selected.rating,
+      reading: true,
     );
     if (mounted && store != null) {
       try {
@@ -861,6 +868,18 @@ class _ReadState extends ConsumerState<_Read> {
     final tracking = readerTracking(ref, widget.source.item, trackerNumber);
     final addon = widget.source.addon;
     if (!policy.allowsTransport([chapter.rating])) return _stopped(context);
+    final discord = readerDiscord(
+      ref,
+      media: widget.source.item,
+      sourceTitle: widget.match.title,
+      chapter: num.tryParse(chapter.number ?? ''),
+      ratings: [
+        readerRating(addon.manifest.raw),
+        readerRating(widget.match.raw),
+        AddonContentPolicy.rating(widget.match.raw['artworkClassification']),
+        chapter.rating,
+      ],
+    );
     return FutureBuilder<Object?>(
       key: ObjectKey(raw),
       future: raw,
@@ -900,6 +919,7 @@ class _ReadState extends ConsumerState<_Read> {
         final choices = ref.read(resumeChoicesProvider);
         return AddonPageReader(
           key: ValueKey((token, repository)),
+          discord: text ? null : discord?.withPageRatings(data.ratings),
           onFinish: tracking?.finish,
           autoFinish: tracking?.enabled ?? false,
           progressControl: tracking == null

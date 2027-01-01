@@ -213,6 +213,11 @@ class PlayerSettingsController extends AsyncNotifier<PlayerSettings> {
     await _update(current.copyWith(discordRpcEnabled: value));
   }
 
+  Future<void> setReaderDiscordRpcEnabled(bool value) async {
+    final PlayerSettings current = state.value ?? const PlayerSettings();
+    await _update(current.copyWith(readerDiscordRpcEnabled: value));
+  }
+
   Future<void> setAutoAnilistSync(bool value) async {
     final PlayerSettings current = state.value ?? const PlayerSettings();
     await _update(current.copyWith(autoAnilistSync: value));

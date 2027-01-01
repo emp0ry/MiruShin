@@ -21,9 +21,11 @@ import 'novel_layout.dart';
 import 'reader_actions.dart';
 import 'reader_browser_stub.dart'
     if (dart.library.js_interop) 'reader_browser_web.dart';
+import 'reader_discord.dart';
 import 'reader_document.dart';
 import 'reader_repository.dart';
 import 'reader_resources.dart';
+import 'reader_route.dart';
 import 'reader_session.dart';
 import 'reader_sync_setting.dart';
 import 'reader_translation_picker.dart';
@@ -45,6 +47,7 @@ class AddonPageReader extends StatefulWidget {
     this.onPosition,
     this.onFinish,
     this.progressControl,
+    this.discord,
     this.asText = false,
     this.autoFinish = false,
     this.prefetch = true,
@@ -66,6 +69,7 @@ class AddonPageReader extends StatefulWidget {
   final void Function(int page, double progress)? onPosition;
   final Future<bool> Function(bool)? onFinish;
   final Widget? progressControl;
+  final ReaderDiscord? discord;
   final VoidCallback? previousChapter, nextChapter;
   final ReaderSourceAdapter? source;
   final ReaderRepository? repository;
@@ -85,6 +89,9 @@ class _ReaderState extends State<AddonPageReader>
   final actions = ReaderBindings();
   final _focus = FocusNode(debugLabel: 'Reader');
   final _writes = SerialAsyncExecutor();
+  final _discord = ReaderDiscordSession();
+  ReaderPageRoute<void>? _readerRoute;
+  bool _onScreen = false;
   final scroll = _ReaderScrollController();
   final cross = _ReaderScrollController();
   late final _ReaderWindow display;
@@ -250,6 +257,25 @@ class _ReaderState extends State<AddonPageReader>
       _stopBrowserZoom = listenReaderZoom(_browserZoom);
     }
     _load();
+  }
+
+  @override
+  void didUpdateWidget(AddonPageReader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.discord != oldWidget.discord) _syncDiscord();
+  }
+
+  void _syncDiscord() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    // A desktop window can remain visible while another app has focus.
+    final visible =
+        state == AppLifecycleState.resumed ||
+        (state == AppLifecycleState.inactive && !display.mobile);
+    _discord.update(
+      _onScreen ? widget.discord : null,
+      visible && lastSaved >= 0 ? lastSaved : null,
+      widget.count,
+    );
   }
 
   void _displayChanged() => _rebuild(() {});
@@ -455,6 +481,7 @@ class _ReaderState extends State<AddonPageReader>
     final i = index;
     if (lastSaved != i) {
       lastSaved = i;
+      _syncDiscord();
       final callback = widget.onPage;
       _writes.run(() => callback(i)).ignore();
     }
@@ -669,9 +696,28 @@ class _ReaderState extends State<AddonPageReader>
     resources.trim();
   }
 
+  void _leftSwipe() {
+    if (mounted &&
+        loaded &&
+        active &&
+        !menu &&
+        pinch == 0 &&
+        session.zoom == 1) {
+      _step(rtl ? 1 : -1);
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is ReaderPageRoute<void> && image) {
+      _readerRoute = route;
+      route.onLeftSwipe = _leftSwipe;
+    }
+    // A dialog leaves the pages visible, a new full-screen route does not.
+    _onScreen = TickerMode.valuesOf(context).enabled;
+    _syncDiscord();
     if (display.automaticFullscreen &&
         defaultTargetPlatform == TargetPlatform.android) {
       display.keyboardChanged(MediaQuery.viewInsetsOf(context).bottom > 0);
@@ -681,6 +727,7 @@ class _ReaderState extends State<AddonPageReader>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     active = state == AppLifecycleState.resumed;
+    _syncDiscord();
     if (active && display.automaticFullscreen) {
       unawaited(display.change(true));
     }
@@ -695,6 +742,10 @@ class _ReaderState extends State<AddonPageReader>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_readerRoute?.onLeftSwipe == _leftSwipe) {
+      _readerRoute?.onLeftSwipe = null;
+    }
+    _discord.dispose();
     _stopBrowserZoom?.call();
     hideTimer?.cancel();
     _cancelChapterTurn();

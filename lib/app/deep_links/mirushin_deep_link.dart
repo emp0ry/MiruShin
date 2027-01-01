@@ -296,6 +296,18 @@ MiruShinMediaDeepLink? mirushinMediaLink({
   final MiruShinMediaDeepLink? fromInternal = _mediaLinkFromInternalId(
     internalId,
   );
+  if (mediaType == MediaType.manga) {
+    // Older saved manga can have the short anilist:<id> identifier.
+    final id = fromInternal?.provider == MiruShinMediaProvider.anilist
+        ? fromInternal!.numericId
+        : int.tryParse(externalIds['anilist'] ?? '');
+    if (!_isValidMediaId(id)) return null;
+    return MiruShinMediaDeepLink(
+      provider: MiruShinMediaProvider.anilist,
+      kind: MiruShinMediaKind.manga,
+      numericId: id!,
+    );
+  }
   if (fromInternal != null) return fromInternal;
 
   final int? aniListId = int.tryParse(externalIds['anilist'] ?? '');

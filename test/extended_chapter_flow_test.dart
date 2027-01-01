@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirushin/app/localization/app_localizations.dart';
 import 'package:mirushin/app/theme/app_theme.dart';
@@ -22,8 +23,12 @@ import 'package:mirushin/features/addons/protocol/addon_urls.dart';
 import 'package:mirushin/features/downloads/application/downloaded_reading.dart';
 import 'package:mirushin/features/downloads/application/downloads_provider.dart';
 import 'package:mirushin/features/downloads/domain/download_models.dart';
+import 'package:mirushin/features/player/application/discord_connection.dart';
+import 'package:mirushin/features/player/application/player_settings.dart';
+import 'package:mirushin/features/player/data/discord_mobile_presence.dart';
 import 'package:mirushin/features/reader/reader_repository.dart';
 import 'package:mirushin/features/reader/reader_translation_picker.dart';
+import 'package:mirushin/features/settings/application/settings_state.dart';
 import 'package:mirushin/features/tracking/application/tracker_library_provider.dart';
 import 'package:mirushin/shared/models/anilist_models.dart';
 import 'package:mirushin/shared/models/media_item.dart';
@@ -541,6 +546,149 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(AddonPageReader), findsNothing);
       expect(modes, [true, if (android) true, false]);
+    },
+    skip: kIsWeb,
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    'Discord follows the rendered manga, chapter changes and reader switch',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      FlutterSecureStorage.setMockInitialValues({
+        if (defaultTargetPlatform == TargetPlatform.iOS)
+          'discord.session.v1': jsonEncode(
+            DiscordSession(
+              access: 'ios',
+              refresh: 'refresh',
+              expiresAt: DateTime.now().toUtc().add(const Duration(days: 3)),
+            ).toJson(),
+          ),
+      });
+      final calls = <MethodCall>[];
+      final messenger = t.binding.defaultBinaryMessenger;
+      DiscordMobilePresence.debugSupported = true;
+      messenger.setMockMethodCallHandler(DiscordMobilePresence.channel, (
+        call,
+      ) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(DiscordMobilePresence.channel, null);
+        DiscordMobilePresence.reset();
+      });
+      await openSource(t);
+      await t.tap(find.text('Continue Ch. 2'));
+      await t.pumpAndSettle();
+      final scope = ProviderScope.containerOf(
+        t.element(find.byType(AddonPageReader)),
+        listen: false,
+      );
+      expect(calls, isEmpty);
+      Map activity() => calls.last.arguments['activity'] as Map;
+      Future<void> waitForPage(String state) async {
+        // The image codec completes outside the test clock. Allow the mobile
+        // channel to coalesce page updates once the image is actually shown.
+        for (var i = 0; i < 60; i++) {
+          if (calls.isNotEmpty &&
+              calls.last.method == 'show' &&
+              activity()['state'] == state) {
+            return;
+          }
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        fail('No Discord activity for $state');
+      }
+
+      scope.read(settingsProvider.notifier).setDiscordRpcEnabled(true);
+      await t.pumpAndSettle();
+      await waitForPage('Chapter 2 · Page 1 of 5');
+      expect(calls.single.method, 'show');
+      expect(
+        calls.single.arguments['token'],
+        defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : null,
+      );
+      expect(activity()['details'], 'Paper Moon');
+      expect(
+        activity()['details_url'],
+        'https://mirushin.emp0ry.com/anilist/manga/77',
+      );
+      expect(activity()['timestamps'].keys, ['start']);
+
+      final start = activity()['timestamps']['start'];
+      await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await t.pumpAndSettle();
+      await waitForPage('Chapter 2 · Page 2 of 5');
+      expect(activity()['timestamps']['start'], start);
+      await t.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await t.pumpAndSettle();
+      await waitForPage('Chapter 3 · Page 1 of 5');
+
+      final nav = Navigator.of(t.element(find.byType(AddonPageReader)));
+      unawaited(
+        nav.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+      );
+      await t.pumpAndSettle();
+      await t.pump(const Duration(minutes: 2));
+      expect(calls.last.method, 'clear');
+      nav.pop();
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 5));
+      expect(calls.last.method, 'show');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await t.pump();
+      expect(calls.last.method, 'clear');
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(const Duration(seconds: 5));
+      expect(calls.last.method, 'show');
+      expect(activity()['state'], 'Chapter 3 · Page 1 of 5');
+      await t.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await t.pumpAndSettle();
+      final toggle = find.text('Discord RPC');
+      await t.scrollUntilVisible(
+        toggle.hitTestable(),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(toggle);
+      await t.pumpAndSettle();
+      expect(calls.last.method, 'clear');
+      expect(scope.read(settingsProvider).discordRpcEnabled, isTrue);
+      expect(
+        scope.read(playerSettingsProvider).requireValue.discordRpcEnabled,
+        isTrue,
+      );
+      scope.invalidate(playerSettingsProvider);
+      await t.pumpAndSettle();
+      expect(
+        scope.read(playerSettingsProvider).requireValue.readerDiscordRpcEnabled,
+        isFalse,
+      );
+      await t.tap(toggle);
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 5));
+      expect(calls.last.method, 'show');
+      await t.tap(find.byType(CloseButton));
+      await t.pumpAndSettle();
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.pump(const Duration(minutes: 2));
+      expect(calls.last.method, 'clear');
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pump();
     },
     skip: kIsWeb,
     variant: const TargetPlatformVariant({

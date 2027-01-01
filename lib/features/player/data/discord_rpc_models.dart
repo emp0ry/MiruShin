@@ -13,6 +13,7 @@ class DiscordRpcPresence {
     this.episodeNumber = 0,
     this.episodeCount,
     this.isPlaying = true,
+    this.reading,
   });
 
   final String title;
@@ -26,4 +27,13 @@ class DiscordRpcPresence {
   final double episodeNumber;
   final int? episodeCount;
   final bool isPlaying;
+  final DiscordReadingProgress? reading;
 }
+
+typedef DiscordReadingProgress = ({
+  num? chapter,
+  int? chapters,
+  int page,
+  int pages,
+  DateTime startedAt,
+});

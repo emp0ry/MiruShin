@@ -44,7 +44,7 @@ import '../engine/remote_player_engine.dart';
 import '../engine/seek_thumbnail.dart';
 import '../engine/seek_thumbnail_extractor.dart';
 import '../engine/seek_thumbnail_source.dart';
-import 'discord_connection.dart';
+import 'discord_presence.dart';
 import 'playback_activity.dart';
 import 'player_settings.dart';
 import 'resume_stability.dart';
@@ -314,7 +314,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   Timer? _seekSettleTimer;
   Timer? _manualSeekEofQuarantineTimer;
   int _playbackGeneration = 0;
-  int _discordRevision = 0;
+  late final DiscordPresence _discord = ref.read(discordPresenceProvider);
   int _playbackActivityEpoch = 0;
   PlaybackRouteHint? _provenPlaybackRoute;
   int _seekPreviewGeneration = 0;
@@ -628,6 +628,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   @override
   PlaybackState build() {
     final activity = ref.read(playbackActivityProvider.notifier);
+    final discord = _discord;
     void pauseFromSystem() {
       final PlayerEngine? e = state.engine;
       if (e != null && (state.desiredPlaying || e.state.value.isPlaying)) {
@@ -704,7 +705,7 @@ class PlaybackController extends Notifier<PlaybackState> {
       _seekPreviewTimer?.cancel();
       _seekSettleTimer?.cancel();
       _manualSeekEofQuarantineTimer?.cancel();
-      unawaited(_ignorePlaybackTeardownErrors(DiscordRpcService.dispose()));
+      discord.playback(null);
       unawaited(_ignorePlaybackTeardownErrors(_seekThumbnailService.dispose()));
       final PlayerEngine? engine = _engineForDispose;
       _engineForDispose = null;
@@ -765,10 +766,7 @@ class PlaybackController extends Notifier<PlaybackState> {
   }) async {
     // Clear the previous title and any queued update even if opening fails.
     if (!item.canShareOnDiscord) {
-      _discordRevision++;
-      unawaited(
-        _ignorePlaybackTeardownErrors(DiscordRpcService.clearActivity()),
-      );
+      _discord.playback(null);
     }
     final loadEpoch = ++_streamRecoveryEpoch;
     _streamRecovery = null;
@@ -907,7 +905,7 @@ class PlaybackController extends Notifier<PlaybackState> {
     _streamRecovery = null;
     final int activityEpoch = _playbackActivityEpoch;
     unawaited(MediaSessionService.clearNowPlaying());
-    unawaited(_ignorePlaybackTeardownErrors(DiscordRpcService.clearActivity()));
+    _discord.playback(null);
     final MediaPlaybackItem? item = state.item;
     final PlayerEngine? engine = _engineForDispose ?? state.engine;
     Future<void>? finalProgressSave;

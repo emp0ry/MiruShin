@@ -2,8 +2,8 @@ import '../../../core/constants/app_constants.dart';
 import '../../../shared/models/media_item.dart';
 import 'discord_rpc_models.dart';
 
-/// What Discord shows for the current playback. The desktop connection and the
-/// mobile SDK both send this activity.
+/// The desktop connection and mobile SDK send the same activity for a video
+/// or a manga chapter.
 class DiscordActivity {
   const DiscordActivity._({
     required this.name,
@@ -36,7 +36,10 @@ class DiscordActivity {
         ? posterUrl
         : AppConstants.discordRpcLogoImageUrl;
 
-    final DiscordActivityTimestamps? timestamps = presence.isPlaying
+    final reading = presence.reading;
+    final DiscordActivityTimestamps? timestamps = reading != null
+        ? DiscordActivityTimestamps(start: reading.startedAt)
+        : presence.isPlaying
         ? _buildTimestamps(presence.position, presence.duration)
         : null;
 
@@ -85,6 +88,20 @@ class DiscordActivity {
   }
 
   static String _stateLabel(DiscordRpcPresence presence) {
+    if (presence.mediaType == MediaType.manga) {
+      final progress = presence.reading;
+      if (progress == null) return 'Reading manga';
+      final chapter = progress.chapter;
+      final total = progress.chapters;
+      var label = 'Reading manga';
+      if (chapter != null && chapter.isFinite && chapter >= 0) {
+        label = 'Chapter ${_displayNumber(chapter)}';
+        if (total != null && total > 0 && total >= chapter) {
+          label += ' of $total';
+        }
+      }
+      return '$label · Page ${progress.page} of ${progress.pages}';
+    }
     if (presence.mediaType == MediaType.movie) {
       return 'Movie';
     }
@@ -104,18 +121,16 @@ class DiscordActivity {
     if (episodeNumber <= 0) {
       return '';
     }
-    final String number = _displayEpisodeNumber(episodeNumber);
+    final String number = _displayNumber(episodeNumber);
     final String total = episodeCount != null && episodeCount > 0
         ? episodeCount.toString()
         : '?';
     return 'Episode $number of $total';
   }
 
-  static String _displayEpisodeNumber(double episodeNumber) {
-    if (episodeNumber == episodeNumber.roundToDouble()) {
-      return episodeNumber.round().toString();
-    }
-    return episodeNumber.toString();
+  static String _displayNumber(num number) {
+    if (number == number.roundToDouble()) return number.round().toString();
+    return number.toString();
   }
 
   static String _normalizedMediaUrl(String? raw) {

@@ -9,6 +9,8 @@ Rich Presence on phones uses the official [Discord Social SDK](https://docs.disc
 
 Sharing is off by default on computers and phones. MiruShin keeps your saved choice. Connecting a Discord account on a phone turns sharing on. You can change it in Settings → Connections → Discord.
 
+While you read manga, Discord shows the title, chapter number when available, current page and elapsed time. Linked titles also include the cover and a button to open the manga in MiruShin. Turn off **Discord RPC** in reader settings to keep reading private while sharing video playback.
+
 When a catalog or addon marks a title as 18+, MiruShin clears your previous Discord status and skips sharing that title, even if you allow it in your library.
 
 The web app cannot set Rich Presence. Discord offers no official way for a browser page to do it.

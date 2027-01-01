@@ -528,6 +528,7 @@ class PlayerSettings {
     this.skipMarkersSource = SkipMarkersSource.addon,
     this.autoplayNext = true,
     this.discordRpcEnabled = true,
+    this.readerDiscordRpcEnabled = true,
     this.autoAnilistSync = true,
     this.debugStreamInfo = false,
     this.diagnosticsEnabled = false,
@@ -577,6 +578,7 @@ class PlayerSettings {
   final SkipMarkersSource skipMarkersSource;
   final bool autoplayNext;
   final bool discordRpcEnabled;
+  final bool readerDiscordRpcEnabled;
   final bool autoAnilistSync;
   final bool debugStreamInfo;
   final bool diagnosticsEnabled;
@@ -614,6 +616,7 @@ class PlayerSettings {
     SkipMarkersSource? skipMarkersSource,
     bool? autoplayNext,
     bool? discordRpcEnabled,
+    bool? readerDiscordRpcEnabled,
     bool? autoAnilistSync,
     bool? debugStreamInfo,
     bool? diagnosticsEnabled,
@@ -658,6 +661,8 @@ class PlayerSettings {
       skipMarkersSource: skipMarkersSource ?? this.skipMarkersSource,
       autoplayNext: autoplayNext ?? this.autoplayNext,
       discordRpcEnabled: discordRpcEnabled ?? this.discordRpcEnabled,
+      readerDiscordRpcEnabled:
+          readerDiscordRpcEnabled ?? this.readerDiscordRpcEnabled,
       autoAnilistSync: autoAnilistSync ?? this.autoAnilistSync,
       debugStreamInfo: debugStreamInfo ?? this.debugStreamInfo,
       diagnosticsEnabled: diagnosticsEnabled ?? this.diagnosticsEnabled,
@@ -697,6 +702,7 @@ class PlayerSettings {
     'skipMarkersSource': skipMarkersSource.name,
     'autoplayNext': autoplayNext,
     'discordRpcEnabled': discordRpcEnabled,
+    'readerDiscordRpcEnabled': readerDiscordRpcEnabled,
     'autoAnilistSync': autoAnilistSync,
     'debugStreamInfo': debugStreamInfo,
     'diagnosticsEnabled': diagnosticsEnabled,
@@ -761,6 +767,7 @@ class PlayerSettings {
       ),
       autoplayNext: json['autoplayNext'] as bool? ?? true,
       discordRpcEnabled: json['discordRpcEnabled'] as bool? ?? true,
+      readerDiscordRpcEnabled: json['readerDiscordRpcEnabled'] as bool? ?? true,
       autoAnilistSync: json['autoAnilistSync'] as bool? ?? true,
       debugStreamInfo: json['debugStreamInfo'] as bool? ?? false,
       diagnosticsEnabled: json['diagnosticsEnabled'] as bool? ?? false,
@@ -830,10 +837,10 @@ class MediaPlaybackItem {
   final bool classifiedUserVideo;
 
   bool get canShareOnDiscord =>
-      sourceRatings.every(
-        (rating) => rating.index <= ContentRating.mature.index,
+      ContentSafetyPolicy.allowsPublicPresence(
+        externalIds,
+        sourceRatings: sourceRatings,
       ) &&
-      ContentSafetyPolicy.allowsPublicPresence(externalIds) &&
       (contentMedia == null ||
           identical(contentMedia!.externalIds, externalIds) ||
           ContentSafetyPolicy.allowsPublicPresence(contentMedia!.externalIds));

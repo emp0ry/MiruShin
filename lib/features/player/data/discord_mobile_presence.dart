@@ -60,7 +60,7 @@ class DiscordMobilePresence {
 
   static bool get needsSignIn => defaultTargetPlatform == TargetPlatform.iOS;
 
-  static final SerialAsyncExecutor _operations = SerialAsyncExecutor();
+  static SerialAsyncExecutor _operations = SerialAsyncExecutor();
   static Future<String?> Function()? _accessToken;
   static bool _enabled = false;
   static DiscordRpcPresence? _pending;
@@ -147,8 +147,8 @@ class DiscordMobilePresence {
     try {
       final String? token = await _accessToken?.call();
       if (token == null && needsSignIn) return;
-      // Playback can stop while the token is being refreshed.
-      if (_pending == null || !_enabled) return;
+      // A new chapter or another activity can replace this one during refresh.
+      if (!identical(_pending, presence) || !_enabled) return;
       await channel.invokeMethod<void>('show', <String, Object?>{
         'token': token,
         'activity': activity,
@@ -195,6 +195,8 @@ class DiscordMobilePresence {
 
   @visibleForTesting
   static void reset() {
+    // Each widget test runs its timers and microtasks in a separate zone.
+    _operations = SerialAsyncExecutor();
     _timer?.cancel();
     _timer = null;
     _accessToken = null;

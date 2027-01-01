@@ -37,8 +37,10 @@ import '../../player/application/playback_controller.dart';
 import '../../player/application/player_host.dart';
 import '../../player/domain/player_models.dart';
 import '../../player/presentation/player_host_layer.dart';
+import '../../reader/reader_discord.dart';
 import '../../reader/reader_document.dart';
 import '../../reader/reader_repository.dart';
+import '../../reader/reader_route.dart';
 import '../../reader/reader_tracking.dart';
 import '../../watch/application/resume_choice.dart';
 import '../../watch/domain/normalized_models.dart';
@@ -991,7 +993,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       var opened = chapter;
       var generation = 0;
       await Navigator.of(context, rootNavigator: true).push<void>(
-        MaterialPageRoute<void>(
+        ReaderPageRoute<void>(
           builder: (_) => ReaderHost(
             child: StatefulBuilder(
               builder: (route, update) => Consumer(
@@ -1058,6 +1060,12 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                   );
                   return AddonPageReader(
                     key: ValueKey((repository, selected.id)),
+                    discord: readerDiscord(
+                      ref,
+                      media: selected.media,
+                      sourceTitle: selected.media.title,
+                      chapter: selected.chapterNumber,
+                    ),
                     onFinish: tracking?.finish,
                     autoFinish: tracking?.enabled ?? false,
                     progressControl: tracking == null

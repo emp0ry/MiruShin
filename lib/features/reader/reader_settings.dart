@@ -386,6 +386,7 @@ extension _ReaderPanels on _ReaderState {
                   update(() => _change(ReaderOption.autoNext, v ? 1 : 0)),
             ),
           ?widget.progressControl,
+          if (widget.discord != null) const ReaderDiscordSwitch(),
           label('Controls'),
           if (!kIsWeb &&
               [

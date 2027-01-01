@@ -52,6 +52,11 @@ List<LegacyJsChapter> legacyJsChapters(Object? raw, AddonContentPolicy policy) {
       payload is Map && !readerAllows(policy, payload)) {
     throw const LegacyJsAddonException('Invalid or restricted chapter list.');
   }
+  // An explicit label on the whole list still applies when a chapter omits
+  // its own label or supplies a less restrictive one.
+  final listRating = payload is Map
+      ? readerRating(payload)
+      : AddonRating.unknown;
   final seen = <String>{};
   final result = <LegacyJsChapter>[];
   for (final entry in chapters.whereType<Map>()) {
@@ -63,13 +68,14 @@ List<LegacyJsChapter> legacyJsChapters(Object? raw, AddonContentPolicy policy) {
     final number = _value(entry['number']?.toString(), 32);
     final label = _value(entry['title'] ?? entry['name'], 300) ?? number;
     if (label != null && seen.add(href)) {
+      final rating = readerRating(entry);
       result.add((
         href: href,
         label: label,
         number: number,
         volume: _value(entry['volume']?.toString(), 32) ?? '',
         translation: readerTranslation(entry['language'], entry['translation']),
-        rating: readerRating(entry),
+        rating: rating.index > listRating.index ? rating : listRating,
       ));
     }
   }
