@@ -21,6 +21,8 @@ DownloadedEpisode _copy(
   String title = 'moon',
   String? id,
   String? team,
+  int? volume,
+  int? localNumber,
   String status = 'completed',
 }) {
   final chapter = id ?? 'c$number';
@@ -38,7 +40,8 @@ DownloadedEpisode _copy(
       'networkTitle': title,
       'networkType': 'manga',
       'networkChapter': chapter,
-      'networkNumber': number,
+      'networkNumber': localNumber ?? number,
+      'networkVolume': ?volume,
       'networkTranslation': ?team,
     },
   });
@@ -217,6 +220,21 @@ void main() {
       },
     );
   }
+
+  test('volume-local numbering allows a turn at an unambiguous reset', () {
+    final rows = [_copy(1, volume: 1), _copy(2, volume: 1)];
+    bool previous(DownloadedEpisode row) =>
+        OfflineChapters([...rows, row], row).adjacent(2, -1);
+    expect(previous(_copy(3, volume: 2, localNumber: 1)), isTrue);
+    expect(previous(_copy(3, volume: 3, localNumber: 1)), isFalse);
+    expect(
+      previous(_copy(3, volume: 2, localNumber: 1, team: 'other')),
+      isFalse,
+    );
+    expect(previous(_copy(3, volume: 2, localNumber: 5)), isFalse);
+    expect(previous(_copy(4, volume: 2, localNumber: 1)), isFalse);
+    expect(previous(_copy(3, localNumber: 1)), isFalse);
+  });
 
   test(
     'resume skips completed chapters only up to a safe downloaded neighbour',

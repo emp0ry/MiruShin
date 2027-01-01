@@ -1028,9 +1028,13 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         continue;
       }
       final b = addonChapterNumber(row);
-      if (a != null &&
-          b != null &&
-          ((b - a) * step <= 0 || (b - a).abs() > 1)) {
+      if (!adjacentChapterNumbers(
+        a,
+        b,
+        step,
+        volume: positiveChapterNumber(current['volume']),
+        targetVolume: positiveChapterNumber(row['volume']),
+      )) {
         return null;
       }
       next = key;
@@ -1062,6 +1066,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
         _matchesLibraryReadingTitle(canonical, media, widget.addon);
     final checkpointOwner = ref.read(readerRepositoryProvider);
     var current = index;
+    var entry = ReaderChapterEntry.resume;
     final entries = [
       for (final (_, c) in rows)
         ReaderChapter(
@@ -1083,14 +1088,20 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
               final chapterId = chapter['id'] as String;
               final trackerChapter = trackers[chapter];
               final part = portableChapterNumber(chapter, chapters);
-              void select(int target) {
+              void select(
+                int target, {
+                ReaderChapterEntry at = ReaderChapterEntry.resume,
+              }) {
                 if (!mounted ||
                     !route.mounted ||
                     !_canUseReader(media) ||
                     !_chapterAvailable(media, rows[target].$2)) {
                   return;
                 }
-                change(() => current = target);
+                change(() {
+                  current = target;
+                  entry = at;
+                });
               }
 
               void translate(ReaderTranslation value) {
@@ -1116,6 +1127,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                   choice = value;
                   visible = filtered;
                   current = target;
+                  entry = ReaderChapterEntry.resume;
                 });
               }
 
@@ -1130,6 +1142,7 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                   title: media.title,
                   chapters: [for (final i in visible) entries[i]],
                   index: visible.indexOf(selected),
+                  entry: entry,
                   select: (i) => select(visible[i]),
                   translations: variants.multiple
                       ? (
@@ -1149,8 +1162,12 @@ class _AddonTitlePageState extends ConsumerState<AddonTitlePage> {
                 initialPage: selected == index ? page : 0,
                 previousChapter: previous == null
                     ? null
-                    : () => select(previous),
-                nextChapter: next == null ? null : () => select(next),
+                    : ({entry = ReaderChapterEntry.resume}) =>
+                          select(previous, at: entry),
+                nextChapter: next == null
+                    ? null
+                    : ({entry = ReaderChapterEntry.resume}) =>
+                          select(next, at: entry),
                 trackerChapter: matches ? trackerChapter : null,
                 onPosition: (int page, int pages, double progress) {
                   if (canonical == null || !mounted) return;
@@ -2012,8 +2029,8 @@ class _AddonReader extends ConsumerStatefulWidget {
   final Future<void> Function(int page) onPage;
   final void Function(int page, int pages, double progress) onPosition;
   final int? trackerChapter;
-  final VoidCallback? previousChapter;
-  final VoidCallback? nextChapter;
+  final ReaderChapterTurn? previousChapter;
+  final ReaderChapterTurn? nextChapter;
 
   @override
   ConsumerState<_AddonReader> createState() => _AddonReaderState();

@@ -40,11 +40,16 @@ Future<void> _showMoreDestinations(
         clipBehavior: Clip.antiAlias,
         builder: (BuildContext context) {
           return _CloseOnNavigation(
-            child: _MoreDestinationsSheet(
-              items: items,
-              currentLocation: currentLocation,
-              catalogMode: catalogMode,
-              onSwitchCatalogMode: onSwitchCatalogMode,
+            child: SafeArea(
+              top: false,
+              left: false,
+              right: false,
+              child: _MoreDestinationsSheet(
+                items: items,
+                currentLocation: currentLocation,
+                catalogMode: catalogMode,
+                onSwitchCatalogMode: onSwitchCatalogMode,
+              ),
             ),
           );
         },

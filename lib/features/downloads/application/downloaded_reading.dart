@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../addons/domain/chapter_progress.dart';
 import '../../addons/protocol/addon_download_target.dart';
 import '../../addons/protocol/addon_media.dart';
 import '../../metadata/application/metadata_content_policy.dart';
@@ -97,6 +98,7 @@ extension DownloadedReading on DownloadedEpisode {
       edition == null ? id : episodeData['networkChapter'] as String;
   List<String> get oldIdentity => ['offline', mediaId, addonId];
   String get pageKey => 'downloads.reader.v1.$id';
+  int? get chapterVolume => positiveChapterNumber(episodeData['networkVolume']);
   num? get chapterNumber {
     if (kind != DownloadKind.manga) return null;
     final raw = episodeData['networkNumber'] ?? episodeData['trackerChapter'];
@@ -202,8 +204,9 @@ class OfflineChapters {
       final key = (row.seasonNumber, row.episodeNumber);
       if (!_ordinals.add(key)) _duplicates.add(key);
       final number = row.chapterNumber;
-      if (number != null && !_numbers.add((row.seasonNumber, number))) {
-        _duplicatesByNumber.add((row.seasonNumber, number));
+      if (number != null &&
+          !_numbers.add((row.seasonNumber, row.chapterVolume, number))) {
+        _duplicatesByNumber.add((row.seasonNumber, row.chapterVolume, number));
       }
     }
   }
@@ -211,8 +214,8 @@ class OfflineChapters {
   final List<DownloadedEpisode> rows;
   final _ordinals = <(int, double)>{};
   final _duplicates = <(int, double)>{};
-  final _numbers = <(int, num)>{};
-  final _duplicatesByNumber = <(int, num)>{};
+  final _numbers = <(int, int?, num)>{};
+  final _duplicatesByNumber = <(int, int?, num)>{};
 
   bool adjacent(int index, int delta) {
     final i = index + delta;
@@ -230,13 +233,19 @@ class OfflineChapters {
       return false;
     }
     final a = current.chapterNumber, b = other.chapterNumber;
-    if (a != null && _duplicatesByNumber.contains((season, a)) ||
-        b != null && _duplicatesByNumber.contains((season, b))) {
+    if (a != null &&
+            _duplicatesByNumber.contains((season, current.chapterVolume, a)) ||
+        b != null &&
+            _duplicatesByNumber.contains((season, other.chapterVolume, b))) {
       return false;
     }
-    return a == null ||
-        b == null ||
-        ((b - a) * delta > 0 && (b - a).abs() <= 1);
+    return adjacentChapterNumbers(
+      a,
+      b,
+      delta,
+      volume: current.chapterVolume,
+      targetVolume: other.chapterVolume,
+    );
   }
 }
 

@@ -70,6 +70,77 @@ Future<void> _toggleAutoNext(WidgetTester t) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final zoomed in [false, true]) {
+    testWidgets(
+      'finger release coasts, next touch stops both axes, zoomed=$zoomed',
+      (t) async {
+        SharedPreferences.setMockInitialValues({});
+        final bytes = await _pageBytes(t, height: zoomed ? 10 : 100);
+        var ready = false;
+        await t.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: const [_Strings()],
+            home: AddonPageReader(
+              title: 'Motion',
+              count: 3,
+              initialPage: 0,
+              rtl: false,
+              read: (_) async => bytes,
+              onPage: (_) async {
+                ready = true;
+              },
+            ),
+          ),
+        );
+        await _waitUntil(t, () => ready);
+        const center = Offset(400, 300);
+        if (zoomed) {
+          await t.tapAt(center);
+          await t.pump(const Duration(milliseconds: 80));
+          await t.tapAt(center);
+        }
+        await t.pumpAndSettle();
+        ScrollController axis(Axis a) => t
+            .widgetList<SingleChildScrollView>(
+              find.byType(SingleChildScrollView),
+            )
+            .singleWhere((w) => w.scrollDirection == a)
+            .controller!;
+        Offset position() =>
+            Offset(axis(Axis.horizontal).offset, axis(Axis.vertical).offset);
+        final start = position();
+        await t.flingFrom(center, Offset(zoomed ? -90 : 0, -100), 1000);
+        final release = position();
+        expect(release.dy, greaterThan(start.dy));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 80));
+        final moved = position();
+        expect(moved.dy, greaterThan(release.dy + 10));
+        if (zoomed) expect(moved.dx, greaterThan(release.dx + 10));
+        final stop = await t.startGesture(center);
+        await t.pump(const Duration(milliseconds: 160));
+        expect(position(), moved);
+        await stop.up();
+        await t.pump(const Duration(milliseconds: 400));
+        expect(position(), moved);
+        expect(find.byTooltip('Reader settings').hitTestable(), findsNothing);
+        final held = await t.startGesture(center);
+        await held.moveBy(const Offset(0, 50));
+        await held.moveBy(const Offset(0, 60));
+        await t.pump(const Duration(milliseconds: 200));
+        final releasedSlowly = position();
+        expect(releasedSlowly.dy, lessThan(moved.dy));
+        await held.up();
+        await t.pumpAndSettle();
+        expect(position(), releasedSlowly);
+        await t.pumpWidget(const SizedBox());
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.iOS,
+        TargetPlatform.android,
+      }),
+    );
+  }
   testWidgets(
     'page picker previews without loading, cancels and confirms one destination',
     (t) async {
@@ -462,7 +533,7 @@ void main() {
               finishes.add(automatic);
               return true;
             },
-            nextChapter: () => next++,
+            nextChapter: ({entry = ReaderChapterEntry.resume}) => next++,
           ),
         ),
       );
@@ -504,6 +575,50 @@ void main() {
     },
   );
 
+  testWidgets('auto-next waits for both axes of a diagonal fling', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final bytes = await _pageBytes(t);
+    var ready = false;
+    var next = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [_Strings()],
+        home: AddonPageReader(
+          title: 'Diagonal pan',
+          count: 1,
+          initialPage: 0,
+          rtl: false,
+          read: (_) async => bytes,
+          onPage: (_) async => ready = true,
+          nextChapter: ({entry = ReaderChapterEntry.resume}) => next++,
+        ),
+      ),
+    );
+    await _waitUntil(t, () => ready);
+    await _toggleAutoNext(t);
+    const center = Offset(400, 300);
+    await t.tapAt(center);
+    await t.pump(const Duration(milliseconds: 80));
+    await t.tapAt(center);
+    await t.pumpAndSettle();
+    await t.flingFrom(const Offset(400, 420), const Offset(-54, -245), 1550);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    await t.pump(const Duration(milliseconds: 800));
+    final views = t.widgetList<SingleChildScrollView>(
+      find.byType(SingleChildScrollView),
+    );
+    ScrollPosition axis(Axis a) =>
+        views.singleWhere((w) => w.scrollDirection == a).controller!.position;
+    expect(axis(Axis.vertical).extentAfter, closeTo(0, 1));
+    expect(axis(Axis.horizontal).isScrollingNotifier.value, isTrue);
+    expect(next, 0);
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 1));
+    expect(next, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
   for (final interrupt in [false, true]) {
     testWidgets(
       'auto-next waits for release and progress, new touch=$interrupt',
@@ -531,7 +646,7 @@ void main() {
                 writes++;
                 return saved.future;
               },
-              nextChapter: () => next++,
+              nextChapter: ({entry = ReaderChapterEntry.resume}) => next++,
             ),
           ),
         );

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -70,7 +71,7 @@ class AddonPageReader extends StatefulWidget {
   final Future<bool> Function(bool)? onFinish;
   final Widget? progressControl;
   final ReaderDiscord? discord;
-  final VoidCallback? previousChapter, nextChapter;
+  final ReaderChapterTurn? previousChapter, nextChapter;
   final ReaderSourceAdapter? source;
   final ReaderRepository? repository;
   final ReaderDocument document;
@@ -122,6 +123,10 @@ class _ReaderState extends State<AddonPageReader>
   final _prefetchTargets = <int>{};
   bool _resizeOnScroll = false;
   final _pointers = <int, Offset>{};
+  VelocityTracker? _panTracker;
+  bool _stoppedFling = false;
+  double? _backPull;
+  Timer? _wheelEnd;
   final _pinchWidths = <int, double>{};
   Timer? hideTimer, saveTimer, turnTimer;
   Duration elapsed = Duration.zero;
@@ -133,6 +138,7 @@ class _ReaderState extends State<AddonPageReader>
   Object? geometry;
   int fonts = 0;
   bool loaded = false, visible = true;
+  bool _cursorOnly = false, _scrubbing = false, _barPressed = false;
   bool moving = false,
       finishing = false,
       completed = false,
@@ -340,6 +346,30 @@ class _ReaderState extends State<AddonPageReader>
       }
     }
     if (!mounted) return;
+    final edits = display.chapterOptions;
+    if (loaded) {
+      // An explicit sync reloads the settings from storage.
+      display.chapterOptions = null;
+    } else if (edits != null &&
+        edits.book == book &&
+        identical(edits.repo, repo)) {
+      personal = edits.personal;
+      prefs.apply(edits.options);
+    }
+    if (!loaded && image) {
+      switch (source?.entry ?? ReaderChapterEntry.resume) {
+        case ReaderChapterEntry.resume:
+          break;
+        case ReaderChapterEntry.start:
+          restore = const ReaderPosition(0);
+        case ReaderChapterEntry.end:
+          restore = ReaderPosition(
+            widget.count - 1,
+            x: horizontal ? 1 : 0,
+            y: horizontal ? 0 : 1,
+          );
+      }
+    }
     restore ??= ReaderPosition(index);
     session.index = widget.document.restore(restore!, widget.count);
     session.zoom = restore!.zoom;
@@ -371,16 +401,61 @@ class _ReaderState extends State<AddonPageReader>
 
   void _scheduleHide() {
     hideTimer?.cancel();
-    if (!autoHide || !visible || menu || preview != null) return;
+    if ((!_cursorOnly && (!autoHide || !visible)) ||
+        menu ||
+        preview != null ||
+        _barPressed) {
+      return;
+    }
     hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted &&
-          !menu &&
-          autoHide &&
-          preview == null &&
-          _focus.hasPrimaryFocus) {
-        setState(() => visible = false);
-      }
+      if (!mounted || menu || preview != null || _barPressed) return;
+      if (_cursorOnly) setState(() => _cursorOnly = false);
+      if (autoHide && _focus.hasPrimaryFocus) _hide();
     });
+  }
+
+  void _hide() {
+    hideTimer?.cancel();
+    setState(() {
+      visible = false;
+      _cursorOnly = false;
+    });
+    _focus.requestFocus();
+  }
+
+  Widget _mouseControls(Widget child) {
+    // Mobile WebKit can synthesize hover events for ordinary finger taps.
+    if (!image ||
+        kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.iOS ||
+                defaultTargetPlatform == TargetPlatform.android)) {
+      return child;
+    }
+    return MouseRegion(
+      cursor: visible || pinned || _cursorOnly || menu
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.none,
+      onHover: (event) {
+        if (event.kind != PointerDeviceKind.mouse ||
+            menu ||
+            !active ||
+            pinned) {
+          return;
+        }
+        if (autoHide) {
+          _show();
+        } else if (!visible) {
+          if (!_cursorOnly) setState(() => _cursorOnly = true);
+          _scheduleHide();
+        }
+      },
+      onExit: (_) {
+        if (menu || _barPressed || _scrubbing || !active) return;
+        if (preview != null) setState(() => preview = null);
+        if (autoHide && visible && _focus.hasPrimaryFocus) _hide();
+      },
+      child: child,
+    );
   }
 
   void _show({bool explicit = false}) {
@@ -388,7 +463,12 @@ class _ReaderState extends State<AddonPageReader>
         (!explicit && !visible && prefs.panelMode == ReaderPanelMode.tapOnly)) {
       return;
     }
-    if (!visible) setState(() => visible = true);
+    if (!visible) {
+      setState(() {
+        visible = true;
+        _cursorOnly = false;
+      });
+    }
     _scheduleHide();
   }
 
@@ -397,9 +477,7 @@ class _ReaderState extends State<AddonPageReader>
       _show(explicit: true);
       return;
     }
-    hideTimer?.cancel();
-    setState(() => visible = false);
-    _focus.requestFocus();
+    _hide();
   }
 
   void _measured(int i, Size size) {
@@ -626,6 +704,10 @@ class _ReaderState extends State<AddonPageReader>
   }
 
   void _pause() {
+    if (image) {
+      scroll.stopMotion();
+      cross.stopMotion();
+    }
     if (!auto) return;
     ticker.stop();
     elapsed = Duration.zero;
@@ -678,8 +760,22 @@ class _ReaderState extends State<AddonPageReader>
       await _finish(false);
     }
     if (mounted && active && !menu && canOfferNext) {
-      _chapter(widget.nextChapter);
+      _turnChapter(forward: true);
     }
+  }
+
+  void _turnChapter({required bool forward}) {
+    final turn = forward ? widget.nextChapter : widget.previousChapter;
+    if (turn == null) return;
+    _chapter(
+      () => turn(
+        entry: !image
+            ? ReaderChapterEntry.resume
+            : forward
+            ? ReaderChapterEntry.start
+            : ReaderChapterEntry.end,
+      ),
+    );
   }
 
   void _chapter(VoidCallback? action) {
@@ -732,8 +828,9 @@ class _ReaderState extends State<AddonPageReader>
       unawaited(display.change(true));
     }
     if (!active) {
-      _cancelChapterTurn();
       _pause();
+      _panTracker = null;
+      _cancelChapterTurn();
       _flush();
     }
     _awake();
@@ -747,6 +844,7 @@ class _ReaderState extends State<AddonPageReader>
     }
     _discord.dispose();
     _stopBrowserZoom?.call();
+    _wheelEnd?.cancel();
     hideTimer?.cancel();
     _cancelChapterTurn();
     _flush();
@@ -794,7 +892,7 @@ class _ReaderState extends State<AddonPageReader>
               final top = 60.0 + inset.top,
                   bottom = (narrow && image ? 128.0 : 84.0) + inset.bottom;
               final fix = pinned && c.maxHeight > top + bottom + 96;
-              return Stack(
+              final content = Stack(
                 fit: StackFit.expand,
                 children: [
                   Positioned.fill(
@@ -854,6 +952,7 @@ class _ReaderState extends State<AddonPageReader>
                     ),
                 ],
               );
+              return _mouseControls(content);
             },
           ),
         ),

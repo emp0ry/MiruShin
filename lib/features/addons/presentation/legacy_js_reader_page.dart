@@ -760,6 +760,7 @@ class _ReadState extends ConsumerState<_Read> {
   List<LegacyJsChapter> get chapters => edition.chapters;
   late int index = widget.start;
   late int initialPage = widget.page;
+  ReaderChapterEntry entry = ReaderChapterEntry.resume;
   late Future<Object?> raw = load();
   int? ahead;
   Future<Object?>? future;
@@ -825,7 +826,11 @@ class _ReadState extends ConsumerState<_Read> {
     go(exact.$1, switched: updated);
   }
 
-  void go(int next, {_Edition? switched}) {
+  void go(
+    int next, {
+    _Edition? switched,
+    ReaderChapterEntry at = ReaderChapterEntry.resume,
+  }) {
     if (!mounted) return;
     final policy = legacyReaderPolicy(
       widget.source.addon,
@@ -842,7 +847,10 @@ class _ReadState extends ConsumerState<_Read> {
       }
       cancel.cancel();
       cancel = AddonCancellation();
-      if (index != next) initialPage = 0;
+      if (index != next || switched != null) {
+        initialPage = 0;
+        entry = at;
+      }
       index = next;
       raw = ahead == next ? future! : load();
       ahead = null;
@@ -932,6 +940,7 @@ class _ReadState extends ConsumerState<_Read> {
             illustration: (url) => legacyJsReaderImage(url, token),
           ),
           source: ReaderSourceAdapter(
+            entry: entry,
             identity: [
               LegacyJsNames.readerIdentity,
               addon.id,
@@ -1023,8 +1032,13 @@ class _ReadState extends ConsumerState<_Read> {
               legacy,
             );
           },
-          previousChapter: previous == null ? null : () => go(previous),
-          nextChapter: next == null ? null : () => go(next),
+          previousChapter: previous == null
+              ? null
+              : ({entry = ReaderChapterEntry.resume}) =>
+                    go(previous, at: entry),
+          nextChapter: next == null
+              ? null
+              : ({entry = ReaderChapterEntry.resume}) => go(next, at: entry),
         );
       },
     );

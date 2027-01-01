@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -694,6 +695,118 @@ void main() {
     variant: const TargetPlatformVariant({
       TargetPlatform.android,
       TargetPlatform.iOS,
+    }),
+  );
+
+  testWidgets(
+    'vertical auto-next keeps scrolling and a fresh pull returns to the previous end',
+    (t) async {
+      await openSource(
+        t,
+        translations: [
+          for (final n in [2, 3])
+            {
+              'id': 'c$n',
+              'name': 'Chapter $n',
+              'number': n == 2 ? 9 : 1,
+              'volume': n - 1,
+              'classification': 'general',
+            },
+        ],
+      );
+      await t.tap(find.text('Chapter 2'));
+      await t.pumpAndSettle();
+      final reader = find.byType(AddonPageReader);
+      String title() => t.widget<AddonPageReader>(reader).title;
+      ScrollPosition strip() => t
+          .widgetList<SingleChildScrollView>(
+            find.descendant(
+              of: reader,
+              matching: find.byType(SingleChildScrollView),
+            ),
+          )
+          .singleWhere((w) => w.scrollDirection == Axis.vertical)
+          .controller!
+          .position;
+      Future<void> waitFor(String expected) async {
+        for (var i = 0; i < 50; i++) {
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await t.pump(const Duration(milliseconds: 80));
+          if (reader.evaluate().isNotEmpty &&
+              title() == expected &&
+              find.byType(RawImage).evaluate().isNotEmpty) {
+            break;
+          }
+        }
+        await t.pumpAndSettle();
+        expect(title(), expected);
+      }
+
+      await waitFor('Chapter 2');
+      await t.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Vertical scroll'));
+      await t.pumpAndSettle();
+      final toggle = find.text('Open next chapter automatically');
+      await t.scrollUntilVisible(
+        toggle.hitTestable(),
+        180,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(toggle);
+      await t.pumpAndSettle();
+      await t.tap(find.byType(CloseButton));
+      await t.pumpAndSettle();
+      expect(strip().maxScrollExtent, greaterThan(1000));
+      const middle = Offset(240, 410);
+      await t.flingFrom(middle, const Offset(0, -310), 5600);
+      await waitFor('Chapter 3');
+      expect(strip().pixels, 0);
+      await t.dragFrom(middle, const Offset(0, -175));
+      await t.pumpAndSettle();
+      expect(strip().pixels, greaterThan(90));
+      await t.flingFrom(middle, const Offset(0, 230), 1800);
+      await t.pumpAndSettle();
+      expect(strip().pixels, 0);
+      expect(title(), 'Chapter 3');
+      await t.dragFrom(middle, const Offset(0, 170));
+      await waitFor('Chapter 2');
+      expect(strip().maxScrollExtent, greaterThan(1000));
+      expect(strip().pixels, closeTo(strip().maxScrollExtent, 1));
+      await t.pump(const Duration(seconds: 2));
+      expect(title(), 'Chapter 2');
+      await t.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await waitFor('Chapter 3');
+      t.binding.handlePointerEvent(
+        const PointerScrollEvent(
+          position: middle,
+          scrollDelta: Offset(0, -120),
+        ),
+      );
+      await waitFor('Chapter 2');
+      expect(strip().pixels, closeTo(strip().maxScrollExtent, 1));
+      await t.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await waitFor('Chapter 3');
+      final trackpad = await t.createGesture(kind: PointerDeviceKind.trackpad);
+      await trackpad.panZoomStart(middle);
+      await trackpad.panZoomUpdate(middle, pan: const Offset(0, 30));
+      await trackpad.panZoomUpdate(middle, pan: const Offset(0, 160));
+      await trackpad.panZoomEnd();
+      await waitFor('Chapter 2');
+      expect(strip().pixels, closeTo(strip().maxScrollExtent, 1));
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
     }),
   );
 

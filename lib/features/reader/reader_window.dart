@@ -39,6 +39,15 @@ class _ReaderWindow extends ValueNotifier<bool> {
   bool original = false;
   bool _closed = false;
   bool resumeAuto = false;
+  // A chapter can open before an asynchronous options write completes, or
+  // without local storage. Keep edits for this route and reader owner only.
+  ({
+    String book,
+    ReaderRepository? repo,
+    bool personal,
+    Map<String, int> options,
+  })?
+  chapterOptions;
   bool automaticFullscreen = false;
   Timer? _restoreBarsTimer;
   bool _keyboardVisible = false;

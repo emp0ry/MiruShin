@@ -84,8 +84,8 @@ void main() {
           document: const ReaderDocument(sizes: {1: Size(600, 900)}),
           read: (_) async => bytes ?? (throw StateError('offline')),
           onPage: (_) async {},
-          previousChapter: () {},
-          nextChapter: () {},
+          previousChapter: ({entry = ReaderChapterEntry.resume}) {},
+          nextChapter: ({entry = ReaderChapterEntry.resume}) {},
         ),
       ),
     );
@@ -295,25 +295,45 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('panels hide after inactivity and only a click restores them', (
+  testWidgets('mouse wakes hidden controls and respects tap-only mode', (
     t,
   ) async {
     await openManga(t, const Size(1000, 720));
     final controls = find.byTooltip('Reader settings').hitTestable();
     expect(controls, findsOneWidget);
-    final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+    final mouse = TestGesture(
+      dispatcher: t.sendEventToBinding,
+      kind: PointerDeviceKind.mouse,
+      device: 12,
+    );
     await mouse.addPointer(location: const Offset(320, 150));
     await t.pump(const Duration(seconds: 4));
     await t.pumpAndSettle();
     expect(controls, findsNothing);
+    expect(
+      t.binding.mouseTracker.debugDeviceActiveCursor(12),
+      SystemMouseCursors.none,
+    );
     await mouse.moveTo(const Offset(460, 160));
     await t.pumpAndSettle();
-    expect(controls, findsNothing);
-    await mouse.down(const Offset(460, 160));
-    await mouse.up();
-    await t.pump(const Duration(milliseconds: 350));
-    await t.pumpAndSettle();
     expect(controls, findsOneWidget);
+    expect(
+      t.binding.mouseTracker.debugDeviceActiveCursor(12),
+      SystemMouseCursors.basic,
+    );
+    final timeline = find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.label == 'Reading progress',
+    );
+    await mouse.moveTo(t.getCenter(timeline));
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 5));
+    expect(controls, findsOneWidget);
+    await mouse.moveTo(const Offset(320, 150));
+    await t.pump(const Duration(seconds: 5));
+    await t.pumpAndSettle();
+    expect(controls, findsNothing);
+    await mouse.moveTo(const Offset(360, 180));
+    await t.pumpAndSettle();
     await t.tap(controls);
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
@@ -337,6 +357,18 @@ void main() {
     await t.pump(const Duration(milliseconds: 350));
     await t.pumpAndSettle();
     expect(controls, findsNothing);
+    await mouse.moveTo(const Offset(380, 160));
+    await t.pumpAndSettle();
+    expect(controls, findsNothing);
+    expect(
+      t.binding.mouseTracker.debugDeviceActiveCursor(12),
+      SystemMouseCursors.basic,
+    );
+    await t.pump(const Duration(seconds: 5));
+    expect(
+      t.binding.mouseTracker.debugDeviceActiveCursor(12),
+      SystemMouseCursors.none,
+    );
     await mouse.removePointer();
     await t.pumpWidget(const SizedBox());
   });
@@ -1071,8 +1103,8 @@ void main() {
               onPage: (i) async {
                 seen.add(i);
               },
-              previousChapter: () {},
-              nextChapter: () {},
+              previousChapter: ({entry = ReaderChapterEntry.resume}) {},
+              nextChapter: ({entry = ReaderChapterEntry.resume}) {},
               document: ReaderDocument(blocks: blocks),
               autoFinish: true,
               onFinish: (_) async {

@@ -247,12 +247,19 @@ extension _ReaderControls on _ReaderState {
                   height: height,
                   child: Listener(
                     behavior: HitTestBehavior.opaque,
-                    onPointerDown: (_) => hideTimer?.cancel(),
+                    onPointerDown: (_) {
+                      _barPressed = true;
+                      hideTimer?.cancel();
+                    },
                     onPointerUp: (_) {
+                      _barPressed = false;
                       _focus.requestFocus();
                       _scheduleHide();
                     },
-                    onPointerCancel: (_) => _scheduleHide(),
+                    onPointerCancel: (_) {
+                      _barPressed = false;
+                      _scheduleHide();
+                    },
                     child: ExcludeFocusTraversal(
                       excluding: !display,
                       child: controls,
@@ -579,6 +586,7 @@ extension _ReaderControls on _ReaderState {
       }
 
       void done() {
+        _scrubbing = false;
         final p = preview;
         _update(() => preview = null);
         if (p != null) _jumpFraction(p);
@@ -596,6 +604,7 @@ extension _ReaderControls on _ReaderState {
           cursor: SystemMouseCursors.click,
           onHover: (e) => _update(() => preview = fraction(e.localPosition)),
           onExit: (_) {
+            if (_scrubbing) return;
             _update(() => preview = null);
             _scheduleHide();
           },
@@ -605,10 +614,14 @@ extension _ReaderControls on _ReaderState {
               scrub(e.localPosition);
               done();
             },
-            onHorizontalDragStart: (e) => scrub(e.localPosition),
+            onHorizontalDragStart: (e) {
+              _scrubbing = true;
+              scrub(e.localPosition);
+            },
             onHorizontalDragUpdate: (e) => scrub(e.localPosition),
             onHorizontalDragEnd: (_) => done(),
             onHorizontalDragCancel: () {
+              _scrubbing = false;
               _update(() => preview = null);
               _scheduleHide();
             },

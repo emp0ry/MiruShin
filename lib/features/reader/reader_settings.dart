@@ -125,6 +125,12 @@ extension _ReaderPanels on _ReaderState {
   void _persistOptions() {
     final target = personal ? book : '';
     final store = repo;
+    display.chapterOptions = (
+      book: book,
+      repo: store,
+      personal: personal,
+      options: prefs.json(),
+    );
     if (store != null) {
       store.put(target, 'options', '', prefs.json()).then((_) {
         if (source?.offline != true) store.schedule(target);
@@ -250,6 +256,7 @@ extension _ReaderPanels on _ReaderState {
                   _anchor();
                   prefs.reset();
                   prefs.apply(defaults ?? {});
+                  display.chapterOptions = null;
                   store.remove(book, 'options').then((_) {
                     if (source?.offline == false) store.schedule(book);
                   }).ignore();

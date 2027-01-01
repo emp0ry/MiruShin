@@ -990,6 +990,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
       final available = chapters.rows;
       final edition = ep.edition;
       var position = available.indexWhere((e) => e.id == ep.id);
+      var entry = ReaderChapterEntry.resume;
       var opened = chapter;
       var generation = 0;
       await Navigator.of(context, rootNavigator: true).push<void>(
@@ -1013,7 +1014,10 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                     );
                   }
                   final repository = ref.watch(readerRepositoryProvider);
-                  Future<void> select(int i) async {
+                  Future<void> select(
+                    int i, {
+                    ReaderChapterEntry at = ReaderChapterEntry.resume,
+                  }) async {
                     final next = available[i];
                     if (!ref
                         .read(metadataContentPolicyProvider)
@@ -1042,6 +1046,7 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                     update(() {
                       position = i;
                       opened = data;
+                      entry = at;
                     });
                   }
 
@@ -1084,13 +1089,18 @@ class _OfflineTitlePageState extends ConsumerState<OfflineTitlePage> {
                           ),
                       ],
                       index: current,
+                      entry: entry,
                       select: select,
                       offline: true,
                     ),
                     previousChapter: previous
-                        ? () => select(current - 1)
+                        ? ({entry = ReaderChapterEntry.resume}) =>
+                              select(current - 1, at: entry)
                         : null,
-                    nextChapter: next ? () => select(current + 1) : null,
+                    nextChapter: next
+                        ? ({entry = ReaderChapterEntry.resume}) =>
+                              select(current + 1, at: entry)
+                        : null,
                     prefetch: true,
                     title: selected.episodeTitle,
                     count: pageCount,

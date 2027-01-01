@@ -32,22 +32,25 @@ final _manga = MediaItem.fromJson({
 class _Downloads extends DownloadController {
   @override
   List<DownloadedEpisode> build() => [
-    DownloadedEpisode.fromJson({
-      'id': 'offline-chapter',
-      'mediaId': _manga.id,
-      'media': _manga.toJson(),
-      'kind': 'manga',
-      'addonId': 'network:books',
-      'episodeNumber': 1,
-      'episodeTitle': 'Offline chapter',
-      'episodeData': {
-        'networkType': 'manga',
-        'networkTitle': 'moon',
-        'networkChapter': 'ch1',
-      },
-      'status': 'completed',
-      'totalSegments': 3,
-    }),
+    for (final ordinal in [1, 2])
+      DownloadedEpisode.fromJson({
+        'id': 'offline-chapter-$ordinal',
+        'mediaId': _manga.id,
+        'media': _manga.toJson(),
+        'kind': 'manga',
+        'addonId': 'network:books',
+        'episodeNumber': ordinal,
+        'episodeTitle': 'Offline chapter $ordinal',
+        'episodeData': {
+          'networkType': 'manga',
+          'networkTitle': 'moon',
+          'networkChapter': 'ch$ordinal',
+          'networkVolume': ordinal,
+          'networkNumber': ordinal == 1 ? 8 : 1,
+        },
+        'status': 'completed',
+        'totalSegments': 3,
+      }),
   ];
 
   @override
@@ -119,6 +122,7 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
+      // Chapter numbers restart at 1 in the second volume.
       await t.tap(find.text('Chapter 1'));
       await t.pumpAndSettle();
 
@@ -132,6 +136,17 @@ void main() {
       Iterable<int> shown() => t
           .widgetList<ReaderImage>(find.byType(ReaderImage))
           .map((p) => p.index);
+      expect(shown(), [0]);
+
+      // RTL back at the beginning enters the end of the previous volume.
+      await t.flingFrom(const Offset(330, 422), const Offset(-270, 0), 1500);
+      await t.pumpAndSettle();
+      expect(t.widget<AddonPageReader>(reader).title, 'Offline chapter 1');
+      expect(shown(), [2]);
+      expect(ModalRoute.of(t.element(reader)), same(route));
+      await t.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await t.pumpAndSettle();
+      expect(t.widget<AddonPageReader>(reader).title, 'Offline chapter 2');
       expect(shown(), [0]);
 
       await t.flingFrom(const Offset(3, 422), const Offset(290, 0), 1800);
@@ -168,7 +183,7 @@ void main() {
         expect(shown(), [2]);
         expect(reader, findsOneWidget);
         showDialog<void>(
-          context: readerContext,
+          context: t.element(reader),
           builder: (_) => const AlertDialog(),
         );
         await t.pumpAndSettle();

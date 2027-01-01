@@ -15,6 +15,7 @@ import '../../addons/application/legacy_js_source_providers.dart';
 import '../../addons/application/library_addon_identity.dart';
 import '../../addons/application/universal_addons.dart';
 import '../../addons/data/addon_transport.dart';
+import '../../addons/domain/chapter_progress.dart';
 import '../../addons/domain/legacy_js_models.dart';
 import '../../addons/domain/legacy_js_parsers.dart';
 import '../../addons/protocol/addon_download_target.dart';
@@ -1284,9 +1285,11 @@ class DownloadController extends Notifier<List<DownloadedEpisode>> {
           episodeData: {
             ...Map.of(entry.episodeData)
               ..remove('portableChapter')
+              ..remove('networkVolume')
               ..remove('networkLanguage')
               ..remove('networkTranslation'),
             'portableChapter': ?portable,
+            'networkVolume': ?positiveChapterNumber(matches.single['volume']),
             if (translation.language.isNotEmpty)
               'networkLanguage': translation.language,
             if (translation.team.isNotEmpty)

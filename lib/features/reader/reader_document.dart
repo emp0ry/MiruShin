@@ -157,6 +157,12 @@ class ReaderChapter {
   final String? gapBefore;
 }
 
+/// Explicit chapter selection resumes a bookmark. Turning past the edge of a
+/// chapter instead enters its neighbour at the facing edge.
+enum ReaderChapterEntry { resume, start, end }
+
+typedef ReaderChapterTurn = void Function({ReaderChapterEntry entry});
+
 class ReaderSourceAdapter {
   ReaderSourceAdapter({
     required Object identity,
@@ -164,6 +170,7 @@ class ReaderSourceAdapter {
     required this.chapters,
     required this.index,
     required this.select,
+    this.entry = ReaderChapterEntry.resume,
     this.sources,
     this.translations,
     this.offline = false,
@@ -173,6 +180,7 @@ class ReaderSourceAdapter {
   final List<ReaderChapter> chapters;
   final int index;
   final ValueChanged<int> select;
+  final ReaderChapterEntry entry;
   final VoidCallback? sources, preload;
   final ReaderTranslationMenu? translations;
   final bool offline;

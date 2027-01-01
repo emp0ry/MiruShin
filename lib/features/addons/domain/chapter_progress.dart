@@ -99,6 +99,25 @@ List<int?> sourceChapterNumbers(List<Map<String, dynamic>> source) {
   return [for (final n in numbers) counts[n] == 1 ? n : null];
 }
 
+/// Callers have already checked source order, availability and edition.
+/// A new volume may restart at chapter 1, even after a long previous volume.
+bool adjacentChapterNumbers(
+  num? current,
+  num? target,
+  int step, {
+  required int? volume,
+  required int? targetVolume,
+}) {
+  if (volume != null && targetVolume != null && volume != targetVolume) {
+    if (targetVolume != volume + step) return false;
+    final first = step > 0 ? target : current;
+    if (first != null && first >= 0 && first <= 1) return true;
+  }
+  if (current == null || target == null) return true;
+  final delta = (target - current) * step;
+  return delta > 0 && delta <= 1;
+}
+
 int? positiveChapterNumber(Object? value) {
   if (value is double &&
       value.isFinite &&

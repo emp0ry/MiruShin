@@ -39,6 +39,8 @@ class ResponsiveScaffold extends ConsumerStatefulWidget {
 }
 
 class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
+  static const double _tabletShortestSide = 600;
+
   // Anchored to the selected sidebar destination so the content area can bounce
   // D-pad focus back to the navigation when LEFT is pressed at its left edge.
   final FocusNode _navFocusNode = FocusNode(debugLabel: 'TvSidebarFocus');
@@ -92,6 +94,19 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
     return KeyEventResult.handled;
   }
 
+  bool _isPhone(BuildContext context) {
+    if (kIsWeb) return false;
+    final platform = Theme.of(context).platform;
+    if (platform != TargetPlatform.iOS && platform != TargetPlatform.android) {
+      return false;
+    }
+    // The display's short edge stays the same after rotation and is independent
+    // of the size of a tablet's app window.
+    final display = View.of(context).display;
+    return display.size.shortestSide / display.devicePixelRatio <
+        _tabletShortestSide;
+  }
+
   @override
   Widget build(BuildContext context) {
     final String currentLocation = widget.currentLocation;
@@ -128,7 +143,10 @@ class _ResponsiveScaffoldState extends ConsumerState<ResponsiveScaffold> {
         // never the bottom bar, regardless of the reported window width.
         final WindowSizeClass sizeClass = isTv
             ? WindowSizeClass.expanded
-            : AppBreakpoints.classify(MediaQuery.sizeOf(context).width);
+            : AppBreakpoints.classify(
+                MediaQuery.sizeOf(context).width,
+                forceCompact: _isPhone(context),
+              );
 
         Widget content = Stack(
           children: <Widget>[
