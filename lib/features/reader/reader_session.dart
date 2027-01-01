@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/material.dart';
 
 import 'reader_document.dart';
@@ -139,8 +140,13 @@ class ReaderSessionController {
     // Like a poster, scale the fitted scene including its letterboxing.
     // Limit the margins so a pan cannot leave the whole image off screen.
     double extent(double viewport, double content) {
-      if (continuous) return math.max(viewport, content);
-      return math.max(content, math.min(viewport * zoom, content + viewport));
+      final minimum = continuous
+          ? viewport
+          : math.min(viewport * zoom, content + viewport);
+      final size = math.max(content, minimum);
+      // Even roundoff on a provisional scan can give the inner scrollable
+      // the page swipe for the rest of the chapter.
+      return size - viewport < precisionErrorTolerance ? viewport : size;
     }
 
     canvas = Size(

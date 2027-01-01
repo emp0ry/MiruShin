@@ -144,7 +144,18 @@ void main() {
       expect(t.widget<AddonPageReader>(reader).title, 'Offline chapter 1');
       expect(shown(), [2]);
       expect(ModalRoute.of(t.element(reader)), same(route));
-      await t.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      // At 440 logical pixels the provisional 720px scan formerly created
+      // a fractional horizontal scroll range on entering the next chapter.
+      t.view.physicalSize = const Size(440, 956);
+      await t.pumpAndSettle();
+      final next = find.byKey(const ValueKey('reader-next-chapter'));
+      for (var i = 0; i < 50 && next.evaluate().isEmpty; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await t.pump(const Duration(milliseconds: 20));
+      }
+      await t.tap(next);
       await t.pumpAndSettle();
       expect(t.widget<AddonPageReader>(reader).title, 'Offline chapter 2');
       expect(shown(), [0]);
@@ -152,6 +163,14 @@ void main() {
       await t.flingFrom(const Offset(3, 422), const Offset(290, 0), 1800);
       await t.pumpAndSettle();
       expect(reader, findsOneWidget);
+      expect(shown(), [1]);
+
+      // A deliberate drag still turns if the finger slows before lifting.
+      await t.dragFrom(const Offset(330, 422), const Offset(-180, 0));
+      await t.pumpAndSettle();
+      expect(shown(), [0]);
+      await t.dragFrom(const Offset(45, 422), const Offset(170, 0));
+      await t.pumpAndSettle();
       expect(shown(), [1]);
 
       if (defaultTargetPlatform == TargetPlatform.android) {

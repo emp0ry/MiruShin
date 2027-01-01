@@ -513,6 +513,8 @@ void main() {
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       await openSource(t);
+      t.view.physicalSize = const Size(440, 956);
+      await t.pumpAndSettle();
       await t.tap(find.text('Continue Ch. 2'));
       await t.pumpAndSettle();
       expect(find.byType(AddonPageReader), findsOneWidget);
@@ -535,6 +537,10 @@ void main() {
         t.widget<AddonPageReader>(find.byType(AddonPageReader)).title,
         'Chapter 3',
       );
+      expect(find.text('1 / 5'), findsOneWidget);
+      await t.flingFrom(const Offset(350, 440), const Offset(-270, 0), 1400);
+      await t.pumpAndSettle();
+      expect(find.text('2 / 5'), findsOneWidget);
       expect(modes, [true]);
 
       if (android) {

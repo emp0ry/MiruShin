@@ -59,6 +59,10 @@ void main() {
     expect(prefs.panelMode, ReaderPanelMode.autoHide);
   });
 
+  Uint8List pageBytes() => base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
+  );
+
   Future<void> openManga(
     WidgetTester t,
     Size size, {
@@ -97,9 +101,7 @@ void main() {
       '85% of rendered pages advances once with Auto Progress enabled=$enabled',
       (t) async {
         SharedPreferences.setMockInitialValues({});
-        final bytes = base64Decode(
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
-        );
+        final bytes = pageBytes();
         final seen = <int>[];
         final events = <bool>[];
         await t.pumpWidget(
@@ -544,9 +546,7 @@ void main() {
       t,
     ) async {
       const size = Size(900, 600);
-      final bytes = base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
-      );
+      final bytes = pageBytes();
       await openManga(t, size, count: 5, rtl: rtl, bytes: bytes);
       for (var i = 0; i < ReadingMode.spread.index; i++) {
         await t.sendKeyEvent(LogicalKeyboardKey.keyM);
@@ -661,6 +661,105 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('page swipes respect direction, cancellation and drag distance', (
+    t,
+  ) async {
+    await openManga(t, const Size(440, 956), rtl: false, bytes: pageBytes());
+    const center = Offset(220, 478);
+    int page() => t.widget<ReaderImage>(find.byType(ReaderImage)).index;
+    final cancelled = await t.startGesture(center);
+    await cancelled.moveBy(const Offset(-160, 0));
+    await cancelled.cancel();
+    await t.pumpAndSettle();
+    expect(page(), 1);
+    await t.dragFrom(center, const Offset(-30, 0));
+    await t.pumpAndSettle();
+    expect(page(), 1);
+    // A quick reversal wins over the longer initial drag.
+    final reversed = await t.startGesture(center);
+    await reversed.moveBy(const Offset(-170, 0));
+    for (var ms = 150; ms <= 210; ms += 10) {
+      await reversed.moveBy(
+        const Offset(10, 0),
+        timeStamp: Duration(milliseconds: ms),
+      );
+    }
+    await reversed.up(timeStamp: const Duration(milliseconds: 210));
+    await t.pumpAndSettle();
+    expect(page(), 0);
+    await t.dragFrom(center, const Offset(-150, 0));
+    await t.pumpAndSettle();
+    expect(page(), 1);
+    for (var i = 0; i < ReadingMode.verticalPage.index; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await t.pumpAndSettle();
+    }
+    final before = page();
+    await t.dragFrom(center, const Offset(0, 150));
+    await t.pumpAndSettle();
+    expect(page(), before - 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'glide distance stays short on either axis and diagonal zoomed pans',
+    (t) async {
+      await openManga(t, const Size(440, 956), count: 8, bytes: pageBytes());
+      const center = Offset(220, 478);
+      Offset position() {
+        final axes = t.widgetList<SingleChildScrollView>(
+          find.byType(SingleChildScrollView),
+        );
+        double offset(Axis axis) => axes
+            .singleWhere((w) => w.scrollDirection == axis)
+            .controller!
+            .offset;
+        return Offset(offset(Axis.horizontal), offset(Axis.vertical));
+      }
+
+      Future<Offset> glide(Offset drag) async {
+        await t.flingFrom(center, drag, 1000);
+        final release = position();
+        await t.pumpAndSettle();
+        return position() - release;
+      }
+
+      await t.tapAt(center);
+      await t.pump(const Duration(milliseconds: 80));
+      await t.tapAt(center);
+      await t.pumpAndSettle();
+      final x = await glide(const Offset(100, 0));
+      final y = await glide(const Offset(0, 100));
+      final diagonal = await glide(const Offset(-60, -80));
+      expect(-x.dx, inInclusiveRange(75, 100));
+      expect(-y.dy, closeTo(-x.dx, 3));
+      expect(diagonal.distance, closeTo(x.distance, 4));
+      expect(diagonal.dx / diagonal.dy, closeTo(.75, .05));
+
+      await t.sendKeyEvent(LogicalKeyboardKey.digit0);
+      await t.pumpAndSettle();
+      await t.sendKeyEvent(LogicalKeyboardKey.home);
+      await t.pumpAndSettle();
+      for (var i = 0; i < ReadingMode.vertical.index; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await t.pumpAndSettle();
+      }
+      final vertical = await glide(const Offset(0, -100));
+      await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await t.pumpAndSettle();
+      await t.sendKeyEvent(LogicalKeyboardKey.home);
+      await t.pumpAndSettle();
+      final rtl = await glide(const Offset(100, 0));
+      expect(vertical.dy, inInclusiveRange(105, 130));
+      expect(rtl.dx, closeTo(vertical.dy, 3));
+      await t.pumpWidget(const SizedBox());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
   for (final horizontal in [false, true]) {
     testWidgets(
       'zoomed touch drag follows both axes and turns without lifting, horizontal RTL=$horizontal',
@@ -766,9 +865,7 @@ void main() {
   testWidgets('large spread pages stay painted while sharper tiles load', (
     t,
   ) async {
-    final bytes = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgqmgHAAGZAQqWcLk1AAAAAElFTkSuQmCC',
-    );
+    final bytes = pageBytes();
     final resources = _DelayedTiles();
     addTearDown(resources.dispose);
     resources.dimensions[1] = const Size(1800, 4600);

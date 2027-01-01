@@ -498,7 +498,9 @@ class _ReaderState extends State<AddonPageReader>
     if (index == i && awaitingSize != null) {
       restore = awaitingSize;
       awaitingSize = null;
-    } else {
+    } else if (!session.continuous) {
+      // Measuring a page can switch automatic mode to a strip. For an
+      // existing strip let _layout anchor after the latest drag or fling.
       _anchor();
     }
     setState(() {

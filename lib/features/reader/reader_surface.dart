@@ -1082,6 +1082,31 @@ extension _ReadingSurface on _ReaderState {
   }
 
   Widget _gestures(Widget child) {
+    void swipe(DragEndDetails details, Axis axis) {
+      final vertical = axis == Axis.vertical;
+      final velocity = details.primaryVelocity ?? 0;
+      final start = _tap;
+      if (image && (start == null || pinch > 0 || session.zoom != 1)) return;
+      final int direction;
+      if (velocity.abs() >= 100) {
+        direction = velocity < 0 ? 1 : -1;
+      } else {
+        if (!image || start == null) return;
+        // A deliberate swipe may finish at rest. Use the full displacement
+        // from pointer down, including movement before the drag was accepted.
+        final delta = details.localPosition - start;
+        final distance = vertical ? delta.dy : delta.dx;
+        final view = session.viewport;
+        final threshold = ((vertical ? view.height : view.width) * .12).clamp(
+          36.0,
+          72.0,
+        );
+        if (distance.abs() < threshold) return;
+        direction = distance < 0 ? 1 : -1;
+      }
+      _step(!vertical && rtl ? -direction : direction);
+    }
+
     void beginPinch() {
       _tap = null;
       initialScale = session.zoom;
@@ -1129,7 +1154,10 @@ extension _ReadingSurface on _ReaderState {
 
     void end(PointerEvent e) {
       _pointers.remove(e.pointer);
-      if (e is PointerCancelEvent) _backPull = null;
+      if (e is PointerCancelEvent) {
+        _backPull = null;
+        _tap = null;
+      }
       final tracker = _panTracker;
       _panTracker = null;
       if (pinch > 0 && _pointers.length == 1) {
@@ -1149,7 +1177,10 @@ extension _ReadingSurface on _ReaderState {
         if (e is PointerUpEvent && tracker != null && _tap == null) {
           _flingPage(tracker.getVelocity());
         }
-        if (pinch > 0) _rebuild(() => pinch = 0);
+        if (pinch > 0) {
+          _tap = null;
+          _rebuild(() => pinch = 0);
+        }
         if (e is PointerUpEvent &&
             _turnOnRelease &&
             !scroll.gliding &&
@@ -1164,6 +1195,7 @@ extension _ReadingSurface on _ReaderState {
       onPointerPanZoomStart: (e) {
         _beginBackPull();
         _cancelChapterTurn();
+        if (image) _tap = e.localPosition;
         _trackpadAnchor = _anchorAt(e.localPosition);
         _trackpadStart = session.zoom;
         _trackpadZooming = false;
@@ -1172,6 +1204,7 @@ extension _ReadingSurface on _ReaderState {
         // Native trackpads report cumulative scale, including 1 for plain pans.
         if (e.scale == 1 && !_trackpadZooming) return;
         _backPull = null;
+        _tap = null;
         _trackpadZooming = true;
         _zoom(
           _trackpadStart * e.scale,
@@ -1245,10 +1278,7 @@ extension _ReadingSurface on _ReaderState {
         onDoubleTap: image && pinch == 0 ? () {} : null,
         onHorizontalDragEnd:
             pinch == 0 && (!horizontal || maximum == 0) && session.zoom == 1
-            ? (e) {
-                final v = e.primaryVelocity ?? 0;
-                if (v.abs() >= 100) _step((v < 0 ? 1 : -1) * (rtl ? -1 : 1));
-              }
+            ? (e) => swipe(e, Axis.horizontal)
             : null,
         onVerticalDragEnd:
             pinch == 0 &&
@@ -1257,10 +1287,7 @@ extension _ReadingSurface on _ReaderState {
                         (session.mode == ReadingMode.verticalPage ||
                             image && session.continuous && !horizontal) &&
                         maximum == 0)
-            ? (e) {
-                final v = e.primaryVelocity ?? 0;
-                if (v.abs() >= 100) _step(v < 0 ? 1 : -1);
-              }
+            ? (e) => swipe(e, Axis.vertical)
             : null,
         child: child,
       ),
